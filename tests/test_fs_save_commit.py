@@ -86,6 +86,7 @@ unsigned char test_guest[2 * 1024 * 1024];
 char test_logs[1024 * 1024];
 int hos_trace, test_fail_renames, test_crash_apply, test_apply_count;
 int hos_hle_stats;   /* (HOS_HLE_STATS: off here, every HLE runs its body directly) */
+uint64_t hos_program_id;   /* (main.npdm's: none here, so every save asked for is the game's own) */
 void hos_hle_counted(HleCount *h, void (*fn)(Ctx *c), Ctx *c) { (void)h; fn(c); }
 void game_save_note(int kind, const char *rel) { (void)kind; (void)rel; }   /* (game/game.h: the mods' storage told of a save; none here) */
 int test_fail_journal_move, test_fail_journal_delete, test_committed_deletes;
