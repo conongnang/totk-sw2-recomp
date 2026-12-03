@@ -29,11 +29,17 @@ finding a later agent needs.
   loop, is not, so its 29 targets (0x8010d4c8 among them) are no blocks. Next step (M2): make the jump-table finder in
   `builder/crates/cfg` follow the base register back to the dominating `adrp`/`add`, with a test, then run again.
 - How to start the game from an agent's shell: `longshot-game.exe` alone refuses to start (it must be started by the
-  builder, `host/hos_main.c` `started_by_builder`). Use a throwaway profile and the builder's `game` command:
-  `LONGSHOT_PROFILE=D:\git\totk-sw2-recomp\work\profile-m1` (a folder with `profile.json` `{"v": 1, "name": "m1"}` and
-  `saves\`), `HOS_WINDOW_NOACTIVATE=1`, then `longshot-builder.exe game work\game\longshot-game.exe`, its stderr to a
-  file under `work\` (the game's log lines all go there; `diagnostics\logs\` stayed empty). Cap the run and stop the
-  builder by its PID: the game is in the builder's kill-on-close job and ends with it.
+  builder, `host/hos_main.c` `started_by_builder`). Use a profile under `work\` (AGENTS.md) and the builder's `game`
+  command: `LONGSHOT_PROFILE=D:\git\totk-sw2-recomp\work\profile-m1` (a folder with `profile.json` `{"v": 1, "name":
+  "m1"}` and `saves\`; `work\profile-totk` holds the test save), `HOS_WINDOW_NOACTIVATE=1`, then
+  `longshot-builder.exe game work\game\longshot-game.exe --user D:\git\totk-sw2-recomp\work\user`, its stderr to a file
+  under `work\` (the game's log lines all go there; `diagnostics\logs\` stayed empty). Cap the run and stop the builder
+  by its PID: the game is in the builder's kill-on-close job and ends with it.
+- **Pass `--user` as well as the profile.** The profile takes only the saves and settings; the user folder (cache
+  storage, logs, recordings, mods' stores) stays `%APPDATA%\Longshot` without `--user`. The first run had no `--user`:
+  it made empty folders there (`cache`, `logs`, `modcache`, `modstore`, `nfc`, `recordings`, `screenshots`), an empty
+  `longshot_mod_items.txt` and `cache\0\storage\CacheStorageInfo.dat` (24 bytes), all new at 18:47-18:48 on
+  2026-12-03; `save\` and `save-work\` (OoT's saves) were not touched. They were left for the user to remove.
 - From the Claude desktop app's shell, `%LOCALAPPDATA%` is the app package's redirected folder (MSIX), and the builder's
   sandbox stops the start: `sandbox: the game could not be confined, and it never starts unconfined:
   %USERPROFILE%\AppData\Local\NVIDIA\DXCache could not be granted to the AppContainer (error 1920)`. Setting
