@@ -1,10 +1,12 @@
 // gpu/vk/texdecode/block_linear.cpp: swizzle then deswizzle over a table of layouts, the padding left alone, strips (how
-// vk_texture.cpp splits a big level over threads), refusals, and offsets worked out by hand from the layout rules.
+// vk_texture.cpp splits a big level over threads), refusals, and offsets worked out by hand from the layout rules; the
+// Switch 1 GOB (nx) and gpu/vk/texture_tiles.h's unswizzle against the same rules.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 #include "texdecode/texdecode.h"
+#include "texture_tiles.h"
 
 using namespace mkwvk::texdecode;
 using Bytes = std::vector<uint8_t>;
@@ -14,10 +16,11 @@ static uint8_t rnd_byte() { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed 
 #define CHECK(c, ...) do { if (!(c)) { if (problems++ < 30) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } } while (0)
 
 // Where a texel's bytes land: swizzle an image of zeros with only that texel's bytes set to 1.. and read the offsets back
-static std::vector<uint64_t> where(uint32_t bpb, uint32_t w, uint32_t h, uint32_t d, uint32_t th, uint32_t td, uint32_t x, uint32_t y, uint32_t z) {
+static std::vector<uint64_t> where(uint32_t bpb, uint32_t w, uint32_t h, uint32_t d, uint32_t th, uint32_t td, uint32_t x, uint32_t y, uint32_t z,
+                                   bool nx = false) {
     Bytes lin((size_t)w * h * d * bpb, 0), sw(block_linear_size(bpb, w, h, d, th, td), 0);
     for (uint32_t i = 0; i < bpb; i++) lin[(((size_t)z * h + y) * w + x) * bpb + i] = (uint8_t)(i + 1);
-    CHECK(swizzle(sw, lin, bpb, w, h, d, th, td), "where: swizzle refused");
+    CHECK(swizzle(sw, lin, bpb, w, h, d, th, td, nx), "where: swizzle refused");
     std::vector<uint64_t> at(bpb, ~0ull);
     for (uint64_t o = 0; o < sw.size(); o++) if (sw[o]) at[sw[o] - 1] = o;
     return at;
@@ -167,8 +170,55 @@ static void overflow_checks() {
     CHECK(a == a0, "a refused call wrote (2)");
 }
 
+// The Switch 1 GOB: x[3:0] -> bits 0-3, y[0] -> 4, x[4] -> 5, y[1] -> 6, y[2] -> 7, x[5] -> 8 (bits 5 and 6 the other way
+// round from the Switch 2's), the blocks around the GOBs the same. Its storage is the Switch 2 storage of the same texels with
+// bytes 32-63 and 64-95 of every 128 exchanged; texture_tiles::unswizzle reads both as deswizzle does.
+static void nx_hand(const char* why, uint32_t bpb, uint32_t w, uint32_t h, uint32_t x, uint32_t y, std::vector<uint64_t> want) {
+    const auto got = where(bpb, w, h, 1, 0, 0, x, y, 0, true);
+    CHECK(got == want, "Switch 1 GOB, %s: texel (%u,%u) of %ux%u bpb %u at %llu.. (want %llu..)", why, x, y, w, h, bpb,
+          (unsigned long long)got[0], (unsigned long long)want[0]);
+}
+static long nx_layouts;
+static void switch1() {
+    nx_hand("origin", 1, 64, 8, 0, 0, {0});
+    nx_hand("y=1 -> bit 4", 1, 64, 8, 0, 1, {16});
+    nx_hand("x=16 -> bit 5", 1, 64, 8, 16, 0, {32});
+    nx_hand("y=2 -> bit 6", 1, 64, 8, 0, 2, {64});
+    nx_hand("y=4 -> bit 7", 1, 64, 8, 0, 4, {128});
+    nx_hand("x=32 -> bit 8", 1, 64, 8, 32, 0, {256});
+    nx_hand("x=48 is bits 5 and 8", 1, 64, 8, 48, 0, {32 + 256});
+    nx_hand("last byte of the GOB", 1, 64, 8, 63, 7, {511});
+    nx_hand("x=21,y=5: 5 + 32 + (y=5: 16 + 128)", 1, 64, 8, 21, 5, {5 + 32 + 16 + 128});
+    nx_hand("x=16,y=2: 32 + 64", 1, 64, 8, 16, 2, {96});
+    nx_hand("4 bytes a texel: texel 4 is bytes 16-19 -> bit 5", 4, 5, 8, 4, 0, {32, 33, 34, 35});
+    nx_hand("second GOB column", 1, 128, 8, 64 + 16, 3, {512 + 32 + 16 + 64});
+    for (uint32_t bpb : {1u, 4u, 8u, 16u}) for (uint32_t w : {16u, 64u, 100u, 257u}) for (uint32_t h : {8u, 9u, 64u, 130u})
+        for (uint32_t th = 0; th <= 5; th += 1) for (uint32_t d : {1u, 3u}) {
+            nx_layouts++;
+            const uint32_t td = d > 1 ? 1 : 0;
+            const size_t n = (size_t)w * h * d * bpb;
+            const uint64_t total = block_linear_size(bpb, w, h, d, th, td);
+            Bytes lin(n), ounce(total, 0), nx(total, 0), back(n, 0x77);
+            for (auto& b : lin) b = rnd_byte();
+            CHECK(swizzle(ounce, lin, bpb, w, h, d, th, td) && swizzle(nx, lin, bpb, w, h, d, th, td, true), "nx: swizzle refused");
+            Bytes conv = ounce;   // (Switch 2 to Switch 1: the two 32-byte runs of each 128 exchanged)
+            for (uint64_t i = 0; i + 128 <= total; i += 128)
+                for (int k = 0; k < 32; k++) std::swap(conv[i + 32 + k], conv[i + 64 + k]);
+            CHECK(conv == nx, "nx: %ux%ux%u bpb %u th %u is not the Switch 2 storage with bytes 32-63 and 64-95 exchanged", w, h, d, bpb, th);
+            CHECK(deswizzle(back, nx, bpb, w, h, d, th, td, true) && back == lin, "nx: round trip %ux%ux%u bpb %u th %u", w, h, d, bpb, th);
+            // texture_tiles: whole GOBs only (a row a multiple of 64 bytes, a multiple of 8 rows), one slice
+            if (d == 1 && (uint64_t)w * bpb % 64 == 0 && h % 8 == 0)
+                for (bool o : {false, true}) {
+                    Bytes tiles(n, 0x55);
+                    CHECK(mkwvk::texture_tiles::unswizzle(tiles, o ? nx : ounce, (uint64_t)w * bpb, h, th, o) && tiles == lin,
+                          "texture_tiles (%s) %ux%u bpb %u th %u", o ? "Switch 1" : "Switch 2", w, h, bpb, th);
+                }
+        }
+}
+
 int main() {
     hand_offsets();
+    switch1();
     static const uint32_t bpbs[] = {1, 2, 3, 4, 6, 8, 12, 16}, ws[] = {1, 3, 16, 17, 64, 65, 100, 130, 257}, hs[] = {1, 7, 8, 9, 33, 65, 129};
     for (uint32_t bpb : bpbs) for (uint32_t w : ws) for (uint32_t h : hs) for (uint32_t th = 0; th <= 5; th++) round_trip(bpb, w, h, 1, th, 0);
     // 3D, and arrays of slices: the depth block sizes too
@@ -187,7 +237,8 @@ int main() {
           !deswizzle(a, std::span<const uint8_t>(b).first(100), 1, 64, 64, 1, 0, 0), "bad arguments");
     CHECK(a == Bytes(4096, 0x5A), "a refused call wrote");
     overflow_checks();
-    printf("%ld layouts round-tripped (%ld of them also as strips), hand-computed offsets checked, %ld problems\n", layouts, strips, problems);
+    printf("%ld layouts round-tripped (%ld of them also as strips), %ld in the Switch 1 GOB, hand-computed offsets checked, %ld problems\n",
+           layouts, strips, nx_layouts, problems);
     printf(problems ? "FAIL\n" : "PASS\n");
     return problems ? 1 : 0;
 }

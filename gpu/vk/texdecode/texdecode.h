@@ -12,7 +12,7 @@
 
 namespace mkwvk::texdecode {
 
-// ---- Block-linear (the Switch 2 GOB layout; see block_linear.cpp) ----
+// ---- Block-linear (the Switch 2 GOB layout, or with nx the Switch 1 one; see block_linear.cpp) ----
 // A level is `width` blocks by `height` blocks by `depth` slices of `bpb` bytes (bpb 1 to 16, the widest any NVN format has; a
 // compressed format's width and height are in blocks), stored as 64-byte by 8-row GOBs in blocks of 2^tile_h GOBs high by
 // 2^tile_d deep (both <= 5): the arguments of suyu's UnswizzleTexture / SwizzleTexture with stride_alignment 0. The linear side is tight:
@@ -28,12 +28,13 @@ uint64_t block_linear_row_bytes(uint32_t bpb, uint32_t width, uint32_t tile_h, u
 
 /// swizzled -> linear. false, and nothing written, when an argument is out of range, `linear` is shorter than
 /// width * height * depth * bpb, or `swizzled` ends before the last GOB a texel is in (it may end before the padding after
-/// that: the storage's end need not be padded). Reads only the GOBs the texels are in.
+/// that: the storage's end need not be padded). Reads only the GOBs the texels are in. nx: the storage is in the Switch 1
+/// (Tegra X1) GOB, offset bits 5 and 6 the other way round; the sizes are the same.
 bool deswizzle(std::span<uint8_t> linear, std::span<const uint8_t> swizzled, uint32_t bpb, uint32_t width, uint32_t height,
-               uint32_t depth, uint32_t tile_h, uint32_t tile_d);
+               uint32_t depth, uint32_t tile_h, uint32_t tile_d, bool nx = false);
 /// linear -> swizzled, the same arguments. Writes only the bytes of texels: the padding between them is left as it was.
 bool swizzle(std::span<uint8_t> swizzled, std::span<const uint8_t> linear, uint32_t bpb, uint32_t width, uint32_t height,
-             uint32_t depth, uint32_t tile_h, uint32_t tile_d);
+             uint32_t depth, uint32_t tile_h, uint32_t tile_d, bool nx = false);
 
 // ---- ASTC LDR (see astc.cpp) ----
 // 8-bit RGBA output equal to ARM astcenc's 8-bit decode (the linear and the sRGB mode: `srgb` only changes how endpoints
