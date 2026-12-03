@@ -124,6 +124,7 @@ struct VkImageBlit {
 struct TexDesc {
     uint32_t width = 1, height = 1, depth = 1, levels = 1;
     int block_w = 8, block_h = 8, bpb = 16;
+    unsigned nx_gob = 0;   // (nvn_texdesc's: the Switch 1 GOB, which the cut pass reads for native_tiling)
 };
 struct Texture {
     int type = VK_IMAGE_TYPE_2D;
