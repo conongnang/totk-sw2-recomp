@@ -13,7 +13,7 @@ finding a later agent needs.
 | M3 | First frames presented: the boot logo / title screen drawn | done (2026-12-03): the boot texts, the title screen (Continue, New Game, Options, amiibo, ZELDA NOTES Setting) and, with no save, the opening cutscene and its first gameplay; since fix/textures every file texture draws right (run `v-title`, `v-open`) |
 | M4 | Gameplay: a save loads and the world renders | done (2026-12-03, main after the four merges): Continue from the test save loads `slot_05` (Yamiyo Shrine) and the shrine draws from about 2,300 presents on, 60 fps, about 4,300 draws a frame (run `v-cont`). The open world itself is not seen yet (next step 1) |
 | M5 | Playable: controller and keyboard input, audio, saves | partly: TotK's audio effects run (fix/audio), a manual save writes `slot_01` (run `h9`); input only scripted so far; movies do not play (no decoder input) |
-| M6 | TotK features: unlocked frame rate and resolution, the PC's settings | |
+| M6 | TotK features: unlocked frame rate and resolution, the PC's settings | partly (fix/pacing): a steady 60 fps at the game's own interval 1 and speed (runs p1, p2); above 60 needs a real-time step (next step 5) |
 
 ## Now
 
@@ -44,7 +44,9 @@ finding a later agent needs.
   4. **Audio**: find a scene that attaches a delay, standard reverb, biquad filter effect or buffer mixer (a run with
      `HOS_AUDIO_TRACE=1 HOS_AUDIO_LEVEL=1` through caves, the Depths, slow motion: the `added to mix` lines), then
      compare with `HOS_AUDIO_NO_EFFECTS=1`.
-  5. M6: TotK's frame rate and resolution (TotK Recomp's patches, `notes-host-plan.md`).
+  5. M6: TotK's frame rate above 60 and its resolution (TotK Recomp's patches, `notes-host-plan.md`). 60 fps works
+     (Findings, fix/pacing); a real-time step (TotK Recomp's set `realtime`) would write the frame-step producer at
+     `0x80378468` and the global ratio at `0x82c3dd00`, both listed there.
 - **Smaller open items**: the script system mod `system/text` (it owns `text.letterStep`) still starts on TotK and its
   hook requests are refused (hold script mods by their own sites in `api::loader::system`); `mkwvk_texture_decode`
   (`gpu/vk/texture_decode.cpp`, the mods' BNTX decoder) still reads the Switch 2 GOB and needs an `nx` argument before
@@ -110,6 +112,43 @@ finding a later agent needs.
   merges. Rust: `python -I scripts/dev.py cargo -- test --release -p <crate> --lib --tests`.
 
 ## Findings
+
+- **fix/pacing: TotK at 60 fps, interval 1** (runs p0-off, p1, p2 of its worktree, profile from the pristine test
+  save, Continue `22:A,26:A,30:A`). Since 784bf158 TotK was shown at the interval it asks for, and it asked for 2:
+  30 fps at the right speed. The cause was the host's pacing sleep, not the game.
+  - TotK's frame (main `0x803b5370`, run once a loop by `0x80bee57c` through the vtable at `0x83ab38e8`, slot +0xe0
+    `0x82c3dc98`) calls vtable +0xf0, +0x70, +0x120 (`0x803d57a8`: nvnWindowAcquireTexture at `0x803d586c`, window
+    `[obj+0x168]+0x70`, sync `+0x78`), +0xe8, then takes its CPU time `+0x130 = GetSystemTick - [+0xf0]`
+    (`0x803b5478`), then vtable +0x110 (`0x806cdfac`): nvnSyncWait on the acquire's sync (`0x806ce054`) and on the
+    frame's GPU sync (`0x806ce088`), the GPU measure (+0x118, `0x82c3df24`: `+0x138` = ConvertToTick of
+    nvnDeviceGetTimestampInNanoseconds (GOT `0x83ad3768`) of the frame's end report, minus `[+0xf0]`), and stamps the
+    next frame's start `+0xf0` after those waits (`0x803b54b4`).
+  - The present-interval controller (`0x82c3e114`, object at frame+0x250, made at `0x80c2c3b8`): minimum 1, maximum 2,
+    biases 0.05, raise after 3 frames (+0x10 2), hold 6 (+0x14). Interval = trunc(max(+0x130, +0x138) * 60 / freq +
+    0.05) + 1, so a frame of 15.83 ms or more counts as 2. It stores the interval (+0x40, frame+0x88), 60 / interval
+    (+0x50, frame+0x2a0) and calls nvnWindowSetPresentInterval (GOT `0x83ad3978`) at `0x82c3e2a4`.
+  - Longshot slept for the pacing inside nvnWindowAcquireTexture and handed back a signalled sync, so the 16.7 ms (33.3
+    ms at interval 2) fell inside +0x130. Run p0-off (the old behaviour, `HOS_VI_ACQUIRE_SYNC=0`): "frame work 33.0-33.6
+    ms ... interval 2", 30.0 fps. The fix (`host/nn_vi.c` `hos_vi_acquire_on_sync`, `host/nvn_native.c`): for TotK the
+    acquire returns at once, its sync holds the time the texture is free (`SYNC_DISPLAY`), and nvnSyncWait on it sleeps
+    until then, where the console's display wait is. A second acquire before the wait is paced at the acquire (logged
+    once; never seen). Runs p1 and p2: "frame work 1.0-4.8 ms, GPU end -10 to -15 ms after the frame's start, interval 1
+    (1 to 2), step 1/60 s, global ratio 0.500", 60.0 fps (299-301 of 300 presents in 15.5-17.8 ms) from the save's load
+    to the end, with Link walking; p2 has no interval change at all, p1 (cold shaders) one 1 -> 2 -> 1 during boot.
+    The GPU end is negative because the replay's counter timestamps run at 0.1 times the clock from the last present
+    (`gpu/vk/vk_replay.cpp`, NOP_REPORT_COUNTER).
+  - The vi log's 5 s lines add "vi: the game's controller: ..." for TotK (the frame object from x19 at the acquire,
+    lr `0x803d5870`).
+  - TotK Recomp's sets for these sites, on the Switch 2 build. `fps60` (lower the minimum) is not needed: the minimum
+    is already 1; its clamp is `0x82c3e1a8 cmp w10, w8` / `0x82c3e1ac csel w10, w8, w9, lt`. `realtime`: the
+    frame-step producer is `0x803783c0`, the multiply `0x80378468 fmul s8, s0, s1` with s0 = 60.0 / frame+0x2a0
+    (`0x8037842c` ldr, `0x8037845c` fdiv) and s1 = 0.5 when frame+0x224 bit 0 is set, else 1.0 (`0x80378464` fcsel);
+    the frame object there is `[[x0+0xa8]+0x20]`. The global ratio is stored at `0x82c3dcd8`-`0x82c3dd00`
+    (60 / frame+0x2a0 * 0.5 to `0x83b8c438`); its readers go through GOT `0x83ad53a8` (`0x8080fc0c`, `0x828d0860`,
+    `0x828d11fc`, `0x828d1298`, `0x828d1374`).
+  - Checks: `run_all --changed main` 77 passed, 1 failed (`test_parity_gates`, older), 9 skipped; the pacing fixtures
+    with both compilers. `test_continuous_fps_cap`, `test_frame_rate_cap_30` and `test_pacing_policy` failed on main
+    since 784bf158 (no `hos_game_is_totk` in their fixtures) and pass again.
 
 - **Merge and verification, 2026-12-03.** `fix/textures`, `fix/host`, `fix/gates` and `fix/audio` merged into `main`
   in that order (`git merge --no-ff`), each without a conflict (textures and gates both change `host/nvn_native.c`, in
