@@ -16,12 +16,20 @@ Longshot's real-time pacing showed every frame at 60 fps whatever the game asked
 twice its speed. Since commit `784bf158` (`host/nn_vi.c` `whole_vsync_game`) TotK is shown at its own interval at a 60
 Hz base, and the frame rate cap row (Insert menu), `HOS_FPS_MAX` and the movie raise do nothing for TotK.
 
-1. **A steady 60 at the right speed: done** (fix/pacing, `progress.md` Findings). The game's present-interval
+1. **A steady 60 at the right speed: done, until a hitch** (fix/pacing, `progress.md` Findings). The game's present-interval
    controller (`0x82c3e114`; minimum 1, maximum 2) measured Longshot's pacing sleep in the acquire as frame work and
    held interval 2. For TotK the acquire now returns at once and the wait happens at the game's `nvnSyncWait` on the
    acquire's sync, after the game has timed its frame, as on the console (`host/nvn_native.c` `SYNC_DISPLAY`,
    `host/nn_vi.c` `hos_vi_acquire_on_sync`; `HOS_VI_ACQUIRE_SYNC=0` is the old way). Runs hold interval 1 and 60.0 fps
    from the save load on. TotK Recomp's set `fps60` is not needed: the Switch 2 build's minimum is already 1.
+   **Left: after a hitch in play the interval stays at 2** (run `pace2`, 2026-12-03). A load raised it to 2 and it came
+   back to 1; a few long frames in the shrine (likely pipeline compiles) raised it again and it stayed at 2, 30 fps, with
+   1.5 ms of frame work (the speed stays right). Suspect: the controller's lowering path (`0x82c3e2d0`) asks each
+   listener in the list at ctl+0x68 (`ldr x8, [x0, #0x28]!; ldr x8, [x8]; blr x8`, x1 = a record on the stack with the
+   candidate, the current interval and a veto byte at sp+0x18, read by `ldrb w8, [sp, #0x18]; cbnz w8, 0x82c3e1dc`),
+   and one vetoes in play, perhaps reading the GPU end (+0x138, negative here because the replay's counter timestamps
+   run at 0.1x the clock, `gpu/vk/vk_replay.cpp` NOP_REPORT_COUNTER) as a huge value. Find the listener and fix what it
+   reads; forcing the controller's maximum (ctl+4) to 1 is the fallback.
 2. **Above 60: the real-time step.** TotK Recomp's set `realtime` makes the frame step read a page the host writes each
    present (the 5-frame average of display intervals, at most 1/15 s and at least 1/240 s). Its Switch 2 sites:
    - the frame-step producer, function `0x803783c0`, `fmul s8, s0, s1` at `0x80378468` (s0 = 60.0 / frame+0x2a0 from

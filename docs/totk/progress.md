@@ -23,7 +23,8 @@ finding a later agent needs.
   NVN functions routed, 59 OS-facing imports stubbed` (531 / 160 at M1).
 - **Frame rate and game speed, 2026-12-03**: TotK steps its clock by whole vsyncs (interval / 60 s a frame); shown
   at 60 fps whatever interval it asked, it ran at twice its speed. `host/nn_vi.c` `whole_vsync_game` shows it at its own
-  interval, and since fix/pacing (Findings) its controller keeps interval 1: a steady 60 fps at the right speed. Above
+  interval, and since fix/pacing (Findings) its controller keeps interval 1: 60 fps at the right speed, until a hitch in play leaves it at 2 (30 fps; next-steps.md
+  1.1). Above
   60 needs a real-time step: [next-steps.md](next-steps.md), part 1, with the plan for everything else to bring from
   TotK Recomp and Longshot.
 - **Play it**: `scripts\totk_play.cmd` (or `scripts\totk_play.ps1 [-Fresh] [-Profile <name>]`) plays `work\game` in
