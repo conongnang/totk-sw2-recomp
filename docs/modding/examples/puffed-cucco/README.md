@@ -10,7 +10,8 @@ it on the author's PC:
     Longshot.exe mod anim docs/modding/examples/puffed-cucco/anims/puff.gltf --loop
     Longshot.exe mod test docs/modding/examples/puffed-cucco
 
-`anims/puff.anim.bfres` is kept with the mod (the curve only: nothing of the game's). For clips that move bones from
+`anims/puff.anim.bfres` is not in this repository: make it with the first command above before testing the mod (the
+curve only: nothing of the game's). For clips that move bones from
 their rest pose, animate against your own game's skeleton (never commit or ship it; exporting it is not in the
 builder's tools yet). Not yet confirmed in the game: [what a first run must
 show](../../../../docs/dev/reference/assets.md#what-a-game-run-has-to-confirm).

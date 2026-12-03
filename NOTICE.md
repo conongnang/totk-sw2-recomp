@@ -33,7 +33,8 @@ obtained copy, on their own PC, and what the build makes stays there. `.gitignor
 offsets, sizes) needed to make it run, and nothing of the game itself.
 
 Longshot's Ocarina of Time test saves, the pipeline state lists recorded from players' runs of that game, the MagicBeanDev
-and Longshot artwork and Longshot's website were left out of this repository when it was forked.
+and Longshot artwork, Longshot's website and launcher screenshots, and the one file in a Nintendo format among its mod
+examples (an animation built from the example's own glTF) were left out of this repository when it was forked.
 
 ## Trademarks
 
