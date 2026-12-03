@@ -38,6 +38,8 @@ static int64_t movie_now(void) { return hos_now_ns() - hos_background_held_ns();
 #define POOL_MAGIC 0x4c4f4f50u     /* 'POOL' */
 #define DEC_MAGIC 0x43454456u      /* 'VDEC' */
 #define PREF_MAGIC 0x46455250u     /* 'PREF' */
+#define PREF_SDK20 0x32304B44u     /* (Pref.tiling of an SDK 20 preference: its pools are sized as the console's, NV12 when not
+                                       RGBA; SDK 20's MakeDecodeImagePreference, below) */
 #define MAX_SLOTS 16
 #define MAX_QUEUE 8
 /* (longshot) The decoder's input limit. The console's decoder takes only so much compressed data at a time: a submission
@@ -220,9 +222,21 @@ HLE(_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0
 /* CalculateDecoderImagePoolBuffer(u64* size, u64* alignment, Preference const&, u32 count) */
 HLE(_ZN2nn5codec31CalculateDecoderImagePoolBufferEPmS1_RKNS0_27VideoDecoderImagePreferenceEj) {
     const Pref *p = (const Pref *)GP(ARG(2));
-    const uint64_t one = p->magic == PREF_MAGIC ? (uint64_t)p->w * p->h * 4 : 0x400000;
+    uint64_t one = p->magic == PREF_MAGIC ? (uint64_t)p->w * p->h * 4 : 0x400000;
+    /* (an SDK 20 pool of NV12 pictures, VideoDecoderOutputFormat 3 or 6, as TotK's movie shim makes them: the picture's
+       own size, luma and half-size chroma. The shim sizes the decoder's memory and its input buffers from these answers
+       in one heap of the game's, and four bytes a pixel for each of its pictures left the input buffers no room) */
+    if (p->magic == PREF_MAGIC && p->tiling == PREF_SDK20 && p->format != 2) one = (uint64_t)p->w * p->h * 3 / 2;
     if (ARG(0)) G64(ARG(0)) = ((one * (uint32_t)ARG(3)) + 0xFFF) & ~0xFFFull;
     if (ARG(1)) G64(ARG(1)) = 0x1000;
+    {   /* (HOS_VIDEO_LOG) the first answers */
+        static volatile LONG n;
+        if (video_log() && InterlockedIncrement(&n) <= 8)
+            hos_log("video: CalculateDecoderImagePoolBuffer(%ux%u format %u, %u images) -> %#llx",
+                    p->magic == PREF_MAGIC ? p->w : 0, p->magic == PREF_MAGIC ? p->h : 0,
+                    p->magic == PREF_MAGIC ? p->format : 0, (unsigned)ARG(3),
+                    (unsigned long long)(((one * (uint32_t)ARG(3)) + 0xFFF) & ~0xFFFull));
+    }
     RET(0);
 }
 /* InitializeDecoderImagePool(pool, void* memory, size, Preference const&, u32 count) */
@@ -440,6 +454,7 @@ static void ready_event_give_back(uint64_t event);
 static void worker_stop(Dec *d);
 static void dec_finalize(Ctx *c) {
     Dec *d = (Dec *)host_of(ARG(0), DEC_MAGIC);
+    if (video_log()) hos_log("video: decoder %#llx finalized%s", (unsigned long long)ARG(0), d ? "" : " (not one of ours)");
     if (!d) return;
     worker_stop(d);
     movie_report(d);
@@ -1244,12 +1259,16 @@ static void sdk20_work_buffer(Ctx *c, const char *what) {
 static void sdk20_ready_event(Ctx *c) {
     const uint64_t event = ready_event_for(ARG(1));
     if (ARG(0)) G64(ARG(0)) = event;
+    if (video_log()) hos_log("video: GetXDecoderSubmissionReadyEvent(decoder %#llx) -> event %#llx into %#llx", (unsigned long long)ARG(1),
+                             (unsigned long long)event, (unsigned long long)ARG(0));
     RET(0);
 }
 HLE(_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0_9CodecModeE) {
     const uint64_t out = c->x[8];
-    Pref p = {PREF_MAGIC, (uint16_t)ARG(0), (uint16_t)ARG(1), (uint32_t)ARG(2), 0};
+    Pref p = {PREF_MAGIC, (uint16_t)ARG(0), (uint16_t)ARG(1), (uint32_t)ARG(2), PREF_SDK20};
     if (out) memcpy(GP(out), &p, sizeof p);
+    if (video_log()) hos_log("video: MakeDecodeImagePreference(%ux%u, format %u, codec mode %u)", (unsigned)p.w, (unsigned)p.h,
+                             (unsigned)p.format, (unsigned)ARG(3));
     RET(out);
 }
 HLE(_ZN2nn5codec26InitializeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27VideoDecoderImagePreferenceEjNS0_9CodecModeE) {
