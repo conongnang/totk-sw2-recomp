@@ -26,7 +26,11 @@ typedef struct {
     int target, format, flags, samples;   /* NVNtextureTarget / NVNformat / NVNtextureFlags / samples (0 or 1: one) */
     uint32_t width, height, depth, levels, stride;
     signed int pkg_block_h : 8;           /* packaged layout byte 0 (log2 block height) + 1; 0: the automatic choice */
-    unsigned int swizzle_r : 3, swizzle_g : 3, swizzle_b : 3, swizzle_a : 3, swizzle_pad : 12;
+    unsigned int swizzle_r : 3, swizzle_g : 3, swizzle_b : 3, swizzle_a : 3, swizzle_pad : 11;
+    /* (totk) block-linear storage in the Switch 1 (Tegra X1) GOB, offset bits 5 and 6 the other way round from the Switch
+       2's: every block-linear texture TotK makes, whose Switch 1 files the game copies into the storage as they are
+       (host/totk_textures.c). The renderer reads and writes such a storage in that GOB; sizes and offsets are the same */
+    unsigned int nx_gob : 1;
 } nvn_texdesc;
 typedef struct {
     uint64_t size, layer_size;            /* storage bytes, bytes per layer */

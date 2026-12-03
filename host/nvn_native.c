@@ -803,6 +803,7 @@ int nvn_tex_live_at(uint64_t gpu, nvn_tex *out) {
 }
 
 void hos_watch_guest_writes(const uint8_t *data, uint64_t size);   /* (below) */
+int totk_texture_made(const nvn_tex *o, uint64_t src, const uint8_t layout[8], int has_layout);   /* (totk_textures.c) */
 NV(nvnTextureInitialize) {
     nvn_tex_builder *b = TB(P(1));
     nvn_tex *o = TX(P(0));
@@ -823,6 +824,9 @@ NV(nvnTextureInitialize) {
     if (b->pkg_data) {   /* packaged data: copied into the storage (a CPU write the dirty tracking sees) */
         if (!o->gpu || !nvn_gpu_write(o->gpu, gw(b->pkg_data, o->L.size), o->L.size)) die("packaged texture data without storage");
     }
+    /* (totk) whether the storage holds Switch 1 GOBs, which the renderer then reads as such; the packaged layouts the game
+       passes are logged */
+    o->d.nx_gob = totk_texture_made(o, b->pkg_data, b->layout, b->has_layout) != 0;
     o->serial = new_serial();
     if (u_ == &detached_descriptor_only) { RET(1); return; }
     live_put(o);
@@ -835,9 +839,9 @@ NV(nvnTextureInitialize) {
         if (on && o->d.width == ww && o->d.height == wh && o->gpu && o->gpu < VBASE)
             hos_watch_guest_writes(GP(o->gpu), o->L.size);
     }
-    OLOG("texture %ux%ux%u levels %u format %#x target %d flags %#x at %#llx size %#llx", o->d.width, o->d.height,
+    OLOG("texture %ux%ux%u levels %u format %#x target %d flags %#x at %#llx size %#llx%s%s", o->d.width, o->d.height,
          o->d.depth, o->d.levels, o->d.format, o->d.target, o->d.flags, (unsigned long long)o->gpu,
-         (unsigned long long)o->L.size);
+         (unsigned long long)o->L.size, o->has_layout ? ", packaged layout" : "", o->d.nx_gob ? ", Switch 1 GOB" : "");
     RET(1);
 }
 NV(nvnTextureFinalize) {

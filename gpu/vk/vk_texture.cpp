@@ -1796,7 +1796,7 @@ bool upload_texel_route(Texture& tex, VkCommandBuffer& cmd, const Staging& s, ui
         tp.astc.block_size = ((g.tw * 16 + 63) >> 6) << tp.astc.x_shift;
         tp.astc.block_height = g.tile_h;
         tp.astc.block_height_mask = (1u << g.tile_h) - 1;
-        tp.astc.native_tiling = 1;
+        tp.astc.native_tiling = tex.d.nx_gob ? 0 : 1;   // (totk: a storage in the Switch 1 GOB, rx_nvn.h nx_gob)
         tp.astc.srgb = astc_nvn_srgb(tex.nvn_format) ? 1u : 0u;
         tp.level_w = iw, tp.level_h = ih;
         for (size_t k0 = 0; k0 < layers.size();) {
@@ -2032,7 +2032,7 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         pc.block_size = ((g.tw * 16 + 63) >> 6) << pc.x_shift;
         pc.block_height = g.tile_h;
         pc.block_height_mask = (1u << g.tile_h) - 1;
-        pc.native_tiling = 1;
+        pc.native_tiling = tex.d.nx_gob ? 0 : 1;   // (totk: a storage in the Switch 1 GOB, rx_nvn.h nx_gob)
         pc.srgb = astc_nvn_srgb(tex.nvn_format) ? 1u : 0u;
         for (size_t k0 = 0; k0 < layers.size();) {
             const uint32_t run = tex.bc ? bc_run : all ? tex.layers : 1;
@@ -2364,7 +2364,7 @@ bool upload_unswizzle_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         pc.block_size = gobs_x << pc.x_shift;
         pc.block_height = g.tile_h;
         pc.block_height_mask = (1u << g.tile_h) - 1;
-        pc.native_tiling = 1;
+        pc.native_tiling = tex.d.nx_gob ? 0 : 1;   // (totk: a storage in the Switch 1 GOB, rx_nvn.h nx_gob)
         VkDescriptorBufferInfo bi{src.buffer, src.offset + g.offset, (tex.layers - 1ull) * tex.L.layer_size + g.swizzled};
         VkDescriptorImageInfo ii{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet w[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
@@ -3266,11 +3266,12 @@ void texdecode_refused(const char* what, const char* then) {
     static std::atomic<int> told{0};
     if (told.fetch_add(1) < 5) logf("vk: texdecode refused its arguments for the %s (%s)", what, then);
 }
+/// (nx: the storage is in the Switch 1 GOB, rx_nvn.h nx_gob)
 void unswizzle_upload(std::span<uint8_t> dest, std::span<const uint8_t> src, uint32_t bpb,
-                      uint32_t width, uint32_t height, uint32_t depth, uint32_t tile_h, uint32_t tile_d) {
-    if (depth == 1 && !tile_d && texture_tiles::unswizzle(dest, src, uint64_t(width) * bpb, height, tile_h)) return;
+                      uint32_t width, uint32_t height, uint32_t depth, uint32_t tile_h, uint32_t tile_d, bool nx) {
+    if (depth == 1 && !tile_d && texture_tiles::unswizzle(dest, src, uint64_t(width) * bpb, height, tile_h, nx)) return;
     // level_geo counts GOB columns from width * bpb, including for odd-width RGB textures.
-    if (!texdecode::deswizzle(dest, src, bpb, width, height, depth, tile_h, tile_d)) {
+    if (!texdecode::deswizzle(dest, src, bpb, width, height, depth, tile_h, tile_d, nx)) {
         std::memset(dest.data(), 0, dest.size());   // (never what the staging memory held before)
         texdecode_refused("unswizzle", "the texels are zero");
     }
@@ -3496,7 +3497,8 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                                 }
                                 unswizzle_upload(
                                     std::span<uint8_t>(blocks + a * out_row, (uint64_t)g.tw * h * src_bpb),
-                                    std::span<const uint8_t>(rows, rows_n), (uint32_t)src_bpb, g.tw, h, 1, g.tile_h, 0);
+                                    std::span<const uint8_t>(rows, rows_n), (uint32_t)src_bpb, g.tw, h, 1, g.tile_h, 0,
+                                    tex.d.nx_gob);
                             }
                         };
                         ::mkwvk::cxx_escape::fork_join("texture unswizzle", nthreads, part, helper_thread_start);
@@ -3505,14 +3507,14 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                             std::vector<uint8_t> ref(block_bytes);
                             const bool same =
                                 texdecode::deswizzle(std::span<uint8_t>(ref.data(), block_bytes), std::span<const uint8_t>(src, need),
-                                                     (uint32_t)src_bpb, g.tw, th, g.td, g.tile_h, g.tile_d) &&
+                                                     (uint32_t)src_bpb, g.tw, th, g.td, g.tile_h, g.tile_d, tex.d.nx_gob) &&
                                 !std::memcmp(ref.data(), blocks, block_bytes);
                             logf("vk: unswizzle check %#llx level %u rows %u+%u: %s", (unsigned long long)tex.gpu,
                                  level, row0, nrow, same ? "same" : "DIFFERENT");
                         }
                     } else {
                         unswizzle_upload(std::span<uint8_t>(blocks, block_bytes), std::span<const uint8_t>(src, need),
-                                         (uint32_t)src_bpb, g.tw, th, g.td, g.tile_h, g.tile_d);
+                                         (uint32_t)src_bpb, g.tw, th, g.td, g.tile_h, g.tile_d, tex.d.nx_gob);
                     }
                     st_unswizzle_bytes += (int64_t)block_bytes;
                     st_unswizzle_ns +=
@@ -4491,7 +4493,7 @@ Texture* texture_get(const nvn_tex* t, bool for_sampling) {
         can_memo = static_cast<uint32_t>(t->d.format) <= 0xFFFFu &&
                    static_cast<uint32_t>(t->d.target) <= 0xFFFFu &&
                    clamped_samples <= 0xFF &&
-                   (linear || (t->L.tileH <= 0xFFu && t->L.tileD <= 0xFFu));
+                   (linear || (t->L.tileH < 0x80u && t->L.tileD <= 0xFFu));
         if (can_memo) {
             mk.gpu = t->gpu;
             mk.width = t->d.width;
@@ -4502,7 +4504,8 @@ Texture* texture_get(const nvn_tex* t, bool for_sampling) {
             mk.format = static_cast<uint16_t>(t->d.format);
             mk.target = static_cast<uint16_t>(t->d.target);
             mk.samples = static_cast<uint8_t>(clamped_samples);
-            mk.tile_h = linear ? 0 : static_cast<uint8_t>(t->L.tileH);
+            // (totk: and the Switch 1 GOB in its top bit, as the cache's key has it: rx_nvn.h nx_gob)
+            mk.tile_h = linear ? 0 : static_cast<uint8_t>(t->L.tileH | (t->d.nx_gob ? 0x80u : 0u));
             mk.tile_d = linear ? 0 : static_cast<uint8_t>(t->L.tileD);
             mk.is_linear = linear ? ((t->d.flags & 0x40) ? 2 : 1) : 0;
         }
@@ -4541,8 +4544,9 @@ Texture* texture_get(const nvn_tex* t, bool for_sampling) {
     if (k.target == NVN_TEXTURE_TARGET_2D) k.depth = 1;
     k.levels = std::max(1u, t->d.levels);
     k.samples = std::max(1, t->d.samples);
+    // (totk: a storage in the Switch 1 GOB is another image than the same bytes read in the Switch 2 one, rx_nvn.h nx_gob)
     k.layout = nvn_tex_is_linear(&t->d) ? 0x80000000u | (t->d.stride ? t->d.stride : host->tex_linear_stride(&t->d))
-                                        : t->L.tileH | t->L.tileD << 4;
+                                        : t->L.tileH | t->L.tileD << 4 | (t->d.nx_gob ? 1u << 8 : 0u);
     k.cls = format_class(fi.format, t->d.format, bpb, fi.astc);
     Texture* tex;
     auto it = textures.find(k);
@@ -5734,7 +5738,7 @@ bool flush_finish(Flush& f, bool gpu_ok) {
             // guest's bytes)
             if (!texdecode::swizzle(std::span<uint8_t>(sw.data(), sw.size()),
                                     std::span<const uint8_t>((const uint8_t*)map + p.at, p.n), (uint32_t)t.bpb, p.g.tw, p.g.th,
-                                    p.g.td, p.g.tile_h, p.g.tile_d)) {
+                                    p.g.td, p.g.tile_h, p.g.tile_d, t.d.nx_gob)) {   // (totk: in the GOB it was read in)
                 texdecode_refused("swizzle", "this part is not written back");
                 ok = false;
                 continue;

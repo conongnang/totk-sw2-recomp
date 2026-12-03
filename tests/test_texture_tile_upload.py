@@ -27,9 +27,9 @@ namespace texdecode = mkwvk::texdecode;
 namespace mkwvk::texdecode {
 unsigned fallback_calls;
 bool counted_deswizzle(std::span<uint8_t> linear, std::span<const uint8_t> swizzled, uint32_t bpb, uint32_t width, uint32_t height,
-                       uint32_t depth, uint32_t tile_h, uint32_t tile_d) {
+                       uint32_t depth, uint32_t tile_h, uint32_t tile_d, bool nx = false) {
     ++fallback_calls;
-    return deswizzle(linear, swizzled, bpb, width, height, depth, tile_h, tile_d);
+    return deswizzle(linear, swizzled, bpb, width, height, depth, tile_h, tile_d, nx);
 }
 }
 unsigned refusals;
@@ -43,7 +43,8 @@ int main() {
         for (unsigned width : {8u, 17u, 21u, 32u, 64u, 85u, 128u})
             for (unsigned height : {3u, 8u, 16u, 24u, 72u})
                 for (unsigned tile : {0u, 1u, 3u, 5u})
-                    for (unsigned depth : {1u, 2u}) {
+                    for (unsigned depth : {1u, 2u})
+                    for (bool nx : {false, true}) {   // (the Switch 2 GOB, and the Switch 1 one: nvn_texdesc nx_gob)
                         const unsigned tile_d = depth == 2 ? 1 : 0;
                         const size_t pitch = width * bpb;
                         // Allocate both possible padding layouts. Compare their pixel contents safely.
@@ -57,25 +58,26 @@ int main() {
                         std::vector<uint8_t> result(pitch*height*depth+32, 0x7f), ref=result;
                         auto output = std::span(result).subspan(7, pitch*height*depth);
                         assert(texdecode::deswizzle(std::span(ref).subspan(7,output.size()), src,
-                                                    bpb,width,height,depth,tile,tile_d));
+                                                    bpb,width,height,depth,tile,tile_d,nx));
                         const unsigned before = texdecode::fallback_calls;
-                        unswizzle_upload(output,src,bpb,width,height,depth,tile,tile_d);
+                        unswizzle_upload(output,src,bpb,width,height,depth,tile,tile_d,nx);
                         assert(ref == result);
                         const bool complete = pitch % 64 == 0 && height % 8 == 0;
                         assert(texdecode::fallback_calls == before + (depth != 1 || !complete));
                         assert(!refusals);
                         if (depth != 1) continue;
-                        assert(unswizzle(output,src,pitch,height,tile) == complete);
+                        assert(unswizzle(output,src,pitch,height,tile,nx) == complete);
                         if (complete) {
-                            assert(!unswizzle(output.first(output.size()-1),src,pitch,height,tile));
-                            assert(!unswizzle(output,src.first(src.size()-1),pitch,height,tile));
+                            assert(ref == result);
+                            assert(!unswizzle(output.first(output.size()-1),src,pitch,height,tile,nx));
+                            assert(!unswizzle(output,src.first(src.size()-1),pitch,height,tile,nx));
                         }
                     }
     // (a refusal, which no caller makes: a source shorter than the level needs, here after the tiled path declined it. The destination
     // is zero, not what the staging memory held, and it is said once per call)
     {
         std::vector<uint8_t> in(512, 0x55), out(64 * 8 * 2, 0x7f);   // (the level is 64 x 8 x 2 bytes: the destination fits it, only the source is short)
-        unswizzle_upload(out, std::span(in).first(100), 1, 64, 8, 2, 0, 1);
+        unswizzle_upload(out, std::span(in).first(100), 1, 64, 8, 2, 0, 1, false);
         assert(refusals == 1);
         for (uint8_t value : out) assert(value == 0);
     }
