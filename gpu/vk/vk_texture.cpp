@@ -8190,7 +8190,9 @@ bool texels_fit(const nvn_tex* t, const NVNcopyRegion* r, uint64_t row, uint64_t
            !__builtin_add_overflow(n, w * bpb, &n) && n <= avail;
 }
 
-/// ReadTexels / WriteTexels: the CPU's copy of a region in guest memory (block linear, the Switch 2 GOB swizzle).
+/// ReadTexels / WriteTexels: the CPU's copy of a region in guest memory (block linear, the Switch 2 GOB swizzle, or
+/// the Switch 1 one for a storage marked nx_gob, rx_nvn.h: the GOB every other path reads and writes it in, so TotK's
+/// save thumbnails and fused weapons' icons, which it writes with WriteTexels, are not read back scrambled).
 /// A write also stamps the pages, so the image is uploaded again; a texture the GPU wrote is read from guest memory
 /// as it is (its newest texels are in the image: not yet read back).
 void texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* data,
@@ -8224,6 +8226,7 @@ void texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, cons
     const uint32_t z0 = (uint32_t)std::max(0, r->zoffset), dd = (uint32_t)std::max(1, r->depth);
     const uint64_t pitch = row ? row : (uint64_t)w * bpb, image = img ? img : pitch * h;
     const bool linear = nvn_tex_is_linear(&d);
+    const bool nx = d.nx_gob;   // (totk: the storage is in the Switch 1 GOB)
     const uint32_t stride = linear ? (d.stride ? d.stride : host->tex_linear_stride(&d)) : 0;
     const uint64_t gobs_x = ((uint64_t)lw * bpb + 63) >> 6;
     const uint64_t rows_y = (lh + (8u << th) - 1) >> (3 + th);
@@ -8241,9 +8244,11 @@ void texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, cons
                 if (linear) {
                     off = (uint64_t)yy * stride + xbyte;
                     run = w * bpb - xb;
-                } else {   // (16 bytes of a GOB row are contiguous)
-                    const uint64_t gob = ((xbyte & 63) >> 5) << 8 | ((yy & 7) >> 2) << 7 | ((xbyte & 31) >> 4) << 6 |
-                                         ((yy >> 1) & 1) << 5 | (yy & 1) << 4 | (xbyte & 15);
+                } else {   // (16 bytes of a GOB row are contiguous; the Switch 1 GOB has offset bits 5 and 6 the other way)
+                    const uint64_t gob = nx ? ((xbyte & 63) >> 5) << 8 | ((yy & 7) >> 1) << 6 | ((xbyte & 31) >> 4) << 5 |
+                                                  (yy & 1) << 4 | (xbyte & 15)
+                                            : ((xbyte & 63) >> 5) << 8 | ((yy & 7) >> 2) << 7 | ((xbyte & 31) >> 4) << 6 |
+                                                  ((yy >> 1) & 1) << 5 | (yy & 1) << 4 | (xbyte & 15);
                     off = (uint64_t)(z >> td) * gobs_x * rows_y * block + (uint64_t)(yy >> (3 + th)) * gobs_x * block +
                           (uint64_t)(xbyte >> 6) * block + ((uint64_t)(z & ((1u << td) - 1)) << (9 + th)) +
                           ((uint64_t)((yy >> 3) & ((1u << th) - 1)) << 9) + gob;
