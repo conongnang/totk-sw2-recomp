@@ -525,12 +525,16 @@ HLE(_ZN2nn2oe23GetCurrentGraphicsScaleEv) {
     static volatile LONG told;
     if (scale == 0) scale = getenv("HOS_GRAPHICS_SCALE") ? (float)atof(getenv("HOS_GRAPHICS_SCALE")) : 1.0f;
     if (scale <= 0) scale = 1.0f;
-    if (InterlockedIncrement(&told) <= 3) hos_log("oe: GetCurrentGraphicsScale -> %.2f", scale);
     const float one = scale;
     uint32_t bits;
     memcpy(&bits, &one, 4);
     c->vreg[0][0] = bits, c->vreg[0][1] = 0;
     c->x[0] = output_mode() ? 0 : 1;   /* (the tier, w0: 0 for a size chosen or the default, 1 for 2048x1152 and the handheld profile) */
+    /* TotK's Switch 2 Edition keeps w0 as an int (main+0xc0c2ac at its start, main+0x2c1de78 on notification 300) and
+       turns it into a byte of its render settings: 1 and 2 as they are, anything else 0 (main+0x2c1dd98). It gets 0,
+       the full scale, whatever output size is chosen; the reduced tier is OoT's 2048x1152 sizing. */
+    if (hos_game_is_totk()) c->x[0] = 0;
+    if (InterlockedIncrement(&told) <= 3) hos_log("oe: GetCurrentGraphicsScale -> %.2f, tier %u", scale, (unsigned)c->x[0]);
 }
 HLE(_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb) {}
 HLE(_ZN2nn2oe31EnterExitRequestHandlingSectionEv) {}

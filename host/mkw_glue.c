@@ -973,7 +973,17 @@ void hos_prof_start(void) {
 }
 #endif   /* (linux) host/posix/prof.c */
 void hos_mem_checkpoint(const char *what) { (void)what; }        /* (hos_prof.c: HOS_MEM_TIMELINE) */
-int hos_game_cores(void) { return 0; }                           /* (totk_cores.c) */
+/* The cores the game was made for, the Auto value of hos_cores (the host_cores setting overrides it). TotK's Switch 2
+   Edition may use cores 0-5 (its main.npdm), and Havok sizes its worker pool by the bits of
+   GetThreadAvailableCoreMask (hkHardwareInfo, main+0x11bff28): on a PC with 8 or more logical processors it counted 8,
+   and a thread holding virtual core 6 or 7 got that from GetCurrentCoreNumber, a core the console never answers.
+   0: the host's own count. */
+int hos_game_cores(void) {
+    if (!hos_game_is_totk()) return 0;
+    static volatile LONG told;
+    if (!InterlockedExchange(&told, 1)) hos_log("threads: 6 cores, the ones TotK's main.npdm allows (0-5)");
+    return 6;
+}
 int hos_blank_cached_icon(const char *guest, const char *host) { (void)guest, (void)host; return 0; }   /* (TOTK) */
 int hos_ultrawide_redirect(const char *guest, char *out, size_t cap) { (void)guest, (void)out, (void)cap; return 0; }
 uint64_t hos_title_input(uint64_t buttons) { return buttons; }   /* (totk_title.c) */
