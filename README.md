@@ -1,3 +1,7 @@
+> **TotK Switch 2 Recomp.** This repository is a fork of Longshot that recompiles *The Legend of Zelda: Tears of the
+> Kingdom*, Nintendo Switch 2 Edition, instead of Ocarina of Time. See [AGENTS.md](AGENTS.md) and
+> [docs/totk/progress.md](docs/totk/progress.md). Longshot's README follows, unchanged, for the parts this fork keeps.
+
 <h1 align="center">
   <br>
   <a>
