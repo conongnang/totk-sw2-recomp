@@ -84,7 +84,8 @@ sandboxed: a `HOS_AUDIO_DUMP` file must be in a folder it may write (`work\user\
   limiter to the final mix and sets it: 6 channels (the sink's), threshold 0.708 (-3 dBFS), input and output gain 1,
   attack 0 (instant), release 2 ms, look-ahead 4 samples (0.1 ms) of at most 9 (0.2 ms), processing mode 1. The game
   makes the times (calls at `0x80b143c4` to `0x80b14400`) as TimeSpan = (int)(ms x 1000) x 1000 from floats in its
-  data. The mixer created and ran it (`audio: light limiter 0 processing on mix 0: ...`). At the first present the game
+  data. The mixer created and ran it (`audio: light limiter 0 processing on mix 0: ...`; run `fx3`: `removed after 7
+  frames processed`, 35 ms of the boot's silence, the audio thread's updates being sparse then). At the first present the game
   disables it and removes it (`limiter off (lr 0x80c0dbc8)`, `light limiter 0 removed (lr 0x80c0dd3c)`): its audio
   framework's generic effect detach (`0x80c0db40`, reached from slot 0x50 of the vtable at `0x83a790f8`, a deferred
   command) checks `IsEnabled`, disables, checks `IsRemovable`, removes. The base run shows the same disable and remove
@@ -94,11 +95,16 @@ sandboxed: a `HOS_AUDIO_DUMP` file must be in a folder it may write (`work\user\
 - Level of the opening (`fx1`, the dump `work\user\logs\audio-fx1.wav` measured in 10 s windows, and the 5 s log lines):
   RMS -28 to -44 dBFS, peaks -7.0 to -25 dBFS, 0 samples clipped in 118 s; not silent from the first seconds of the
   cutscene on. `fx2` the same (peak -7.0 dBFS, 0 clipped).
+- `fx3` (90 s, the build with the removal's frame count): the same, 0 stub lines, the same levels (peak -7.0 dBFS, 0
+  clipped).
 - `save1` (the test save, `work\saves\totk-current` copied in first, `HOS_INPUT_SCRIPT` pressing A on the title from 15 s
   to 50 s): the save loads and the world draws from about 1,700 presents on (4,300 draws and 870 passes a frame, 60 fps,
   to the end of the run). The same limiter added at boot and removed at the first present; no other effect added in the
   world; voice biquads set. Level from the world's start: RMS -37 to -41 dBFS, peaks -22.5 to -24 dBFS, 0 clipped (the
   dump `audio-save1.wav`, 119 s).
+- `save2` (the same, then PLUS at 45 s, B, MINUS at 56 s, B, two jumps with ZR held in the air, walking, PLUS at 92 s, B;
+  no screenshots, so whether each press opened what it should is not seen): still no effect added after the limiter's
+  removal. The presses' sounds raise the peaks to -15 to -17 dBFS; RMS -36 to -45 dBFS; 0 clipped.
 
 ## When TotK adds the other effects
 
@@ -110,3 +116,15 @@ mixer, `+0x70` a delay, `+0xa0` a reverb, `0x810b48bc` and on) reads presets wit
 `0x829a25e8` delay, `0x829a2d34` reverb, `0x829a30c8` biquad, `0x829a31ec` limiter). None was attached in the opening or
 at the test save's spot; which scenes or states use them is open (a later run in caves, the Depths, menus or slow
 motion would tell). Their calls, parameters and DSP are checked by `tests/test_audio_effects.py` meanwhile.
+
+## What is left
+
+- See a delay, standard reverb, biquad filter effect or buffer mixer in a run: find the scene or state whose sound data
+  attaches one (the builder above; a breakpoint-free way is a run with `HOS_AUDIO_TRACE=1` through more of the game, the
+  `added to mix` lines carry the caller), then compare `HOS_AUDIO_NO_EFFECTS=1` against it by ear and by the level line.
+- The light limiter's statistics (`GetLightLimiterChannelStatistics`) and the effects' float biquad parameter
+  (`SetBiquadFilterParameter(..., TBiquadFilterParameter<float>)`) are not TotK imports and are not implemented.
+- Why TotK removes its limiter at the first present is not traced past its audio framework's deferred detach command;
+  nothing in the effect calls changes it (the stubbed build did the same).
+- OoT: not run on this branch (no OoT game folder here). Its behaviour changes only if it calls one of the newly
+  implemented `Add*` functions.
