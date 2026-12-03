@@ -38,8 +38,8 @@ use cache::Cache;
 use romfs::Romfs;
 use std::path::{Path, PathBuf};
 
-/// The recipe of the shader list ([`cache`]).
-const CENSUS_RECIPE: &str = "census 1";
+/// The recipe of the shader list ([`cache`]); 2: the Switch 1's archives left out (`census::SWITCH_1_SUFFIX`).
+const CENSUS_RECIPE: &str = "census 2";
 
 /// What the finish stage works with.
 pub struct Finish<'a> {

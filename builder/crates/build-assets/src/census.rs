@@ -31,6 +31,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub const FILE: &str = "longshot_shaders.bin";
 /// The romfs folders the census walks.
 pub const FOLDERS: [&str; 5] = ["Shader", "Layout2Shader", "Lib", "Movie", "Effect"];
+/// What a file of the Switch 1's NVN names itself by (`Shader/*.Nin_NX_NVN.bfsha.zs`, `Effect/*.Nin_NX_NVN.*`): a game
+/// made for both consoles (TotK's Switch 2 Edition) keeps both platforms' shaders side by side, the Switch 2's named
+/// `.Nin_Ounce_NVN2.`. Its Maxwell stages are not the Ampere ones the renderer translates, and none of them is drawn.
+pub const SWITCH_1_SUFFIX: &str = ".Nin_NX_NVN.";
 const CONTROL_MAGIC: [u8; 4] = [0x34, 0x12, 0x76, 0x98];
 /// The stages a variation's program points at (a 0 offset: none), as far as the structure reaches.
 const SLOTS: [usize; 9] = [8, 16, 24, 32, 40, 48, 56, 64, 72];
@@ -410,7 +414,7 @@ fn blobs(
 }
 
 /// The files the census reads, in its order: each folder of [`FOLDERS`] walked by name, a folder's files before its
-/// folders, its `.zs`, `.bfsha`, `.sarc` and `.pck` files.
+/// folders, its `.zs`, `.bfsha`, `.sarc` and `.pck` files, but none of the Switch 1's ([`SWITCH_1_SUFFIX`]).
 pub fn archives(romfs: &dyn Romfs) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for folder in FOLDERS {
@@ -419,7 +423,8 @@ pub fn archives(romfs: &dyn Romfs) -> Result<Vec<String>> {
             .into_iter()
             .filter(|f| {
                 let n = f.rsplit('/').next().unwrap_or_default();
-                n.ends_with(".zs") || [".bfsha", ".sarc", ".pck"].iter().any(|s| n.contains(s))
+                (n.ends_with(".zs") || [".bfsha", ".sarc", ".pck"].iter().any(|s| n.contains(s)))
+                    && !n.contains(SWITCH_1_SUFFIX)
             })
             .collect();
         files.sort_by(|a, b| walk_order(a, b));
@@ -730,6 +735,33 @@ mod tests {
         let bytes = one.bytes();
         assert!(bytes.starts_with(b"HKSEED01"));
         assert_eq!(&bytes[8..16], &[2, 0, 0, 0, 3, 0, 0, 0]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_switch_1_s_archives_are_not_read() {
+        // (TotK's romfs: each shader archive twice, the Switch 1's and the Switch 2's, and the SDK's own unsuffixed)
+        let d = std::env::temp_dir().join(format!("build-assets-census-nx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for f in [
+            "Shader/Common.Nin_NX_NVN.bfsha.zs",
+            "Shader/Common.Nin_Ounce_NVN2.bfsha.zs",
+            "Effect/Fire.Nin_NX_NVN.esetb.byml.zs",
+            "Effect/Fire.Nin_Ounce_NVN2.esetb.byml.zs",
+            "Lib/NintendoSDK/TextureShader.bnsh.zs",
+        ] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), b"").unwrap();
+        }
+        let romfs = crate::romfs::Folder::new(&d).unwrap();
+        assert_eq!(
+            archives(&romfs).unwrap(),
+            [
+                "Shader/Common.Nin_Ounce_NVN2.bfsha.zs",
+                "Lib/NintendoSDK/TextureShader.bnsh.zs",
+                "Effect/Fire.Nin_Ounce_NVN2.esetb.byml.zs",
+            ]
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
