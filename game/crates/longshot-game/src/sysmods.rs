@@ -118,9 +118,15 @@ pub extern "C" fn game_shadow_res_wide(w: u32, h: u32) -> u32 {
     sysmod_shadows::wide::res_wide(w, h)
 }
 
+/// The site that gives the game the picture's size: without it placed the game draws its own 16:9 whatever the host's
+/// output, so no wider picture is made.
+const WIDE_OUT_SIZE: &str = "wide.outSize";
+
 /// The picture for a screen of ratio `want` (0: none known) at the Output resolution `output_w` x `output_h`, at most
 /// `HOS_WIDE_MAX_PX` pixels: 1 with `*out` filled and the widescreen sites given it, 0 for 16:9 (the game's own
 /// picture). Once, at the start, before the game makes its render targets; logs the picture as the C's boot did.
+/// Always 0 in a game build that does not place the widescreen sites ([`WIDE_OUT_SIZE`]): the game's 16:9 picture
+/// there is shown whole, in bars, not stretched to the screen's shape.
 ///
 /// # Safety
 ///
@@ -132,6 +138,16 @@ pub unsafe extern "C" fn game_wide_picture(
     output_h: u32,
     out: *mut GameWidePicture,
 ) -> c_int {
+    if !game_sites::placed(WIDE_OUT_SIZE) {
+        sysmod_widescreen::set_picture(None);
+        if want > 0.0 && (want - 16.0 / 9.0).abs() > 1e-3 {
+            host_sys::log::info(&format!(
+                "boot: widescreen: this game build places no widescreen site ({WIDE_OUT_SIZE}): its own 16:9 picture \
+                 on the {want:.4} screen, whole"
+            ));
+        }
+        return 0;
+    }
     let max_switch = host_sys::paths::switch("HOS_WIDE_MAX_PX");
     let max_px = sysmod_widescreen::wide::wide_max_px(max_switch.as_deref());
     let max_set = sysmod_widescreen::wide::wide_max_set(max_switch.as_deref());
@@ -299,6 +315,8 @@ mod tests {
 
     #[test]
     fn a_wide_screen_fills_the_picture() {
+        // (a build whose tables place the widescreen sites: Ocarina of Time's)
+        host_sys::fake::set_build("test", "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348");
         let mut p = GameWidePicture::default();
         // SAFETY: test: a local.
         assert_eq!(unsafe { game_wide_picture(21.0 / 9.0, 2560, 1440, &raw mut p) }, 1);
@@ -306,6 +324,18 @@ mod tests {
         assert!(p.out_w > 2560);
         assert!(p.margin > 0.0 && p.squeeze < 1.0);
         sysmod_widescreen::set_picture(None);
+        host_sys::fake::set_build("", "");
+    }
+
+    #[test]
+    fn a_build_with_no_widescreen_sites_keeps_its_own_picture() {
+        // (TotK's: no table names it, so nothing would draw the wider picture the host's output would have)
+        host_sys::fake::set_build("test", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+        let mut p = GameWidePicture { out_w: 7, ..GameWidePicture::default() };
+        // SAFETY: test: a local.
+        assert_eq!(unsafe { game_wide_picture(21.0 / 9.0, 2560, 1440, &raw mut p) }, 0);
+        assert_eq!(p.out_w, 7, "nothing written");
+        host_sys::fake::set_build("", "");
     }
 
     /// An output effect's `when: world` / `noWorld` follows the scene mod while the widescreen mod is off.

@@ -11,6 +11,9 @@ use api::{Mod, ModCx, ModError};
 pub const ID: &str = "system/scene";
 /// The world's lighting composite: drawn in every frame of play, and in no menu, map, loading screen or movie.
 pub const WORLD: &str = "1a7482c0ec9991ea";
+/// The game build [`WORLD`] is a program of (Ocarina of Time's): another game never draws it, and watching for it there
+/// would read every frame as one without the world.
+pub const BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
 /// Seen in the last 4 presents: 3 presents' grace for a frame the world skips.
 pub const GRACE: i64 = 4;
 
@@ -32,6 +35,12 @@ pub fn note(seen: Option<bool>) {
     WATCHING.store(seen.is_some(), Ordering::Relaxed);
 }
 
+/// Whether the mod watches [`WORLD`] in the game build `build_id` (lowercase hex): in [`BUILD`] alone.
+#[must_use]
+pub fn watches_in(build_id: &str) -> bool {
+    build_id.eq_ignore_ascii_case(BUILD)
+}
+
 /// Scene, as a native system mod.
 #[derive(Default)]
 pub struct Scene {
@@ -40,6 +49,14 @@ pub struct Scene {
 
 impl Mod for Scene {
     fn start(&mut self, cx: &mut ModCx<'_>) -> Result<(), ModError> {
+        // (another game build: its world is some other program, not known here; the world counts as drawn)
+        if !watches_in(&cx.api.build_id()) {
+            cx.api.log(
+                api::services::LogLevel::Info,
+                "scene: the world is not watched: no world program is known for this game build",
+            );
+            return Ok(());
+        }
         match cx.api.gfx().watch(WORLD) {
             Ok(_) => {
                 self.watching = true;
@@ -76,6 +93,13 @@ mod tests {
     fn its_manifest_is_the_scene_mods() {
         let m = manifest();
         assert_eq!(m.id, ID);
+    }
+
+    #[test]
+    fn the_world_program_is_watched_in_its_own_build_alone() {
+        assert!(watches_in(BUILD));
+        assert!(!watches_in("6fc84352f8ff29908d3e708f11be183a9593c8e6"), "TotK's");
+        assert!(!watches_in(""));
     }
 
     #[test]

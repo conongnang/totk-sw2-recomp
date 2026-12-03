@@ -8,6 +8,10 @@ use crate::mem::Field;
 
 // ---- the graphics module (the object whose frame-end clock read the host sees; `hos_gfx_module`) ----
 
+/// The game build these addresses are of (Ocarina of Time's): in another the clock read's return address is some other
+/// code or data of that game's, never looked for.
+pub const BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
 /// Where the graphics module's frame-end clock read returns to (main+0x346c770, the instruction after its `bl`): the
 /// host's `GetSystemTick` sees this link register with the module in `x19` (host/hos_thread.c), which is how the game
 /// side learns where the module is.

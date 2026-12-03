@@ -10,10 +10,16 @@ use host_sys::render as host;
 
 use crate::layout::render as layout;
 
+/// The site that picks the scene buffer's format: in a game build that does not place it the scene is never made
+/// RGBA16F.
+pub const SCENE_FORMAT_SITE: &str = "render.sceneFormat";
+
 /// A mod asks for the scene buffer in RGBA16F, or no more (the hdr system mod, for its tone map's range): the host takes
-/// it with Native HDR alone, and `render.sceneFormat` picks it from then on.
+/// it with Native HDR alone, and `render.sceneFormat` picks it from then on. Only where the build places that site: in
+/// another game the host would otherwise make that game's own R11G11B10F targets RGBA16F (host/nvn_native.c
+/// made_desc) and the renderer take its RGBA16F targets for the scene, with no site to match.
 pub fn want_scene_rgba16f(on: bool) {
-    host::want_scene_rgba16f(on);
+    host::want_scene_rgba16f(on && game_sites::placed(SCENE_FORMAT_SITE));
 }
 
 /// `render.sceneFormat` (in place of `mov w9, #0x1a`): RGBA16F in place of R11G11B10F while a mod asks for it with

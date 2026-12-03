@@ -164,10 +164,17 @@ mod tests {
 
     #[test]
     fn the_scene_asked_for_reaches_the_host() {
+        // (a build that places render.sceneFormat: Ocarina of Time's)
+        host_sys::fake::set_build("test", "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348");
         want_scene(true);
         assert!(host_sys::render::scene_rgba16f_wanted());
         want_scene(false);
         assert!(!host_sys::render::scene_rgba16f_wanted());
+        // (TotK's: no site picks the scene's format, so it is not asked for)
+        host_sys::fake::set_build("test", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+        want_scene(true);
+        assert!(!host_sys::render::scene_rgba16f_wanted());
+        host_sys::fake::set_build("", "");
     }
 
     #[test]

@@ -145,8 +145,16 @@ pub fn frame_cap() -> Option<u32> {
     Some(FRAME_CAP.load(Ordering::Relaxed)).filter(|&c| c != 0)
 }
 
-/// The return address [`clock_read`] looks for (the host compares it inline and calls only there).
+/// The return address [`clock_read`] looks for in [`layout::BUILD`] (the host compares it inline and calls only there).
 pub const CLOCK_READ_LR: u64 = layout::GRAPHICS_MODULE_CLOCK_READ_RETURN;
+
+/// The return address the host compares each `GetSystemTick`'s caller with: [`CLOCK_READ_LR`] in the build it is of, 0
+/// (no caller returns there) in any other, where that address is another game's code or data and its `x19` no
+/// graphics module (TotK's main has its .rodata there): the real-time step then never finds a module to write.
+#[must_use]
+pub fn clock_read_lr() -> u64 {
+    if host_sys::info::build_id().eq_ignore_ascii_case(layout::BUILD) { CLOCK_READ_LR } else { 0 }
+}
 
 /// The host's `GetSystemTick` was called (host/hos_thread.c): when the call returns to the graphics module's frame-end
 /// clock read, `x19` is the module, which the real-time step and the counters read.
@@ -1619,5 +1627,16 @@ mod tests {
         fake::write(MODULE + layout::PACING_MODE.offset(), &[3]);
         let lines = r.step(&p, &sw).lines;
         assert!(lines.iter().any(|l| l.contains("pacing (+0x24f bit 0) on")), "{lines:?}");
+    }
+
+    #[test]
+    fn the_clock_read_is_looked_for_in_its_own_build_alone() {
+        fake::set_build("test", layout::BUILD);
+        assert_eq!(clock_read_lr(), CLOCK_READ_LR);
+        // (TotK's: the address is in its main's .rodata, no return address)
+        fake::set_build("test", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+        assert_eq!(clock_read_lr(), 0);
+        fake::set_build("", "");
+        assert_eq!(clock_read_lr(), 0);
     }
 }
