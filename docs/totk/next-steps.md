@@ -11,24 +11,25 @@ code's shape and its constants, not its bytes. `work\branch-tools\host-dis\dis.s
 
 ## 1. Frame rate and game speed
 
-TotK steps its clock by whole vsyncs: interval / 60 s a frame (TotK Recomp `runtime/frame_rate.c`, the VFR step). The
-Switch 2 build asks for interval 2 for most frames. Longshot's real-time pacing showed every frame at 60 fps, so the
-game ran at twice its speed. Since commit `784bf158` (`host/nn_vi.c` `whole_vsync_game`) TotK is shown at its own
-interval at a 60 Hz base: the speed is right, the frame rate is 30 where the game asks for 2, and the frame rate cap
-row (Insert menu), `HOS_FPS_MAX` and the movie raise do nothing for TotK.
+TotK steps its clock by whole vsyncs: interval / 60 s a frame (TotK Recomp `runtime/frame_rate.c`, the VFR step).
+Longshot's real-time pacing showed every frame at 60 fps whatever the game asked, so at interval 2 the game ran at
+twice its speed. Since commit `784bf158` (`host/nn_vi.c` `whole_vsync_game`) TotK is shown at its own interval at a 60
+Hz base, and the frame rate cap row (Insert menu), `HOS_FPS_MAX` and the movie raise do nothing for TotK.
 
-1. **A steady 60 at the right speed.** The game's adaptive present-interval controller is at `0x82c3e114` (Switch 2;
-   1.4.3 `main+0x2db174`). It takes the larger of two measured frame times (frame object `+0x130`, `+0x138`, in system
-   ticks; `+0x138` is GetSystemTick after the GPU syncs minus the frame's start `+0xf0`, written at `0x82c3dfc0`),
-   turns it into 60 Hz ticks, adds one and clamps it to [`ctl+0`, `ctl+4`]. A frame measured at 16.7 ms or more gives
-   interval 2. Suspect: the start stamp is taken before `nvnWindowAcquireTexture`, where `hos_vi_native_acquire` sleeps
-   for pacing, so the sleep counts as work and interval 2 holds itself. Find where `+0xf0` and `+0x130` are written
-   and fix the measurement on the host side; failing that, port TotK Recomp's set `fps60` (seven sites that floor the
-   controller's minimum at 1).
-2. **Above 60: the real-time step.** TotK Recomp's set `realtime`: the frame-step producer (1.4.3 `main+0x3e5658`, the
-   nominal interval times the 0.5/1.0 coefficient) and the global ratio after the controller call (1.4.3
-   `main+0x2daa54..0x2daa78`; on Switch 2 the code after `0x82c3dcd8` computes it from `[x19+0x2a0]` and 60.0) read a
-   page the host writes each present: the 5-frame average of display intervals, at most 1/15 s and at least 1/240 s.
+1. **A steady 60 at the right speed: done** (fix/pacing, `progress.md` Findings). The game's present-interval
+   controller (`0x82c3e114`; minimum 1, maximum 2) measured Longshot's pacing sleep in the acquire as frame work and
+   held interval 2. For TotK the acquire now returns at once and the wait happens at the game's `nvnSyncWait` on the
+   acquire's sync, after the game has timed its frame, as on the console (`host/nvn_native.c` `SYNC_DISPLAY`,
+   `host/nn_vi.c` `hos_vi_acquire_on_sync`; `HOS_VI_ACQUIRE_SYNC=0` is the old way). Runs hold interval 1 and 60.0 fps
+   from the save load on. TotK Recomp's set `fps60` is not needed: the Switch 2 build's minimum is already 1.
+2. **Above 60: the real-time step.** TotK Recomp's set `realtime` makes the frame step read a page the host writes each
+   present (the 5-frame average of display intervals, at most 1/15 s and at least 1/240 s). Its Switch 2 sites:
+   - the frame-step producer, function `0x803783c0`, `fmul s8, s0, s1` at `0x80378468` (s0 = 60.0 / frame+0x2a0 from
+     `0x8037842c` and `0x8037845c`, s1 = 0.5 or 1.0 from `0x80378464`; 1.4.3 `main+0x3e5658`);
+   - the global ratio, 60 / frame+0x2a0 * 0.5 stored to `0x83b8c438` by `0x82c3dcd8..0x82c3dd00` (1.4.3
+     `main+0x2daa54..0x2daa78`), read through GOT `0x83ad53a8` at `0x8080fc0c`, `0x828d0860`, `0x828d11fc`,
+     `0x828d1298`, `0x828d1374`;
+   - frame+0x88 the interval (written at `0x82c3e21c`), frame+0xe0 60 / interval (`0x82c3e340`).
    Longshot already has the machinery: `hos_frame_seconds_bits` and the inline rules of the sites `frame.seconds`,
    `frame.stepDivide`, `frame.globalStepDivide` (`game/sites/sites.toml`), so the work is TotK's sites in the site
    table under TotK's build, and `whole_vsync_game` returning 0 once they are placed.
@@ -118,7 +119,7 @@ area names, heart containers, damage. Port what TotK has a use for; leave the Oo
 
 ## 5. Order
 
-1. 60 fps at the right speed (1.1); then the open world and real input (part 2), as they decide what is playable.
+1. The open world and real input (part 2), as they decide what is playable; the intro's torch and the stutter.
 2. The real-time step and its fixes (1.2, 1.3), with the frame rate cap and frame generation (1.4).
 3. The 707 shader programs and movies.
 4. Upscaling through the game's NVN DLSS calls, HDR, ultrawide, the mouse camera.

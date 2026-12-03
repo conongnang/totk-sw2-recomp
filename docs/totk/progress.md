@@ -21,12 +21,14 @@ finding a later agent needs.
   the branches are kept, their worktrees removed). The three verification runs below (title, opening, Continue) are
   right at 60 fps with no fatal and no `unimplemented import` line. The build says `the host's functions: 662 HLE, 22
   NVN functions routed, 59 OS-facing imports stubbed` (531 / 160 at M1).
-- **Game speed, 2026-12-03**: TotK steps its clock by whole vsyncs and asks for interval 2 for most frames; shown at 60
-  fps it ran at twice its speed. `host/nn_vi.c` `whole_vsync_game` now shows it at its own interval (30 fps where it
-  asks for 2) until it has a real-time step: [next-steps.md](next-steps.md), part 1, has the plan for 60 and above,
-  and the plan for everything else to bring from TotK Recomp and Longshot.
+- **Frame rate and game speed, 2026-12-03**: TotK steps its clock by whole vsyncs (interval / 60 s a frame); shown
+  at 60 fps whatever interval it asked, it ran at twice its speed. `host/nn_vi.c` `whole_vsync_game` shows it at its own
+  interval, and since fix/pacing (Findings) its controller keeps interval 1: a steady 60 fps at the right speed. Above
+  60 needs a real-time step: [next-steps.md](next-steps.md), part 1, with the plan for everything else to bring from
+  TotK Recomp and Longshot.
 - **Play it**: `scripts\totk_play.cmd` (or `scripts\totk_play.ps1 [-Fresh] [-Profile <name>]`) plays `work\game` in
-  the profile `work\profile-play`, made from a copy of the test save the first time.
+  the profile `work\profile-play` (the user's own play: agents never use it), which gets a copy of the test save
+  while it has no save of its own.
 - **Next steps** (each stands alone; [next-steps.md](next-steps.md) has the whole plan):
   1. **The open world.** The test save's newest slot is a shrine. Load an older slot (the save list's cursor did not
      move with the d-pad's DOWN in `HOS_INPUT_SCRIPT`, runs g2 and g3 of fix/textures: try `LDOWN`, the stick, or
