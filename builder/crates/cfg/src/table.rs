@@ -46,8 +46,8 @@ impl Regs {
 }
 
 /// The window's index bounds: registers whose value can index this many entries and the last compare, both of the
-/// current block; and the general bound, the window's last compare and the count the first B.HI or B.HS after it
-/// gives, which a block's end does not forget.
+/// current block; and the general bound, the last compare since the window's last B, RET or BR and the count the
+/// first B.HI or B.HS after it gives, which the conditional branches in between do not forget.
 #[derive(Default)]
 struct Bounds {
     regs: HashMap<u32, u64>,
@@ -56,10 +56,15 @@ struct Bounds {
 }
 
 impl Bounds {
-    /// A block ends: what it bounded is forgotten (the general bound is not).
+    /// A B, RET or BR ends the block: what it bounded is forgotten, the general bound too. The code after it is
+    /// reached from elsewhere, so a compare before it says nothing of the table's index there. (TotK's 6fc84352 at
+    /// 0x8010d2f8: `cmp w8, #7; b.hi` bounds one switch, a BR and a B follow, then the next switch indexes its table
+    /// with a byte loaded afresh, reached by a B.NE from another block; the bound of 8 cut that table short of its
+    /// eleventh case, and the game stopped at an indirect jump to no function.)
     fn end_block(&mut self) {
         self.regs.clear();
         self.cmp = None;
+        self.general = None;
     }
 }
 

@@ -232,3 +232,22 @@ fn a_compare_s_shifted_immediate_bounds_by_its_value() {
     let p = d.plan("image.bin".as_ref());
     assert_eq!(p.jump_tables[&0x101c], UNBOUNDED);
 }
+
+#[test]
+fn a_compare_before_a_block_s_end_does_not_bound_the_table_after_it() {
+    // `cmp w0, #1; b.hi 1030; ret; adr x1, 1100` and `b 100c` at 1030: the table's block is reached only from the
+    // B.HI's side (w0 above 1) through 1030, the compare's fall-through ends at the RET. The compare bounds nothing
+    // there, so the table is read until an entry leaves the function, not cut at two (TotK's 6fc84352 at 0x8010d334:
+    // an earlier switch's bound cut a table short of its eleventh case)
+    let img = program_with_words(&[
+        (0x1000, 0x7100_041f),
+        (0x1008, 0xd65f_03c0),
+        (0x100c, 0x1000_07a1),
+        (0x1030, 0x17ff_fff7),
+    ]);
+    let mut d = Discovery::new(&img, inputs());
+    d.run();
+    let p = d.plan("image.bin".as_ref());
+    assert_eq!(p.jump_tables[&0x101c], UNBOUNDED);
+    assert_eq!(d.stats.counts.get("jt_unbounded"), Some(&1));
+}

@@ -1,5 +1,6 @@
-//! `longshot-builder dev discover --image <dir>`: the discovery of the image in `<dir>` (a lift's image folder: image.bin,
-//! image.json), with its counts and time.
+//! `longshot-builder dev discover --image <dir> [--tables <file>]`: the discovery of the image in `<dir>` (a lift's image
+//! folder: image.bin, image.json), with its counts and time; `--tables` writes every jump table found to `<file>`, one
+//! line each (the BR's address, then its targets, in hex), to compare two discoveries.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -7,14 +8,16 @@ use std::time::Instant;
 
 struct Args {
     image: PathBuf,
+    tables: Option<PathBuf>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut out = Args { image: PathBuf::new() };
+    let mut out = Args { image: PathBuf::new(), tables: None };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--image" => out.image = it.next().ok_or("--image needs a folder")?.into(),
+            "--tables" => out.tables = Some(it.next().ok_or("--tables needs a file")?.into()),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -62,6 +65,18 @@ fn discover(a: &Args) -> Result<(), Box<dyn std::error::Error>> {
         new.plt.len(),
         new.setjmp_owners.len()
     ));
+    if let Some(path) = &a.tables {
+        use std::fmt::Write as _;
+        let mut text = String::new();
+        for (br, targets) in &new.jump_tables {
+            let _ = write!(text, "{br:x}:");
+            for t in targets {
+                let _ = write!(text, " {t:x}");
+            }
+            text.push('\n');
+        }
+        std::fs::write(path, text)?;
+    }
     let counts: Vec<String> = d.stats.counts.iter().map(|(k, v)| format!("{k} {v}")).collect();
     crate::output::stdout(format_args!("discover: {}", counts.join(", ")));
     crate::output::stdout(format_args!(

@@ -23,7 +23,7 @@ mod site_hooks;
 mod sites_cmd;
 mod words;
 
-const USAGE: &str = "usage: longshot-builder dev discover --image <dir>
+const USAGE: &str = "usage: longshot-builder dev discover --image <dir> [--tables <file>]
        longshot-builder dev sites --image <dir> --tables <game>
        longshot-builder dev lift (--work <dir> | --image <dir> --gen <dir>) [--repo <dir> | --host <dir> --tables <dir>]
                                  [--exefs <dir> | --npdm <file>] [--entries <file>] [--devirt <file>]
