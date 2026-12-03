@@ -1993,6 +1993,14 @@ NV(nvnCommandBufferClearBuffer) {
     nvn_p_clear_buf *r = REC(CB(P(0)), NOP_CLEAR_BUF, nvn_p_clear_buf);
     r->dst = U64(1), r->size = U64(2), r->value = U32(3), r->pad = 0;
 }
+/* nvnCommandBufferReportValue(cmdbuf, uint32_t value, BufferAddress dst): the value lands in the 4 bytes at dst when the
+   GPU reaches this point; TotK writes counters with it that its CPU reads after the fence. Recorded as a 4-byte
+   ClearBuffer: the replay writes it in stream order on the CPU as it writes the reports, and fills it on the GPU in
+   command order, so it stays ordered with the ClearBuffer resets of the same word on both sides */
+NV(nvnCommandBufferReportValue) {
+    nvn_p_clear_buf *r = REC(CB(P(0)), NOP_CLEAR_BUF, nvn_p_clear_buf);
+    r->dst = U64(2), r->size = 4, r->value = U32(1), r->pad = 0;
+}
 NV(nvnCommandBufferCopyBufferToBuffer) {
     nvn_p_copy_bb *r = REC(CB(P(0)), NOP_COPY_B2B, nvn_p_copy_bb);
     r->src = U64(1), r->dst = U64(2), r->size = U64(3);
@@ -2397,6 +2405,18 @@ NV(nvnCommandBufferCopyTextureToTexture) {
     r->dr = *(const NVNcopyRegion *)P(6);
     r->flags = I(7);
 }
+/* nvnCommandBufferDownsample(cmdbuf, const NVNtexture *src, const NVNtexture *dst): level 0 of src into level 0 of dst,
+   whole extents, filtered. Recorded as a texture copy with the linear filter: the replay resolves a multisample source
+   into a target of its size and blits between sizes (gpu/vk/vk_xfer.cpp copy_t2t) */
+NV(nvnCommandBufferDownsample) {
+    nvn_p_copy_tt *r = REC(CB(P(0)), NOP_COPY_T2T, nvn_p_copy_tt);
+    memset(r, 0, sizeof *r);
+    tex_copy(&r->src, U64(1));
+    tex_copy(&r->dst, U64(2));
+    if (r->src) r->sr = (NVNcopyRegion){0, 0, 0, (int)r->src->d.width, (int)r->src->d.height, 1};
+    if (r->dst) r->dr = (NVNcopyRegion){0, 0, 0, (int)r->dst->d.width, (int)r->dst->d.height, 1};
+    r->flags = NVN_COPY_FLAGS_LINEAR_FILTER_BIT;
+}
 static void clear_tex(Ctx *c, int is_uint) {
     nvn_p_clear_tex *r = REC(CB(P(0)), NOP_CLEAR_TEX, nvn_p_clear_tex);
     tex_copy(&r->tex, U64(1));
@@ -2421,6 +2441,10 @@ NV(nvnCommandBufferSetBlendColor) { memcpy(REC(CB(P(0)), NOP_BLEND_COLOR, nvn_p_
    cache are Tegra hardware; non-default values are reported once */
 NV(nvnCommandBufferSetLineWidth) { if (F(0) != 1.0f) { static int once; if (!once++) hos_log("nvn: SetLineWidth %g: lines are one pixel", F(0)); } }
 NV(nvnCommandBufferSetPointSize) {}
+/* colour reduction: a bandwidth hint for blending into compressed render targets, no effect on the result
+   (SetColorReductionEnable(cmdbuf, NVNboolean), SetColorReductionThresholds(cmdbuf, NVNformatClass, const int *)) */
+NV(nvnCommandBufferSetColorReductionEnable) {}
+NV(nvnCommandBufferSetColorReductionThresholds) {}
 NV(nvnCommandBufferSetDepthBounds) {
     if (BOOL(1) && (F(0) > 0.0f || F(1) < 1.0f)) { static int once; if (!once++) hos_log("nvn: SetDepthBounds [%g, %g]: no depth bounds test", F(0), F(1)); }
 }
@@ -3577,6 +3601,7 @@ static const nvn_impl impls[] = {
     {"nvnCommandBufferReportCounter", n_nvnCommandBufferReportCounter},
     {"nvnCommandBufferCopyBufferToBuffer", n_nvnCommandBufferCopyBufferToBuffer},
     {"nvnCommandBufferClearBuffer", n_nvnCommandBufferClearBuffer},
+    {"nvnCommandBufferReportValue", n_nvnCommandBufferReportValue},
     {"nvnCommandBufferUpdateUniformBuffer", n_nvnCommandBufferUpdateUniformBuffer},
     {"nvnCommandBufferSetRenderTargets", n_nvnCommandBufferSetRenderTargets},
     {"nvnCommandBufferClearColor", n_nvnCommandBufferClearColor},
@@ -3638,12 +3663,15 @@ static const nvn_impl impls[] = {
     {"nvnCommandBufferCopyBufferToTexture", n_nvnCommandBufferCopyBufferToTexture},
     {"nvnCommandBufferCopyTextureToBuffer", n_nvnCommandBufferCopyTextureToBuffer},
     {"nvnCommandBufferCopyTextureToTexture", n_nvnCommandBufferCopyTextureToTexture},
+    {"nvnCommandBufferDownsample", n_nvnCommandBufferDownsample},
     {"nvnCommandBufferClearTexture", n_nvnCommandBufferClearTexture},
     {"nvnCommandBufferClearTextureui", n_nvnCommandBufferClearTextureui},
     {"nvnCommandBufferSetCopyRowStride", n_nvnCommandBufferSetCopyRowStride},
     {"nvnCommandBufferSetCopyImageStride", n_nvnCommandBufferSetCopyImageStride},
     {"nvnCommandBufferSetBlendColor", n_nvnCommandBufferSetBlendColor},
     {"nvnCommandBufferSetLineWidth", n_nvnCommandBufferSetLineWidth},
+    {"nvnCommandBufferSetColorReductionEnable", n_nvnCommandBufferSetColorReductionEnable},
+    {"nvnCommandBufferSetColorReductionThresholds", n_nvnCommandBufferSetColorReductionThresholds},
     {"nvnCommandBufferSetPointSize", n_nvnCommandBufferSetPointSize},
     {"nvnCommandBufferSetDepthBounds", n_nvnCommandBufferSetDepthBounds},
     {"nvnCommandBufferSetTiledCacheAction", n_nvnCommandBufferSetTiledCacheAction},
