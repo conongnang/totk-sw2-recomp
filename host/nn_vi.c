@@ -163,10 +163,11 @@ static int fps_now;   /* (the cap this present runs at, 0 before the first: fps_
 static int fps_of(int want) { return want < 30 ? 60 : want > FPS_UNCAPPED ? FPS_UNCAPPED : want; }
 /* (totk) TotK steps its clock by whole vsyncs, interval / 60 s a frame: TotK Recomp's runtime/frame_rate.c found it in the
    Switch 1 build (the VFR step), and the Switch 2 build runs too fast when shown faster than it asks. It asks for
-   interval 2 for most frames (nvnWindowSetPresentInterval logs "1 -> 2"); paced at 60 fps, its clock ran at twice the
-   wall clock. The real-time step above (realtime_step, game_presented) writes Ocarina of Time's frame step alone, so TotK
-   keeps the console's pacing: the vsyncs at 60 Hz, each frame shown the game's interval after the last, no frame rate cap
-   above or below 60 and no movie raise. docs/totk/next-steps.md has the real-time step that lifts this. */
+   interval 1 (60 fps) while its frames fit, 2 when they do not (its controller: hos_vi_acquire_on_sync below); shown at
+   60 fps whatever it asked, its clock ran at twice the wall clock at interval 2. The real-time step above (realtime_step,
+   game_presented) writes Ocarina of Time's frame step alone, so TotK keeps the console's pacing: the vsyncs at 60 Hz,
+   each frame shown the game's interval after the last, no frame rate cap above or below 60 and no movie raise.
+   docs/totk/progress.md has TotK's frame-step sites for a real-time step that would lift this. */
 static int whole_vsync_game(void) { return hos_game_is_totk(); }
 static void fps_refresh(void) {
     /* (stable frame_rate_cap= values, starting at -2 for 45 and -1 for 30, 7 Custom (frame_rate_cap_custom=30..240),
@@ -295,7 +296,8 @@ static volatile LONG64 shown_count;
    (longshot) Pause in background holds the game here first, for the same reasons, before the frame's phase and its
    pacing (host/background_pause.c): the frame after a hold is paced from its end. */
 volatile int64_t hos_acquire_cpu_ns;   /* (the frame trace's acquire_cpu_ms: host/rx_backend.c main_thread_times) */
-void hos_vi_native_acquire(int active) {
+/* The acquire's frame phase and the time its texture is free (0: no wait, HOS_NO_PACING or before the first present) */
+static int64_t acquire_until(int active) {
     hos_background_pause_point();
     static uint64_t acquired;   /* (the main thread's alone) */
     /* (longshot) the phase's CPU time on this thread while the FPS counter's Breakdown or the frame trace times the
@@ -309,23 +311,70 @@ void hos_vi_native_acquire(int active) {
     static int no_pacing = -1, double_buffered = -1;
     if (no_pacing < 0) no_pacing = env_on("HOS_NO_PACING");
     if (double_buffered < 0) double_buffered = env_on("HOS_VI_DOUBLE");
-    if (no_pacing || !next_frame_at) return;
+    if (no_pacing || !next_frame_at) return 0;
     int64_t until = next_frame_at;
     if (!double_buffered && active >= 2) {
         const int64_t n = shown_count, frame = n - active + 1;   /* (the frame whose showing frees this texture) */
         until = frame >= 0 && frame < n ? shown_at[frame & 15] : 0;
     }
+    return until;
+}
+/* The frame's wait for its texture, up to `until` (hos_now_ns) or for `timeout` ns, whichever comes first: 1 when
+   `until` was reached */
+static int acquire_sleep(int64_t until, uint64_t timeout) {
     const int64_t now = hos_now_ns();
-    if (until > now) {
-        extern volatile int64_t hos_acquire_slept_ns;   /* (host/hos_thread.c: the FPS counter's Breakdown, its pacing) */
-        extern volatile int hos_fps_timing;
-        hos_sleep_ns(until - now);
-        if (hos_fps_timing) InterlockedAdd64(&hos_acquire_slept_ns, hos_now_ns() - now);
+    if (until <= now) return 1;
+    const int reached = (uint64_t)(until - now) <= timeout;
+    extern volatile int64_t hos_acquire_slept_ns;   /* (host/hos_thread.c: the FPS counter's Breakdown, its pacing) */
+    extern volatile int hos_fps_timing;
+    hos_sleep_ns(reached ? until - now : (int64_t)timeout);
+    if (hos_fps_timing) InterlockedAdd64(&hos_acquire_slept_ns, hos_now_ns() - now);
+    return reached;
+}
+void hos_vi_native_acquire(int active) { acquire_sleep(acquire_until(active), ~0ull); }
+/* (totk) The frame's wait at the acquire's sync, not in the acquire. TotK's frame (main 0x803b5370, once a loop of
+   0x80bee57c) acquires its window texture (its vtable +0x120, nvnWindowAcquireTexture at 0x803d586c), draws, takes its
+   CPU time since the last frame's end (+0x130 = GetSystemTick - [+0xf0], 0x803b5478), and only then waits on the
+   acquire's sync (vtable +0x110, nvnSyncWait at 0x806ce054) and on the GPU, and stamps the next frame's start (+0xf0,
+   0x803b54b4). Its present-interval controller (0x82c3e114, the object at +0x250, made at 0x80c2c3b8: minimum 1,
+   maximum 2, bias 0.05) takes the larger of that CPU time and the GPU's end (+0x138, 0x82c3dfc0) after the start,
+   ticks * 60 / frequency + 0.05, truncates it and adds 1: interval 2 after 3 frames of 15.8 ms or more, 1 again after 6
+   shorter. On the console the display wait is that sync's, outside the measure, and the game keeps interval 1 (60
+   fps). Slept in the acquire, the pacing's 16.7 ms fell inside +0x130: every frame measured over 15.8 ms and the
+   interval stayed 2 (30 fps). So for TotK the acquire returns at once, its sync holds the time the texture is free, and
+   nvnSyncWait on it sleeps until then (nvn_native.c). HOS_VI_ACQUIRE_SYNC=0: slept in the acquire, as before. */
+int hos_vi_acquire_on_sync(void) {
+    static int on = -1;
+    if (on < 0) on = hos_game_is_totk() && env_on_or("HOS_VI_ACQUIRE_SYNC", 1);
+    return on;
+}
+static volatile int64_t acquire_pending;   /* (the time an acquire's sync holds that no wait has slept to yet, 0: none) */
+/* The acquire's phase and pacing without its wait: the time its sync is signalled. A game that acquires again before it
+   waited on the last sync is held here to that sync's time, so the frames stay paced */
+int64_t hos_vi_native_acquire_later(int active) {
+    const int64_t pending = __atomic_exchange_n(&acquire_pending, 0, __ATOMIC_RELAXED);
+    if (pending > hos_now_ns()) {
+        static int told;
+        if (!told++) hos_log("vi: the game acquired a window texture before it waited on the last acquire's sync: paced at the acquire");
+        acquire_sleep(pending, ~0ull);
     }
+    const int64_t until = acquire_until(active);
+    __atomic_store_n(&acquire_pending, until, __ATOMIC_RELAXED);
+    return until;
+}
+/* nvnSyncWait on an acquire's sync (nvn_native.c): 1 once its time came, 0 when the timeout ran out first */
+int hos_vi_native_acquire_wait(int64_t until, uint64_t timeout) {
+    const int reached = acquire_sleep(until, timeout);
+    if (reached) __atomic_compare_exchange_n(&acquire_pending, &until, 0, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+    return reached;
 }
 /* (mkw-recomp) MKW's frame pacer (0x806bcbb0, x19 when it sets the interval: nvn_native.c): its measured frame time
    (+0x128, ticks), its running excess (+0x218) and interval (+0x214), logged with the frame rate */
 volatile uint64_t hos_mkw_pacer;
+/* (totk) TotK's frame object (x19 at its acquire, nvn_native.c; hos_vi_acquire_on_sync has the fields): its frame's CPU
+   time (+0x130) and GPU end (+0x138) in ticks and its controller's interval (+0x290), minimum and maximum (+0x250,
+   +0x254), logged with the frame rate */
+volatile uint64_t hos_totk_frame;
 /* HOS_SCAN_DT=<file prefix> (diagnostic): writes every float in guest memory between ~0.015 and ~0.04, with its
    address, four times 300 presents apart: the game's frame step is either one exact 1/60 or follows the frames */
 static void scan_dt(long long presents) {
@@ -516,5 +565,18 @@ void hos_vi_native_presented(const int64_t phases[4]) {
                     (unsigned long long)G64(pacer + 0xf0), (unsigned long long)G64(pacer + 0x128),
                     (unsigned long long)G64(pacer + 0xe8), G32(pacer + 0x50), G32(pacer + 0x210), *(const uint8_t *)GP(pacer + 0x22c),
                     (unsigned long long)freq);
+        const uint64_t frame = hos_totk_frame;
+        if (frame) {
+            /* (and the step it gives: the frame-step producer (0x80378468) and the global ratio (0x83b8c438, written at
+               0x82c3dd00) both take 60 / +0x2a0, the controller's frame rate (60 / interval): the game steps interval /
+               60 s a frame, a ratio of interval * 0.5 to 30 Hz) */
+            float ratio;
+            memcpy(&ratio, GP(0x83b8c438), 4);
+            hos_log("vi: the game's controller: frame work %.1f ms, GPU end %.1f ms after the frame's start, interval %d (%d to "
+                    "%d), step 1/%d s, global ratio %.3f",
+                    (double)(int64_t)G64(frame + 0x130) * 1e3 / (double)HOS_TICK_HZ,
+                    (double)(int64_t)G64(frame + 0x138) * 1e3 / (double)HOS_TICK_HZ, (int)G32(frame + 0x290),
+                    (int)G32(frame + 0x250), (int)G32(frame + 0x254), (int)G32(frame + 0x2a0), (double)ratio);
+        }
     }
 }

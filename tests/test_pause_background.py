@@ -247,10 +247,14 @@ def option_values():
 def source_checks():
     pause = read("host", "background_pause.c")
     vi = read("host", "nn_vi.c")
-    acquire = block(vi, vi.index("void hos_vi_native_acquire(int active)"))
+    # (the window acquire's start is acquire_until, both for the acquire that sleeps and for TotK's whose sync waits)
+    acquire = block(vi, vi.index("static int64_t acquire_until(int active)"))
     body = acquire[acquire.index("{") + 1:].lstrip()
     if not body.startswith("hos_background_pause_point();"):
-        raise SystemExit("nn_vi.c: hos_vi_native_acquire does not hold the game first, before the frame's phase and pacing")
+        raise SystemExit("nn_vi.c: acquire_until does not hold the game first, before the frame's phase and pacing")
+    for head in ("void hos_vi_native_acquire(int active)", "int64_t hos_vi_native_acquire_later(int active)"):
+        if "acquire_until(active)" not in block(vi, vi.index(head)):
+            raise SystemExit("nn_vi.c: %s does not start the frame at acquire_until (the hold, the phase)" % head)
 
     point = block(pause, pause.index("void hos_background_pause_point(void) {"))
     for env in ("HOS_HEADLESS", "HOS_WINDOW_NOACTIVATE", "HOS_INPUT_PLAY"):

@@ -34,6 +34,8 @@ static volatile int present_interval = 1;
 static int64_t next_frame_at, window_start, frames_in_window, shown_at[16];
 static volatile LONG64 presents, shown_count;
 static volatile uint64_t hos_mkw_pacer;
+static volatile uint64_t hos_totk_frame;   /* (TotK's frame object for the controller's line: none here) */
+#define HOS_TICK_HZ 31250000ULL
 static uint32_t guest32;
 static int scans, steps, sleeps, reads;
 static int64_t clock_now;

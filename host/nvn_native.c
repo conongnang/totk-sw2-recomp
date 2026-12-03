@@ -1155,6 +1155,11 @@ NV(nvnProgramSetShadersExt) { RET(set_shaders((nvn_prog *)P(0), I(1), (const uin
 NV(nvnProgramSetDebugLabel) {}
 
 /* ---- sync, events ---- */
+/* nvn_sync.fenced: 0 never fenced, 1 a queue's fence (fence: the submission), 3 signalled (a window acquire's, a native
+   handle's), SYNC_DISPLAY a window acquire's that is signalled at a time (fence: hos_now_ns), the frame's pacing
+   (nvnWindowAcquireTexture, nn_vi.c hos_vi_acquire_on_sync) */
+enum { SYNC_DISPLAY = 4 };
+int hos_vi_native_acquire_wait(int64_t until, uint64_t timeout);   /* (nn_vi.c) */
 NV(nvnSyncInitialize) { nvn_sync *s = (nvn_sync *)P(0); s->magic = NVN_MAGIC('S', 'Y', 'N', 'C'); s->fenced = 0; s->fence = 0; RET(1); }
 NV(nvnSyncFinalize) { ((nvn_sync *)P(0))->magic = 0; }
 NV(nvnSyncSetDebugLabel) {}
@@ -1229,6 +1234,24 @@ NV(nvnSyncWait) {
                             (unsigned long long)s->fence, (unsigned long long)U64(1), (unsigned long long)c->x[30],
                             (unsigned long long)rx_nvn_fence(), (unsigned long long)rx_nvn_replayed());
     if (!s->fenced) { RET(NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED); return; }
+    if (s->fenced == SYNC_DISPLAY) {   /* (the frame's pacing: the time its window texture is free) */
+        const int64_t until = (int64_t)s->fence;
+        if (until <= hos_now_ns()) {
+            ((nvn_sync *)P(0))->fenced = 3, ((nvn_sync *)P(0))->fence = 0;
+            hos_vi_native_acquire_wait(until, 0);   /* (its time came without a wait: no longer pending) */
+            RET(NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED);
+            return;
+        }
+#ifdef TRACY_ENABLE
+        HT_WAIT(tz, "nvnSyncWait (the frame's pacing)");
+#endif
+        const int away = hos_vcore_away();
+        const int reached = hos_vi_native_acquire_wait(until, U64(1));
+        if (away) hos_vcore_back();
+        if (reached) ((nvn_sync *)P(0))->fenced = 3, ((nvn_sync *)P(0))->fence = 0;
+        RET(reached ? NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED : NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED);
+        return;
+    }
     if (s->fenced == 1 && s->fence > rx_nvn_fence()) held_flush();   /* (a wait flushes what it waits for) */
     if (rx_nvn_wait(s->fence, 0)) { RET(NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED); return; }
     static int block = -1;   /* HOS_NVN_SYNC_BLOCK=1 (experiment): a poll waits for the GPU */
@@ -2655,6 +2678,8 @@ static const nvn_tex *win_tex(const nvn_win *o, int i) {
     return (const nvn_tex *)gw(o->tex[i], sizeof(nvn_tex));
 }
 void hos_vi_native_acquire(int active);
+int hos_vi_acquire_on_sync(void);
+int64_t hos_vi_native_acquire_later(int active);
 int hos_vi_present_trace_enabled(void);
 void hos_vi_native_presented(const int64_t phases[4]);
 NV(nvnWindowBuilderSetDefaults) {
@@ -2731,16 +2756,27 @@ NV(nvnWindowAcquireTexture) {
     nvn_win *o = (nvn_win *)P(0);
     nvn_sync *s = (nvn_sync *)P(1);
     *(int *)P(2) = o->active ? o->next++ % o->active : 0;
+    /* (totk) the wait goes to the acquire's sync, which the game waits on after it has timed its frame's work:
+       nn_vi.c hos_vi_acquire_on_sync */
+    const int later = s && hos_vi_acquire_on_sync();
+    {   /* (totk: the frame object, for the controller's line in nn_vi.c; its frame calls this from 0x803d586c) */
+        extern volatile uint64_t hos_totk_frame;
+        if (hos_game_is_totk() && c->x[30] == 0x803d5870) hos_totk_frame = c->x[19];
+    }
+    int64_t until = 0;
     {
 #ifdef TRACY_ENABLE
         HT_WAIT(tz, "nvnWindowAcquireTexture");   /* (the frame's pacing: host/nn_vi.c) */
 #endif
         const int away = hos_vcore_away();
-        hos_vi_native_acquire(o->active ? o->active : o->ntex);
+        if (later) until = hos_vi_native_acquire_later(o->active ? o->active : o->ntex);
+        else hos_vi_native_acquire(o->active ? o->active : o->ntex);
         if (away) hos_vcore_back();
     }
-    /* the acquire sync: this texture is no longer read by the display path (presents copy it in GPU order) */
-    if (s) s->fenced = 3, s->fence = 0;
+    /* the acquire sync: this texture is no longer read by the display path (presents copy it in GPU order); with the
+       wait on the sync, signalled at the time the texture is free (SYNC_DISPLAY) */
+    if (s && later && until > 0) s->fenced = SYNC_DISPLAY, s->fence = (uint64_t)until;
+    else if (s) s->fenced = 3, s->fence = 0;
     RET(NVN_WINDOW_ACQUIRE_TEXTURE_RESULT_SUCCESS);
 }
 /* An alternate native window and three output textures in the host-reserved guest range. */

@@ -6,7 +6,8 @@ added, and none after its removal); they replaced tests/game_phases_test.c, whic
 
 - with nothing added a run is one relaxed atomic load and a return, before anything else (the parity gates' rule: an
   empty registry is a provable no-op);
-- the acquire phase is run first in host/nn_vi.c's hos_vi_native_acquire, before the pacing's returns and its sleep.
+- the acquire phase is run first at host/nn_vi.c's window acquire (acquire_until, which both hos_vi_native_acquire and
+  TotK's hos_vi_native_acquire_later start with), before the pacing's returns and its sleep.
 
 (That the game compiles game/ is build-compile's own test, src/host_sources_tests.rs.)
 
@@ -36,18 +37,27 @@ def source_checks():
     check("pub extern \"C\" fn game_phase_run(phase: c_int, frame: u64) {" in ffi, "game-sites does not export game_phase_run")
 
     vi = (ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8")
+    # (the acquire's phase and pacing time are acquire_until's; the sleep is acquire_sleep's, after it: both the acquire
+    #  that sleeps (hos_vi_native_acquire) and the one whose sync waits (hos_vi_native_acquire_later, TotK) start there)
+    until = block(vi, "static int64_t acquire_until(int active) {")
+    at = until.find("game_phase_run(GAME_PHASE_ACQUIRE, acquired++);")
+    check(at >= 0, "host/nn_vi.c: acquire_until does not run GAME_PHASE_ACQUIRE")
+    check(0 <= at < until.index("if (no_pacing || !next_frame_at) return 0;"),
+          "host/nn_vi.c: the acquire phase runs after the pacing's return")
+    check("hos_sleep_ns(" not in until, "host/nn_vi.c: acquire_until sleeps before its caller has the pacing's time")
     acquire = block(vi, "void hos_vi_native_acquire(int active) {")
-    at = acquire.find("game_phase_run(GAME_PHASE_ACQUIRE, acquired++);")
-    check(at >= 0, "host/nn_vi.c: hos_vi_native_acquire does not run GAME_PHASE_ACQUIRE")
-    for later in ("if (no_pacing || !next_frame_at) return;", "hos_sleep_ns(until - now);"):
-        check(0 <= at < acquire.index(later), "host/nn_vi.c: the acquire phase runs after %r" % later)
+    check("acquire_sleep(acquire_until(active)" in acquire,
+          "host/nn_vi.c: hos_vi_native_acquire does not run the phase (acquire_until) before its sleep")
+    later = block(vi, "int64_t hos_vi_native_acquire_later(int active) {")
+    check("acquire_until(active)" in later, "host/nn_vi.c: hos_vi_native_acquire_later does not run the acquire phase")
     check('#include "../game/game.h"' in vi, "host/nn_vi.c does not include game/game.h")
     game_h = (ROOT / "game" / "game.h").read_text(encoding="utf-8")
     check('#include "phases.h"' in game_h, "game/game.h does not include game/phases.h (game_phase_run, for host/nn_vi.c)")
     native = (ROOT / "host" / "nvn_native.c").read_text(encoding="utf-8")
     texture = block(native, "NV(nvnWindowAcquireTexture) {")
-    check(texture.index("hos_vcore_away()") < texture.index("hos_vi_native_acquire(") < texture.index("hos_vcore_back()"),
-          "host/nvn_native.c: the acquire (and its phase) no longer runs with the virtual core given up")
+    for call in ("hos_vi_native_acquire(", "hos_vi_native_acquire_later("):
+        check(texture.index("hos_vcore_away()") < texture.index(call) < texture.index("hos_vcore_back()"),
+              "host/nvn_native.c: the acquire (and its phase) no longer runs with the virtual core given up (%s)" % call)
 
 
 def main():

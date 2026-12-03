@@ -115,11 +115,15 @@ def main():
          "the guest's sleeps are not counted, the game's present poll apart")
     # (off: the host reads no clock for them)
     need("hos_fps_timing ? hos_now_ns() : 0" in body(threads, "HLE(_ZN2nn2os11SleepThread")
-         and "if (hos_fps_timing)" in body((ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8"), "void hos_vi_native_acquire(")
+         and "if (hos_fps_timing)" in body((ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8"), "static int acquire_sleep(")
          and "hos_fps_timing ? hos_now_ns() : 0" in (ROOT / "host" / "hos_svc.c").read_text(encoding="utf-8"),
          "the host times its sleeps while the Breakdown is off")
-    need("hos_acquire_slept_ns" in body((ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8"), "void hos_vi_native_acquire("),
+    # (the window acquire's pacing sleep, in the acquire or at the acquire's sync (TotK), is acquire_sleep's)
+    need("hos_acquire_slept_ns" in body((ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8"), "static int acquire_sleep("),
          "the window acquire's pacing sleep is not counted")
+    for caller in ("void hos_vi_native_acquire(", "int hos_vi_native_acquire_wait(", "int64_t hos_vi_native_acquire_later("):
+        need("acquire_sleep(" in body((ROOT / "host" / "nn_vi.c").read_text(encoding="utf-8"), caller),
+             "the window acquire's pacing sleep is not counted (%s does not sleep through acquire_sleep)" % caller)
 
     with tempfile.TemporaryDirectory(prefix="fps-stats-") as tmp:
         exe = Path(tmp) / "fps-stats"
