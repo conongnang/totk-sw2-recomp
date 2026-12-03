@@ -500,10 +500,28 @@ impl Nup {
         self.walk(part.dir(t))
     }
 
-    /// The title `want` names (its index, version or title id), or the newest (the update over the base).
+    /// Whether a title is a program: its exefs holds a file. A title with a romfs alone (no exefs, or an empty one) is
+    /// add-on content ([`Nup::add_ons`]).
+    pub fn is_program(&self, t: &Title) -> bool {
+        t.exefs != NONE && !self.walk(t.exefs).is_empty()
+    }
+
+    /// The package's add-on content: its titles with a romfs and no code. TotK's Switch 2 Edition dump is a program
+    /// (`0400F2C0115B6001`: the exefs and the whole romfs) and its upgrade pack (`0100F2C0115B7001`: a romfs of
+    /// Switch 2 textures, shaders and effects, which the game mounts with `nn::fs::MountAddOnContent`). The build
+    /// reads the program's; these stay in the package for the host's add-on content mount.
+    pub fn add_ons(&self) -> Vec<&Title> {
+        self.titles.iter().filter(|t| t.romfs != NONE && !self.is_program(t)).collect()
+    }
+
+    /// The title `want` names (its index, version or title id), or the program: the newest title holding code (an
+    /// update over its base). Add-on content is never picked by default, even when it is listed after the program
+    /// with the same version (TotK's upgrade pack); a package with no program gives its newest title, whose missing
+    /// exefs the caller then says.
     pub fn pick_title(&self, want: Option<&str>) -> Result<&Title> {
         let Some(want) = want else {
-            return Ok(self.titles.iter().max_by_key(|t| t.version).unwrap_or(&self.titles[0]));
+            let program = self.titles.iter().filter(|t| self.is_program(t)).max_by_key(|t| t.version);
+            return Ok(program.or_else(|| self.titles.iter().max_by_key(|t| t.version)).unwrap_or(&self.titles[0]));
         };
         self.titles
             .iter()
@@ -1208,6 +1226,35 @@ pub(crate) mod tests {
         // the update's rtld is no module: taken from the base
         assert_eq!(heal(&nup, &t, &out).unwrap(), [("rtld".to_string(), 0)]);
         assert_eq!(std::fs::read(out.join("exefs/rtld")).unwrap(), b"NSO0rtld");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_program_is_picked_over_add_on_content() {
+        // (TotK's layout: the program with its exefs and romfs, then add-on content of the same version, a romfs alone)
+        let d = scratch("nup-add-on");
+        let p = d.join("game.nup");
+        let module = crate::nso::tests::synthetic(0x6f, true);
+        let package = Builder {
+            titles: vec![
+                (
+                    0x0400f2c0115b6001,
+                    0,
+                    vec![("main".into(), module, 0)],
+                    vec![("Pack/ZsDic.pack.zs".into(), zstd_frame(b"base"), 0)],
+                ),
+                (0x0100f2c0115b7001, 0, vec![], vec![("Tex/a.txtg".into(), b"upgrade".to_vec(), 0)]),
+            ],
+        };
+        std::fs::write(&p, package.build()).unwrap();
+        let nup = Nup::open(&p).unwrap();
+        let t = nup.pick_title(None).unwrap();
+        assert_eq!((t.index, t.id), (0, 0x0400f2c0115b6001));
+        assert!(nup.part(t, Part::Exefs).iter().any(|(n, _)| n == "main"));
+        let add_ons: Vec<u64> = nup.add_ons().iter().map(|t| t.id).collect();
+        assert_eq!(add_ons, [0x0100f2c0115b7001]);
+        // (asked for by name, the add-on is still given)
+        assert_eq!(nup.pick_title(Some("1")).unwrap().id, 0x0100f2c0115b7001);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
