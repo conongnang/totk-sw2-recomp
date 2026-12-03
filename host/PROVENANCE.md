@@ -36,3 +36,12 @@ mkw-recomp's changes:
 TOTKPort's notice for the parts taken from it is `NOTICE.TOTKPort.md` here (it came with a64-kit, which the old
 builder vendored as third_party/a64-kit; its paths are TOTKPort's). The lifter's runtime (builder/rt) is after a64-kit's
 `rt/`. A game build is GPL through the renderer's suyu and Eden code (`gpu/PROVENANCE.md`).
+
+`audio_effects.c` and `audio_effects.h` (the delay, standard reverb, light limiter, biquad filter and buffer mixer DSP
+`nn_audio.c` runs for the SDK's effects) are TotK Recomp's `runtime/audio_effects.c` and the limiter, biquad and buffer
+mixer of its `runtime/audio_mixer.c` (github.com/valentderah/totk-pc-recomp at `ccc1bf8`; MIT, Copyright (c) 2026
+Valiantsin Dzerakh), themselves adapted from MacNativeGames' `games/totk/runtime/audio_effects.c` @ `b75be8c` (MIT,
+Copyright (c) 2026 MacNativeGames contributors) with algorithms from Ryujinx.Audio (MIT, Copyright (c) Ryujinx Team and
+Contributors). The notices and the MIT licence text are in `audio_effects.c`, with what changed (no fatal on parameters
+out of range, the limiter as a DSP object, the reverb's fifth late mode, denormal and NaN guards). The parameters
+`nn_audio.c` gives them follow the Switch 2 SDK's setters, read from the game's own sdk module.
