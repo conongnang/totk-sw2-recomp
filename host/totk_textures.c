@@ -7,7 +7,7 @@
    exchanged: blocky noise in the right colours, which is what every file texture showed (title logo and mural, the HUD's
    hearts, the opening's rocks).
 
-   What TotK does (docs/totk/branch-textures.md, runs t1-t4): the game copies each file's texels into the texture's storage
+   What TotK does (docs/totk/progress.md, fix/textures): the game copies each file's texels into the texture's storage
    itself, never through packaged data, before nvnTextureInitialize for most textures and after it for some (storages still
    empty at Initialize). The UI's BNTX textures are made with nvnTextureBuilderSetPackagedTextureLayout (the bytes [log2
    block height, 0, 0, 0, 7, 0, 1, 0], the BNTX's two layout words; 0x4x for a 3D texture's block depth); the world's
