@@ -52,9 +52,9 @@ def main():
         (folder / 'audio_biquad.inc').write_text('\n'.join(chunks), encoding='utf-8')
         exe = folder / 'fixture.exe'
         subprocess.run([compiler, '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
-                        '-include', str(ROOT / 'gpu/vk/compat/longshot_env.h'),
+                        '-include', str(ROOT / 'gpu/vk/compat/longshot_env.h'), '-include', str(ROOT / 'host/audio_effects.h'),
                         '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
-                        '-I' + str(folder), str(ROOT / 'tests/audio_biquad_test.c'), '-lm', '-o', str(exe)], check=True)
+                        '-I' + str(folder), str(ROOT / 'tests/audio_biquad_test.c'), str(ROOT / 'host/audio_effects.c'), '-lm', '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 
 

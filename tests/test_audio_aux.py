@@ -75,9 +75,9 @@ int main(void) {
         (directory / 'audio_aux.inc').write_text('\n'.join(chunks), encoding='utf-8')
         exe = directory / 'audio_aux.exe'
         subprocess.run([args.cc, '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
-                        '-include', str(ROOT / 'gpu/vk/compat/longshot_env.h'),
+                        '-include', str(ROOT / 'gpu/vk/compat/longshot_env.h'), '-include', str(ROOT / 'host/audio_effects.h'),
                         '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
-                        '-I' + str(directory), str(ROOT / 'tests/audio_aux_test.c'), '-lm', '-o', str(exe)], check=True)
+                        '-I' + str(directory), str(ROOT / 'tests/audio_aux_test.c'), str(ROOT / 'host/audio_effects.c'), '-lm', '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 
 
