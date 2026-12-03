@@ -517,7 +517,7 @@ typedef struct {
     int live, active_enabled;       /* (live: an update took it) */
     AudioEffectDsp *dsp;            /* the delay's, reverb's or limiter's state (NULL: passed through) */
     float bq_z[6][2];
-    uint64_t frames;                /* frames processed (the level trace) */
+    uint64_t frames, processed;     /* frames processed: since the last level line, and in all (said at its removal) */
     int refused;                    /* (said once: an effect the DSP or the mix could not take) */
 } Fx;
 static Fx fxs[MAX_FX];
@@ -559,7 +559,7 @@ static void fx_frame(Fx *f, Mix *m) {
     }
     const int on = f->active_enabled && !off;
     if (f->kind == FX_BUFMIX) {
-        if (on) audio_effect_buffer_mix(&f->a.mix, in, out, FRAME), f->frames++;
+        if (on) audio_effect_buffer_mix(&f->a.mix, in, out, FRAME), f->frames++, f->processed++;
         return;
     }
     if (!on || (f->kind != FX_BIQUAD && !f->dsp)) {
@@ -569,7 +569,7 @@ static void fx_frame(Fx *f, Mix *m) {
     }
     if (f->kind == FX_BIQUAD) audio_effect_biquad(&f->a.biquad, f->bq_z, in, out, n, FRAME);
     else audio_effect_process(f->dsp, in, out, FRAME);
-    f->frames++;
+    f->frames++, f->processed++;
 }
 static void fx_free(Fx *f) {
     audio_effect_free(f->dsp);
@@ -2517,7 +2517,8 @@ static uint64_t fx_remove(uint64_t obj, int kind, uint64_t lr) {
     uint64_t buffer = 0;
     if (f) {
         if (said++ < 24 || au_trace > 0)
-            hos_log("audio: %s %d removed (lr %#llx)", fx_names[kind], (int)(f - fxs), (unsigned long long)lr);
+            hos_log("audio: %s %d removed after %llu frames processed (lr %#llx)", fx_names[kind], (int)(f - fxs),
+                    (unsigned long long)f->processed, (unsigned long long)lr);
         buffer = f->buffer;
         fx_free(f);
         G64(obj) = 0;
