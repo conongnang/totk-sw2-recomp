@@ -161,6 +161,13 @@ enum { FPS_UNCAPPED = 1000, FPS_MOVIE = 240 };   /* (FPS_MOVIE: the pacing while
 static const int64_t MOVIE_STALE_NS = 250000000LL;   /* (a quarter second: three 60 fps frames of grace) */
 static int fps_now;   /* (the cap this present runs at, 0 before the first: fps_refresh; atomic relaxed) */
 static int fps_of(int want) { return want < 30 ? 60 : want > FPS_UNCAPPED ? FPS_UNCAPPED : want; }
+/* (totk) TotK steps its clock by whole vsyncs, interval / 60 s a frame: TotK Recomp's runtime/frame_rate.c found it in the
+   Switch 1 build (the VFR step), and the Switch 2 build runs too fast when shown faster than it asks. It asks for
+   interval 2 for most frames (nvnWindowSetPresentInterval logs "1 -> 2"); paced at 60 fps, its clock ran at twice the
+   wall clock. The real-time step above (realtime_step, game_presented) writes Ocarina of Time's frame step alone, so TotK
+   keeps the console's pacing: the vsyncs at 60 Hz, each frame shown the game's interval after the last, no frame rate cap
+   above or below 60 and no movie raise. docs/totk/next-steps.md has the real-time step that lifts this. */
+static int whole_vsync_game(void) { return hos_game_is_totk(); }
 static void fps_refresh(void) {
     /* (stable frame_rate_cap= values, starting at -2 for 45 and -1 for 30, 7 Custom (frame_rate_cap_custom=30..240),
        8..14 display/FG divisor presets (40, 48, 50, 72, 80, 100, 180); unknown values use 60.
@@ -198,7 +205,17 @@ static void fps_refresh(void) {
     const int i = env ? 0 : HOS_SETTING(frame_rate_cap, start);
     const int custom_raw = i == CUSTOM_CAP ? HOS_SETTING(frame_rate_cap_custom, start_custom) : 0;
     const int custom = custom_raw < 30 ? 30 : custom_raw > 240 ? 240 : custom_raw;
-    const int row = env ? env : i == CUSTOM_CAP ? custom : i >= FIRST_CAP && i <= LAST_CAP ? caps[i - FIRST_CAP] : 60;
+    const int asked = env ? env : i == CUSTOM_CAP ? custom : i >= FIRST_CAP && i <= LAST_CAP ? caps[i - FIRST_CAP] : 60;
+    const int whole = whole_vsync_game();
+    {   /* (totk: the cap row and HOS_FPS_MAX are held at 60, said once per value asked: whole_vsync_game) */
+        static int told;
+        if (whole && asked != 60 && asked != told) {
+            told = asked;
+            hos_log("vi: this game steps whole vsyncs: the frame rate cap %d is not applied, it stays at 60 and follows the "
+                    "game's present interval", asked);
+        }
+    }
+    const int row = whole ? 60 : asked;
     int v = row;
     /* (issue #73: while a movie's player is updating, pace at FPS_MOVIE even at the console's cap: its pictures come one
        per update and the updates follow the frame loop, so a 60 fps loop undersupplies a 59.95-picture-second movie.
@@ -208,7 +225,7 @@ static void fps_refresh(void) {
        left alone - the player asked for its own pacing. Measured on a Deck OLED at cap 240: intro skips 1,055 -> 567
        of 5,947, the title's looped movies 4-86 of 1,800, game clock 0.998-1.005; middle caps measured worse than both
        ends (cap 73 skipped 1,216, later movies 465/275), so jump straight to 240 rather than nudge past 60) */
-    if (movie_pace && row == 60) {
+    if (movie_pace && !whole && row == 60) {
         const int64_t seen = game_movie_seen_ns();
         if (seen && hos_now_ns() - seen < MOVIE_STALE_NS) v = FPS_MOVIE;
     }
@@ -244,7 +261,11 @@ int hos_vi_native_interval(Ctx *c, int requested) {
     /* (longshot) A cap below 60 has its own display period; applying the game's interval would divide that rate again.
        Lower caps keep real time even when the saved Game speed is Per frame. */
     fps_refresh();
-    present_interval = fps_max() < 60 ? 1 : game_interval || !HOS_SETTING(game_speed, 1) ? clamped : 1;
+    /* (totk: always the game's interval, its clock's step: whole_vsync_game) */
+    present_interval = whole_vsync_game() ? clamped
+                       : fps_max() < 60  ? 1
+                       : game_interval || !HOS_SETTING(game_speed, 1) ? clamped
+                                                                      : 1;
     return requested;
 }
 /* (longshot) The window's textures as the console's display queue has them: each present is shown at its display
