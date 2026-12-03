@@ -14,6 +14,13 @@ const OS_NAMESPACES: [&str; 41] = [
     "aoc", "olsc", "pctl", "apm", "ro", "chat", "camera", "gs", "movie", "npns", "news", "fatal", "lbl", "capture",
 ];
 
+/// OS-facing functions a module defines that stay lifted, not stubbed: pure SDK bookkeeping the game's own code depends
+/// on. `nn::movie::Initialize` allocates the movie library's thread-local slot (os::SdkAllocateTlsSlot) and keeps its
+/// number in the SDK's data, where `nn::movie::MediaExtractor` reads it; as a stub (returning 0, allocating nothing) the
+/// extractor used slot 0, another part of the SDK's (TotK's Switch 2 Edition, SDK 20.5.22, through its subsdk0's movie
+/// shim). `IsInitialized` and `Finalize` read and release what it made.
+const KEEP_LIFTED: [&str; 3] = ["_ZN2nn5movie10InitializeEv", "_ZN2nn5movie13IsInitializedEv", "_ZN2nn5movie8FinalizeEv"];
+
 /// The components of an Itanium nested name (`_ZN[K]<len><id>...E`), or `None` when it is not that simple shape.
 fn nested_name(sym: &str) -> Option<Vec<&str>> {
     let b = sym.as_bytes();
@@ -80,6 +87,7 @@ pub fn hle_set(modules: &[Nso], host: &Host) -> HleSet {
         .flat_map(|m| m.symbols.iter())
         .filter(|s| !s.defined && !s.name.is_empty() && os_facing(&s.name))
         .filter(|s| function.get(s.name.as_str()).copied().unwrap_or(true) && !hle.contains(&s.name))
+        .filter(|s| !(KEEP_LIFTED.contains(&s.name.as_str()) && function.contains_key(s.name.as_str())))
         .map(|s| s.name.clone())
         .collect();
     let counts = (hle.len(), nvn.len(), stubbed.len());
@@ -113,6 +121,12 @@ pub fn for_exefs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_lifted_names_are_os_facing() {
+        // (a name here that is not OS-facing would never be stubbed: the list would say nothing)
+        assert!(KEEP_LIFTED.iter().all(|s| os_facing(s)));
+    }
 
     #[test]
     fn os_facing_free_functions_only() {
