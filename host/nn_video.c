@@ -1140,8 +1140,8 @@ static uint64_t ready_event_new(void) {
     hos_system_event_signal(event);
     return event;
 }
-static uint64_t ready_event(Ctx *c) {
-    Dec *d = (Dec *)host_of(ARG(0), DEC_MAGIC);
+static uint64_t ready_event_for(uint64_t obj) {
+    Dec *d = (Dec *)host_of(obj, DEC_MAGIC);
     if (!d) {   /* (a decoder this file does not know: an event that is always ready, as before) */
         static uint64_t event;
         if (!event) event = ready_event_new();
@@ -1157,6 +1157,7 @@ static uint64_t ready_event(Ctx *c) {
     ReleaseSRWLockExclusive(&d->lock);
     return event;
 }
+static uint64_t ready_event(Ctx *c) { return ready_event_for(ARG(0)); }
 
 /* VP9 */
 HLE(_ZN2nn5codec36InitializeVp9DecoderByTransferMemoryEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE) { dec_init(c, AV_CODEC_ID_VP9, "VP9"); }
@@ -1213,3 +1214,77 @@ HLE(_ZN2nn5codec27SubmitVp8DecoderInputBufferEPmPNS0_14Vp8DecoderTypeEPKvmNS_8Ti
 HLE(_ZN2nn5codec29AcquireVp8DecoderOutputBufferEPjPNS_2gs16NativeSyncHandleEPNS0_14Vp8DecoderTypeE) { dec_acquire(c); }
 HLE(_ZN2nn5codec29ReleaseVp8DecoderOutputBufferEPNS0_14Vp8DecoderTypeEjNS_2gs16NativeSyncHandleE) { dec_release(c); }
 HLE(_ZN2nn5codec35GetVp8DecoderOutputBufferPropertiesEPtS1_S1_S1_PNS_8TimeSpanEPbPNS0_14Vp8DecoderTypeEj) { dec_properties(c); }
+
+/* The SDK 20 names (TotK's Switch 2 Edition, SDK 20.5.22: its subsdk0's multimedia_compat_nx plays the Switch 1 movie::
+   API over nn::movie and these). The calls are the SDK 22 ones above under older names and shapes:
+   - InitializeXDecoder(decoder, void* memory, size_t size, size_t, u16 width, u16 height, u32, InputFormat,
+     OutputFormat) and (decoder, size_t, u16 width, u16 height, u32, InputFormat, OutputFormat): SDK 22's
+     ...ByTransferMemory and ...ByRemoteMemory without the output mode;
+   - CalculateXDecoderWorkBuffer(size_t* size, size_t* alignment, size_t, u16 width, u16 height): the memory the first
+     form is given. The decoder here is libavcodec's, in host memory, so it asks for little;
+   - GetXDecoderSubmissionReadyEvent(SystemEventType** out, decoder): the event through an out pointer;
+   - MakeDecodeImagePreference(u16 w, u16 h, OutputFormat, CodecMode) and InitializeDecoderImagePool(pool, memory, size,
+     Preference const&, u32 count, CodecMode): SDK 22's with a codec mode where it has a tiling mode or nothing; the
+     pools here keep their pictures linear in host memory either way;
+   - GetDecoderImagePoolNativeImageHandle(pool, u32 index): the picture as an nn::gs image, for a movie drawn straight
+     from the decoder's memory (movie::VideoFrame's pixel storage 3). The graphics system is not emulated (nvn_native.c's
+     native images are memory of their own), so it answers a handle that names the pool's image and says so once.
+     TotK's movies take storage 1, the pictures read back with ReadDecoderOutputImageNv12 / Rgba (subsdk0
+     movie::detail::VideoDecoderBuffer).
+   Left to the SDK, the shim's calls reached the logging stubs (0, nothing written): the work buffer's size was stack
+   garbage and no decoder was made, so a movie had no pictures. */
+#define SDK20_WORK_BUFFER 0x10000   /* (what CalculateXDecoderWorkBuffer asks for: the host needs none) */
+static void sdk20_work_buffer(Ctx *c, const char *what) {
+    if (ARG(0)) G64(ARG(0)) = SDK20_WORK_BUFFER;
+    if (ARG(1)) G64(ARG(1)) = 0x1000;
+    if (video_log()) hos_log("video: Calculate%sDecoderWorkBuffer(%u x %u) -> %#x", what, (unsigned)(uint16_t)ARG(3),
+                             (unsigned)(uint16_t)ARG(4), SDK20_WORK_BUFFER);
+    RET(0);
+}
+static void sdk20_ready_event(Ctx *c) {
+    const uint64_t event = ready_event_for(ARG(1));
+    if (ARG(0)) G64(ARG(0)) = event;
+    RET(0);
+}
+HLE(_ZN2nn5codec25MakeDecodeImagePreferenceEttNS0_24VideoDecoderOutputFormatENS0_9CodecModeE) {
+    const uint64_t out = c->x[8];
+    Pref p = {PREF_MAGIC, (uint16_t)ARG(0), (uint16_t)ARG(1), (uint32_t)ARG(2), 0};
+    if (out) memcpy(GP(out), &p, sizeof p);
+    RET(out);
+}
+HLE(_ZN2nn5codec26InitializeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27VideoDecoderImagePreferenceEjNS0_9CodecModeE) {
+    hle__ZN2nn5codec26InitializeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTypeEPvmRKNS0_27VideoDecoderImagePreferenceEj(c);
+}
+HLE(_ZN2nn5codec36GetDecoderImagePoolNativeImageHandleEPKNS0_25VideoDecoderImagePoolTypeEj) {
+    static volatile LONG told;
+    const Pool *o = (const Pool *)host_of(ARG(0), POOL_MAGIC);
+    if (!InterlockedExchange(&told, 1))
+        hos_log("video: GetDecoderImagePoolNativeImageHandle(pool %#llx, image %u): no graphics system here, so a texture "
+                "made from the handle does not show the pool's picture", (unsigned long long)ARG(0), (unsigned)ARG(1));
+    /* (a nonzero 32-bit name: the pool's slot in host_objs is not stable, so the guest address's low bits and the image) */
+    RET(o ? (uint32_t)(((ARG(0) >> 4) & 0xFFFFF00u) | (ARG(1) & 0xFFu) | 0x10000000u) : 0);
+}
+HLE(_ZN2nn5codec29CalculateVp9DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Vp9"); }
+HLE(_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+}
+HLE(_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+}
+HLE(_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Vp9DecoderTypeE) { sdk20_ready_event(c); }
+HLE(_ZN2nn5codec29CalculateVp8DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Vp8"); }
+HLE(_ZN2nn5codec20InitializeVp8DecoderEPNS0_14Vp8DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+}
+HLE(_ZN2nn5codec20InitializeVp8DecoderEPNS0_14Vp8DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+}
+HLE(_ZN2nn5codec33GetVp8DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Vp8DecoderTypeE) { sdk20_ready_event(c); }
+HLE(_ZN2nn5codec29CalculateAv1DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Av1"); }
+HLE(_ZN2nn5codec20InitializeAv1DecoderEPNS0_14Av1DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+}
+HLE(_ZN2nn5codec20InitializeAv1DecoderEPNS0_14Av1DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
+    dec_init_sized(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+}
+HLE(_ZN2nn5codec33GetAv1DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Av1DecoderTypeE) { sdk20_ready_event(c); }
