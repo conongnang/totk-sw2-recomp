@@ -90,7 +90,7 @@ impl GameFiles for ReadStage {
     }
 
     fn read_exefs(&self, game: &GameSource, exefs: &Path, staging: &Path, r: &Reporter) -> Result<GameRead> {
-        read_exefs_of(game, exefs, staging, r, &[checks::SUPPORTED_BUILD])
+        read_exefs_of(game, exefs, staging, r, checks::SUPPORTED_BUILDS)
     }
 
     fn patches(&self, exefs: &Path, profile: Option<&Path>, tables: &Path, r: &Reporter) -> Result<Patches> {
@@ -249,7 +249,7 @@ pub fn title_of(staging: &Path, out: &Path) -> (Option<String>, Option<Vec<u8>>)
 }
 
 /// The read stage's exefs ([`GameFiles::read_exefs`]) for a game of one of `builds` (each a build id's start): the
-/// builder's own asks for the supported build alone; a test's synthetic game is a build of its own
+/// builder's own asks for the supported builds (`checks::SUPPORTED_BUILDS`); a test's synthetic game is a build of its own
 /// (builder/crates/synthetic-game). The game's name and icon are kept in `staging` (the finish's folder: the game
 /// folder gets them at the swap).
 pub fn read_exefs_of(

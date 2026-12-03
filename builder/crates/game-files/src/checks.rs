@@ -8,8 +8,28 @@ use crate::romfs::{self, Index};
 use build_core::{Error, IoContext, Result};
 use std::path::Path;
 
-/// The build of the game the patches, the site tables and the profiles were made for (main's build id, its start).
-pub const SUPPORTED_BUILD: &str = "e0f3ccfa";
+/// Tears of the Kingdom, Nintendo Switch 2 Edition (program `0400F2C0115B6001`, 1.4.3): main's build id, its start.
+/// This fork's game; it has no hook-site tables, so the lift places no site and leaves the built-in mods out.
+pub const TOTK_BUILD: &str = "6fc84352";
+
+/// Ocarina of Time (Longshot's game, update v131072): main's build id, its start. The patches, the site tables and the
+/// profiles of `game/` were made for it.
+pub const OOT_BUILD: &str = "e0f3ccfa";
+
+/// The builds the builder takes (main's build id, each its start), this fork's game first. Every check that asks for
+/// "the supported build" takes any of them.
+pub const SUPPORTED_BUILDS: &[&str] = &[TOTK_BUILD, OOT_BUILD];
+
+/// Whether main's build id `id` is one of [`SUPPORTED_BUILDS`].
+pub fn is_supported(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    SUPPORTED_BUILDS.iter().any(|b| id.starts_with(b))
+}
+
+/// The supported builds as a sentence's list: "6fc84352 or e0f3ccfa".
+fn supported_list() -> String {
+    SUPPORTED_BUILDS.join(" or ")
+}
 
 /// Every module of an exefs is one the builder can read: an NSO (main.npdm aside, and a `.part` an unpack left).
 pub fn check_modules(exefs: &Path) -> Result<()> {
@@ -38,7 +58,7 @@ pub fn check_modules(exefs: &Path) -> Result<()> {
 
 /// The words for another build than the supported one.
 fn other_build(id: &str) -> String {
-    format!("This is build {}. Longshot supports build {SUPPORTED_BUILD}.", &id[..id.len().min(8)])
+    format!("This is build {}. Longshot supports build {}.", &id[..id.len().min(8)], supported_list())
 }
 
 /// main's build id, or the player told the dump has no game executable.
@@ -48,12 +68,12 @@ pub fn main_build_id(exefs: &Path) -> Result<String> {
         .ok_or_else(|| Error::player("not_a_module", format!("{} is not a game executable.", main.display())))
 }
 
-/// main is the build Longshot supports.
+/// main is a build Longshot supports.
 pub fn check_supported_build(exefs: &Path) -> Result<()> {
-    check_build_in(exefs, &[SUPPORTED_BUILD])
+    check_build_in(exefs, SUPPORTED_BUILDS)
 }
 
-/// main is one of `builds` (each a build id's start). A player's build asks for [`SUPPORTED_BUILD`] alone
+/// main is one of `builds` (each a build id's start). A player's build asks for [`SUPPORTED_BUILDS`]
 /// ([`check_supported_build`]); a test builds its synthetic game, of a build of its own, through this.
 pub fn check_build_in(exefs: &Path, builds: &[&str]) -> Result<()> {
     let id = main_build_id(exefs)?;
@@ -73,7 +93,7 @@ pub fn exefs_problem(exefs: &Path) -> Option<String> {
         return Some(e.to_string());
     }
     match main_build_id(exefs) {
-        Ok(id) if id.starts_with(SUPPORTED_BUILD) => None,
+        Ok(id) if is_supported(&id) => None,
         Ok(_) => Some("another build of the game".into()),
         Err(e) => Some(e.to_string()),
     }
@@ -100,7 +120,7 @@ pub fn check(nup: Option<&Path>, exefs: Option<&Path>) -> Result<(bool, String, 
         (None, None) => return Err(Error::player("no_game_files", "Choose your .nup, or the dump's exefs folder.")),
     };
     let short = id[..8.min(id.len())].to_string();
-    Ok(if id.starts_with(SUPPORTED_BUILD) {
+    Ok(if is_supported(&id) {
         (true, short.clone(), format!("This is the version Longshot supports (build {short})."))
     } else {
         (false, short, other_build(&id))
@@ -319,9 +339,12 @@ mod tests {
         // (the synthetic main's id is e0 and zeros: not the supported build)
         let e = check_supported_build(&d).unwrap_err();
         assert_eq!(e.code(), "unsupported_build");
-        assert_eq!(e.to_string(), "This is build e0000000. Longshot supports build e0f3ccfa.");
+        assert_eq!(e.to_string(), "This is build e0000000. Longshot supports build 6fc84352 or e0f3ccfa.");
         assert_eq!(exefs_problem(&d).as_deref(), Some("another build of the game"));
         check_build_in(&d, &["e000"]).unwrap();
+        // (TotK's and OoT's builds both supported, in either case)
+        assert!(is_supported("6fc84352f8ff29908d3e708f11be183a9593c8e6") && is_supported("E0F3CCFAF50065AE"));
+        assert!(!is_supported("e0000000") && !is_supported("6fc8"));
         assert_eq!(check_build_in(&d, &["e0f3", "e1"]).unwrap_err().code(), "unsupported_build");
         std::fs::write(d.join("sdk"), b"garbage!").unwrap();
         assert_eq!(check_modules(&d).unwrap_err().code(), "not_a_module");
