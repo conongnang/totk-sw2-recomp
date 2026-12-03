@@ -1,13 +1,15 @@
 # Play TotK from the last build, in a window of its own (docs/totk/progress.md, "How to start the game").
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\totk_play.ps1 [-Profile profile-play] [-Fresh]
-#   scripts\totk_play.cmd                      (the same, for a double click or a Run box)
+#   scripts\totk_play.cmd                     (the same, for a double click or a Run box)
 #
 # It plays work\game, the folder `longshot-builder dev build ... --out work\game` makes (the build command is in
 # progress.md). Saves and settings go to the profile work\<Profile> (never %APPDATA%\Longshot, where Longshot keeps
-# Ocarina of Time's saves). A profile that does not exist yet starts from the test save in work\saves\totk-current, a
-# copy of it: the agents' pristine copy and their work\profile-totk are never touched. -Fresh puts that save back into
-# the profile first (the profile's own saves are lost). The game's log goes to work\play-<Profile>.err.
+# Ocarina of Time's saves). A profile whose saves hold no game save yet (no option.sav: a new profile, or one the game
+# only booted in) gets a copy of the test save in work\saves\totk-current; a profile with a save keeps it, the script
+# never writes over it. -Fresh puts the test save back over the profile's own. Whatever the profile held before a copy
+# is first copied to work\saves\<Profile>-<date>-<time>, which the script never deletes. The agents' pristine copy and
+# their work\profile-totk are never touched. The game's log goes to work\play-<Profile>.err.
 # It waits for the game to close and refuses to start while a longshot*.exe, totk.exe or Longshot.exe runs.
 param(
     [string]$Profile = 'profile-play',
@@ -28,21 +30,31 @@ foreach ($f in @($builder, $game)) {
 }
 if ($Profile -eq 'profile-totk') { Write-Output "profile-totk is the agents' test profile: pick another -Profile"; exit 1 }
 $prof = Join-Path $work $Profile
+$saves = Join-Path $prof 'saves'
 $pristine = Join-Path $work 'saves\totk-current\save'
-$save = Join-Path $prof 'saves\save'
 if (-not (Test-Path $prof)) {
-    New-Item -ItemType Directory -Force (Join-Path $prof 'saves') | Out-Null
-    Set-Content -Encoding ascii -NoNewline (Join-Path $prof 'profile.json') ('{"v": 1, "name": "' + $Profile + '"}')
-    $Fresh = $true
+    New-Item -ItemType Directory -Force $saves | Out-Null
+    # (WriteAllText: Windows PowerShell 5.1's Set-Content does not take -Encoding with a positional path)
+    [System.IO.File]::WriteAllText((Join-Path $prof 'profile.json'), '{"v": 1, "name": "' + $Profile + '"}')
     Write-Output "made the profile $prof"
 }
-if ($Fresh) {
-    if (-not (Test-Path $pristine)) { Write-Output "no test save at $($pristine): the game starts without one" }
-    else {
-        if (Test-Path $save) { Remove-Item -Recurse -Force $save }
-        Copy-Item -Recurse $pristine $save
-        Write-Output "the test save copied into $save"
+New-Item -ItemType Directory -Force $saves | Out-Null
+$has_save = @(Get-ChildItem -Path $saves -Recurse -Filter 'option.sav' -ErrorAction SilentlyContinue).Count -gt 0
+if ($has_save -and -not $Fresh) {
+    Write-Output "the profile's own save is kept: $saves"
+} elseif (-not (Test-Path $pristine)) {
+    Write-Output "no test save at $($pristine): the game starts without one"
+} else {
+    $old = @(Get-ChildItem -Path $saves -Force | Where-Object { $_.Name -in @('save', 'save-work') })
+    if ($old.Count) {
+        $backup = Join-Path $work ('saves\' + $Profile + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        New-Item -ItemType Directory -Force $backup | Out-Null
+        foreach ($d in $old) { Copy-Item -Recurse $d.FullName (Join-Path $backup $d.Name) }
+        foreach ($d in $old) { Remove-Item -Recurse -Force $d.FullName }
+        Write-Output "what the profile's saves held before is copied to $backup"
     }
+    Copy-Item -Recurse $pristine (Join-Path $saves 'save')
+    Write-Output "the test save copied into $(Join-Path $saves 'save')"
 }
 $user = Join-Path $work 'user'
 New-Item -ItemType Directory -Force $user | Out-Null

@@ -43,6 +43,32 @@ row (Insert menu), `HOS_FPS_MAX` and the movie raise do nothing for TotK.
 
 ## 2. Open problems
 
+Seen by the user in the play build (`scripts\totk_play.cmd`), 2026-12-03, each with what the logs already say:
+
+- **Zelda's torch in the intro is not drawn at all.** In the opening (run `v-open`, presents 960-1440) 47-56 draws a
+  frame are skipped at `gpu/vk/vk_draw.cpp` `SKIP_HERE()` after "a draw without a program": their program failed to
+  translate. The logged codes are vertex stages `1:373bb18a7690e65e` (8 of 12), `1:498246159c654380`,
+  `1:a38f226c7cb5c7e0`, `1:a78b70c958fa0a97`. These belong to the 707 failing programs below (183 of those are vertex
+  stages with native op `0x310`). Fix the translation and the torch and the other dropped draws come back; `RX_VK_DUMP_FAILED=<folder>`
+  writes each failing program's native code (`<stage>_<key>.bin`) to start from.
+- **Stutter: shaders and pipelines are not all prepared before play.** The builds here use `--no-prepare-shaders`,
+  and the log says "Compile shaders: Most (the default): the predicted pipelines are left out; a pipeline no list names
+  is made when it is first drawn". Longshot prepares from pipeline-state lists recorded in players' runs, and TotK has
+  none (the fork ships no OoT lists either; `fix/gates` made the census read no Switch 1 archive). To do:
+  1. build with shader preparation (drop `--no-prepare-shaders`), so TotK's programs are translated at the build;
+  2. a program census over TotK's own shader archives in the Switch 2 RomFS, so every program is translated, not only
+     those seen;
+  3. record TotK's pipeline states while playing and make them a TotK list the build prepares
+     (`docs/dev/reference/pipeline-states.md`), and try Compile shaders "All" (`RX_VK_COMPILE_SHADERS=all`, the
+     Insert menu's row), which also builds the predicted pipelines;
+  4. the 707 programs that fail to translate cost a failed attempt each time they are met.
+- **The Insert menu does not stay open: it closes by itself.** The play log shows the menu mod starting
+  (`system/menu`) and nothing about it closing. Candidates to check: a Back press it gets from a controller every frame
+  (`gpu/vk/ui_draw.h` `MKW_UI_OUT_BACK`: the hosted page did not take Back, so the host closes the menu), the window
+  losing focus (`host/display.c`, `WM_APP + 8`), the menu rule that a starting input playback closes it, and anything in
+  the menu that reads Ocarina of Time state through a site TotK's build does not place. Try it with keyboard only and
+  with no controller plugged in first.
+
 From `progress.md`, "Now", each stands alone:
 
 - **The open world** has not been seen: the test save's newest slot is a shrine. Load an older slot and check the

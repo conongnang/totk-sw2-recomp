@@ -48,6 +48,8 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
   `work\saves\totk-current\save\5a3c9e1f0b7d24680000000000000001\`: copy it back (and empty the profile's
   `saves\save-work\`) before a run that must start from the same state, and whenever a run may have written a broken
   save. Runs that need no save can keep using a throwaway profile. Saves are game data: never commit them.
+- **The user's own play** is in the profile `work\profile-play` (`scripts\totk_play.cmd`, the user's command) and its
+  backups `work\saves\profile-play-*`: never run the game with that profile, never copy over, change or delete it.
 - Keep `docs/totk/progress.md` current: what works, what is ruled out, the next step. A fresh agent continues from it.
 
 ## Toolchain (set up)
