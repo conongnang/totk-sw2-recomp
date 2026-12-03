@@ -254,20 +254,44 @@ fn after_failure(f: &Failure, p: &Places, r: &Reporter) {
     }
 }
 
+/// Whether the game build is the one the finish's own texts, button prompts and pipeline lists are made for (Ocarina of
+/// Time's): they reword its strings, redraw its icon font and layouts, and list pipelines by its shader stages. Another
+/// game's files have none of them (TotK: no string reworded, no prompts font, a warning at every finish, and pipelines
+/// that never match), so they are not made for it; the shader list and the window's icon are any game's.
+pub fn oot_assets(build_id: &str) -> bool {
+    build_id.to_ascii_lowercase().starts_with(game_files::checks::OOT_BUILD)
+}
+
 /// The finish's assets, each with what it is and how its making came out (optional in the game: a failure is a
-/// warning at the finish).
+/// warning at the finish). `oot`: the build is Ocarina of Time's ([`oot_assets`]); else its own assets are not made,
+/// and what an earlier build of them left in the finish's folder goes.
 fn make_assets(
     st: &Stages,
     at: &stages::AssetPlaces<'_>,
     windows: bool,
+    oot: bool,
     r: &Reporter,
 ) -> Vec<(&'static str, Result<()>)> {
-    let mut made = vec![
-        ("the texts reworded for a PC", st.assets.texts(at, r)),
-        ("the other controllers' button prompts", st.assets.prompts(at, r)),
-        ("the shader list", st.assets.shader_list(at, r)),
-        ("the shipped pipeline lists", st.assets.pipelines(at, r)),
-    ];
+    let mut made = Vec::new();
+    if oot {
+        made.push(("the texts reworded for a PC", st.assets.texts(at, r)));
+        made.push(("the other controllers' button prompts", st.assets.prompts(at, r)));
+    }
+    made.push(("the shader list", st.assets.shader_list(at, r)));
+    if oot {
+        made.push(("the shipped pipeline lists", st.assets.pipelines(at, r)));
+    } else {
+        r.log(
+            "the texts reworded for a PC, the button prompts and the shipped pipeline lists are Ocarina of Time's: not \
+             made for this game",
+        );
+        for rel in ["texts", "prompts", build_assets::pipelines::SHIPPED] {
+            let f = at.into.join(rel);
+            if let Err(e) = if f.is_dir() { fsx::remove_tree(&f) } else { fsx::remove_file(&f) } {
+                r.log(format!("{} of an earlier build could not be taken out of the finish ({e})", f.display()));
+            }
+        }
+    }
     if !windows {
         made.push(("the window's icon", st.assets.window_icon(at, r)));
     }
@@ -513,7 +537,8 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
         &p.out,
         r,
     )?;
-    let _read = st.game.read_exefs(&o.game, &p.work.exefs, &p.work.finish(), r)?;
+    let read = st.game.read_exefs(&o.game, &p.work.exefs, &p.work.finish(), r)?;
+    let oot = oot_assets(&read.build_id);
     r.progress(0.3);
     let mut compile_opts = compile_options(p, &o.upscalers, fetched.ngx_sdk.as_deref())?;
     // (the builder's stamp, which the game says in its hello: the builder that starts it refuses another's)
@@ -578,7 +603,7 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
                     root: &p.root,
                     jobs: (p.jobs / 4).max(1),
                 };
-                make_assets(st, &at, windows, r)
+                make_assets(st, &at, windows, oot, r)
             });
             if let Some(e) = &early {
                 let read = ["the shader list", "the shipped pipeline lists"];
@@ -745,11 +770,13 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
              them all again"
         ));
     }
-    if let Err(e) = build_assets::seed_pipelines(&p.root, &p.out, r) {
+    // (the seed pipeline list is recorded in Ocarina of Time: none for another game)
+    if oot && let Err(e) = build_assets::seed_pipelines(&p.root, &p.out, r) {
         r.warn("asset_not_made", format!("Not made: the seed pipeline list ({e}). The game does without."));
     }
     // (and into the shared shader cache folder, where the game reads its pipeline notes when play starts it)
-    if let Some(dir) = &shared
+    if oot
+        && let Some(dir) = &shared
         && let Err(e) = build_assets::seed_pipelines_in(&p.root, dir, None, r)
     {
         r.warn("asset_not_made", format!("Not made: the seed pipeline list in {} ({e}).", dir.display()));

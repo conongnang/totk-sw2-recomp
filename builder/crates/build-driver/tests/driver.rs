@@ -56,6 +56,9 @@ fn write_image(image: &Path) {
     std::fs::write(image.join("image.json"), json).unwrap();
 }
 
+/// Ocarina of Time's build id, as the read stage gives it.
+const OOT: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
 /// The read stage, standing in: the exefs is main.npdm alone, the image the one above, the romfs nothing.
 struct FakeGame {
     romfs_done: AtomicBool,
@@ -78,7 +81,8 @@ impl GameFiles for FakeGame {
         npdm[0x1C..0x20].copy_from_slice(&0x10_0000u32.to_le_bytes());
         std::fs::create_dir_all(exefs).unwrap();
         build_core::fsx::write_if_changed(&exefs.join("main.npdm"), &npdm)?;
-        Ok(GameRead { build_id: "00ff".into(), title: None })
+        // (Ocarina of Time's: the build the finish's texts, button prompts and pipeline lists are made for)
+        Ok(GameRead { build_id: OOT.into(), title: None })
     }
     fn patches(&self, _: &Path, _: Option<&Path>, _: &Path, _: &Reporter) -> Result<Patches> {
         Ok(Patches::default())
@@ -579,4 +583,57 @@ fn a_build_whose_compile_fails_leaves_the_old_build_s_assets_in_the_game_folder(
     compile.fail.store(false, Ordering::SeqCst);
     build::build(&o, &p, &st, &quiet()).unwrap();
     assert_eq!(std::fs::read_to_string(&text).unwrap(), "the second build's");
+}
+
+/// [`FakeGame`] as another game's build reads (TotK's).
+struct OtherGame(FakeGame);
+
+impl GameFiles for OtherGame {
+    fn check(&self, s: &GameSource) -> Result<Check> {
+        self.0.check(s)
+    }
+    fn disk(&self, p: &Path) -> Disk {
+        self.0.disk(p)
+    }
+    fn check_writable(&self, out: &Path) -> Result<()> {
+        self.0.check_writable(out)
+    }
+    fn read_exefs(&self, g: &GameSource, exefs: &Path, staging: &Path, r: &Reporter) -> Result<GameRead> {
+        self.0.read_exefs(g, exefs, staging, r)?;
+        Ok(GameRead { build_id: "6fc84352f8ff29908d3e708f11be183a9593c8e6".into(), title: None })
+    }
+    fn patches(&self, exefs: &Path, profile: Option<&Path>, tables: &Path, r: &Reporter) -> Result<Patches> {
+        self.0.patches(exefs, profile, tables, r)
+    }
+    fn image(&self, exefs: &Path, p: &Patches, hle: &BTreeSet<String>, image: &Path, r: &Reporter) -> Result<()> {
+        self.0.image(exefs, p, hle, image, r)
+    }
+    fn romfs(&self, g: &GameSource, out: &Path, staging: &Path, r: &Reporter) -> Result<RomfsPlaced> {
+        self.0.romfs(g, out, staging, r)
+    }
+}
+
+#[test]
+fn another_game_s_build_makes_none_of_ocarina_of_time_s_texts() {
+    // (an Ocarina of Time build's texts in the game folder, then the same folder built from another game: the texts
+    // step is not run for it, and what the first build put there goes)
+    let d = scratch("assets-other-game");
+    let root = tree(&d);
+    let compile = FakeCompile { fail: AtomicBool::new(false) };
+    let assets = TextAssets(Mutex::new("Ocarina of Time's"));
+    let lift = build_driver::stages::LiftStage;
+    let out = d.join("Longshot");
+    let mut o = BuildOptions::new(GameSource::Nup(d.join("game.nup")), &out);
+    (o.root, o.work, o.store, o.prepare_shaders) = (Some(root), Some(d.join("work")), Some(d.join("store")), false);
+    let p = Places::of(&o).unwrap();
+    let quiet = || Reporter::to(Format::Json, Box::new(Buf::default()));
+    let oot = FakeGame { romfs_done: AtomicBool::new(false) };
+    build::build(&o, &p, &Stages { game: &oot, lift: &lift, compile: &compile, assets: &assets }, &quiet()).unwrap();
+    let text = out.join("data/texts/msg.sarc");
+    assert!(text.is_file(), "made for Ocarina of Time");
+    let other = OtherGame(FakeGame { romfs_done: AtomicBool::new(false) });
+    build::build(&o, &p, &Stages { game: &other, lift: &lift, compile: &compile, assets: &assets }, &quiet()).unwrap();
+    assert!(!text.exists(), "another game's build has none of them");
+    assert!(build::oot_assets(OOT) && build::oot_assets(&OOT.to_ascii_uppercase()));
+    assert!(!build::oot_assets("6fc84352f8ff29908d3e708f11be183a9593c8e6") && !build::oot_assets(""));
 }
