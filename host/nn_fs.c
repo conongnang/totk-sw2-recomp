@@ -1143,6 +1143,44 @@ HLE(_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE) {
     snprintf(sub, sizeof sub, "save\\%016llx%016llx", (unsigned long long)G64(ARG(2) + 8), (unsigned long long)G64(ARG(2)));
     RET(user_mount(gstr(ARG(0)), sub) ? 0 : R_NOT_MOUNTED);
 }
+/* The save data's size and its journal's, as the console's file system keeps them for the user's save. The host's save
+   is a folder with no quota, so the size is a number the game is told, not a limit: both queries answer the same pair,
+   and ExtendSaveData raises it. TotK's Switch 2 Edition (main+0x207ed68, before its first save mount) compares
+   GetSaveDataSize with GetSaveDataSizeMax and, when they differ, unmounts "save", extends it to the max and mounts it
+   again (a save made by the Switch 1 game is smaller on the console). Left to the SDK, the three calls went to the
+   file-system proxy over IPC, got an empty reply and aborted. 0x6760000 bytes with a 0x2c000-byte journal is what the
+   same function creates its cache storage with, the size it expects of its save. */
+static SRWLOCK save_size_lock = SRWLOCK_INIT;
+static int64_t save_size_now = 0x6760000, save_journal_now = 0x2c000;
+static void save_size_told(const char *what, int64_t size, int64_t journal) {
+    static volatile LONG told;
+    if (InterlockedIncrement(&told) <= 8)
+        hos_log("fs: %s -> %lld bytes, journal %lld bytes", what, (long long)size, (long long)journal);
+}
+static void save_size_answer(Ctx *c, const char *what) {
+    AcquireSRWLockShared(&save_size_lock);
+    const int64_t size = save_size_now, journal = save_journal_now;
+    ReleaseSRWLockShared(&save_size_lock);
+    if (ARG(0)) G64(ARG(0)) = (uint64_t)size;
+    if (ARG(1)) G64(ARG(1)) = (uint64_t)journal;
+    save_size_told(what, size, journal);
+    RET(0);
+}
+/* nn::fs::GetSaveDataSize(long* size, long* journal, account::Uid const&) */
+HLE(_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE) { save_size_answer(c, "GetSaveDataSize"); }
+/* nn::fs::GetSaveDataSizeMax(long* size, long* journal): what the application may extend its save to */
+HLE(_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_) { save_size_answer(c, "GetSaveDataSizeMax"); }
+/* nn::fs::ExtendSaveData(account::Uid const&, long size, long journal): the size the game is told grows; the folder
+   needs nothing */
+HLE(_ZN2nn2fs14ExtendSaveDataERKNS_7account3UidEll) {
+    const int64_t size = (int64_t)ARG(1), journal = (int64_t)ARG(2);
+    AcquireSRWLockExclusive(&save_size_lock);
+    if (size > save_size_now) save_size_now = size;
+    if (journal > save_journal_now) save_journal_now = journal;
+    ReleaseSRWLockExclusive(&save_size_lock);
+    save_size_told("ExtendSaveData", size, journal);
+    RET(0);
+}
 HLE(_ZN2nn2fs21MountTemporaryStorageEPKc) { RET(user_mount(gstr(ARG(0)), "temp") ? 0 : R_NOT_MOUNTED); }
 /* MountCacheStorage(char const*, int index) */
 HLE(_ZN2nn2fs17MountCacheStorageEPKci) {
