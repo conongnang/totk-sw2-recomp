@@ -11,7 +11,9 @@
    Such a map is answered the storage size and alignment of the next multiple of a step up (HOS_SHADOW_BUCKET, 384: sides
    768, 1152, 1536, 1920), so the targets after it stay where they are until the map crosses a step. Only the bytes the game
    sets aside change, by less than one step's worth for each such map (1.8 MB at the first step; the heap is 512 MB or more,
-   nn_applet.c hos_rt_pool_size): the texture keeps its own size and layout, and nothing is drawn or sampled differently. */
+   nn_applet.c hos_rt_pool_size): the texture keeps its own size and layout, and nothing is drawn or sampled differently.
+   The game measured is Ocarina of Time: nvn_native.c shadow_slot_layout uses the step by default there alone (another game's
+   square depth targets of these sizes are not known to change side, and their storage would move every target after them). */
 #ifndef HOS_SHADOW_SLOT_H
 #define HOS_SHADOW_SLOT_H
 

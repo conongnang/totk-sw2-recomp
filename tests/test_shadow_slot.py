@@ -75,8 +75,10 @@ def wiring():
 
     need('#include "shadow_slot.h"' in src, "nvn_native.c includes shadow_slot.h")
     slot = block(src, "static int shadow_slot_layout(const nvn_texdesc *d, nvn_texlayout *out)")
-    need("HOS_SETTING_START(shadow_bucket, 0)" in slot and "set > 0 ? set - 1 : HOS_SHADOW_SLOT_STEP" in slot,
-         "system/host-settings:shadow_bucket (HOS_SHADOW_BUCKET's, n + 1) sets the step, 384 without it")
+    need("HOS_SETTING_START(shadow_bucket, 0)" in slot and
+         "set > 0 ? set - 1 : hos_game_is_oot() ? HOS_SHADOW_SLOT_STEP : 0" in slot,
+         "system/host-settings:shadow_bucket (HOS_SHADOW_BUCKET's, n + 1) sets the step, without it 384 in Ocarina of Time "
+         "and 0 (off) in another game")
     need("hos_shadow_slot_side(d->target == NVN_TEXTURE_TARGET_2D, d->format, d->levels, d->depth, d->width," in slot,
          "the slot's side comes from shadow_slot.h")
     need("nvn_texdesc slot = *d;" in slot and "slot.width = slot.height = side;" in slot and "nvn_tex_layout(&slot, out);" in slot,

@@ -15,7 +15,9 @@
    tone map it packs its square-root picture into the scene's storage as RGB9E5 through an R32UI view (a renderer
    log of such views showed it with DLSS, the game's own upscaler and Off alike), so there they stay R11G11B10F. The
    renderer takes the scene in
-   RGBA16F under PsychoV35 already (vk_temporal.cpp temporal_scene_format). HOS_SCENE_RGBA16F=0: R11G11B10F, as before. */
+   RGBA16F under PsychoV35 already (vk_temporal.cpp temporal_scene_format). HOS_SCENE_RGBA16F=0: R11G11B10F, as before.
+   The game is Ocarina of Time: made_desc is on by default there alone, and the scene is asked for only where the build places
+   the site render.sceneFormat (game/crates/game-core's render::want_scene_rgba16f). */
 #ifndef HOS_SCENE_FORMAT_H
 #define HOS_SCENE_FORMAT_H
 

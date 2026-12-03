@@ -10,7 +10,8 @@ agree. Checked here, with host/scene_format.h and host/nvn_layout.c compiled:
 - off (the Vanilla tone map, or HOS_SCENE_RGBA16F=0), a packaged texture, another format, target, flag, level count, sample count
   or depth: as it is;
 - nvn_native.c asks the same description for the storage size, the alignment and the texture made (made_desc), from
-  hos_scene_rgba16f and the switch, and a packaged texture is never changed;
+  hos_scene_rgba16f and the switch (on by default in Ocarina of Time alone, hos_game_is_oot), and a packaged texture is never
+  changed;
 - the answer is the builder's for its description (made_desc, cut out of nvn_native.c and run): the tone mapper turned on or
   off between the size the game asks and the texture it makes gives the texture the size it was answered (a texture made
   larger than its storage would run into the next target); the texture made, the next one is answered again, and so is
@@ -43,6 +44,7 @@ FIXTURE = r'''#include <stdio.h>
 static int fails;
 static volatile int hos_scene_rgba16f;
 static int env_on_or(const char *name, int otherwise) { (void)name; return otherwise; }
+static int hos_game_is_oot(void) { return 1; }
 @MADE@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); fails++; } } while (0)
 static uint64_t size_of(int format, uint32_t w, uint32_t h) {
@@ -96,7 +98,7 @@ def check_wiring():
     nvn = (ROOT / "host" / "nvn_native.c").read_text(encoding="utf-8")
     assert '#include "scene_format.h"' in nvn
     made = block(nvn, "static nvn_texdesc made_desc(nvn_tex_builder *b)")
-    for part in ('env_on_or("HOS_SCENE_RGBA16F", 1)', "on && hos_scene_rgba16f", "b->has_layout || b->pkg_data",
+    for part in ('env_on_or("HOS_SCENE_RGBA16F", hos_game_is_oot())', "on && hos_scene_rgba16f", "b->has_layout || b->pkg_data",
                  "nvn_texdesc d = b->d;", "b->scene_on"):
         assert part in made, part
     for fn in ("NV(nvnTextureBuilderGetStorageSize)", "NV(nvnTextureBuilderGetStorageAlignment)"):

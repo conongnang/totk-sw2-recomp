@@ -673,8 +673,11 @@ static uint32_t desc_key(const nvn_texdesc *d) {
     return h;
 }
 static nvn_texdesc made_desc(nvn_tex_builder *b) {
-    static int on = -1;   /* (HOS_SCENE_RGBA16F=0: R11G11B10F, as before; read once, by any thread: the same answer) */
-    if (on < 0) on = env_on_or("HOS_SCENE_RGBA16F", 1);
+    /* (HOS_SCENE_RGBA16F=0: R11G11B10F, as before; read once, by any thread: the same answer. On by default in Ocarina of
+       Time alone, the game whose targets scene_format.h describes: another game's R11G11B10F targets keep their format
+       and size, which its other views of the same storage rely on; =1 turns it on there) */
+    static int on = -1;
+    if (on < 0) on = env_on_or("HOS_SCENE_RGBA16F", hos_game_is_oot());
     nvn_texdesc d = b->d;
     const uint32_t key = desc_key(&d);
     if (!b->scene_set || b->scene_key != key)
@@ -695,12 +698,14 @@ static int no_builder(Ctx *c, const char *what) {
 }
 /* (longshot) a character's shadow map reserves the storage of the next step of sides up (shadow_slot.h), so the render targets
    the game makes after it keep their addresses while its side changes from frame to frame. HOS_SHADOW_BUCKET=<step>: the step
-   (384); 0: every texture its own size, as before. The layout of the side it reserves, or 0 when it reserves its own */
+   (384); 0: every texture its own size, as before. Auto is 384 in Ocarina of Time, whose shadow maps shadow_slot.h measured,
+   and 0 in another game: its square depth targets of that size are not known to change side, and a larger storage would move
+   every target its heap places after them. The layout of the side it reserves, or 0 when it reserves its own */
 static int shadow_slot_layout(const nvn_texdesc *d, nvn_texlayout *out) {
     static int step = -1;
     if (step < 0) {
         const int set = HOS_SETTING_START(shadow_bucket, 0);   /* (system/host-settings, HOS_SHADOW_BUCKET's: 0 Auto, n + 1 n) */
-        step = set > 0 ? set - 1 : HOS_SHADOW_SLOT_STEP;
+        step = set > 0 ? set - 1 : hos_game_is_oot() ? HOS_SHADOW_SLOT_STEP : 0;
     }
     const uint32_t side = hos_shadow_slot_side(d->target == NVN_TEXTURE_TARGET_2D, d->format, d->levels, d->depth, d->width,
                                                d->height, (uint32_t)step);
