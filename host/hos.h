@@ -86,6 +86,10 @@ extern char hos_main_build_id[HOS_BUILD_ID_MAX];     /* (main's NSO build id, he
 /* (oot-recomp) MKW's own hooks at fixed guest addresses (its frame pacer in nvn_native.c / nn_vi.c, its idle loop in
    hos_thread.c) run only when the lifted main is Mario Kart World's: any other game has other code there */
 int hos_game_is_mkw(void);
+/* Ocarina of Time's build e0f3ccfa (the game Longshot's game side and its OoT-tuned host paths are written for) and TotK's
+   Switch 2 Edition 6fc84352 (this fork's game): game-specific host behaviour is gated on these, never on an address alone */
+int hos_game_is_oot(void);
+int hos_game_is_totk(void);
 #define HOS_GAME_TITLE "Longshot"
 uint64_t hos_used_memory(uint64_t base);   /* (hos_mem.c) base + heap + the game's mapped pages: the used memory it is told */
 int hos_commit(uint64_t addr, uint64_t size);          /* (mkw_glue.c) guest pages made usable by host APIs: 1, or 0 if refused */

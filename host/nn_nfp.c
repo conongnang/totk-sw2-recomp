@@ -552,6 +552,8 @@ HLE(_ZN2nn3nfp10InitializeEv) {
     reader_start();
     hos_log("nfp: the game uses NFC tags: the Insert menu's NFC tab holds one of %s's to the reader", hos_nfc_dir());
 }
+/* nn::nfp::GetState() -> State: 1 (Initialized) between Initialize and Finalize, else 0 (None) */
+HLE(_ZN2nn3nfp8GetStateEv) { RET(nfp_ready ? 1 : 0); }
 HLE(_ZN2nn3nfp8FinalizeEv) {
     AcquireSRWLockExclusive(&nfc_lk);
     nfp_ready = 0, dev_state = ST_INIT;

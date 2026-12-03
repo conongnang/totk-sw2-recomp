@@ -289,6 +289,21 @@ HLE(_ZN2nn2oe25TryPopNotificationMessageEPj) {
     RET(0);
 }
 HLE(_ZN2nn2oe22PopNotificationMessageEv) { for (;;) hos_sleep_ns(1000000000LL); }
+/* SetGraphicsTargetFrameRate(int fps): the frame rate the game aims for (TotK's Switch 2 Edition: 60, once at its start).
+   The host paces by the game's present interval, so this is only told */
+HLE(_ZN2nn2oe26SetGraphicsTargetFrameRateEi) {
+    static volatile LONG told;
+    if (InterlockedIncrement(&told) <= 2) hos_log("oe: SetGraphicsTargetFrameRate(%d)", (int)ARG(0));
+}
+/* GetPreviousProgramIndex() -> int: -1, no program of this application ran before it (TotK then opens the preselected user
+   rather than popping the users a launching program left open) */
+HLE(_ZN2nn2oe23GetPreviousProgramIndexEv) { RET(-1); }
+/* TryPopLaunchParameter(size_t* out_size, void* buffer, size_t size) -> bool: none */
+HLE(_ZN2nn2oe21TryPopLaunchParameterEPmPvm) {
+    if (ARG(0)) G64(ARG(0)) = 0;
+    RET(0);
+}
+HLE(_ZN2nn2oe44SetUserInactivityDetectionTimeExtendedUnsafeEb) {}
 
 /* ---- nn::account: one user ------------------------------------------------------------------------------------ */
 static const uint64_t user_uid[2] = {0x0000000000000001ULL, 0x5a3c9e1f0b7d2468ULL};
@@ -301,6 +316,11 @@ HLE(_ZN2nn7account22TryOpenPreselectedUserEPNS0_10UserHandleE) {
     RET(1);
 }
 HLE(_ZN2nn7account9CloseUserERKNS0_10UserHandleE) {}
+/* PopOpenUsers(int* count, UserHandle* handles, int max) -> Result: none were left open by a program before this one */
+HLE(_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi) {
+    if (ARG(0)) G32(ARG(0)) = 0;
+    RET(0);
+}
 /* GetUserId(Uid*, UserHandle const&) -> Result */
 HLE(_ZN2nn7account9GetUserIdEPNS0_3UidERKNS0_10UserHandleE) {
     G64(ARG(0)) = user_uid[0];
@@ -458,6 +478,17 @@ HLE(_ZN2nn5prepo12AsyncContext18GetCompletionEventEPNS_2os11SystemEventE) {
 }
 HLE(_ZN2nn5prepo12AsyncContext9GetResultEv) { RET(0); }
 HLE(_ZN2nn5prepo12AsyncContextD1Ev) {}
+/* AddInternetConnectionStatus(PlayReport*, char const*, char const*, char const*), RequestImmediateTransmission(): the
+   reports go nowhere */
+HLE(_ZN2nn5prepo27AddInternetConnectionStatusEPNS0_10PlayReportEPKcS4_S4_) { RET(0); }
+HLE(_ZN2nn5prepo28RequestImmediateTransmissionEv) { RET(0); }
+
+/* ---- nn::nifm: no network --------------------------------------------------------------------------------------- */
+HLE(_ZN2nn4nifm10InitializeEv) { RET(0); }
+HLE(_ZN2nn4nifm18IsNetworkAvailableEv) { RET(0); }
+HLE(_ZN2nn4nifm20CancelNetworkRequestEv) {}
+/* HandleNetworkRequestErrorResult() -> Result: the console's network error applet, which the host does not show */
+HLE(_ZN2nn4nifm31HandleNetworkRequestErrorResultEv) { RET(0); }
 
 /* ---- (mkw-recomp) MKW's account and oe calls TOTK never made: the one user, offline ------------------------- */
 /* ListAllUsers(int* count, Uid* out, int max) -> Result */

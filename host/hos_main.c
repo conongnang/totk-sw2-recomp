@@ -121,6 +121,9 @@ static void ws_floor(void) {
 #endif
 
 int hos_game_is_mkw(void) { return !strcmp(hos_main_build_id, "d00e4f399e411d0613aa8d26b1c02fef"); }
+/* Ocarina of Time's build (Longshot's game) and TotK's Switch 2 Edition (this fork's), by main's whole build id */
+int hos_game_is_oot(void) { return !strcmp(hos_main_build_id, "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"); }
+int hos_game_is_totk(void) { return !strcmp(hos_main_build_id, "6fc84352f8ff29908d3e708f11be183a9593c8e6"); }
 
 /* nn_fs.c */
 extern const char *hos_romfs_dir, *hos_user_dir;

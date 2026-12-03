@@ -1105,8 +1105,21 @@ static int save_mount(const char *name, const char *uid) {
     return mounted;
 }
 
+/* Whether an ApplicationId names another application than this program: the host keeps this program's saves only. The
+   id is compared without its top byte (0x01 for a Switch 1 application, 0x04 for a Switch 2 Edition's program) and its low
+   12 bits (program index, add-on bits). TotK's Switch 2 Edition asks for Breath of the Wild's save (0x01007EF00011E000)
+   for its prequel bonus: answered from TotK's own folder, it read its own save as BotW's. */
+static int other_application(uint64_t id) {
+    const uint64_t mask = 0x00FFFFFFFFFFF000ULL;
+    if (!id || !hos_program_id || (id & mask) == (hos_program_id & mask)) return 0;
+    static volatile LONG told;
+    if (InterlockedIncrement(&told) <= 2)
+        hos_log("fs: the save data of application %016llx asked: none (only this program's saves are kept)", (unsigned long long)id);
+    return 1;
+}
 /* nn::fs::IsSaveDataExisting(ApplicationId, account::Uid const&) -> bool */
 HLE(_ZN2nn2fs18IsSaveDataExistingENS_13ApplicationIdERKNS_7account3UidE) {
+    if (other_application(ARG(0))) { RET(0); return; }
     char root[HOS_FS_PATH];
     snprintf(root, sizeof root, "%s\\save\\%016llx%016llx", hos_saves_root(), (unsigned long long)G64(ARG(1) + 8),
              (unsigned long long)G64(ARG(1)));
@@ -1125,6 +1138,7 @@ HLE(_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE) {
 }
 /* MountSaveDataReadOnly(char const*, ApplicationId, account::Uid const&) */
 HLE(_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE) {
+    if (other_application(ARG(1))) { RET(R_TARGET_NOT_FOUND); return; }
     char sub[64];
     snprintf(sub, sizeof sub, "save\\%016llx%016llx", (unsigned long long)G64(ARG(2) + 8), (unsigned long long)G64(ARG(2)));
     RET(user_mount(gstr(ARG(0)), sub) ? 0 : R_NOT_MOUNTED);
