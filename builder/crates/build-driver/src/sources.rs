@@ -907,9 +907,8 @@ pub fn tree_entries_leaving(
         }
         put(rel.replace('\\', "/"), u8::from(executable_file(file)), Body::File(file.to_path_buf()));
     }
-    if !all.keys().any(|r| r.starts_with("assets/pipeline_states/") && r.ends_with(".bin.xz")) {
-        return Err("assets/pipeline_states/ holds no pipeline state list: a release ships them".into());
-    }
+    // A release may ship no pipeline state list: this fork left out Longshot's, recorded from Ocarina of Time, and has
+    // none of TotK's yet. The first start then prepares only the shader list's pipelines.
     Ok(all.into_values().collect())
 }
 

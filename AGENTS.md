@@ -19,15 +19,18 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - **No game files, keys or anything made from them in git**: no ExeFS, RomFS, lifted code, images, shader dumps, frame
   dumps or screenshots of the game. Builds and work folders go under `work/` (ignored). `.gitignore` is the line;
   check `git status` before every commit.
-- The user's dump: `<dump>.nup` (a NUP container: package 0 the base program
-  `0400F2C0115B6001` with ExeFS and the whole RomFS, package 1 the upgrade pack `0100F2C0115B7001`, add-on content with
-  a RomFS only). Never copy it; the game folder reads its RomFS in place.
-- **Licence**: this repository is GPL-3.0-or-later, as Longshot is. GPL-compatible code may be copied with its header and
-  a row in the provenance files (`host/PROVENANCE.md`, `gpu/PROVENANCE.md`, `third_party/*/PROVENANCE.md`); TotK
-  Recomp's MIT code may be copied with its copyright line kept.
+- The dump: `<dump>.nup`, the developer's own dump of the game (its path on this project's PC is in `work\LOCAL.md`,
+  which is not tracked), a NUP container: package 0 the base program `0400F2C0115B6001` with ExeFS and the whole RomFS,
+  package 1 the upgrade pack `0100F2C0115B7001`, add-on content with a RomFS only. Never copy it; the game folder reads
+  its RomFS in place.
+- **Licence** ([NOTICE.md](NOTICE.md)): the repository as a whole is GPL-3.0-or-later ([LICENSE](LICENSE)), as Longshot
+  and Eden's recompiler are. GPL-compatible code may be copied with its header and a row in the provenance files
+  (`host/PROVENANCE.md`, `gpu/PROVENANCE.md`, `third_party/*/PROVENANCE.md`). TotK Recomp's MIT code may be copied with
+  its copyright line kept and a row in NOTICE.md; its licence text is [LICENSE-MIT](LICENSE-MIT).
 - Longshot's own process does not apply here: no forge, no team chat, no Test Farm, no pull requests to MagicBeanDev,
   and the job queue (`scripts/dev.py queue`) is optional. Commit to `main` of this repository in small commits with
-  plain-sentence messages, each building. Never push anywhere.
+  plain-sentence messages, each building. The repository is public (GitHub, remote `origin`): only the maintainer
+  pushes, after checking that nothing made from the game is in the commits. Never push from an agent.
 - One game run at a time on this PC (one GPU). Before starting the game, check that no `longshot*.exe`, `totk.exe` or
   `Longshot.exe` is running; stop only a process you started, by PID. Keep the window in the background where the game
   allows it, and cap every run's time.
@@ -53,7 +56,8 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
   (`python -I scripts/dev.py tools`). Python: `C:\Python314\python.exe` (no mise on this PC; run scripts with `python -I`).
 - Build the builder (about 1.5 min, incremental after): `python -I scripts/dev.py cargo -- build --release -p
   longshot-builder`. The program: `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe`.
-- Build the game: `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <dump>.nup --out work\game --work work\build --root . --no-prepare-shaders --output text`
+- Build the game: `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <dump>.nup
+  --out work\game --work work\build --root . --no-prepare-shaders --output text`
   (docs/dev/reference/build.md; the stages one at a time: `dev image`, `dev lift`, `dev compile`). Long builds run in the
   background with their output in a file under `work/`.
 

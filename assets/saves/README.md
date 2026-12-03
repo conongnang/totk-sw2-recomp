@@ -1,3 +1,6 @@
+> **This fork ships no saves.** Longshot's Ocarina of Time saves were left out (NOTICE.md), and TotK saves are
+> never committed. The rules below are Longshot's, kept for its tools.
+
 # Saves in the repository
 
 Saves the Test Farm, the tests and everyone can start the game from, so a run begins at the same spot on every PC:

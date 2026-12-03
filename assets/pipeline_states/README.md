@@ -1,3 +1,5 @@
+> **This fork ships no pipeline state lists yet.** Longshot's, recorded from Ocarina of Time, were left out (NOTICE.md).
+
 # The pipeline state list's sources
 
 **These are not Nintendo files, and they hold no game code or game data.** Each is a list of Vulkan pipelines that
