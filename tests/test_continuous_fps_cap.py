@@ -20,6 +20,7 @@ static int present_interval = 1;
 static int mock_fps_cap = 60;
 static int mock_game_speed = 1;
 static int env_on(const char *k) { (void)k; return 0; }
+static int whole_vsync_game(void) { return 0; }   /* (another game than TotK: Longshot's pacing) */
 #define HOS_SETTING(field, def) (mock_game_speed)
 typedef struct Ctx Ctx;
 static void fps_refresh(void) {}

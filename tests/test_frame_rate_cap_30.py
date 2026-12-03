@@ -54,6 +54,7 @@ static int start_read(const char *key, int other) { ++ini_reads; return !strcmp(
 #define HOS_SETTING_START(field, otherwise) start_read(#field, otherwise)
 static int64_t movie_seen;   /* (game/game.h game_movie_seen_ns: a movie player's last update, the game side's) */
 int64_t game_movie_seen_ns(void) { return movie_seen; }
+static int hos_game_is_totk(void) { return 0; }   /* (another game than TotK: Longshot's caps, host/hos_main.c) */
 SELECTION
 static int present_interval;
 INTERVAL
