@@ -590,6 +590,7 @@ static uintptr_t host_vulkan_loader_proc(void) {
 #endif
 
 const char *hos_game_language_chosen(void);   /* (host/nn_applet.c, host/game_host.h) */
+static const char *host_game_build(void) { return hos_main_build_id; }   /* (hos.h: the loaded game's main build id) */
 static const MkwVkHost vk_host = {
     .version = MKWVK_API_VERSION,
     .log = host_log,
@@ -700,6 +701,7 @@ static const MkwVkHost vk_host = {
     .game_language = hos_game_language_chosen,   /* (version 83, #2434: the language the game plays in, host/nn_applet.c) */
     .builder_bug_report = game_builder_bug_report,   /* (version 85, longshot: the Bug report, the builder's, game/game.h) */
     .cursor = hos_display_cursor,   /* (version 88, longshot: UI's cursor shape, host/display.c, host/posix/display_sdl.c) */
+    .game_build = host_game_build,   /* (version 89, totk: the game's build id, host/game_module.c) */
 };
 
 static const MkwVkRenderer *vk;   /* the Vulkan back end, when it was chosen and started */

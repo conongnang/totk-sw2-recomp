@@ -1,7 +1,7 @@
 """The Lens of Truth eye pass (gpu/vk/eden/shader_recompiler/ir_opt/lens_eye_pass.h) on synthetic IR: the eye's edge takes the
 picture's shape over 1.4 from the camera bank's projection and the program's other 16:9s that shape, the game's constants at 16:9 and with no sane projection, the eye 1.4
 half heights wide at every shape, its ring's hole narrowed with it, its glow's x held at 16:9's side; the shapes it must not take are left as they are (tests/lens_eye_ir.cpp). And the wiring: every
-graphics fragment translation runs it.
+graphics fragment translation of Ocarina of Time runs it (MkwVkHost.game_build: never another game's).
 
 python -I -B tests/test_lens_eye_pass.py [--cxx clang++]
 """
@@ -48,11 +48,14 @@ def wiring():
     translate = re.search(r"std::unique_ptr<Translation> translate\(.*?\n}\n", shader, re.S)
     if not translate or "LensEyePass(t->program)" not in translate.group(0):
         raise SystemExit("FAIL: translate does not run the Lens of Truth eye pass")
-    if "graphics && t->program.stage == Shader::Stage::Fragment" not in translate.group(0):
-        raise SystemExit("FAIL: the eye pass not limited to graphics fragment programs")
+    if "graphics && t->program.stage == Shader::Stage::Fragment && lens_eye_game()" not in translate.group(0):
+        raise SystemExit("FAIL: the eye pass not limited to graphics fragment programs of Ocarina of Time")
+    game = re.search(r"bool lens_eye_game\(\) \{.*?\n}\n", shader, re.S)
+    if not game or "host->game_build" not in game.group(0) or '"e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"' not in game.group(0):
+        raise SystemExit("FAIL: the eye pass not gated on the game's build (MkwVkHost.game_build, Ocarina of Time's)")
     if not re.search(r"if \(fs && fs->lens_eye\) \{[^}]*LensEyeVertexPass\(vs->program, &swirl\)", shader):
         raise SystemExit("FAIL: the eye's vertex program not given its ring with the eye")
-    print("wiring: every graphics fragment translation runs the eye pass, and the eye's vertex program its ring")
+    print("wiring: every graphics fragment translation of Ocarina of Time runs the eye pass, and the eye's vertex program its ring")
 
 
 def main():

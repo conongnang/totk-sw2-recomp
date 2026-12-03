@@ -481,6 +481,18 @@ Shader::TextureType handle_texture_type(uint32_t handle) {
 
 namespace {
 
+/// (totk) Whether the Lens of Truth's eye pass (lens_eye_pass.h) may rewrite this game's fragment programs: in Ocarina of Time,
+/// whose eye program it recognises by its constants, and while the game's build is not known (MkwVkHost.game_build empty: a
+/// preparation without the game module), as before; never in another game (TotK), where a program matching those constants
+/// by chance would be rewritten silently.
+bool lens_eye_game() {
+    static const bool on = [] {
+        const char* id = host && host->game_build ? host->game_build() : nullptr;
+        return !id || !*id || std::strncmp(id, "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348", 40) == 0;
+    }();
+    return on;
+}
+
 bool handle_is_integer(uint32_t handle) {
     nvn_tex t;
     nvn_view v;
@@ -842,7 +854,10 @@ std::unique_ptr<Translation> translate(Env& env, bool graphics, bool one_exit = 
                                    one_exit};
     t->program = Shader::Maxwell::TranslateProgram(t->pools->insts, t->pools->blocks, env, cfg, host_info());
     // (longshot) the Lens of Truth's eye at the picture's shape (lens_eye_pass.h): its fragment program, whichever pipeline draws it
-    if (graphics && t->program.stage == Shader::Stage::Fragment && !Shader::Optimization::LensEyePass(t->program)) t->lens_eye = true;
+    // (Ocarina of Time's alone: lens_eye_game)
+    if (graphics && t->program.stage == Shader::Stage::Fragment && lens_eye_game() &&
+        !Shader::Optimization::LensEyePass(t->program))
+        t->lens_eye = true;
     return t;
 }
 
