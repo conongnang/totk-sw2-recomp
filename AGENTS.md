@@ -31,6 +31,16 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - One game run at a time on this PC (one GPU). Before starting the game, check that no `longshot*.exe`, `totk.exe` or
   `Longshot.exe` is running; stop only a process you started, by PID. Keep the window in the background where the game
   allows it, and cap every run's time.
+- **Every TotK run passes `--user D:\git\totk-sw2-recomp\work\user`.** Without it the game uses `%APPDATA%\Longshot`,
+  the user's Ocarina of Time saves: the same user id and file names (`option.sav`, `slot_NN\progress.sav`), which a
+  TotK run would overwrite. Never start the game without `--user`, never write under `%APPDATA%\Longshot` or
+  `%LOCALAPPDATA%\Longshot`, and never put a `user` folder in the game folder (the builder moves one into
+  `%APPDATA%\Longshot` at a start).
+- **The test save** is the user's current TotK save (from the Switch 1 port; the Switch 2 Edition reads the same
+  save data): `work\user\save\5a3c9e1f0b7d24680000000000000001\` holds it (`option.sav`, `slot_00`..`slot_05` with
+  `progress.sav` and `caption.sav`, `album`, `picturebook`; the newest slot is `slot_05`). A pristine copy is in
+  `work\saves\totk-current\`: copy it back over `work\user\save\` before a run that must start from the same state,
+  and whenever a run may have written a broken save. Saves are game data: never commit them.
 - Keep `docs/totk/progress.md` current: what works, what is ruled out, the next step. A fresh agent continues from it.
 
 ## Toolchain (set up)
