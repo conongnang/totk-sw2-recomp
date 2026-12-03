@@ -247,9 +247,14 @@ impl Tables {
 }
 
 /// The build's sites ([`Loaded`]), or `None` when the tables do not support it: there are none (no core's sites file),
-/// or no site of the core's names the build and a required one has no signature to be found by (nothing is placed). The id may come padded to 64 digits (an
+/// or the core has sites and none of them names the build (nothing is placed). The id may come padded to 64 digits (an
 /// NSO header's). `host`: the host's list, for the rule on who may change the outcome on a worker thread (`None`: no
 /// host list, the rule left out).
+///
+/// A build no core site names is another game's, or another version's: its sites are not looked for by their
+/// signatures, which are a few words of the named build's code each and could be found once by chance in another
+/// game's code (TotK's main is four times the size of the build the core's sites are written for), placing that
+/// build's hooks there. A mod's site with no entry for a build the core names is still found by its signature.
 pub fn load(tables: &Tables, build_id: &str, host: Option<&HostList>) -> Result<Option<Loaded>, ReadError> {
     let id: String = build_id.to_ascii_lowercase().chars().take(40).collect();
     if id.is_empty() || !tables.definitions().is_file() {
@@ -257,6 +262,9 @@ pub fn load(tables: &Tables, build_id: &str, host: Option<&HostList>) -> Result<
     }
     let owned = tables.owned_definitions()?;
     let named = owned.iter().any(|(o, d)| o == CORE && build_entry(d, &id).is_some());
+    if !named && owned.iter().any(|(o, _)| o == CORE) {
+        return Ok(None);
+    }
     let mut out = Loaded::default();
     let mut raws = Vec::new();
     for folder in tables.folders() {
@@ -266,8 +274,6 @@ pub fn load(tables: &Tables, build_id: &str, host: Option<&HostList>) -> Result<
         if unlocated.is_empty() {
             out.owners.extend(std::iter::repeat_n(folder.owner.clone(), mine.len()));
             raws.extend(mine);
-        } else if folder.is_core() && !named {
-            return Ok(None);
         } else if folder.is_core() {
             return Err(TableError {
                 place: shown,

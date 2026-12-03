@@ -953,6 +953,31 @@ fn a_core_site_with_no_place_stops_a_named_build_and_leaves_another_unsupported(
 }
 
 #[test]
+fn a_build_no_core_site_names_is_not_searched_by_signature() {
+    // (a core site whose signature the image's code has exactly once, with an entry for another build alone: the
+    // image is another game's, where a signature found by chance would place the named build's hook. Nothing is
+    // placed, and a built-in mod's site, found by its signature too, is not looked for either)
+    let fx = Fx::new().func(F, &[NOP, NOP, 0xd100_43ff, 0x9100_43fd, 0xf940_0c08, RET]);
+    let image = fx.image();
+    let core = site(&[("function", None), ("builds.fedcba98", Some("{ fn = \"f_80001000\" }"))]);
+    let t = TempTables::new("core-signature-only", &format!("format = 1\n{core}"), "");
+    let own = t.0.join("mods").join("m");
+    std::fs::create_dir_all(&own).unwrap();
+    let theirs = site(&[("name", Some("\"m.a\"")), ("function", None)]);
+    std::fs::write(own.join("sites.toml"), format!("format = 1\n{theirs}")).unwrap();
+    let tables = Tables::new(&t.0);
+    let host = tables.host().unwrap();
+    assert_eq!(load(&tables, BUILD, host.as_ref()).unwrap(), None, "no core site names the build");
+    assert!(apply(&tables, &image, &fx.plan).unwrap().is_none(), "nothing placed");
+    // (the build the core's site names: its entry places it, the mod's site to be found by its signature)
+    let named = load(&tables, "fedcba9876543210fedcba9876543210fedcba98", host.as_ref()).unwrap().unwrap();
+    assert_eq!(
+        named.sites.iter().map(|s| (s.name.as_str(), s.located)).collect::<Vec<_>>(),
+        [("test.step", true), ("m.a", false)]
+    );
+}
+
+#[test]
 fn a_worker_site_that_changes_the_outcome_is_an_engine_feature_s() {
     // (a branch site on a worker thread: an engine feature's, its row naming the callback, and an outcome site, so the
     // host refuses it a callback set at run time)
