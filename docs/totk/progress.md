@@ -9,25 +9,42 @@ finding a later agent needs.
 |---|---|---|
 | M0 | Fork set up: Longshot `b4d56f52`, toolchain, the stock builder builds from source | done (2026-12-03) |
 | M1 | The builder reads TotK's .nup, lays out its image, lifts, compiles and links a game folder | done (2026-12-03): a first build in 3 min 6 s |
-| M2 | The game boots: leaves `nnMain`'s start, mounts the RomFS, reaches its first NVN calls | the first run's log shows all three (below); not yet checked further |
-| M3 | First frames presented: the boot logo / title screen drawn | 780 frames presented at 60 fps in the first run, what they show not looked at |
+| M2 | The game boots: leaves `nnMain`'s start, mounts the RomFS, reaches its first NVN calls | done (2026-12-03): with the jump-table fix it runs 150 s at 60 fps with no fatal (run `m2a`) |
+| M3 | First frames presented: the boot logo / title screen drawn | done (2026-12-03): the boot texts, the title screen (Continue, New Game, Options, amiibo, ZELDA NOTES Setting) and, with no save, the opening cutscene and its first gameplay drawn; file textures scrambled in blocks (below) |
 | M4 | Gameplay: a save loads and the world renders | |
 | M5 | Playable: controller and keyboard input, audio, saves | |
 | M6 | TotK features: unlocked frame rate and resolution, the PC's settings | |
 
 ## Now
 
+- **Next step (M4): the texture layout.** Every texture TotK loads from its files (UI BNTX, TexToGo world textures)
+  comes out as blocky noise in otherwise right colours: the title logo and mural, the HUD's hearts, the rocks and stairs
+  of the opening; textures the GPU draws (Link, Zelda's face, fog, text) are right. This is the case
+  `notes-renderer-plan.md` section 6 foresaw: TotK's data is in the Switch 1 GOB layout and Longshot unswizzles every
+  block-linear texture with the Switch 2 GOB (`gpu/vk/texdecode/block_linear.cpp`, `texture_tiles.h`, the
+  `native_tiling = 1` passes in `gpu/vk/vk_texture.cpp`). Follow its steps: log the 8 bytes of
+  `nvnTextureBuilderSetPackagedTextureLayout` once per value, then option A (convert packaged data Switch 1 to Switch 2
+  at `nvnTextureInitialize`) or B (a TotK-wide Switch 1 layout), gated on `hos_game_is_totk()`; the terrain's ASTC arrays
+  (CPU-filled, no packaged data) tell which. Check with `-Shots` on the title (about 1200 presents into a run with a save)
+  and the opening (2100-3000 presents with no save).
+- Then: start from the test save (`-Profile profile-totk`, the pristine copy put back first: AGENTS.md) to see a save
+  load and the world (M4); the audio effects the host stubs (LightLimiter, voice biquad: the sound is dry, see
+  `notes-host-plan.md` section 10); the B16 census fix (Switch 1 `Nin_NX_NVN` shader stages translated as Ampere: the
+  first start of M1 counted 707 failed programs of 44,889) before shaders are prepared at build; the OoT gates of
+  `notes-oot-assumptions.md` (H4 shadow bucket, H5 scene format, H6 clock, H9 widescreen, the mods' `native_not_here`).
+- Also seen on the title, not yet explained: bright green jagged lines over the mural (an effect drawn wrong, or the
+  title's own light effect; compare with a Switch 1 TotK Recomp screenshot of its title). The research notes
+  `notes-host-plan.md`, `notes-oot-assumptions.md` and `notes-renderer-plan.md` are in the tree but not committed yet.
 - The game folder builds: `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game
   <dump>.nup --out work\game --work work\build --root . --no-prepare-shaders --output
-  text` (3 min 6 s from nothing; log `work\build-m1.log`).
-- The first run (2026-12-03) stops after 47 s and 780 presented frames with `FATAL: indirect jump to an address with no
-  function at 0x8010d4c8` on three `BaseProcExecutor` threads (lr `0x807471b8`). The cause is in the lift's jump-table
-  recovery: function `0x8010d0a0` (749 instructions, in `lifted_80101f68.ll`) sets its table base once in the prologue
-  (`adrp x22, 0x82eac000; add x22, x22, #0x7d0` at `0x8010d0c8`) and dispatches in a loop at `0x8010d104..0x8010d114`
-  (`cmp w8, #0x1c; b.hi; adr x9, 0x8010d118; ldrh w10, [x22, x8, lsl #1]; add x9, x9, x10, lsl #2; br x9`). Its
-  other twelve tables load their base right before their `br` and are found; this one, with the base hoisted out of the
-  loop, is not, so its 29 targets (0x8010d4c8 among them) are no blocks. Next step (M2): make the jump-table finder in
-  `builder/crates/cfg` follow the base register back to the dominating `adrp`/`add`, with a test, then run again.
+  text` (3 min 6 s from nothing; after a host or builder change 13 s to 1 min 9 s: only changed units compile).
+- **Run it with `scripts\totk_run.ps1`**: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\totk_run.ps1
+  -Name <run> -Seconds 120 [-Shots] [-ShotEvery 300] [-Profile profile-m1] [-Env @{HOS_NVN_STRICT='1'}]`. It refuses
+  to start while a game runs, sets the profile, `--user work\user`, `LOCALAPPDATA=work\localappdata` and
+  `HOS_WINDOW_NOACTIVATE=1`, writes the log to `work\run-<run>.err` and screenshots (`RX_VK_SHOTS`, game data: never
+  commit) to `work\shots-<run>\`, and stops the builder by its PID after `-Seconds` (the game ends with it). The
+  default profile `profile-m1` is a throwaway: since run `m2a` it holds the save of a new game's opening, so the title
+  shows Continue.
 - How to start the game from an agent's shell: `longshot-game.exe` alone refuses to start (it must be started by the
   builder, `host/hos_main.c` `started_by_builder`). Use a profile under `work\` (AGENTS.md) and the builder's `game`
   command: `LONGSHOT_PROFILE=D:\git\totk-sw2-recomp\work\profile-m1` (a folder with `profile.json` `{"v": 1, "name":
@@ -52,6 +69,42 @@ finding a later agent needs.
 
 ## Findings
 
+- **Run `m2b`, 2026-12-03** (the host changes below, profile `profile-m1` with the opening's save, 120 s, stopped by the
+  cap): 6,960 presents at 60 fps, no fatal; the title screen from about 1200 presents on, waiting for input, "ZELDA, Nintendo Switch 2 Edition" with Continue, New Game, Options, amiibo and ZELDA NOTES
+  Setting; the logo, the mural and the menu's frame are scrambled in blocks (the texture layout, above). The log has
+  `oe: SetGraphicsTargetFrameRate(60)`, `fs: the save data of application 01007ef00011e000 asked: none`, `ro:
+  RegisterModuleInfo` / `ro: LoadModule: no module is loaded`, `porter: Environment::createInstance: Zelda Notes is
+  off`; the imports still stubbed are the audio effects only (`SetDeviceOutputVolumeAutoTuneModeEnabled`,
+  `SetVoiceBiquadFilterParameter` with `TBiquadFilterParameter<short>`, the LightLimiter family).
+- **Host changes for TotK** (all reached in run `m2b`): `hos_game_is_oot()` and `hos_game_is_totk()` beside
+  `hos_game_is_mkw()` (`host/hos_main.c`, whole build ids); `host/totk_porter.c`: `nn::ro` loads no module but
+  succeeds (`GetBufferSize` 0x1000, `LoadModule` 0: TotK aborts on a failure), and the 29 `porter::global::*` imports
+  answer as an offline console with no linked account (instance() returns a zeroed object of 0x200 bytes in guest
+  memory, never NULL; Messaging's +0xc0 is -1, else main `0x81dab1a0` writes through a null pointer; not authenticated,
+  no messages, the store fails); `nn::oe` `SetGraphicsTargetFrameRate` (told), `GetPreviousProgramIndex` -1,
+  `TryPopLaunchParameter` none, `SetUserInactivityDetectionTimeExtendedUnsafe`; `account::PopOpenUsers` 0;
+  `nifm` offline; `prepo` `AddInternetConnectionStatus`, `RequestImmediateTransmission`; `nfp::GetState`;
+  `nn::fs` `IsSaveDataExisting` / `MountSaveDataReadOnly` answer no save for another application (the id compared
+  without its top byte and low 12 bits). Before it, TotK's prequel check mounted its own save as Breath of the Wild's
+  (`fs: mounted prsv: -> ...\save\5a3c...0001` in the M1 run).
+- **Run `m2a`, 2026-12-03** (the jump-table fix alone, profile `profile-m1` with no save, 150 s, stopped by the cap):
+  8,640 presents, 60 fps from the first 30 s on, no fatal. What the screenshots show: "The Legend of Zelda" (300
+  presents) and "Tears of the Kingdom" (600) on black, then, with no save, the opening cutscene under Hyrule Castle (Link
+  and Zelda on the stairs, Zelda's name card) and the first gameplay with the Move / Controls / Camera prompts and the
+  hearts, Link standing (no input). Up to 1,400 draws, 160 passes a frame; 498 pipelines, 542 textures (1.4 GB); heap
+  8,638 MB, as in M1.
+- **Fix: the jump table at 0x8010d334** (`builder/crates/cfg/src/table.rs` `Bounds::end_block`, commit `0b153b3b`). The
+  first diagnosis (in this page after M1) was wrong about which table: 0x8010d4c8 is case 10 of the table at `0x82eac88a` of the BR at
+  `0x8010d334`, not of the hoisted-base table at `0x8010d114` (that one was found, its 29 targets right). The switch at
+  `0x8010d320` (`adrp x9; add x9, #0x88a; adr x10; ldrh w11, [x9, x8, lsl #1]; add; br x10`) indexes with a byte
+  loaded at `0x8010d2a0` and is reached by a B.NE from `0x8010d2ac`; no compare bounds it (the table has 11 entries,
+  up to the next table at `0x82eac8a0`). The window's "general bound", kept across block ends, came from the earlier
+  switch's `cmp w8, #7; b.hi` at `0x8010d2f8`, before a BR and a B: 8 entries read, cases 8 to 10 missing. The general
+  bound is now forgotten at a B, RET or BR. Over TotK's image (`dev discover --tables`, before and after): 21 tables
+  grow, 2 shrink (both over-reads: `0x83dec83c` 12 to its real 4, `0x801a003c` 1025 to 256 byte entries, its real
+  bound 6 is a compare outside the window), none lost; test
+  `a_compare_before_a_block_s_end_does_not_bound_the_table_after_it`. (`cargo test -p cfg`'s doctest step fails with
+  no doctest output on this PC, before and after the change; the unit and discovery tests pass.)
 - **M1 build, 2026-12-03** (Ryzen 9 9950X3D, 32 threads, 32 GB, NVMe; first build, nothing cached): read 0.4 s, lift
   2.8 s, compile 181 s (876 units, 31 jobs; compilers' time summed: host and game 2,946 s, renderer 460 s), the game's
   Rust 175 s (beside the compile), finish 1.5 s: **3 min 6 s** in all. `longshot-game.exe` 573 MB, `longshot_vk.dll`
