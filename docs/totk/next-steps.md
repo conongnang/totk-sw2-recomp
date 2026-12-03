@@ -1,0 +1,99 @@
+# Next steps
+
+What is left to make TotK's Switch 2 Edition play as well as TotK Recomp plays the Switch 1 game, and what to bring
+from TotK Recomp and from Longshot. `progress.md` holds the state and the run recipes; this page holds the plan.
+Written 2026-12-03, at M4 (a save loads, the shrine draws at 60 fps), with the play rounds skipped.
+
+TotK Recomp is MIT: its code may be copied in, keeping its header and adding a row to `NOTICE.md`'s table of files
+ported from it. Its 1.4.3 addresses below are Switch 1 addresses: each site has to be found again in the Switch 2
+main (build `6fc84352`), whose code is the same engine built by a newer compiler for Armv8.3 (PAC, LSE), so match the
+code's shape and its constants, not its bytes. `work\branch-tools\host-dis\dis.sh` disassembles the laid-out image.
+
+## 1. Frame rate and game speed
+
+TotK steps its clock by whole vsyncs: interval / 60 s a frame (TotK Recomp `runtime/frame_rate.c`, the VFR step). The
+Switch 2 build asks for interval 2 for most frames. Longshot's real-time pacing showed every frame at 60 fps, so the
+game ran at twice its speed. Since commit `784bf158` (`host/nn_vi.c` `whole_vsync_game`) TotK is shown at its own
+interval at a 60 Hz base: the speed is right, the frame rate is 30 where the game asks for 2, and the frame rate cap
+row (Insert menu), `HOS_FPS_MAX` and the movie raise do nothing for TotK.
+
+1. **A steady 60 at the right speed.** The game's adaptive present-interval controller is at `0x82c3e114` (Switch 2;
+   1.4.3 `main+0x2db174`). It takes the larger of two measured frame times (frame object `+0x130`, `+0x138`, in system
+   ticks; `+0x138` is GetSystemTick after the GPU syncs minus the frame's start `+0xf0`, written at `0x82c3dfc0`),
+   turns it into 60 Hz ticks, adds one and clamps it to [`ctl+0`, `ctl+4`]. A frame measured at 16.7 ms or more gives
+   interval 2. Suspect: the start stamp is taken before `nvnWindowAcquireTexture`, where `hos_vi_native_acquire` sleeps
+   for pacing, so the sleep counts as work and interval 2 holds itself. Find where `+0xf0` and `+0x130` are written
+   and fix the measurement on the host side; failing that, port TotK Recomp's set `fps60` (seven sites that floor the
+   controller's minimum at 1).
+2. **Above 60: the real-time step.** TotK Recomp's set `realtime`: the frame-step producer (1.4.3 `main+0x3e5658`, the
+   nominal interval times the 0.5/1.0 coefficient) and the global ratio after the controller call (1.4.3
+   `main+0x2daa54..0x2daa78`; on Switch 2 the code after `0x82c3dcd8` computes it from `[x19+0x2a0]` and 60.0) read a
+   page the host writes each present: the 5-frame average of display intervals, at most 1/15 s and at least 1/240 s.
+   Longshot already has the machinery: `hos_frame_seconds_bits` and the inline rules of the sites `frame.seconds`,
+   `frame.stepDivide`, `frame.globalStepDivide` (`game/sites/sites.toml`), so the work is TotK's sites in the site
+   table under TotK's build, and `whole_vsync_game` returning 0 once they are placed.
+3. **The fixes that only matter above 60**, each a TotK Recomp site set to port with the step:
+   - the equipment-switch cooldown that never reaches 0 (`realtime`, 1.4.3 `main+0x2b036c`, issue #18);
+   - the attack hit list read empty on charged spear hits (`realtime`, `main+0x2906d98`, `main+0x2906dc0`);
+   - hair and cloth on their own 30 Hz clock (`cloth`, four sites);
+   - trampolines bouncing too high (`bounce`);
+   - climbing speed (`climb`);
+   - Havok's floor: a step under 1/240 s makes the physics run out of memory or crash (`frame_rate.c` header).
+4. Then the Insert menu's frame rate cap and frame generation (DLSS-G, FSR FG) apply to TotK as they do to OoT.
+
+## 2. Open problems
+
+From `progress.md`, "Now", each stands alone:
+
+- **The open world** has not been seen: the test save's newest slot is a shrine. Load an older slot and check the
+  terrain's CPU-filled ASTC arrays and the textures the CPU reads back.
+- **Real input.** Only scripted input was tried. Check a controller, the keyboard and the mouse in the play build
+  (`scripts\totk_play.cmd`): Longshot's hid covers 20 of 50 functions, and the keyboard and mouse states are stubs.
+- **Movies** do not play: the VP9 decoder starts but gets no input (`progress.md` step 2).
+- **707 shader programs fail to translate** (native ops `0x310`, `0x886`, `0x21a`, `0xa11`, fragment stages without an
+  unconditional EXIT; `gpu/vk/eden/shader_recompiler/frontend/ampere/`). None drawn yet; they are materials, caves,
+  trees and effects, so expect holes in the open world.
+- **Audio effects** other than the light limiter have only run in the unit test.
+- **Saves:** `GetSaveDataSize`, `GetSaveDataSizeMax` and `ExtendSaveData` are answered but never reached.
+- **Zelda Notes** (`libPorterDll`, loaded with `nn::ro`): `host/totk_porter.c` answers that it is unavailable. The
+  voice memories, the drive recorder and the Zelda Notes app link need it, or a host stand-in.
+- **WriteTexels** (commit `7d25ae51`): save thumbnails and fused weapons' icons in the Switch 1 GOB, built, not yet seen.
+- The smaller items in `progress.md` ("Smaller open items"), and the check on Ocarina of Time that no run here could do.
+
+## 3. From TotK Recomp
+
+| Feature | TotK Recomp | What the Switch 2 port needs |
+|---|---|---|
+| 60 fps and above, right speed | `runtime/frame_rate.c`; sets `fps60`, `realtime`, `cloth`, `bounce`, `climb` | Part 1 |
+| Ultrawide and other screen shapes: camera, HUD at the edges, map and loading screen without bars | sets `aspect` (4 sites), `mapview` (28), `fov` (2); `hud_width`, `vert_plus` | the sites under the Switch 2 build; Longshot's widescreen mod is OoT's alone |
+| Mouse camera and aiming, keyboard, remapping, gyro | `runtime/mouse_direct.c` (set `mouse_direct`, 73 sites), `input_map.c`, `motion_fusion.c`, `camera_speed.c` | Longshot's controls and gyro are generic; the mouse camera is TotK's own sites |
+| DLSS / DLAA, FSR 3.1 and 4 with the game's motion vectors, frame generation | `runtime/vk_dlaa.c`, `vk_fsr3.cpp`, `vk_fg.cpp`, `vk_mvsurvey.c` | Longshot has the upscalers and frame generation but takes its jitter from OoT's sites; the Switch 2 build calls NVN's own DLSS procs (58 missing in `nvn_native.c`), which hand over the game's inputs: route them to the PC's DLSS or FSR |
+| HDR10 with peak, game and HUD brightness | `runtime/vk_hdr.c`, `hdr_*_spv.h` | the Switch 2 build has an HDR path: report HDR supported (`host/nn_vi.c`), add the 10 HDR window metadata procs |
+| Custom and fixed resolution, supersampling | `runtime/resolution.c`, set `fixres` | Longshot's dynamic-resolution hooks are OoT's sites (`dynres.*`, `render.fixedScale*`) |
+| Quality patches: shadows, cascades, grass, scene, output, steady LOD, fade | sets `shadow`, `cascade`, `grass`, `scene`, `output`, `steady`, `fade` | port the ones the Switch 2 build does not already improve; compare against it first |
+| Quick save and load | `runtime/quicksave.c` | host side, save-slot layout as on Switch 1 |
+| Play time, Discord presence, amiibo, cheats | `playtime.c`, `discord_rpc.c`, `amiibo.c` / `nfp.c`, `cheats.c` | Longshot has Discord and cheats mods; play time and amiibo are host code to port |
+| Emulator mods: RomFS mods, TKMM output, `.ips` / `.pchtxt`, HD texture packs with the texture heap grown, RESTBL | `runtime/mods.c`, `restbl.c`, `tools/switch2_textures.py` (the heap edit) | Longshot has file mods and ExeFS patches; add the RESTBL and texture-heap growth, and check that 1.4.3 RomFS mods apply to the Switch 2 RomFS |
+| Freecam, flight, gameplay tweaks, lightning, ability fixes | `freecam.c`, `flight.c`, `gameplay_tweaks.c`; sets `freecam`, `lightning`, `ability` | optional, after the above |
+| Fixes for TotK's own bugs other ports fixed | TotK Recomp `docs/maxwell.md` | check each against the Switch 2 renderer |
+
+## 4. From Longshot
+
+Generic, working for TotK already or with little: the Vulkan renderer and its pipeline preparation, the Insert menu,
+the Mods tab, file mods, ExeFS patches and cheats, the FPS counter and the performance report, controller support
+through SDL (rumble, DualSense, motion), ReShade presets, the CRT and colour-vision filters, Linux and the Steam Deck,
+the launcher and updater, input recording and replay, background pause, the thread and memory settings.
+
+Hooked to Ocarina of Time's sites, so each needs TotK's own site under TotK's build (`game/sites/sites.toml`,
+`game/mods/*/sites.toml`; the gates of `fix/gates` keep them off TotK now): the real-time step, dynamic and fixed
+resolution, the scene buffer format, widescreen and ultrawide, field of view and camera centring, shadows, grass,
+the HDR mod's tone curve, the upscalers' jitter, skip-title, text speed (`system/text`), voice language, sprint-walk,
+area names, heart containers, damage. Port what TotK has a use for; leave the OoT-only gameplay mods off.
+
+## 5. Order
+
+1. 60 fps at the right speed (1.1); then the open world and real input (part 2), as they decide what is playable.
+2. The real-time step and its fixes (1.2, 1.3), with the frame rate cap and frame generation (1.4).
+3. The 707 shader programs and movies.
+4. Upscaling through the game's NVN DLSS calls, HDR, ultrawide, the mouse camera.
+5. The rest of parts 3 and 4.
