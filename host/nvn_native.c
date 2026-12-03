@@ -2000,6 +2000,12 @@ NV(nvnCommandBufferClearBuffer) {
 NV(nvnCommandBufferReportValue) {
     nvn_p_clear_buf *r = REC(CB(P(0)), NOP_CLEAR_BUF, nvn_p_clear_buf);
     r->dst = U64(2), r->size = 4, r->value = U32(1), r->pad = 0;
+    {   /* (when the game first reports a value, and its caller) */
+        static volatile LONG seen;
+        if (!InterlockedExchange(&seen, 1))
+            hos_log("nvn: the game reports a value (%#x at %#llx, lr %#llx)", U32(1), (unsigned long long)U64(2),
+                    (unsigned long long)c->x[30]);
+    }
 }
 NV(nvnCommandBufferCopyBufferToBuffer) {
     nvn_p_copy_bb *r = REC(CB(P(0)), NOP_COPY_B2B, nvn_p_copy_bb);
@@ -2416,6 +2422,13 @@ NV(nvnCommandBufferDownsample) {
     if (r->src) r->sr = (NVNcopyRegion){0, 0, 0, (int)r->src->d.width, (int)r->src->d.height, 1};
     if (r->dst) r->dr = (NVNcopyRegion){0, 0, 0, (int)r->dst->d.width, (int)r->dst->d.height, 1};
     r->flags = NVN_COPY_FLAGS_LINEAR_FILTER_BIT;
+    {   /* (when the game first downsamples, what into what, and its caller) */
+        static volatile LONG seen;
+        if (!InterlockedExchange(&seen, 1))
+            hos_log("nvn: the game downsamples %ux%u (%d samples) into %ux%u (lr %#llx)", r->src ? r->src->d.width : 0,
+                    r->src ? r->src->d.height : 0, r->src ? r->src->d.samples : 0, r->dst ? r->dst->d.width : 0,
+                    r->dst ? r->dst->d.height : 0, (unsigned long long)c->x[30]);
+    }
 }
 static void clear_tex(Ctx *c, int is_uint) {
     nvn_p_clear_tex *r = REC(CB(P(0)), NOP_CLEAR_TEX, nvn_p_clear_tex);
