@@ -749,7 +749,8 @@ static LOST: [NativeMod; 1] = [NativeMod { name: "lost", json: "", parsed: &LOST
 #[test]
 fn a_built_in_mod_whose_site_this_build_does_not_place_is_held_with_why() {
     // (a supported build whose tables have no place for one of the mod's sites: the build left the mod out, and the
-    // game holds it back saying which; a build the tables do not name holds nothing back: nothing is placed there)
+    // game holds it back saying which; a build the tables do not name holds it back too: nothing is placed there, and
+    // a mod written around its sites would run without them)
     let disk = Arc::new(MemDisk::new());
     disk.make_dirs(Path::new("/u"));
     let main = MainThread::for_tests();
@@ -766,7 +767,45 @@ fn a_built_in_mod_whose_site_this_build_does_not_place_is_held_with_why() {
     host_sys::fake::set_build("1.0.0", "0000000000000000000000000000000000000000");
     let mut l = Loader::new(config(&disk, &LOST));
     l.start(&main, &mut services);
-    assert!(l.rows()[0].held.is_none(), "a build the tables do not name");
+    let why = l.rows()[0].held.clone().unwrap_or_default();
+    assert!(why.contains("written for another game build"), "a build the tables do not name: {why}");
+    host_sys::fake::set_build("", "");
+}
+
+static OWNS_MANIFEST: LazyLock<Manifest> = LazyLock::new(|| lamp_manifest("system/text", false));
+static OWNS: [NativeMod; 1] = [NativeMod { name: "text", json: "", parsed: &OWNS_MANIFEST, ctor: || Box::new(Clock) }];
+
+#[test]
+fn a_built_in_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_not_name() {
+    // (system/text's sites.toml defines text.letterStep, its manifest lists none: in a build no table names it is held
+    // all the same; in a build the tables name, the manifest's list alone decides, as before)
+    let disk = Arc::new(MemDisk::new());
+    disk.make_dirs(Path::new("/u"));
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    host_sys::fake::set_build("1.0.0", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+    let mut l = Loader::new(config(&disk, &OWNS));
+    l.start(&main, &mut services);
+    let why = l.rows()[0].held.clone().unwrap_or_default();
+    assert!(why.contains("written for another game build"), "{why}");
+    host_sys::fake::set_build("1.0.0", "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348");
+    let mut l = Loader::new(config(&disk, &OWNS));
+    l.start(&main, &mut services);
+    assert!(l.rows()[0].held.is_none(), "{:?}", l.rows()[0]);
+    host_sys::fake::set_build("", "");
+}
+
+#[test]
+fn a_built_in_mod_with_no_sites_runs_in_a_build_the_tables_do_not_name() {
+    // (the settings and renderer rows' mods hook nothing: they run in any game build)
+    let disk = Arc::new(MemDisk::new());
+    disk.make_dirs(Path::new("/u"));
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    host_sys::fake::set_build("1.0.0", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+    let mut l = Loader::new(config(&disk, &PILLAR));
+    l.start(&main, &mut services);
+    assert!(l.rows()[0].held.is_none(), "{:?}", l.rows()[0]);
     host_sys::fake::set_build("", "");
 }
 

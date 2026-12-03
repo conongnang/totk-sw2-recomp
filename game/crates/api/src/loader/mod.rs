@@ -515,9 +515,24 @@ pub struct Resolved {
 }
 
 /// Why a built-in Rust mod is held back in this game build: a hook site its manifest lists that this build's tables do
-/// not place (one of its own the build had no place for, so the build left the whole mod out: `site_table::load`).
-/// `None` when every one is placed, or the build is one the tables do not name at all.
+/// not place (one of its own the build had no place for, so the build left the whole mod out: `site_table::load`), or,
+/// when the build is one the tables do not name (another game's: nothing is placed), any site at all that its manifest
+/// lists or its own `sites.toml` defines: a mod written around its hooks would run there on that game's frames and
+/// controller reads with none of them, and its settings would do nothing. `None` when every one is placed, or the mod
+/// has none.
 fn native_not_here(man: &crate::mods::Manifest) -> Option<String> {
+    let id: &str = &man.id;
+    let mut sites =
+        man.sites.iter().copied().chain(game_sites::SiteId::all().filter(|s| s.owner() == id).map(|s| s.name()));
+    if let Some(first) = sites.next()
+        && game_sites::placed_in_build(first).is_none()
+    {
+        return Some(
+            "not available for your game version: its hook sites are written for another game build, and this build \
+             places none"
+                .to_owned(),
+        );
+    }
     let lost: Vec<&str> = man.sites.iter().copied().filter(|s| game_sites::placed_in_build(s) == Some(false)).collect();
     (!lost.is_empty()).then(|| {
         format!(
