@@ -1757,6 +1757,7 @@ bool ub_read(uint64_t addr, void* dst, uint64_t n) {
     return true;
 }
 
+bool draw_pass_open();   // (vk_draw.cpp: a render pass is open on this thread; the ReportValue fills below wait for its end)
 namespace {
 
 /// (longshot) Uniform updates on their way into one import's buffer as ONE copy from the recording's stream: its regions, and
@@ -1901,6 +1902,18 @@ bool op_is_work(uint32_t op) {
            op == NOP_DISPATCH_INDIRECT;
 }
 
+/// (nvnCommandBufferReportValue inside a render pass) its GPU fills, kept until the pass ends: a fill cannot be recorded in a
+/// pass, and ending the pass for 4 bytes split the game's passes. The CPU wrote each value in stream order already
+struct PendingReport { uint64_t dst; uint32_t value; };
+thread_local std::vector<PendingReport> pending_reports;
+void flush_reports(VkCommandBuffer cmd) {
+    if (pending_reports.empty()) return;
+    full_barrier(cmd);
+    for (const PendingReport& r : pending_reports) gpu_fill(cmd, r.dst, 4, r.value, true);
+    full_barrier(cmd);
+    pending_reports.clear();
+}
+
 void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActorSnapshot& turf_actor,
             const uint8_t* end = nullptr) {
     // (RX_VK_LOG_RB_WRITERS, RX_VK_READBACK_EARLY: each op said, as the writer of what it writes)
@@ -1913,6 +1926,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
         bool split_after = false;   // (RX_VK_READBACK_EARLY: an update of uniforms the CPU reads back: its part ends after it)
         const uint8_t* a = p + 8;
         const uint32_t avail = h.size - 8;
+        if (!pending_reports.empty() && !draw_pass_open()) flush_reports(cmd);   // (the reports of a pass that has ended)
         // (the part's end maybe_split asked for: here, right before a draw with a vertex stage that will be recorded, so that
         // the next part begins with it and not with a mesh draw or a dispatch)
         if (part_end_wanted && (h.op == NOP_DRAW || h.op == NOP_DRAW_IDX || h.op == NOP_DRAW_INDIRECT) &&
@@ -2074,7 +2088,14 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             }
             const auto c = c0;
             if (!c.size) break;
+            if (c.report && in_stream && draw_pass_open()) {   // (a ReportValue in a pass: on the GPU at its end, flush_reports)
+                pending_reports.push_back({c.dst, c.value});
+                static std::atomic<int> logged{0};
+                if (!logged.exchange(1)) logf("vk: a reported value inside a render pass: written on the GPU at the pass's end");
+                break;
+            }
             end_pass(cmd);
+            flush_reports(cmd);   // (earlier reports first: this may clear the same word)
             GprofSpan gp(cmd, "clear buffer (with its barriers)");
             gp.bytes = c.size;
             full_barrier(cmd);
@@ -2658,6 +2679,7 @@ void bench_replay(const CapturedSubmit& submit) {
     Recording& r = *rec_cur;
     rec_cur = nullptr;
     end_pass(r.cmd);
+    flush_reports(r.cmd);
     flush_ub_updates(r.cmd);
     memory_end_submission(r.cmd, r.part);
     full_barrier(r.cmd);

@@ -883,6 +883,8 @@ int hos_texture_decode(uint32_t format, uint32_t width, uint32_t height, uint32_
                        uint64_t size, uint8_t *rgba) {
     void *const d = InterlockedCompareExchangePointer((PVOID *)&texture_decoder, NULL, NULL);
     if (!d) return InterlockedOr(&started, 0) ? -3 : -2;
+    /* (TotK's BNTX files are Switch 1 files, their texels in the Tegra X1's GOB: host/totk_textures.c) */
+    if (hos_game_is_totk()) block_height_log2 |= MKWVK_TEXTURE_DECODE_NX;
     return ((mkwvk_texture_decode_fn)d)(format, width, height, block_height_log2, data, size, rgba);
 }
 void rx_resize(int width, int height) { vk ? vk->resize(width, height) : wgr_resize(width, height); }

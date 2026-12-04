@@ -49,6 +49,7 @@ PREFIX = r'''
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -132,7 +133,9 @@ uint64_t pool_guest(VkBuffer b, uint64_t offset, uint64_t n, const char* what) {
 }
 
 void logf(const char*, ...) { logs++; }
-void end_pass(VkCommandBuffer) {}
+bool pass_open = false;   // (a render pass the case opened: draw_pass_open, and end_pass ends it)
+bool draw_pass_open() { return pass_open; }
+void end_pass(VkCommandBuffer) { pass_open = false; }
 struct GprofSpan {
     GprofSpan(VkCommandBuffer, const char*) {}
     uint64_t bytes = 0;
@@ -216,9 +219,9 @@ void memory_stamp_gpu(uint64_t guest_addr, uint64_t size) { stamps.push_back({gu
 SUFFIX = r'''
 @@PAYLOAD@@
 /// replay()'s NOP_CLEAR_BUF case as it is in the source
-void clear_buf(VkCommandBuffer cmd, uint64_t dst, uint64_t size, uint32_t value) {
+void clear_buf(VkCommandBuffer cmd, uint64_t dst, uint64_t size, uint32_t value, uint32_t report = 0) {
     nvn_p_clear_buf p{};
-    p.dst = dst, p.size = size, p.value = value;
+    p.dst = dst, p.size = size, p.value = value, p.report = report;
     const uint8_t* a = (const uint8_t*)&p;
     const uint32_t avail = sizeof p;
     switch (NOP_CLEAR_BUF) {
@@ -231,6 +234,7 @@ uint8_t old_byte(uint64_t a) { return (uint8_t)(a * 131 + 7); }
 void reset() {
     for (uint64_t a = 0; a < kSize; a++) guest[a] = old_byte(a);
     cmds.clear(), cpu_writes.clear(), stamps.clear(), seen.clear(), pending.clear(), broken.clear();
+    pass_open = false, pending_reports.clear();
     binds = logs = 0, stream_used = 0, stream_full = false;
     full_barrier(kCb);   // (the work before the case)
 }
@@ -459,6 +463,36 @@ int run() {
                 need(holds(0x10202, cleared(0x3ff, 0x11223344)), "not cleared"), need(covers(cpu_writes, 0x10202, 0x3ff), "not on the CPU"),
                 need(!count(Cmd::Fill) && !count(Cmd::Copy), "a GPU command"), need(stamps.empty(), "stamped as the GPU's")}));
     }
+    {   // (nvnCommandBufferReportValue inside a render pass: on the CPU at once, on the GPU once the pass ends, the pass left open)
+        reset();
+        pass_open = true;
+        clear_buf(kCb, 0x10400, 4, 0x0000beef, 1);
+        const bool kept_open = pass_open, no_fill = !count(Cmd::Fill);
+        pass_open = false;   // (the game's pass ends)
+        flush_reports(kCb);
+        submit();
+        verdict("a reported value inside a pass: the pass stays open, the GPU's fill after it", all({
+                need(kept_open, "the pass was ended for it"), need(no_fill, "a fill recorded inside the pass"),
+                need(covers(cpu_writes, 0x10400, 4), "not on the CPU in stream order"), need(count(Cmd::Fill) == 1, "not on the GPU after the pass"),
+                need(holds(0x10400, cleared(4, 0x0000beef)), "not written")}));
+    }
+    {   // (a clear of the same word after it: the report's fill goes first, so the clear's value stays)
+        reset();
+        pass_open = true;
+        clear_buf(kCb, 0x10400, 4, 0x0000beef, 1);
+        clear_buf(kCb, 0x10400, 8, 0);
+        submit();
+        verdict("a clear after a reported value in a pass keeps its value", all({
+                need(!pass_open, "the clear did not end the pass"), need(count(Cmd::Fill) == 2, "not both on the GPU"),
+                need(holds(0x10400, cleared(8, 0)), "the report's fill landed after the clear")}));
+    }
+    {   // (outside a pass a report is a 4-byte clear, as before)
+        reset();
+        clear_buf(kCb, 0x10400, 4, 0x12345678, 1);
+        submit();
+        verdict("a reported value outside a pass: on the CPU and the GPU at once", all({
+                need(count(Cmd::Fill) == 1, "not on the GPU"), need(holds(0x10400, cleared(4, 0x12345678)), "not written")}));
+    }
     if (failed) std::printf("FAIL: %d case(s): the replay's own writes do not all keep command order\n", failed);
     else std::puts("PASS: the replay's own writes keep command order, unaligned and across game pools; only bytes outside every pool go on the CPU");
     return failed ? 1 : 0;
@@ -490,6 +524,11 @@ def main():
                            ("void gpu_write(VkCommandBuffer", True), ("bool gpu_fill(", False)):
         if always or marker in replay:
             code.append(block(replay, marker))
+    # (the ReportValue fills a render pass keeps: their list and flush_reports)
+    kept = re.findall(r"struct PendingReport \{[^}]*\};\nthread_local std::vector<PendingReport> pending_reports;", replay)
+    if len(kept) != 1 or "void flush_reports(" not in replay:
+        raise SystemExit("FAIL: vk_replay.cpp: the ReportValue fills a pass keeps (PendingReport, flush_reports) not found")
+    code.append(kept[0] + "\n" + block(replay, "void flush_reports("))
     # (payload's out-of-line copy of a payload shorter than its type, where the source has one)
     payload_short = block(replay, "void payload_short(") + "\n" if "void payload_short(" in replay else ""
     source = (PREFIX.replace("@@NVN@@", clear[0]).replace("@@BUFFERREF@@", block(internal, "struct BufferRef {")) +

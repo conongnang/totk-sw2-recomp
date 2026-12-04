@@ -68,6 +68,25 @@ int main() {
         Bytes big((size_t)64 * 64 * 4);
         CHECK(mkwvk_texture_decode(RGBA8, 64, 64, 0, data.data(), data.size(), big.data()) == -1, "data shorter than the level: bad");
     }
+    // ---- the Switch 1's GOB (bit 8, as TotK's files are stored): 32 x 9 texels fill a GOB's 64-byte row, so offset bits 5
+    // and 6, which the two GOBs exchange, both matter; texdecode's swizzle with nx is checked against hand-made offsets by
+    // test_texdecode_swizzle ----
+    {
+        const uint32_t w = 32, h = 9, nx = 0x100;
+        Bytes lin(w * h * 4);
+        for (size_t i = 0; i < lin.size(); i++) lin[i] = (uint8_t)(i * 13 + 5);
+        for (uint32_t th : {0u, 1u, 3u}) {
+            Bytes st(mkwvk::texdecode::block_linear_size(4, w, h, 1, th, 0), 0);
+            CHECK(mkwvk::texdecode::swizzle(st, lin, 4, w, h, 1, th, 0, true), "swizzle (Switch 1) refused");
+            const Bytes out = decode(RGBA8, w, h, th | nx, st);
+            CHECK(std::memcmp(out.data(), lin.data(), lin.size()) == 0, "RGBA8 in the Switch 1 GOB, 2^%u GOBs a block: as stored", th);
+            const Bytes wrong = decode(RGBA8, w, h, th, st);
+            CHECK(std::memcmp(wrong.data(), lin.data(), lin.size()) != 0, "the Switch 1 GOB read as the Switch 2's differs");
+        }
+        Bytes px(16);
+        const Bytes data(512, 0);
+        CHECK(mkwvk_texture_decode(RGBA8, 2, 2, 6 | nx, data.data(), data.size(), px.data()) == -1, "the flag does not hide 64 GOBs");
+    }
     // ---- plain formats, through the block-linear layout (3 x 9 texels: a row of GOBs and two rows of blocks) ----
     {
         const uint32_t w = 3, h = 9;

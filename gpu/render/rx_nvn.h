@@ -211,8 +211,9 @@ typedef struct { uint64_t src, dst, size; } nvn_p_copy_bb;
 typedef struct { uint64_t dst, size; /* data follows */ } nvn_p_update_ub;
 /* (longshot) compute push constants: the bytes at offset in the compute driver bank's push area */
 typedef struct { uint32_t offset, size; /* data follows */ } nvn_p_push_const;
-/* (longshot) a buffer range filled with a 32-bit value */
-typedef struct { uint64_t dst, size; uint32_t value, pad; } nvn_p_clear_buf;
+/* (longshot) a buffer range filled with a 32-bit value. report: 1 for nvnCommandBufferReportValue's 4 bytes, which the replay
+   writes on the CPU in stream order and on the GPU at the end of the render pass it falls in, leaving the pass open */
+typedef struct { uint64_t dst, size; uint32_t value, report; } nvn_p_clear_buf;
 typedef struct { int32_t enable, index; } nvn_p_restart;
 /* (mkw-recomp) indirect draws: up to max draws of `stride`-byte arguments at `indirect` (indexed: count, instances,
    first index, base vertex, base instance; arrays: count, instances, first, base instance), as many as the 32-bit

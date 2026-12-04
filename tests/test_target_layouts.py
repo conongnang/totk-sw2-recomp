@@ -696,6 +696,7 @@ static VkExtent3D extent(const Sub& s) { return {s.w, s.h, s.d}; }
 static bool size_compatible(const Sub& a, const Sub& b) { return a.bpb == b.bpb && a.bw == b.bw && a.bh == b.bh; }
 static VkFormatFeatureFlags tiling_features(VkFormat) { return VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT; }
 static int format_class(VkFormat) { return 0; }
+static VkImage resolve_scratch(VkCommandBuffer, VkFormat, uint32_t, uint32_t, uint32_t) { return (VkImage)(uintptr_t)0x77; }   // (the multisample downsample's)
 static void vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice, VkFormat, VkFormatProperties* fp) {
     fp->optimalTilingFeatures = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
 }

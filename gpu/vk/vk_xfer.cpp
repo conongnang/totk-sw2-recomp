@@ -285,6 +285,50 @@ void copy_b2t(VkCommandBuffer cmd, NvnState& st, const nvn_p_copy_bt& p, bool to
     full_barrier(cmd);
 }
 
+/// A single-sampled image a multisample source is resolved into before it is scaled (nvnCommandBufferDownsample into a
+/// smaller target: a blit cannot read a multisample image, a resolve cannot scale). Each recording thread keeps its own few,
+/// by format and size, for the run: never destroyed, so no command buffer in flight loses one; past four it says so and the
+/// copy is skipped. In GENERAL, as the textures are
+VkImage resolve_scratch(VkCommandBuffer cmd, VkFormat format, uint32_t w, uint32_t h, uint32_t layers) {
+    struct Scratch { VkFormat format; uint32_t w, h, layers; VkImage image; VmaAllocation allocation; };
+    thread_local std::vector<Scratch> made;
+    for (const Scratch& x : made)
+        if (x.format == format && x.w == w && x.h == h && x.layers == layers) return x.image;
+    if (made.size() >= 4) {
+        warn(15, "a fifth multisample downsample size on one thread: skipped");
+        return VK_NULL_HANDLE;
+    }
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = format;
+    ci.extent = {w, h, 1};
+    ci.mipLevels = 1;
+    ci.arrayLayers = layers;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    Scratch x{format, w, h, layers, VK_NULL_HANDLE, nullptr};
+    if (!create_image(ci, x.image, x.allocation)) {
+        warn(15, "the multisample downsample's resolve image was not made: skipped");
+        return VK_NULL_HANDLE;
+    }
+    VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = x.image;
+    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers};
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.imageMemoryBarrierCount = 1;
+    di.pImageMemoryBarriers = &b;
+    vkCmdPipelineBarrier2(cmd, &di);
+    made.push_back(x);
+    return x.image;
+}
+
 void copy_t2t(VkCommandBuffer cmd, NvnState& st, const nvn_p_copy_tt& p) {
     Sub s, d;
     if (!resolve(p.src, &p.sv, p.has_sv != 0, p.sr, s, true)) return;
@@ -359,6 +403,38 @@ void copy_t2t(VkCommandBuffer cmd, NvnState& st, const nvn_p_copy_tt& p) {
     } else if (same_size && size_compatible(s, d) && s.tex->samples == d.tex->samples) {
         VkImageCopy cp{layers(s), offset(s), layers(d), offset(d), extent(s)};
         vkCmdCopyImage(cmd, s.tex->image, src_layout, d.tex->image, dst_layout, 1, &cp);
+    } else if (s.tex->samples != VK_SAMPLE_COUNT_1_BIT && d.tex->samples == VK_SAMPLE_COUNT_1_BIT && color && s.d == 1 &&
+               format_class(s.tex->format) == format_class(d.tex->format)) {
+        // (a multisample source into a target of another size, nvnCommandBufferDownsample's: resolved into a single-sampled
+        // image of the source's size, then blitted as below, linear when the game asked and the format filters)
+        const bool can = (tiling_features(s.tex->format) & VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
+                         (tiling_features(d.tex->format) & VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        const VkImage mid = can ? resolve_scratch(cmd, s.tex->format, s.w, s.h, s.layers) : VK_NULL_HANDLE;
+        if (!mid) {
+            if (!can) warn(13, "texture blit the device cannot make: skipped");
+            full_barrier(cmd);
+            return;
+        }
+        const VkImageSubresourceLayers mid_layers{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, s.layers};
+        VkImageResolve rs{layers(s), offset(s), mid_layers, {0, 0, 0}, extent(s)};
+        vkCmdResolveImage(cmd, s.tex->image, src_layout, mid, VK_IMAGE_LAYOUT_GENERAL, 1, &rs);
+        full_barrier(cmd);
+        VkImageBlit bl{};
+        bl.srcSubresource = mid_layers;
+        bl.srcOffsets[1] = {(int32_t)s.w, (int32_t)s.h, 1};
+        bl.dstSubresource = layers(d);
+        bl.dstOffsets[0] = offset(d);
+        bl.dstOffsets[1] = {d.x + (int32_t)d.w, d.y + (int32_t)d.h, d.z + (int32_t)d.d};
+        const bool linear = (p.flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) && format_class(s.tex->format) == 0 &&
+                            (tiling_features(s.tex->format) & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        vkCmdBlitImage(cmd, mid, VK_IMAGE_LAYOUT_GENERAL, d.tex->image, dst_layout, 1, &bl,
+                       linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+        {   // (the first one, so a run's log says the path was taken)
+            static std::atomic<int> logged{0};
+            if (!logged.exchange(1))
+                logf("vk: a multisample downsample: %ux%u (%d samples) resolved, then blitted into %ux%u", s.w, s.h,
+                     (int)s.tex->samples, d.w, d.h);
+        }
     } else {   // scaled or converting: nearest, or linear when the game asked for it (colour only)
         // (what Vulkan allows a blit: BLIT_SRC/BLIT_DST, one format class on both sides, the same format for depth or
         // stencil, single-sampled images, and linear filtering only where the source format supports it; outside that

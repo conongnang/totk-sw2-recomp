@@ -27,6 +27,8 @@ def check_source():
     if 'GetProcAddress(m, "mkwvk_texture_decode")' not in load or load.index("mkwvk_texture_decode") > load.index("init(&vk_host)"):
         raise SystemExit("FAIL: host/rx_backend.c: load_vulkan must take the decoder when the back end loads, before its start")
     decode = block(backend, "int hos_texture_decode(")
+    if "hos_game_is_totk()" not in decode or "MKWVK_TEXTURE_DECODE_NX" not in decode:
+        raise SystemExit("FAIL: host/rx_backend.c: hos_texture_decode must ask for the Switch 1 GOB for TotK (its files are Switch 1's)")
     if "? -3 : -2" not in decode:
         raise SystemExit("FAIL: host/rx_backend.c: hos_texture_decode must answer -2 before the back end loads, -3 with none")
     if "int hos_texture_decode(uint32_t format" not in (ROOT / "host/game_host.h").read_text(encoding="utf-8"):

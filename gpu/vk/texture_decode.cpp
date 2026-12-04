@@ -3,7 +3,7 @@
 // docs/modding/textures.md#upscale-recipes). Looked up by name (mkwvk_texture_decode, gpu/vk/vk_api.h): it needs no
 // Vulkan and no mkwvk_init, and runs on the caller's thread.
 //
-// The Switch 2's block-linear layout and ASTC are texdecode's (gpu/vk/texdecode: the renderer's own CPU paths). BC1 to BC5
+// The Switch 2's block-linear layout (or the Switch 1's, MKWVK_TEXTURE_DECODE_NX) and ASTC are texdecode's (gpu/vk/texdecode: the renderer's own CPU paths). BC1 to BC5
 // and BC7 are decoded here, by the D3D block compression rules (S3TC's BC1 to BC3, RGTC's BC4 and BC5, BPTC's BC7 with its
 // eight modes; the BC7 partition and anchor tables are the BPTC specification's, as ARB_texture_compression_bptc has them).
 // The values are as stored: no colour space conversion, so an sRGB texture's picture holds its bytes, as a pack's image for
@@ -245,6 +245,10 @@ int mkwvk_texture_decode(uint32_t format, uint32_t width, uint32_t height, uint3
                          uint64_t size, uint8_t* rgba) {
     const Form f = form_of(format);
     if (f.kind == NONE) return 0;
+    // (bit 8, MKWVK_TEXTURE_DECODE_NX: the data is in the Switch 1's GOB, as a Switch 1 game's BNTX files are, TotK's
+    // among them; the low bits the block's height)
+    const bool nx = (block_height_log2 & MKWVK_TEXTURE_DECODE_NX) != 0;
+    block_height_log2 &= ~(uint32_t)MKWVK_TEXTURE_DECODE_NX;
     if (!data || !rgba || !width || !height || width > 16384 || height > 16384 || block_height_log2 > 5) return -1;
     // (the level as blocks in the block-linear layout: texdecode reads the GOBs the texels are in, and refuses data that
     // ends before the last of them)
@@ -256,7 +260,7 @@ int mkwvk_texture_decode(uint32_t format, uint32_t width, uint32_t height, uint3
         return -1;
     }
     if (!mkwvk::texdecode::deswizzle(linear, std::span<const uint8_t>((const uint8_t*)data, (size_t)size), f.bpb, cols, rows, 1,
-                                     block_height_log2, 0))
+                                     block_height_log2, 0, nx))
         return -1;
     const size_t out_bytes = (size_t)width * height * 4;
     if (f.kind == ASTC)   // (an error block decodes magenta, as astcenc's: still a picture)

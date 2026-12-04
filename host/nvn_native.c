@@ -2019,15 +2019,16 @@ NV(nvnCommandBufferReportCounter) {
    clears small GPU buffers (counters, 8 bytes) with it */
 NV(nvnCommandBufferClearBuffer) {
     nvn_p_clear_buf *r = REC(CB(P(0)), NOP_CLEAR_BUF, nvn_p_clear_buf);
-    r->dst = U64(1), r->size = U64(2), r->value = U32(3), r->pad = 0;
+    r->dst = U64(1), r->size = U64(2), r->value = U32(3), r->report = 0;
 }
 /* nvnCommandBufferReportValue(cmdbuf, uint32_t value, BufferAddress dst): the value lands in the 4 bytes at dst when the
    GPU reaches this point; TotK writes counters with it that its CPU reads after the fence. Recorded as a 4-byte
-   ClearBuffer: the replay writes it in stream order on the CPU as it writes the reports, and fills it on the GPU in
-   command order, so it stays ordered with the ClearBuffer resets of the same word on both sides */
+   ClearBuffer marked as a report: the replay writes it in stream order on the CPU as it writes the reports, and fills it
+   on the GPU in command order, so it stays ordered with the ClearBuffer resets of the same word on both sides; inside a
+   render pass the GPU's fill waits for the pass's end instead of ending it (gpu/vk/vk_replay.cpp NOP_CLEAR_BUF) */
 NV(nvnCommandBufferReportValue) {
     nvn_p_clear_buf *r = REC(CB(P(0)), NOP_CLEAR_BUF, nvn_p_clear_buf);
-    r->dst = U64(2), r->size = 4, r->value = U32(1), r->pad = 0;
+    r->dst = U64(2), r->size = 4, r->value = U32(1), r->report = 1;
     {   /* (when the game first reports a value, and its caller) */
         static volatile LONG seen;
         if (!InterlockedExchange(&seen, 1))
