@@ -25,13 +25,35 @@ fn every_table_reads_and_each_rule_has_its_value() {
     let builds = builds();
     assert!(builds.iter().any(|b| SUPPORTED.starts_with(b.as_str())), "no entries for the supported build");
     let defs: Vec<toml::Table> = tables.owned_definitions().unwrap().into_iter().map(|(_, d)| d).collect();
+    let games = tables.entry_builds().unwrap();
+    let has_entry = |d: &toml::Table, b: &str| sites::build_entry(d, b).is_some();
+    // (a row whose entries are all a [[game]]'s: that other game's alone)
+    let theirs = |d: &toml::Table| {
+        d.get("builds").and_then(|v| v.as_table()).is_some_and(|t| {
+            !t.is_empty() && t.keys().all(|k| games.iter().any(|g| sites::names_build(g, k)))
+        })
+    };
     let mut placed = std::collections::BTreeSet::new();
     for b in &builds {
         assert!(sites::is_build_key(b), "{b}: not a build's key");
+        let entries_only = games.iter().any(|g| sites::names_build(g, b));
         let loaded = load(&tables, b, Some(&host)).unwrap().unwrap_or_else(|| panic!("{b}: not supported"));
         // (every site is where its entry says in a supported build, none left to its signature alone nor left out:
-        // what the lift places there, byte for byte, is what the tables say)
-        assert!(loaded.left_out.is_empty(), "{b}: {:?}", loaded.left_out);
+        // what the lift places there, byte for byte, is what the tables say. In another game's build, a [[game]]'s,
+        // the built-in mods with no entries for it are left out)
+        if entries_only {
+            let owned = tables.owned_definitions().unwrap();
+            for l in &loaded.left_out {
+                assert!(
+                    owned.iter().any(|(o, d)| *o == l.owner && !has_entry(d, b)),
+                    "{b}: {} left out, though it has every entry: {}",
+                    l.owner,
+                    l.why
+                );
+            }
+        } else {
+            assert!(loaded.left_out.is_empty(), "{b}: {:?}", loaded.left_out);
+        }
         let alone: Vec<&str> = loaded.sites.iter().filter(|s| !s.located).map(|s| s.name.as_str()).collect();
         assert!(alone.is_empty(), "{b}: sites with no entry for the build: {alone:?}");
         let sites = loaded.sites;
@@ -60,12 +82,20 @@ fn every_table_reads_and_each_rule_has_its_value() {
                 assert!(sig.len() <= 8, "{}: a signature of {} words", s.name, sig.len());
             }
         }
-        // (each required definition is located in every build: load would stop otherwise; and only defined ones)
+        // (each required definition is located in every build: load would stop otherwise; and only defined ones. A
+        // [[game]]'s build has the rows with its entries, of the mods it does not leave out; any other build every
+        // row but those of the [[game]]s alone)
+        let out: Vec<&str> = loaded.left_out.iter().map(|l| l.owner.as_str()).collect();
+        let owners = tables.owned_definitions().unwrap();
         let mut want: Vec<&str> = defs
             .iter()
-            .filter_map(|d| {
+            .zip(&owners)
+            .filter_map(|(d, (owner, _))| {
                 let name = d.get("name").and_then(|v| v.as_str())?;
-                let required = d.get("require").and_then(|v| v.as_bool()).unwrap_or(true);
+                if entries_only {
+                    return (has_entry(d, b) && !out.contains(&owner.as_str())).then_some(name);
+                }
+                let required = d.get("require").and_then(|v| v.as_bool()).unwrap_or(true) && !theirs(d);
                 (required || sites.iter().any(|s| s.name == name)).then_some(name)
             })
             .collect();
@@ -87,10 +117,16 @@ fn the_worker_outcome_sites_are_listed() {
     // worker thread as each build has them, so the host refuses each a run-time handler)
     let tables = Tables::new(game());
     let host = tables.host().unwrap().expect("game/sites/sites.toml");
+    let games = tables.entry_builds().unwrap();
     for b in builds() {
         let sites = load(&tables, &b, Some(&host)).unwrap().unwrap().sites;
         let want: std::collections::BTreeMap<String, String> =
             sites.iter().filter(|s| s.decides_on_worker()).map(|s| (s.ident(), s.name.clone())).collect();
+        if games.iter().any(|g| sites::names_build(g, &b)) {
+            // (another game's build, a [[game]]'s, places some of the rows: its outcome sites are among them)
+            assert!(want.iter().all(|(k, v)| host.outcome.get(k) == Some(v)), "{b}'s outcome sites are not the rows'");
+            continue;
+        }
         assert!(!want.is_empty(), "no worker-thread outcome site in {b}: this check reads the table wrong");
         assert_eq!(host.outcome, want, "the rows' outcome sites are not {b}'s");
     }

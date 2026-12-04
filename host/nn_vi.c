@@ -205,10 +205,15 @@ static int fps_of(int want) { return want < 30 ? 60 : want > FPS_UNCAPPED ? FPS_
    Switch 1 build (the VFR step), and the Switch 2 build runs too fast when shown faster than it asks. It asks for
    interval 1 (60 fps) while its frames fit, 2 when they do not (its controller: hos_vi_acquire_on_sync below); shown at
    60 fps whatever it asked, its clock ran at twice the wall clock at interval 2. The real-time step above (realtime_step,
-   game_presented) writes Ocarina of Time's frame step alone, so TotK keeps the console's pacing: the vsyncs at 60 Hz,
-   each frame shown the game's interval after the last, no frame rate cap above or below 60 and no movie raise.
-   docs/totk/progress.md has TotK's frame-step sites for a real-time step that would lift this. */
-static int whole_vsync_game(void) { return hos_game_is_totk(); }
+   game_presented) writes Ocarina of Time's frame step alone; TotK's is host/totk_frame.c, through its own sites
+   (totk.frameStep, totk.globalRatio). With that step on (hos_totk_realtime) TotK is paced as any game: the frame rate
+   cap applies (240 at most, the shortest step its physics survives) and a frame is shown when ready, whatever interval
+   its controller asks. Without it (HOS_TOTK_REALTIME=0, or a build whose tables place no such site) TotK keeps the
+   console's pacing: the vsyncs at 60 Hz, each frame shown the game's interval after the last, no frame rate cap above
+   or below 60 and no movie raise. */
+int hos_totk_realtime(void);   /* (host/totk_frame.c: TotK's frame step follows the frames) */
+static int whole_vsync_game(void) { return hos_game_is_totk() && !hos_totk_realtime(); }
+enum { FPS_TOTK_MOST = 240 };   /* (TotK's shortest step, 1/240 s: host/totk_frame.c) */
 static void fps_refresh(void) {
     /* (stable frame_rate_cap= values, starting at -2 for 45 and -1 for 30, 7 Custom (frame_rate_cap_custom=30..240),
        8..14 display/FG divisor presets (40, 48, 50, 72, 80, 100, 180); unknown values use 60.
@@ -256,7 +261,12 @@ static void fps_refresh(void) {
                     "game's present interval", asked);
         }
     }
-    const int row = whole ? 60 : asked;
+    int row = whole ? 60 : asked;
+    if (!whole && row > FPS_TOTK_MOST && hos_game_is_totk()) {   /* (totk: no step under 1/240 s, so no frame rate over 240) */
+        static int told;
+        if (!told++) hos_log("vi: TotK's frame rate cap stops at %d (the cap asked %d): a shorter step crashes its physics", FPS_TOTK_MOST, asked);
+        row = FPS_TOTK_MOST;
+    }
     int v = row;
     /* (issue #73: while a movie's player is updating, pace at FPS_MOVIE even at the console's cap: its pictures come one
        per update and the updates follow the frame loop, so a 60 fps loop undersupplies a 59.95-picture-second movie.
@@ -473,6 +483,7 @@ volatile uint64_t hos_step_probe = 0;   /* (f_80706be0's object, set by the lift
 volatile uint32_t hos_frame_seconds_bits = 0;   /* (the frame's seconds as a float's bits for that hook, 0: the game's own step; the
                                                    value frame.seconds the frame.stepDivide and frame.globalStepDivide sites' inline rules read) */
 volatile uint64_t hos_res_module = 0;   /* (f_831f3200's object, whose +0xe5c is the 3D's scale: the site render.fixedScaleFlags) */
+void hos_totk_frame_presented(int64_t now, int cap, int per_frame);   /* (host/totk_frame.c) */
 static void realtime_step(int64_t now) {
     fps_refresh();   /* (the menu's Game frame rate cap, in play: this present and the pacing after it run at it) */
     /* (Resolution 100% from the start: the fixed path skipped the dynamic block from the first frame, its fields stayed
@@ -512,6 +523,7 @@ static void realtime_step(int64_t now) {
     /* (the game's part: the Camera and Game speed rows read, the engine's frame limiter, its nominal rate and the frame's
        seconds: game/game.h game_presented, at the cap this present runs at) */
     game_presented(now, (uint32_t)fps_max());
+    hos_totk_frame_presented(now, fps_max(), !HOS_SETTING(game_speed, 1));   /* (totk: its own step, host/totk_frame.c) */
 }
 /* HOS_PRESENT_TRACE=<csv>: native game present-call returns, not GPU completion or display times.
    Uses the existing frame ID/clock; a forced stop can lose the last second of buffered present records. */
@@ -617,6 +629,26 @@ void hos_vi_native_presented(const int64_t phases[4]) {
                     (double)(int64_t)G64(frame + 0x130) * 1e3 / (double)HOS_TICK_HZ,
                     (double)(int64_t)G64(frame + 0x138) * 1e3 / (double)HOS_TICK_HZ, (int)G32(frame + 0x290),
                     (int)G32(frame + 0x250), (int)G32(frame + 0x254), (int)G32(frame + 0x2a0), (double)ratio);
+            /* (its lowering's state and listeners: after a raise it holds the interval for +0x4c frames that would want
+               a lower one, then lowers it to +0x44 unless one of the listeners in the list at +0x68 sets the veto byte of
+               the record it is handed (0x82c3e2d0). Each listener is a delegate at its object +0x28 (vtable, then the
+               bound object, the member function and its adjustment, called through the thunk 0x80b77948): logged as the
+               object and the member function. The one in play (0x80b77968) never vetoes a lowering to 1. The controller
+               measures nothing while its +0x58 byte is set or the frame's +0x128 is not above 0 (0x82c3e140)) */
+            const uint64_t ctl = frame + 0x250, head = ctl + 0x68;
+            char list[256];
+            int at = 0;
+            uint64_t node = G64(ctl + 0x70);
+            for (int i = 0; i < 6 && node && node != head && at < (int)sizeof list - 40; i++) {
+                const uint64_t obj = G64(node + 0x10);
+                at += snprintf(list + at, sizeof list - at, " %llx:%llx", (unsigned long long)obj,
+                               (unsigned long long)(obj ? G64(obj + 0x38) : 0));
+                node = G64(node + 8);
+            }
+            list[at] = 0;
+            hos_log("vi: the controller's lowering: target %d, raise count %d, hold %d, held %d, frame +0x128 %lld; "
+                    "listeners (object:function)%s", (int)G32(ctl + 0x44), (int)G32(ctl + 0x48), (int)G32(ctl + 0x4c),
+                    *(const uint8_t *)GP(ctl + 0x58), (long long)(int64_t)G64(frame + 0x128), at ? list : " none");
         }
     }
 }

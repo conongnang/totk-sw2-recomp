@@ -1542,8 +1542,9 @@ pub fn parse_definitions(text: &str, place: &str) -> Result<Vec<Table>, TableErr
 
 /// The top-level keys of a sites file: `format`, its sites (`[[site]]`) and, the core's only, its named locations
 /// (`[[location]]`, the lifter's `sites::named`) and the values and tables the data rules read (`[[value]]`,
-/// `[[table]]`: [`crate::host::values_of`]).
-pub const FILE_KEYS: &[&str] = &["format", "site", "location", "value", "table"];
+/// `[[table]]`: [`crate::host::values_of`]), and the builds whose sites are their entries alone (`[[game]]`:
+/// [`crate::tables::Tables::entry_builds`]).
+pub const FILE_KEYS: &[&str] = &["format", "site", "location", "value", "table", "game"];
 
 /// A row's entry for build `id` (its `builds` key that names it, [`names_build`]), `None` when it has none.
 pub fn build_entry<'a>(row: &'a Table, id: &str) -> Option<&'a Table> {

@@ -525,8 +525,9 @@ fn native_not_here(man: &crate::mods::Manifest) -> Option<String> {
 /// at all that it lists or its own `sites.toml` defines (the sites the tables give `id` as owner): a mod written around
 /// its hooks would run there on that game's frames and controller reads with none of them, its hook requests refused,
 /// and its settings would do nothing. A built-in script mod (`system/text`, whose `sites.toml` defines
-/// `text.letterStep`) is held by its own sites as a Rust one is: its manifest lists none. `None` when every one is
-/// placed, or the mod has none.
+/// `text.letterStep`) is held by its own sites as a Rust one is: its manifest lists none. And in a build the tables
+/// name, a mod none of whose own sites it places (a `[[game]]`'s build, which leaves out a mod without its entries).
+/// `None` when every one is placed, or the mod has none.
 pub(crate) fn sites_not_here(id: &str, listed: &[&'static str]) -> Option<String> {
     let man_sites = listed;
     let mut sites =
@@ -539,6 +540,12 @@ pub(crate) fn sites_not_here(id: &str, listed: &[&'static str]) -> Option<String
              places none"
                 .to_owned(),
         );
+    }
+    // (a build the tables support by its own entries alone, another game's: a mod none of whose own sites it places
+    // was left out of it whole, its sites listed in its manifest or not)
+    let mut own = game_sites::SiteId::all().filter(|s| s.owner() == id).map(|s| s.name()).peekable();
+    if own.peek().is_some() && own.all(|s| !game_sites::placed(s)) {
+        return Some("not available for your game version: this game build places none of its hook sites".to_owned());
     }
     let lost: Vec<&str> = man_sites.iter().copied().filter(|s| game_sites::placed_in_build(s) == Some(false)).collect();
     (!lost.is_empty()).then(|| {

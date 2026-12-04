@@ -166,6 +166,8 @@ fn features() -> Vec<EngineCallback> {
             site: "output.nativeRebuild",
             handler: Handler::C(host_sys::sites::defer_native_output_rebuild()),
         },
+        // ---- TotK's fixes for its real-time step: the host's C, beside the step (host/totk_frame.c) ----
+        EngineCallback { site: "totk.bounceTest", handler: Handler::C(host_sys::sites::totk_bounce()) },
     ];
     // ---- the core fixes and the menus' mouse: each module's own list ----
     for list in [

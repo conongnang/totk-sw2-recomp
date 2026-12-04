@@ -118,12 +118,17 @@ impl Fx {
     }
 
     fn image(&self) -> Image {
+        self.image_of(BUILD)
+    }
+
+    /// The image with main's build id `build`.
+    fn image_of(&self, build: &str) -> Image {
         let mem: Vec<u8> = self.code().iter().flat_map(|w| w.to_le_bytes()).collect();
         let module = Module {
             name: "main".into(),
             base: F,
             size: HI - F,
-            build_id: BUILD.into(),
+            build_id: build.into(),
             segments: vec![Segment { name: ".text".into(), addr: F, size: HI - F }],
         };
         Image::new(F, mem, vec![module]).unwrap()
@@ -975,6 +980,91 @@ fn a_build_no_core_site_names_is_not_searched_by_signature() {
         named.sites.iter().map(|s| (s.name.as_str(), s.located)).collect::<Vec<_>>(),
         [("test.step", true), ("m.a", false)]
     );
+}
+
+#[test]
+fn a_build_a_game_table_declares_places_its_entries_alone() {
+    // (another game's build, declared by a [[game]] in the core's file: the core's site whose signature its code has
+    // exactly once, with an entry for the other build alone, is left out and not looked for; its own site, with its
+    // entry, is placed; a built-in mod with a required site it has no entry for is left out whole, with why)
+    const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba98";
+    let fx = Fx::new().func(F, &[NOP, NOP, 0xd100_43ff, 0x9100_43fd, 0xf940_0c08, RET]);
+    let oot = site(&[("function", None), ("builds.01234567", Some("{ fn = \"f_80001000\" }"))]);
+    let own = site(&[
+        ("name", Some("\"test.own\"")),
+        ("function", None),
+        ("signature_offset", Some("0x8")),
+        ("builds.fedcba98", Some("{ fn = \"f_80001000\" }")),
+    ]);
+    let game = "
+[[game]]
+build = \"fedcba98\"
+doc = \"Another game, version 1\"
+";
+    let t = TempTables::new("game-entries-only", &format!("format = 1
+{oot}{own}"), game);
+    let m = t.0.join("mods").join("m");
+    std::fs::create_dir_all(&m).unwrap();
+    let theirs = site(&[("name", Some("\"m.a\"")), ("function", None)]);
+    std::fs::write(m.join("sites.toml"), format!("format = 1
+{theirs}")).unwrap();
+    let tables = Tables::new(&t.0);
+    assert_eq!(tables.entry_builds().unwrap(), ["fedcba98"]);
+    assert_eq!(tables.builds().unwrap(), ["01234567", "fedcba98"]);
+    let host = tables.host().unwrap();
+    let loaded = load(&tables, OTHER, host.as_ref()).unwrap().unwrap();
+    assert_eq!(loaded.sites.iter().map(|s| (s.name.as_str(), s.located)).collect::<Vec<_>>(), [("test.own", true)]);
+    assert_eq!(loaded.left_out.len(), 1);
+    assert!(
+        loaded.left_out[0].owner == "system/m" && loaded.left_out[0].why.contains("m.a has no entry"),
+        "{:?}",
+        loaded.left_out
+    );
+    // (the image is the other build's: the core's other site is not found by its signature there)
+    let (s, _) = apply(&tables, &fx.image_of(OTHER), &fx.plan).unwrap().unwrap();
+    assert_eq!(s.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["test.own"]);
+    // (the build the core's signatures are written for: as before, every core site by its entry or signature, and
+    // the mod's site found by its signature)
+    let named = load(&tables, BUILD, host.as_ref()).unwrap().unwrap();
+    assert_eq!(
+        named.sites.iter().map(|s| (s.name.as_str(), s.located)).collect::<Vec<_>>(),
+        [("test.step", true), ("m.a", false)]
+    );
+    // (a [[game]] holds build and doc alone, a build's key, one per build, and only in the core's file)
+    for (bad, why) in [
+        ("
+[[game]]
+build = \"fedcba98\"
+", "doc:"),
+        ("
+[[game]]
+build = \"FEDCBA98\"
+doc = \"d\"
+", "build:"),
+        ("
+[[game]]
+build = \"fedcba98\"
+doc = \"d\"
+signatures = false
+", "build and doc only"),
+        ("
+[[game]]
+build = \"fedcba98\"
+doc = \"d\"
+[[game]]
+build = \"fedcba9876\"
+doc = \"e\"
+", "already"),
+    ] {
+        let t = TempTables::new("game-bad", &format!("format = 1
+{oot}"), bad);
+        let e = Tables::new(&t.0).entry_builds().unwrap_err().to_string();
+        assert!(e.contains(why), "{bad}: {e}");
+    }
+    std::fs::write(m.join("sites.toml"), format!("format = 1
+{theirs}{game}")).unwrap();
+    let e = tables.values().unwrap_err().to_string();
+    assert!(e.contains("[[game]]") && e.contains("are the core's"), "{e}");
 }
 
 #[test]

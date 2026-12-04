@@ -84,6 +84,29 @@ The game side, built before any game is, knows which sites a supported build pla
 (`game_sites::placed`, the entries alone): a built-in mod that needs a site placed only by its signature in a build the
 tables do not list is held back there, and `mod sites port` gives it its entry.
 
+#### Another game's build
+
+The signatures are written for one game's code (Ocarina of Time's build `e0f3ccfa`). A build of another game that the
+tables support is declared in the core's file by a `[[game]]` table, after its values and tables:
+
+```toml
+[[game]]
+build = "6fc84352"     # (the build's id, its first 8 to 40 hex digits)
+doc = "The Legend of Zelda: Tears of the Kingdom, Nintendo Switch 2 Edition 1.4.3 (0400F2C0115B6001), main 6fc84352..."
+```
+
+Such a build is supported by its **entries alone** (`site_table::load`, `Tables::entry_builds`): a site, the core's or
+a built-in mod's, with no `builds` entry for it is left out there and never looked for by its signature (found once by
+chance in the other game's code, it would place a hook of the first game's there); a built-in mod with a required site
+it has no entry for is left out whole, with why, and the game holds it back ("not available for your game version");
+a required core site with no entry is no fault. Its sites are the rows that have its entry, so a feature comes to that
+game a site at a time. A row whose entries are all `[[game]]` builds' is those games' alone: every other build leaves it
+out, and does not look for its signature either. The core's TotK sites are at the end of the core's sites, named
+`totk.<word>` (`totk.frameStep`, `totk.globalRatio`, `totk.cooldownFloor`), each with its signature and its
+`builds.6fc84352` entry; a TotK feature that has an Ocarina of Time site of the same contract may instead give that
+site a `builds.6fc84352` entry. The host's C asks whether this build places a site with `game_site_placed(name)`
+(`game/game.h`), the game side's Rust with `game_sites::placed`.
+
 Each key, where it goes, and who may use it (**core**: the core's and the built-in mods' files; **mod**: a player's
 mod's too, under [the mods' rules](#a-mods-own-sites-the-unsafe-tier)):
 

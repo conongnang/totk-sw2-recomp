@@ -1019,6 +1019,11 @@ int64_t game_movie_seen_ns(void);
 // limiter, the engine's rate and the frame's seconds). The present's thread.
 void game_presented(int64_t now_ns, uint32_t cap);
 
+// Whether this game build's site tables place the hook site `name` ("totk.frameStep"): 1 placed, 0 not (no such site,
+// another build's, or a build the tables do not name). For a host feature that works only where its site is
+// (`host/totk_frame.c`). Any thread.
+int game_site_placed(const char *name);
+
 // A setting's value now by its old number (`HOS_OPT_*`), for an input movie's recording of it: 1 with `*value`, 0 no
 // such setting. The Debug rows a movie holds are answered as the old renderer answered them ([`knob_value`]), so an
 // old recording and a new one hold the same values; another as `game_setting_get` reads it.

@@ -418,6 +418,9 @@ unsafe extern "C" {
     /// `output.nativeRebuild`, the native output's rebuild deferred while a detached output is published
     /// (host/nvn_native.c).
     pub fn hos_defer_native_output_rebuild(c: *mut Ctx) -> c_int;
+    /// `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
+    /// (host/totk_frame.c).
+    pub fn hos_site_totk_bounce(c: *mut Ctx) -> c_int;
 
     // ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line says otherwise. ----
     /// Reserves (1) or releases (0) the native item triggers while a custom item is selected.

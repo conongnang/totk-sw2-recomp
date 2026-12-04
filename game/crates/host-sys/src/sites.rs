@@ -45,4 +45,6 @@ site_fns! {
     /// `output.nativeRebuild`: the native output's rebuild deferred while a detached output is published
     /// (host/nvn_native.c, which keeps that state).
     defer_native_output_rebuild => hos_defer_native_output_rebuild;
+    /// `totk.bounceTest`: TotK's bounce test at its 60 fps value while the real-time step is on (host/totk_frame.c).
+    totk_bounce => hos_site_totk_bounce;
 }

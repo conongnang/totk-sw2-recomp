@@ -224,6 +224,7 @@ SW(HOS_TICK_CONVERT_192, kill, bool, "tick conversions use the counter's own 31.
 SW(HOS_TICK_LOG, diag, bool, "off", "Logs who reads the clock, by caller, every 5 s.")
 SW(HOS_TLS_TRACE, diag, bool, "off", "Logs thread-local storage setup, as HOS_TRACE does, without the rest of the trace.")
 SW(HOS_TOTK_NX_GOB, kill, int, "TotK: 2, every block-linear texture read and written in the Switch 1 GOB; another game: 0", "0 leaves every TotK texture in the Switch 2 GOB (as before the fix, file textures come out as blocky noise); 1 puts only those made with a packaged layout (the UI and effect textures) in the Switch 1 GOB (host/totk_textures.c).")
+SW(HOS_TOTK_REALTIME, kill, bool, "on: TotK's frame step follows the frames where its build places the sites totk.frameStep and totk.globalRatio, and the frame rate cap applies (240 at most)", "=0 gives TotK its whole-vsync step and pacing back: 60 fps at most, each frame shown the interval its controller asks (host/totk_frame.c).")
 SW(HOS_TRACE, diag, bool, "off", "Logs every HLE call that uses HOS_TRACE_CALL.")
 SW(HOS_VCORES, kill, bool, "on: guest threads are scheduled on virtual cores", "=0 turns the virtual cores off.")
 SW(HOS_VCORE_ESCAPE_EQ_US, tune, int, "2000000 us (2 s)", "Sets how long a waiter waits for a holder of equal priority before it runs without a core.")

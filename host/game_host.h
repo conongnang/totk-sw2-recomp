@@ -487,6 +487,9 @@ int hos_site_present_window_made(Ctx *c);
 /* `output.nativeRebuild`, the native output's rebuild deferred while a detached output is published
    (host/nvn_native.c). */
 int hos_defer_native_output_rebuild(Ctx *c);
+/* `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
+   (host/totk_frame.c). */
+int hos_site_totk_bounce(Ctx *c);
 
 /* ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line
    says otherwise. */

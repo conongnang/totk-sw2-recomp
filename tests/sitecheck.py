@@ -134,18 +134,31 @@ def entry(row, build_id):
     return next((e for k, e in row.get("builds", {}).items() if build_id.startswith(k)), None)
 
 
+def games(path=DEFS):
+    """The builds the core's file declares in its [[game]] tables, supported by their entries alone (game/crates/site-table
+    Tables::entry_builds)"""
+    with open(path, "rb") as f:
+        return [g["build"] for g in tomllib.load(f).get("game", [])]
+
+
 def load(build_id, defs=DEFS):
     """The build's sites, in the rows' order (the order of several hooks at one instruction); None when no site of the
     core's names the build. A required site with no entry for a build the core names raises ValueError (the lifter
-    would find one with a signature in any other build: not these checks')"""
+    would find one with a signature in any other build: not these checks'). A [[game]]'s build has the rows with its
+    entry alone, and the rows whose entries are all [[game]] builds' are left out of every other build (site_table::load)"""
     build_id = (build_id or "").lower()[:40]
     rows = definitions(defs)
-    if not build_id or not any(entry(r, build_id) is not None for r in _sites(defs)):
+    declared = games(defs)
+    entries_only = any(build_id.startswith(g) for g in declared)
+    if not build_id or not (entries_only or any(entry(r, build_id) is not None for r in _sites(defs))):
         return None
     out = []
     for r in rows:
         e = entry(r, build_id)
+        theirs = r.get("builds") and all(any(k.startswith(g) or g.startswith(k) for g in declared) for k in r["builds"])
         if e is None:
+            if entries_only or theirs:
+                continue
             if r.get("require", True):
                 raise ValueError("%s: %s is required and has no entry for %s" % (defs, r["name"], build_id))
             continue

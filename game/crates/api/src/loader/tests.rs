@@ -778,16 +778,23 @@ static OWNS: [NativeMod; 1] = [NativeMod { name: "text", json: "", parsed: &OWNS
 #[test]
 fn a_built_in_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_not_name() {
     // (system/text's sites.toml defines text.letterStep, its manifest lists none: in a build no table names it is held
-    // all the same; in a build the tables name, the manifest's list alone decides, as before)
+    // all the same; in another game's build the tables support by its own entries alone (TotK's, a [[game]] of the
+    // core's file), which places none of the mod's sites, it is held too; in the build its entries are for, the
+    // manifest's list alone decides, as before)
     let disk = Arc::new(MemDisk::new());
     disk.make_dirs(Path::new("/u"));
     let main = MainThread::for_tests();
     let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
-    host_sys::fake::set_build("1.0.0", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+    host_sys::fake::set_build("1.0.0", "0123456789abcdef0123456789abcdef01234567");
     let mut l = Loader::new(config(&disk, &OWNS));
     l.start(&main, &mut services);
     let why = l.rows()[0].held.clone().unwrap_or_default();
     assert!(why.contains("written for another game build"), "{why}");
+    host_sys::fake::set_build("1.0.0", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+    let mut l = Loader::new(config(&disk, &OWNS));
+    l.start(&main, &mut services);
+    let why = l.rows()[0].held.clone().unwrap_or_default();
+    assert!(why.contains("places none of its hook sites"), "{why}");
     host_sys::fake::set_build("1.0.0", "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348");
     let mut l = Loader::new(config(&disk, &OWNS));
     l.start(&main, &mut services);
@@ -796,10 +803,11 @@ fn a_built_in_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_no
 }
 
 #[test]
-fn a_built_in_script_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_not_name() {
+fn a_built_in_script_mod_whose_own_table_has_a_site_is_held_in_a_build_that_places_none() {
     // (system/text is a script mod: its sites.toml defines text.letterStep, its mod.toml lists none. In TotK's build,
-    // which no table names, it started and its hook requests were refused; it is held as a Rust mod is, never started,
-    // and in Ocarina of Time's build it runs as before)
+    // which the tables name by its own entries alone (fix/realtime) and which places none of its sites, it started and
+    // its hook requests were refused; it is held as a Rust mod is, never started, and in Ocarina of Time's build it runs
+    // as before)
     for (build, held) in
         [("6fc84352f8ff29908d3e708f11be183a9593c8e6", true), ("e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348", false)]
     {
@@ -817,7 +825,7 @@ fn a_built_in_script_mod_whose_own_table_has_a_site_is_held_in_a_build_the_table
         if held {
             assert_eq!(row.state, State::Held, "{row:?}");
             let why = row.held.clone().unwrap_or_default();
-            assert!(why.contains("written for another game build"), "{why}");
+            assert!(why.contains("places none of its hook sites"), "{why}");
         } else {
             assert!(row.held.is_none(), "{row:?}");
             assert_ne!(row.state, State::Held, "{row:?}");

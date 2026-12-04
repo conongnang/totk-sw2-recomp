@@ -45,3 +45,10 @@ Copyright (c) 2026 MacNativeGames contributors) with algorithms from Ryujinx.Aud
 Contributors). The notices and the MIT licence text are in `audio_effects.c`, with what changed (no fatal on parameters
 out of range, the limiter as a DSP object, the reverb's fifth late mode, denormal and NaN guards). The parameters
 `nn_audio.c` gives them follow the Switch 2 SDK's setters, read from the game's own sdk module.
+
+`totk_frame.c` (TotK's real-time frame step: the 5-frame mean of the present intervals between 1/240 s and 1/15 s,
+written for the site table's `totk.frameStep` and `totk.globalRatio` rules, and the trampoline test's scale) follows the
+method of TotK Recomp's `runtime/frame_rate.c` and its patch sets `realtime` and `bounce` (github.com/valentderah/
+totk-pc-recomp; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames'
+`games/totk/runtime/game_patches.c` (MIT, Copyright (c) 2026 MacNativeGames contributors). It is written anew for the
+Switch 2 build's sites and the host's pacing; no code is copied.

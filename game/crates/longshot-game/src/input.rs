@@ -83,6 +83,22 @@ pub extern "C" fn game_presented(now_ns: i64, cap: u32) {
     game_core::video::presented(now_ns, cap);
 }
 
+/// Whether this game build's site tables place the hook site `name` (a NUL-terminated name, `"totk.frameStep"`): 1
+/// placed, 0 not (no such site, another build's, or a build the tables do not name). The host's C asks it once for a
+/// feature that only works where its site is (host/totk_frame.c). Any thread.
+///
+/// # Safety
+/// `name` is null or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_site_placed(name: *const core::ffi::c_char) -> core::ffi::c_int {
+    if name.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller's contract.
+    let name = unsafe { core::ffi::CStr::from_ptr(name) };
+    name.to_str().is_ok_and(game_sites::placed).into()
+}
+
 // ---- the input movie (host/input_movie.c) ----
 
 /// The settings an input movie may name by their old `HOS_OPT_*` number: the number to the setting's key, from the

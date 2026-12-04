@@ -3129,6 +3129,81 @@ signature = "f9403e97 d37df138 2a1f03f3 f94002f6 f94076c8 eb15011f"
 guards = [{ offset = 0x208, signature = "910022f7 f1002318" }]
 builds.e0f3ccfa = { fn = "f_802ebd20", offset = 0x1f4, to = 0x208 }
 
+# ---- The Legend of Zelda: Tears of the Kingdom, Nintendo Switch 2 Edition (build 6fc84352, declared by its [[game]]
+# at the end of this file). Its sites are their entries for it alone: a site with no builds.6fc84352 is not placed
+# there and not looked for by its signature, and these rows, whose only entries are TotK's, are left out of every
+# other build (game/crates/site-table's tables.rs). A new TotK site goes here, `totk.` and a word for its feature, with
+# its signature and its entry; the words are TotK's main as the builder lays it out (`longshot-builder dev image`).
+
+# TotK's real-time frame step (host/totk_frame.c writes frame.vsyncs, the frame's real time in 60 Hz vsyncs; 0 leaves
+# the game's own whole-vsync step). TotK Recomp's patch set realtime (Switch 1 1.4.3 main+0x3e5658, main+0x2daa54..78).
+[[site]]
+name = "totk.frameStep"
+doc = "TotK's frame step was made (s8 = 60 / the controller's rate * s1, s1 0.5 or 1.0): s1 * the frame's vsyncs in its place while the host gives them"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "mul_f32"
+value = "frame.vsyncs"
+args = ["s8:f32:out", "s1:f32:in"]
+# 6fc84352: the frame-step producer (f_803783c0; its frame object [[x0+0xa8]+0x20], the rate an int at +0x2a0), whose
+# s8 both of FrameRateMgr's step calls take.
+signature_offset = 0x9c
+signature = "1e201820 1e2c1001 1e210c41 1e210808"   # (fdiv s0, s1, s0; fmov s1, #0.5; fcsel s1, s2, s1, eq; fmul s8, s0, s1)
+builds.6fc84352 = { fn = "f_803783c0", offset = 0xa8 }
+
+[[site]]
+name = "totk.globalRatio"
+doc = "TotK's global 30 Hz ratio was made (s0 = 60 / the controller's rate * s1, s1 0.5), before its store: s1 * the frame's vsyncs in its place while the host gives them"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "mul_f32"
+value = "frame.vsyncs"
+args = ["s0:f32:out", "s1:f32:in"]
+# 6fc84352: the frame's vtable +0xe0 (f_82c3dc98), after the present-interval controller (f_82c3e114): the ratio it
+# stores to 0x83b8c438, which the engine reads through its GOT slot.
+signature_offset = 0x58
+signature = "5e21d800 1e201820 1e2c1001 1e210800 bd000100"   # (scvtf s0, s0; fdiv s0, s1, s0; fmov s1, #0.5; fmul s0, s0, s1; str s0, [x8])
+builds.6fc84352 = { fn = "f_82c3dc98", offset = 0x64 }
+
+# The equipment-switch cooldown that never reaches 0 at a real-time step (TotK Recomp's set realtime, issue #18; 1.4.3
+# main+0x2b036c): the player update steps the countdown at player state +0x109c only while it is above FLT_EPSILON, and
+# the equipment gate holds weapon, shield and bow changes while it is above 0. Whole 30 Hz steps reach exactly 0; a
+# measured step leaves a remainder in (0, FLT_EPSILON] that is never stepped again, equipment locked until a load. With
+# the floor scaled to 0 the countdown is stepped while above 0, its last step taking it below 0 as any other.
+[[site]]
+name = "totk.cooldownFloor"
+doc = "TotK's equipment-switch cooldown floor (FLT_EPSILON, s1) was loaded for its compare with the cooldown (s0): scaled to 0 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.cooldownFloor"
+args = ["s1:f32:out"]
+# 6fc84352: the player update (f_80590ea0), its run of timers each stepped (bl f_806f5da4) while above FLT_EPSILON.
+signature_offset = 0x22b4
+signature = "bd509e60 0f016681 1e212000 54000008/ff00001f"   # (ldr s0, [x19, #0x109c]; movi v1.2s, #0x34, lsl #24; fcmp s0, s1; b.hi *)
+builds.6fc84352 = { fn = "f_80590ea0", offset = 0x22b8 }
+
+# Trampolines bouncing too high above 60 (TotK Recomp's set bounce, 1.4.3 main+0x562a64): a contact's bounce code
+# scales the bounce by 0.1 when the time object's +0x28 (30 / (ratio * time scale)) is over 100, a test that moves
+# with the frame rate. The callback (host/totk_frame.c) multiplies the value by twice the ratio (+0x38, the frame in
+# 30 Hz frames) while the real-time step is on: 60 / time scale, the test the Switch 2 Edition makes at its own 60 fps,
+# at any frame rate.
+[[site]]
+name = "totk.bounceTest"
+engine = "hos_site_totk_bounce"
+doc = "A contact's bounce test loaded the time object's +0x28 (s0; x8 the time object) for its compare with 100: made the value it has at 60 fps while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x8:ptr:time", "s0:f32:value"]
+# 6fc84352: the time object [[x26]+0xc8], then the compare with 100.0 and b.gt to the 0.1 scale.
+signature_offset = 0x1a4
+signature = "f9400348 f9406508 bd402900 52a85908 1e270101 1e212000"   # (ldr x8, [x26]; ldr x8, [x8, #0xc8]; ldr s0, [x8, #0x28]; mov w8, #100.0; fmov s1, w8; fcmp s0, s1)
+builds.6fc84352 = { fn = "f_8046c364", offset = 0x1ac }
+
 # ---- The named locations: a function or a datum of the game's that the game side's Rust reads by its name
 # (game/crates/game-core/src/locations.rs), each with where it is in each build (docs/dev/reference/hooks.md, "Named
 # locations").
@@ -3474,6 +3549,16 @@ doc = "The frame's real time at the step divides, a float's bits (host/nn_vi.c)"
 type = "uint32_t"
 symbol = "hos_frame_seconds_bits"
 [[value]]
+name = "frame.vsyncs"
+doc = "TotK's frame's real time in 60 Hz vsyncs at its frame-step sites, a float's bits (host/totk_frame.c)"
+type = "uint32_t"
+symbol = "hos_frame_vsyncs_bits"
+[[value]]
+name = "totk.cooldownFloor"
+doc = "The scale of TotK's equipment-switch cooldown floor, a float's bits: 0 the game's, the least float (bits 1) makes it 0 while the real-time step is on (host/totk_frame.c)"
+type = "uint32_t"
+symbol = "hos_totk_cooldown_floor_bits"
+[[value]]
 name = "frame.stepObject"
 doc = "The object the step probe saw last (host/nn_vi.c)"
 type = "uint64_t"
@@ -3545,3 +3630,9 @@ symbol = "hos_rules_prices_table"
 [[table]]
 name = "rules.bottles"
 symbol = "hos_rules_bottles_table"
+
+# The builds of another game than the one the signatures above are written for, which the tables support by their
+# entries alone (game/crates/site-table's tables.rs; docs/dev/reference/hooks.md, "Another game's build").
+[[game]]
+build = "6fc84352"
+doc = "The Legend of Zelda: Tears of the Kingdom, Nintendo Switch 2 Edition 1.4.3 (0400F2C0115B6001), main 6fc84352f8ff29908d3e708f11be183a9593c8e6"

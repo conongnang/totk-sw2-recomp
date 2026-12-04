@@ -10,9 +10,18 @@
 //! when no site of the core's names the build, and stops the build when one does (a table that lost a site); a built-in
 //! mod's leaves all of that mod's sites out ([`Loaded::left_out`], with why), the others going on, and the game holds
 //! the mod back with the same reason (game-sites' `build.rs` reads which sites a build places from these same tables).
+//!
+//! A build the core's file declares in a `[[game]]` table (`build = "<id's first digits>"`, `doc = "..."`) is another
+//! game's that the tables support by its entries alone ([`Tables::entry_builds`]): there a site, the core's or a mod's,
+//! with no `builds` entry for it is left out, never looked for by its signature (written for the other game's code, it
+//! could be found once by chance in this one), and a built-in mod with a required site it has no entry for is left out
+//! whole. Its sites are those whose rows have its entry, so a feature is added to that game a site at a time; a row
+//! with entries for such builds alone is left out of every other build.
 
 use crate::host::{HostList, HostSite, HostValue, host_sites, values_of};
-use crate::table::{Site, TableError, build_entry, check_sites, merge, names_build, parse_definitions, parse_toml};
+use crate::table::{
+    Site, TableError, build_entry, check_sites, is_build_key, merge, names_build, parse_definitions, parse_toml,
+};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use toml::Table;
@@ -136,8 +145,9 @@ impl Tables {
         self.folders().into_iter().map(|f| (f.owner, f.file)).collect()
     }
 
-    /// The builds the core's sites name (each `builds` key, the shortest of those that name one build), sorted: the
-    /// supported builds, by the first digits of their ids.
+    /// The builds the core's sites name (each `builds` key, the shortest of those that name one build) and those its
+    /// `[[game]]` tables declare ([`Tables::entry_builds`]), sorted: the supported builds, by the first digits of their
+    /// ids.
     pub fn builds(&self) -> Result<Vec<String>, ReadError> {
         let path = self.definitions();
         let mut keys: Vec<String> = parse_definitions(&self.read(&path)?, &self.shown(&path))?
@@ -145,6 +155,7 @@ impl Tables {
             .filter_map(|r| r.get("builds").and_then(toml::Value::as_table))
             .flat_map(|b| b.keys().cloned())
             .collect();
+        keys.extend(self.entry_builds()?);
         keys.sort();
         keys.sort_by_key(String::len);
         let mut out: Vec<String> = Vec::new();
@@ -186,6 +197,20 @@ impl Tables {
         Ok(out)
     }
 
+    /// The builds the core's file declares in its `[[game]]` tables, each its id's first 8 to 40 hex digits: builds of
+    /// another game than the one the core's signatures are written for, whose sites are their `builds` entries alone
+    /// (none is looked for by its signature there: [`load`]). Each table holds `build` and `doc` (what game and version
+    /// it is), nothing else; empty when there is no core's file.
+    pub fn entry_builds(&self) -> Result<Vec<String>, ReadError> {
+        let path = self.definitions();
+        if !path.is_file() {
+            return Ok(Vec::new());
+        }
+        let shown = self.shown(&path);
+        let doc = parse_toml(&self.read(&path)?, &shown)?;
+        games_of(&doc, &shown)
+    }
+
     /// The named locations the game's Rust reads: `crates/game-core/src/locations.rs` (its `locations!` list).
     pub fn game_list(&self) -> PathBuf {
         self.dir.join("crates").join("game-core").join("src").join("locations.rs")
@@ -214,11 +239,14 @@ impl Tables {
             let shown = self.shown(&file);
             let doc = parse_toml(&self.read(&file)?, &shown)?;
             if owner != CORE {
-                if let Some(k) = ["value", "table"].into_iter().find(|k| doc.contains_key(*k)) {
+                if let Some(k) = ["value", "table", "game"].into_iter().find(|k| doc.contains_key(*k)) {
                     return Err(TableError {
                         place: shown,
                         site: None,
-                        what: format!("[[{k}]]: the values and tables the data rules read are the core's"),
+                        what: format!(
+                            "[[{k}]]: the values and tables the data rules read, and the builds the tables support by \
+                             their entries alone, are the core's"
+                        ),
                     }
                     .into());
                 }
@@ -246,8 +274,45 @@ impl Tables {
     }
 }
 
+/// Whether a row's `builds` entries are all for builds a `[[game]]` declares (and it has one): a site of those games
+/// alone, which any other build leaves out.
+fn of_games_alone(row: &Table, games: &[String]) -> bool {
+    row.get("builds").and_then(toml::Value::as_table).is_some_and(|b| {
+        !b.is_empty() && b.keys().all(|k| games.iter().any(|g| names_build(g, k)))
+    })
+}
+
+/// The `[[game]]` tables of the core's file: each a build's key (its id's first 8 to 40 hex digits) and what it is.
+fn games_of(doc: &Table, place: &str) -> Result<Vec<String>, ReadError> {
+    let Some(raw) = doc.get("game") else { return Ok(Vec::new()) };
+    let err = |site: Option<String>, what: &str| -> ReadError {
+        TableError { place: place.into(), site, what: what.into() }.into()
+    };
+    let Some(rows) = raw.as_array() else { return Err(err(None, "game is an array of tables ([[game]])")) };
+    let mut out: Vec<String> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let label = Some(format!("game #{}", i + 1));
+        let Some(t) = row.as_table() else { return Err(err(label, "a [[game]] is a table: build, doc")) };
+        if t.keys().any(|k| k != "build" && k != "doc") {
+            return Err(err(label, "a [[game]] holds build and doc only"));
+        }
+        let build = match t.get("build").and_then(toml::Value::as_str) {
+            Some(b) if is_build_key(b) => b,
+            _ => return Err(err(label, "build: the game build's id, its first 8 to 40 lower-case hex digits")),
+        };
+        if !t.get("doc").and_then(toml::Value::as_str).is_some_and(|d| !d.trim().is_empty()) {
+            return Err(err(label, "doc: what game and version the build is"));
+        }
+        if out.iter().any(|o| names_build(o, build)) {
+            return Err(err(label, "build: another [[game]] names that build already"));
+        }
+        out.push(build.to_owned());
+    }
+    Ok(out)
+}
+
 /// The build's sites ([`Loaded`]), or `None` when the tables do not support it: there are none (no core's sites file),
-/// or the core has sites and none of them names the build (nothing is placed). The id may come padded to 64 digits (an
+/// or the core has sites, none of them names the build and no `[[game]]` declares it (nothing is placed). The id may come padded to 64 digits (an
 /// NSO header's). `host`: the host's list, for the rule on who may change the outcome on a worker thread (`None`: no
 /// host list, the rule left out).
 ///
@@ -255,21 +320,54 @@ impl Tables {
 /// signatures, which are a few words of the named build's code each and could be found once by chance in another
 /// game's code (TotK's main is four times the size of the build the core's sites are written for), placing that
 /// build's hooks there. A mod's site with no entry for a build the core names is still found by its signature.
+///
+/// A build a `[[game]]` declares ([`Tables::entry_builds`]) is supported by its entries alone: each owner's rows with
+/// no entry for it are left out (a built-in mod with a required one is left out whole, with why), and no site is
+/// looked for by its signature there. A row whose entries are all for such builds is theirs alone: every other build
+/// leaves it out, and its signature is not looked for there either.
 pub fn load(tables: &Tables, build_id: &str, host: Option<&HostList>) -> Result<Option<Loaded>, ReadError> {
     let id: String = build_id.to_ascii_lowercase().chars().take(40).collect();
     if id.is_empty() || !tables.definitions().is_file() {
         return Ok(None);
     }
     let owned = tables.owned_definitions()?;
-    let named = owned.iter().any(|(o, d)| o == CORE && build_entry(d, &id).is_some());
+    let games = tables.entry_builds()?;
+    let entries_only = games.iter().any(|b| names_build(b, &id));
+    let named = entries_only || owned.iter().any(|(o, d)| o == CORE && build_entry(d, &id).is_some());
     if !named && owned.iter().any(|(o, _)| o == CORE) {
         return Ok(None);
     }
     let mut out = Loaded::default();
     let mut raws = Vec::new();
     for folder in tables.folders() {
-        let rows: Vec<Table> = owned.iter().filter(|(o, _)| *o == folder.owner).map(|(_, d)| d.clone()).collect();
+        let mut rows: Vec<Table> = owned.iter().filter(|(o, _)| *o == folder.owner).map(|(_, d)| d.clone()).collect();
         let shown = tables.shown(&folder.file);
+        if entries_only {
+            // (the build's sites are its entries: the others left out; a required one of a mod's leaves the mod out)
+            let missing: Vec<String> = rows
+                .iter()
+                .filter(|r| {
+                    build_entry(r, &id).is_none() && r.get("require").and_then(toml::Value::as_bool) != Some(false)
+                })
+                .filter_map(|r| r.get("name").and_then(toml::Value::as_str).map(str::to_owned))
+                .collect();
+            if !folder.is_core() && !missing.is_empty() {
+                out.left_out.push(LeftOut {
+                    owner: folder.owner.clone(),
+                    why: format!(
+                        "its hook site{} {} {} no entry for this game build in {shown}, which places its entries alone",
+                        if missing.len() == 1 { "" } else { "s" },
+                        missing.join(", "),
+                        if missing.len() == 1 { "has" } else { "have" }
+                    ),
+                });
+                continue;
+            }
+            rows.retain(|r| build_entry(r, &id).is_some());
+        } else {
+            // (a site of the declared builds alone, all its entries theirs: not this build's, nor looked for in it)
+            rows.retain(|r| !of_games_alone(r, &games));
+        }
         let (mine, unlocated) = merge(&rows, &id, &shown)?;
         if unlocated.is_empty() {
             out.owners.extend(std::iter::repeat_n(folder.owner.clone(), mine.len()));

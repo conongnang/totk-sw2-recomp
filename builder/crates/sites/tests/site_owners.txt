@@ -12,6 +12,7 @@ text.letterStep	system/text
 opening.request	core
 opening.timeline	core
 opening.skipQuery	core
+event.skip	core
 save.request	core
 camera.yawSpeed	core
 camera.pitchSpeed	core
@@ -262,4 +263,8 @@ items.inventoryCloseWidget	core
 items.inventoryFrameWidget	core
 items.inventoryCursorWidget	core
 light.boxAcquired	core
+totk.frameStep	core
+totk.globalRatio	core
+totk.cooldownFloor	core
+totk.bounceTest	core
 ui.listSetup	system/widescreen
