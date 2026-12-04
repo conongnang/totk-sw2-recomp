@@ -15,8 +15,17 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $from = Join-Path $root 'work'
 $path = Join-Path (Split-Path -Parent $root) "totk-sw2-wt\$Name"
-if (Test-Path $path) { Write-Output "$path exists already"; exit 1 }
-& git -C $root worktree add $path -b "fix/$Name" $Base
+$reuse = (Test-Path $path) -and (Test-Path (Join-Path $path '.git'))
+if ((Test-Path $path) -and -not $reuse) { Write-Output "$path exists already"; exit 1 }
+if (-not $reuse) {
+    # (in steps: the branch, a worktree without its checkout, then the checkout run here. Git's own worktree add starts
+    # the checkout as a child git, which on this PC failed silently with exit 255 at times, 2026-12-04)
+    & git -C $root branch "fix/$Name" $Base
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & git -C $root worktree add --no-checkout $path "fix/$Name"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+& git -C $path reset -q --hard
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Push-Location $path
 try {
