@@ -27,8 +27,7 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
   through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
-  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/realtime2` (the fixes above 60
-  not yet found, the cap row, frame generation), `fix/release` (a player's path from the dump to playing, TotK's own
+  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/release` (a player's path from the dump to playing, TotK's own
   save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord), `fix/prepare2` (the
   stutter fix/prepare left: pipelines built where the confined game's driver cache sees them, a pipeline tour).
 - **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
@@ -140,6 +139,17 @@ finding a later agent needs.
   (three loads), bm-5 (120 fps): none. The game clock is right (one in-game minute a second at 60 and 120 fps). The
   user's play log had four `MSF R` lines, each before the Blood Moon movie. If one comes at a load again, a letter other
   than R after `game: MSF` is another cause. The resource memory runs nearly full by design (1,068 of about 1,077 MB).
+- **fix/realtime2, merged 2026-12-04** ([branch-realtime2.md](branch-realtime2.md)): above 60, climbing keeps its
+  speed (`totk.climbFactor`, `f_81ff8e70+0xb0`, TotK Recomp's fit g(u); 1.4.3 `main+0x1f497f4`) and fades keep moving
+  (`totk.fadeMeshA/B/C`, `totk.fadeActorA/B`: the increment trunc(2.1 x ratio) floored at 1 by the new inline rule
+  `floor_u32`; fades run twice as fast at 120 as at 60, as in TotK Recomp); the step's 1/240 s floor is paid back
+  from later steps, so an uncapped title no longer runs 1 % fast; equipment switching works at 120 (rt2-2, rt2-3); the
+  cap row from the profile holds 90 (rt2-cap90) and uncapped stops at 240. Frame generation runs on TotK but FSR 3.1
+  makes no frame (no depth or motion from the game): the renderer's colour interpolation makes them, and the row says
+  so. Ruled out: cloth (its clock factor, the frame-rate object's +0x10, already follows the step); the time of day
+  (one in-game minute a second at 70-235 fps). Not found: the charged-spear hit list; not shown: the same climb height
+  at 60 and 120, a trampoline. Leads: TotK Recomp's `lightning` (its constant at `0x82e22428`) and `shutter` sets.
+  `HOS_TOTK_PEEK=1` logs the frame-rate and time objects.
 - **fix/ci, merged 2026-12-04** ([branch-ci.md](branch-ci.md), `docs/dev/reference/releases.md` "This fork's GitHub
   release"): `.github/workflows/release.yml` (a pushed tag `v*`, or by hand with a version; `windows-latest`; GitHub's
   own actions pinned by commit) builds `TotK-NS2E-Setup-<version>-windows-x64.exe` with `scripts/release_github.py`
