@@ -91,6 +91,7 @@ static volatile uint32_t fov_bits = 0x3f800000;
 int hos_totk_display_on(void) { return P.on; }
 float hos_totk_picture_ratio(void) { return P.shaped ? P.ratio : 0.0f; }
 void hos_totk_picture_size(uint32_t *w, uint32_t *h) { *w = P.pw, *h = P.ph; }
+void hos_totk_scene_now(uint32_t *w, uint32_t *h) { *w = P.sw, *h = P.sh; }   /* (the scene at 100 %: host/totk_heap.c) */
 
 /* The picture for the screen's shape `want` (0: not known) at the Output resolution ow x oh: TotK's own when it is
    2560x1440 of 16:9. Logs it. Called by host/hos_main.c at the start, where Longshot's widescreen picture is decided */

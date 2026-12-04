@@ -1,0 +1,157 @@
+/* (totk) TotK's dynamic texture heap grown with the picture (host/totk_display.c decides the picture).
+
+   agl's DynamicTextureAllocator is one fixed heap, "DynamicTextureAllocatorMem" in
+   System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs, carved from "Graphics". The Switch 2 Edition sizes it for its
+   own 2560x1440 picture: with a larger one (3200x1800, 3840x2160) opening the inventory crashed every time, in the game's
+   lookup of a render target by size (f_804d40a0: no entry of the asked size, and the path that makes one skipped, then
+   its +0xa0 read from null; runs crash-r1, crash-100, crash-1800, crash-late), where 1920x1080 and 2560x1440 ran on
+   (crash-1080, crash-1440) and 4K with the display sites off too (crash-nodisp). TotK Recomp found the same heap running
+   out above the Switch 1's 1920x1080 and grows both heaps by the shipped size times the picture's pixels over the game's
+   own, plus the scene's over its own (runtime/resolution.c res_heap_extra_kib and res_heapdef_build; MIT, Copyright (c)
+   2026 Valiantsin Dzerakh, after MacNativeGames games/totk/runtime, MIT, Copyright (c) 2026 MacNativeGames contributors).
+   The same here over 2560x1440 and its 1920x1080 scene. The table is served rewritten (host/nn_fs.c OpenFile, through
+   hos_ultrawide_redirect) from the game folder's cache/totk-heap/<w>x<h>/, its sizes changed in place. The game's heap
+   (8638 MB of the console's 9809) has the room: nothing else is made smaller.
+
+   HOS_TOTK_HEAP=0: the game's own sizes. */
+#include "hos.h"
+#include "hos_paths.h"
+#include "../game/game.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#ifndef LONGSHOT_ENV_H
+#include "../gpu/vk/compat/longshot_env.h"
+#endif
+
+int hos_totk_display_on(void);
+void hos_totk_picture_size(uint32_t *w, uint32_t *h);
+void hos_totk_scene_now(uint32_t *w, uint32_t *h);
+uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);
+int hos_zs_write(const char *path, const uint8_t *data, size_t n);
+
+enum { GAME_PW = 2560, GAME_PH = 1440, GAME_SW = 1920, GAME_SH = 1080 };
+
+/* ---- the BYML table: TotK Recomp's reader (runtime/resolution.c), as it is ---- */
+typedef struct { uint8_t *p; size_t n; uint32_t keys; } Byml;
+static int u32_at(const Byml *b, size_t off, uint32_t *v) {
+    if (off + 4 > b->n) return 0;
+    memcpy(v, b->p + off, 4);
+    return 1;
+}
+static const char *key_name(const Byml *b, uint32_t k) {
+    uint32_t head, at;
+    if (!u32_at(b, b->keys, &head) || (head & 0xff) != 0xc2 || k >= head >> 8 || !u32_at(b, b->keys + 4 + 4 * k, &at) ||
+        b->keys + at >= b->n || !memchr(b->p + b->keys + at, 0, b->n - b->keys - at))
+        return NULL;
+    return (const char *)b->p + b->keys + at;
+}
+static size_t field(const Byml *b, uint32_t node, const char *name, uint8_t type) {
+    uint32_t head;
+    if (!u32_at(b, node, &head) || (head & 0xff) != 0xc1) return 0;
+    for (uint32_t i = 0; i < head >> 8; i++) {
+        uint32_t e;
+        if (!u32_at(b, node + 4 + 8 * (size_t)i, &e)) return 0;
+        const char *k = key_name(b, e & 0xffffff);
+        if (k && !strcmp(k, name)) return e >> 24 == type ? node + 8 + 8 * (size_t)i : 0;
+    }
+    return 0;
+}
+static size_t heap_size_field(const Byml *b, uint32_t heaps, const char *heap) {
+    size_t at = field(b, heaps, heap, 0xc1);
+    uint32_t node;
+    return at && u32_at(b, at, &node) ? field(b, node, "Size", 0xd1) : 0;
+}
+
+/* The growth in KiB of a heap of `kib` for a picture pw x ph and a scene sw x sh, in whole MiB: its size times the pixels
+   over the game's own picture and scene (TotK Recomp's formula, the Switch 2's sizes); 0 at or under them */
+uint32_t hos_totk_heap_growth_kib(uint32_t kib, uint32_t pw, uint32_t ph, uint32_t sw, uint32_t sh) {
+    const double grow = fmax(0.0, (double)pw * ph / ((double)GAME_PW * GAME_PH) - 1.0) +
+                        fmax(0.0, (double)sw * sh / ((double)GAME_SW * GAME_SH) - 1.0);
+    if (grow <= 0) return 0;
+    return (uint32_t)ceil(kib * (1.0 + grow) / 1024.0) * 1024 - kib;
+}
+
+/* A HeapDef (the raw table d[0..n)) with DynamicTextureAllocatorMem and Graphics grown for the picture and scene, in
+   place: 1 when changed (their sizes before and after in *was / *now), 0 when it is not such a table or needs no growth */
+int hos_totk_heapdef_grow(uint8_t *d, size_t n, uint32_t pw, uint32_t ph, uint32_t sw, uint32_t sh, int32_t was[2],
+                          int32_t now[2]) {
+    Byml b = {d, n, 0};
+    uint32_t root, heaps;
+    uint16_t ver = 0;
+    if (n < 16 || memcmp(d, "YB", 2)) return 0;
+    memcpy(&ver, d + 2, 2);
+    size_t heaps_at = 0;
+    if (ver < 2 || ver > 7 || !u32_at(&b, 4, &b.keys) || !u32_at(&b, 12, &root) ||
+        !(heaps_at = field(&b, root, "Heaps", 0xc1)) || !u32_at(&b, heaps_at, &heaps))
+        return 0;
+    const size_t dta_at = heap_size_field(&b, heaps, "DynamicTextureAllocatorMem"), gfx_at = heap_size_field(&b, heaps, "Graphics");
+    if (!dta_at || !gfx_at) return 0;
+    memcpy(&was[0], d + dta_at, 4);
+    memcpy(&was[1], d + gfx_at, 4);
+    if (was[0] <= 0 || was[1] <= 0) return 0;
+    const uint32_t extra = hos_totk_heap_growth_kib((uint32_t)was[0], pw, ph, sw, sh);
+    if (!extra) return 0;
+    now[0] = was[0] + (int32_t)extra, now[1] = was[1] + (int32_t)extra;
+    memcpy(d + dta_at, &now[0], 4);
+    memcpy(d + gfx_at, &now[1], 4);
+    return 1;
+}
+
+/* The game folder, with its separator */
+static int game_dir(char *out, size_t cap) {
+    char path[MAX_PATH];
+    const DWORD len = hos_game_path_a(path, MAX_PATH);
+    char *slash = len ? (strrchr(path, 92) ? strrchr(path, 92) : strrchr(path, 47)) : NULL;
+    if (!slash) return 0;
+    slash[1] = 0;
+    return snprintf(out, cap, "%s", path) < (int)cap;
+}
+
+/* (host/totk_layout.c hos_ultrawide_redirect, for host/nn_fs.c OpenFile) The file to read in place of the RomFS file
+   `rel`: TotK's HeapDef with its dynamic texture heap grown for the picture. 1 with *out; 0 the game's own */
+int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
+    if (!hos_game_is_totk() || _stricmp(rel, "System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs")) return 0;
+    if (!hos_totk_display_on()) return 0;
+    static volatile LONG state;   /* 0 not made, 1 being made, 2 made, 3 none */
+    static char path[MAX_PATH];
+    if (InterlockedCompareExchange(&state, 1, 0) == 0) {
+        LONG result = 3;
+        uint32_t pw, ph, sw, sh;
+        hos_totk_picture_size(&pw, &ph);
+        hos_totk_scene_now(&sw, &sh);
+        size_t n = 0;
+        uint8_t *d = env_on_or("HOS_TOTK_HEAP", 1) ? hos_zs_read_romfs(rel, &n, 64u << 20) : NULL;
+        int32_t was[2] = {0}, now[2] = {0};
+        if (!env_on_or("HOS_TOTK_HEAP", 1)) {
+            hos_log("totk: heap: the game's own HeapDef (HOS_TOTK_HEAP=0)");
+        } else if (!d) {
+            hos_log("totk: heap: %s could not be read: the game's own sizes", rel);
+        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, was, now)) {
+            hos_log("totk: heap: the game's own HeapDef for the %ux%u picture, scene %ux%u%s", pw, ph, sw, sh,
+                    was[0] > 0 ? "" : " (its DynamicTextureAllocatorMem and Graphics sizes not found)");
+            if (was[0] > 0) hos_log("totk: heap: DynamicTextureAllocatorMem %d KiB, Graphics %d KiB (none grown)", was[0], was[1]);
+        } else {
+            char dir[MAX_PATH], sub[MAX_PATH];
+            if (game_dir(dir, sizeof dir)) {
+                snprintf(sub, sizeof sub, "%scache", dir), CreateDirectoryA(sub, NULL);
+                snprintf(sub, sizeof sub, "%scache/totk-heap", dir), CreateDirectoryA(sub, NULL);
+                snprintf(sub, sizeof sub, "%scache/totk-heap/%ux%u-%ux%u", dir, pw, ph, sw, sh), CreateDirectoryA(sub, NULL);
+                snprintf(path, sizeof path, "%s/%s", sub, strrchr(rel, '/') + 1);
+                if (hos_zs_write(path, d, n)) result = 2;
+            }
+            hos_log("totk: heap: HeapDef for the %ux%u picture, scene %ux%u: DynamicTextureAllocatorMem %d -> %d KiB, "
+                    "Graphics %d -> %d KiB%s", pw, ph, sw, sh, was[0], now[0], was[1], now[1],
+                    result == 2 ? "" : " (the file could not be written: the game's own sizes)");
+        }
+        free(d);
+        InterlockedExchange(&state, result);
+    }
+    while (state == 1) Sleep(1);
+    if (state != 2) return 0;
+    snprintf(out, cap, "%s", path);
+    return 1;
+}

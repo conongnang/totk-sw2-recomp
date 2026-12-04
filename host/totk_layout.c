@@ -535,6 +535,8 @@ int hos_ultrawide_redirect(const char *guest, char *out, size_t cap) {
     const char *rel = strstr(guest, ":/");
     if (!rel) return 0;
     rel += 2;
+    int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap);   /* (host/totk_heap.c: the HeapDef grown) */
+    if (hos_totk_heapdef_redirect(rel, out, cap)) return 1;
     if (_strnicmp(rel, "UI/LayoutArchive/Common.Product.", 32)) return 0;
     const size_t rn = strlen(rel);
     if (rn < 41 || _stricmp(rel + rn - 9, ".blarc.zs")) return 0;
