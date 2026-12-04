@@ -907,5 +907,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Un objet des Autres améliorations de l'inventaire : les sacs de bâtons Mojo et de noix Mojo. Quantité ci-dessous affiche et règle le dernier objet choisi, ici ou dans une autre section. Chargez d'abord une sauvegarde.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Combien Link possède de l'objet d'inventaire choisi en dernier. Pour un objet qu'il a ou non : 0 le retire, 1 ou plus le donne.",
  "Applied": "Appliquées",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG ne reçoit ni profondeur ni mouvement de ce jeu : le générateur du moteur de rendu (à partir de l'image seule) crée les images."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG ne reçoit ni profondeur ni mouvement de ce jeu : le générateur du moteur de rendu (à partir de l'image seule) crée les images.",
+ "Quick save key": "Touche de sauvegarde rapide",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Sauvegarde la partie aussitôt comme l'une de ses propres sauvegardes automatiques (la plus ancienne est remplacée) et en garde une copie comme sauvegarde rapide. Seulement là où le jeu sauvegarderait lui-même automatiquement : pas pendant une cinématique, un événement ou un combat. Suppr l'efface : aucune touche ne le fait.",
+ "Quick load key": "Touche de chargement rapide",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Charge votre sauvegarde rapide par l'option Charger du menu pause du jeu, qui s'affiche un instant. Suppr l'efface : aucune touche ne le fait.",
+ "Play time": "Temps de jeu",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Le temps passé à jouer dans ce profil, toutes sessions confondues : le temps où le jeu tourne avec sa fenêtre au premier plan. Conservé avec les sauvegardes du profil.",
+ "%d h %02d min": "%d h %02d min"
 }

@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x79b1712ffa460ccc;
+pub const LAYOUT: u64 = 0xad748e678da54132;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -67,6 +67,8 @@ pub struct LsSettings {
     pub bind_left: i32,
     pub bind_right: i32,
     pub bind_sprint: i32,
+    pub quicksave_key: i32,
+    pub quickload_key: i32,
     pub autosave: i32,
     pub skip_cinematics: i32,
     pub frame_pacing: i32,
@@ -288,7 +290,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub const SETTINGS: [(&str, &str, &[&str], bool); 262] = [
+pub const SETTINGS: [(&str, &str, &[&str], bool); 264] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -336,6 +338,8 @@ pub const SETTINGS: [(&str, &str, &[&str], bool); 262] = [
     ("bind_left", "binding", &["host"], false),
     ("bind_right", "binding", &["host"], false),
     ("bind_sprint", "binding", &["host"], false),
+    ("quicksave_key", "int", &["host"], false),
+    ("quickload_key", "int", &["host"], false),
     ("autosave:", "int", &["renderer", "host"], false),
     ("skip_cinematics", "int", &["host"], false),
     ("frame_pacing", "int", &["renderer"], false),
@@ -574,7 +578,7 @@ impl LsSettings {
             pad_speaker_headphone_volume: 0,
             volume: 0,
             mute_in_background: 0,
-            layout_preset: 1,
+            layout_preset: 0,
             button_prompts: 0,
             mouse_camera: 0,
             mouse_sensitivity: 0,
@@ -611,6 +615,8 @@ impl LsSettings {
             bind_left: 0,
             bind_right: 0,
             bind_sprint: 0,
+            quicksave_key: 0,
+            quickload_key: 0,
             autosave: 0,
             skip_cinematics: 0,
             frame_pacing: 0,
@@ -883,6 +889,8 @@ impl LsSettings {
             "bind_left" => self.bind_left = v,
             "bind_right" => self.bind_right = v,
             "bind_sprint" => self.bind_sprint = v,
+            "quicksave_key" => self.quicksave_key = v,
+            "quickload_key" => self.quickload_key = v,
             "autosave:" => self.autosave = v,
             "skip_cinematics" => self.skip_cinematics = v,
             "frame_pacing" => self.frame_pacing = v,
@@ -1153,6 +1161,8 @@ impl LsSettings {
             "bind_left" => self.bind_left,
             "bind_right" => self.bind_right,
             "bind_sprint" => self.bind_sprint,
+            "quicksave_key" => self.quicksave_key,
+            "quickload_key" => self.quickload_key,
             "autosave:" => self.autosave,
             "skip_cinematics" => self.skip_cinematics,
             "frame_pacing" => self.frame_pacing,

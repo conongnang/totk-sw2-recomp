@@ -905,5 +905,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Ein Item der Weiteren Aufwertungen im Inventar: die Deku-Stab- und Deku-Nuss-Beutel. Menge unten zeigt und setzt das zuletzt gewählte Item, hier oder in einem anderen Abschnitt. Lade zuerst einen Spielstand.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Wie viele Link vom zuletzt gewählten Inventar-Item hat. Für ein Item, das er hat oder nicht: 0 nimmt es weg, 1 oder mehr gibt es.",
  "Applied": "Angewendet",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG erhält von diesem Spiel weder Tiefe noch Bewegung, daher erzeugt der eigene Generator des Renderers (nur aus dem Bild) die Frames."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG erhält von diesem Spiel weder Tiefe noch Bewegung, daher erzeugt der eigene Generator des Renderers (nur aus dem Bild) die Frames.",
+ "Quick save key": "Schnellspeichern-Taste",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Speichert das Spiel sofort als einen seiner eigenen automatischen Spielstände (der älteste automatische Spielstand wird ersetzt) und behält eine Kopie davon als deinen Schnellspeicherstand. Nur dort, wo das Spiel selbst automatisch speichern würde: nicht in einer Zwischensequenz, einem Ereignis oder einem Kampf. Entf löscht sie: dann tut es keine Taste.",
+ "Quick load key": "Schnellladen-Taste",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Lädt deinen Schnellspeicherstand über das Laden im Pausenmenü des Spiels, das dabei kurz zu sehen ist. Entf löscht sie: dann tut es keine Taste.",
+ "Play time": "Spielzeit",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Wie lange du in diesem Profil gespielt hast, über alle Sitzungen: die Zeit, in der das Spiel mit seinem Fenster im Vordergrund läuft. Wird mit den Spielständen des Profils aufbewahrt.",
+ "%d h %02d min": "%d Std. %02d Min."
 }

@@ -171,6 +171,8 @@ uint32_t hos_output_size(int height);
 /* host/nn_applet.c: the render targets' GPU pool for this output, from the game's `game` bytes (with the sun
    shadows' room it grants, `hos_shadow_res_granted`). */
 uint64_t hos_rt_pool_size(uint64_t game);
+/* host/playtime.c: the seconds played in this profile, this run's included; 0 when not counted (no profile). */
+uint64_t hos_playtime_seconds(void);
 
 /* ---- the host's C site callbacks (a site's `Handler::C`): 1 when it made the call or took the branch, 0 not */
 /* host/hos_zstd.c: `zstd.stream`'s decode on the host's libzstd (x0 its result when it did the call). */

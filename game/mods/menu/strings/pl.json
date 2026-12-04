@@ -905,5 +905,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Przedmiot z Więcej ulepszeń w ekwipunku: torby na Kije Deku i Orzechy Deku. Ilość poniżej pokazuje i ustawia ostatnio wybrany przedmiot, tu lub w innej sekcji. Najpierw wczytaj zapis.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Ile Link ma ostatnio wybranego przedmiotu z ekwipunku. Dla przedmiotu, który ma lub nie: 0 go zabiera, 1 lub więcej go daje.",
  "Applied": "Zastosowane",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG nie dostaje z tej gry głębi ani ruchu, więc klatki tworzy własny generator renderera (tylko z obrazu)."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG nie dostaje z tej gry głębi ani ruchu, więc klatki tworzy własny generator renderera (tylko z obrazu).",
+ "Quick save key": "Klawisz szybkiego zapisu",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Od razu zapisuje grę jako jeden z jej własnych autozapisów (najstarszy autozapis zostaje zastąpiony) i zachowuje jego kopię jako szybki zapis. Tylko tam, gdzie gra sama zapisałaby automatycznie: nie w przerywniku, wydarzeniu ani walce. Delete go czyści: wtedy żaden klawisz tego nie robi.",
+ "Quick load key": "Klawisz szybkiego wczytania",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Wczytuje szybki zapis przez opcję Wczytaj w menu pauzy gry, które pojawia się na chwilę. Delete go czyści: wtedy żaden klawisz tego nie robi.",
+ "Play time": "Czas gry",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Jak długo grasz w tym profilu, we wszystkich sesjach: czas, gdy gra działa z oknem na pierwszym planie. Przechowywany razem z zapisami profilu.",
+ "%d h %02d min": "%d godz. %02d min"
 }

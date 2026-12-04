@@ -906,5 +906,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Un oggetto degli Altri potenziamenti dell'inventario: le borse dei bastoni Deku e delle noci Deku. Quantità qui sotto mostra e imposta l'ultimo oggetto scelto, qui o in un'altra sezione. Carica prima un salvataggio.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Quanti ne ha Link dell'ultimo oggetto dell'inventario scelto. Per un oggetto che ha o no: 0 lo toglie, 1 o più lo dà.",
  "Applied": "Applicate",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG non riceve profondità né movimento da questo gioco, quindi i fotogrammi li crea quello del renderer (solo dall'immagine)."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG non riceve profondità né movimento da questo gioco, quindi i fotogrammi li crea quello del renderer (solo dall'immagine).",
+ "Quick save key": "Tasto salvataggio rapido",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Salva subito la partita come uno dei suoi salvataggi automatici (viene sostituito il salvataggio automatico più vecchio) e ne tiene una copia come salvataggio rapido. Solo dove il gioco stesso salverebbe automaticamente: non durante una scena, un evento o un combattimento. Canc lo cancella: nessun tasto lo fa.",
+ "Quick load key": "Tasto caricamento rapido",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Carica il salvataggio rapido con la voce Carica del menu di pausa del gioco, che si vede per un attimo. Canc lo cancella: nessun tasto lo fa.",
+ "Play time": "Tempo di gioco",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Quanto hai giocato in questo profilo, in tutte le sessioni: il tempo in cui il gioco è in esecuzione con la finestra in primo piano. Conservato con i salvataggi del profilo.",
+ "%d h %02d min": "%d h %02d min"
 }

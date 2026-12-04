@@ -32,6 +32,8 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "command_palette_key": "&opts.palette_key",   # (new with the command palette's key, 2026-11-24)
     "compact_menu": "&opts.compact_menu",   # (new with the compact menu's row, 2026-12-02)
     "compact_menu_key": "&opts.compact_menu_key",
+    "quicksave_key": "&opts.quicksave_key",   # (new with TotK's quick save, fix/quicksave, 2026-12-04)
+    "quickload_key": "&opts.quickload_key",   # (and its quick load)
     "controller_in_background": "&opts.pad_background",
     "controller_menu_button": "&opts.pad_menu",
     "cpu_and_gpu_lines": "&opts.fps_dev_show[11]",

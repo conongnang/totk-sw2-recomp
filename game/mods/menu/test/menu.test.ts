@@ -350,10 +350,10 @@ const STEADY_FRAMES = 60;
 const TABLE_PAGES = ["graphics", "audio", "gameplay", "controls", "controls_page", "nfc"];
 // (Restart and Quit are actions with no choice to list; the menu's own lines by their labels)
 const ACTIONS = new Set(["Restart", "Quit"]);
-const OWN_LABELS: Record<string, string> = { microphone_level: "Microphone level" };
-// (the lines with no default: actions and the meter)
+const OWN_LABELS: Record<string, string> = { microphone_level: "Microphone level", play_time: "Play time" };
+// (the lines with no default: actions, the meter and the play time)
 const NO_DEFAULT = new Set(["Motion", "Controller speaker", "Controls", "Keyboard", "Controller", "Discord status", "Bug report", "Tap tag", "Remove tag",
-  "Scan tag on controller", "Compare ReShade Preset", "Rescan ReShade presets", "Microphone level"]);
+  "Scan tag on controller", "Compare ReShade Preset", "Rescan ReShade presets", "Microphone level", "Play time"]);
 
 /** The table's lines ([tab, option, choices, default]), up to the Debug tab's unless `debug`. */
 function tableLines(game: Game, debug = false): string[][] {
@@ -406,7 +406,7 @@ const PLACED: Record<string, readonly string[]> = {
     "menu_size", "compact_menu",
     "menu_theme",
     "game_speed", "game_language", "menu_language", "> discord_settings", "pause_in_background", "field_of_view",
-    "text_speed", "text_size", "skip_title_screen", "area_name_banner", "skip_opening", "bug_report", "restart",
+    "text_speed", "text_size", "skip_title_screen", "area_name_banner", "skip_opening", "= play_time", "bug_report", "restart",
     "quit",
   ],
   controls: [
@@ -415,6 +415,7 @@ const PLACED: Record<string, readonly string[]> = {
     "rumble_strength", "test_vibration", "dualsense_hd_haptics", "> motion", "controller_menu_button",
     "# keyboard_mouse", "keyboard", "mouse_camera", "mouse_sensitivity", "invert_mouse_vertical",
     "invert_mouse_horizontal", "walk_mode", "walk_speed", "menu_shortcut", "compact_menu_key", "command_palette_key",
+    "quicksave_key", "quickload_key",
   ],
   nfc: [
     "nfc_tag", "tap_tag", "remove_tag", "scan_tag",
@@ -646,8 +647,9 @@ export default {
       "late"], "the page's top, its sections' ends in order (the headings are the layout's), a row after a row");
     assert.equal(out.find((d) => d.key === "crt_lines")?.section, "screen", "an anchored row in its anchor's section");
     assert.equal(out.find((d) => d.key === "late")?.section, "gpu", "a section the page has not: the page's end");
-    assert.deepEqual(keys("gameplay"), ["discord_settings", "area_name_banner", "fps_counter_size"],
-      "an anchor not on the page: none (Discord status's link, after Menu language, at the top's end)");
+    assert.deepEqual(keys("gameplay"), ["discord_settings", "area_name_banner", "fps_counter_size", "play_time"],
+      "an anchor not on the page: none (Discord status's link, after Menu language, and Play time, before Bug report, "
+      + "at the top's end, by their order)");
     assert.ok(!out.some((d) => d.key === "lost"), "a page the menu has not: not shown");
     assert.deepEqual(out.filter((d) => d.kind === "tab").map((d) => d.key), TABS.map((t) => t.key), "the tabs first");
   },

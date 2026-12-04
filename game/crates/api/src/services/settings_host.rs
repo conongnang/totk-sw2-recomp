@@ -756,7 +756,7 @@ fn size_of_value(r: &MenuRow, v: i64) -> Option<(u32, u32)> {
 }
 
 /// The renderer's status as the mod reads it (`status`): its question waiting, the Output resolution preview's seconds
-/// left, the microphone test, the upscaler running, whether the menu is open.
+/// left, the microphone test, the upscaler running, whether the menu is open, the minutes played in this profile.
 #[must_use]
 pub fn status_json(s: Option<&host_sys::settings_link::LsRendererStatus>) -> J {
     let question = match s.map_or(0, |s| s.question) {
@@ -773,6 +773,9 @@ pub fn status_json(s: Option<&host_sys::settings_link::LsRendererStatus>) -> J {
         },
         "upscaler": s.and_then(|s| upscaler_id(s.upscaler)),
         "menuOpen": host_sys::settings_link::menu_open(),
+        // (the minutes played in this profile, the Gameplay tab's Play time line: whole minutes, so the status changes
+        //  once a minute and not with every second)
+        "playMinutes": host_sys::features::playtime_seconds() / 60,
     })
 }
 

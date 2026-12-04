@@ -677,3 +677,27 @@ help = "Puts every binding on this page back to its default."
 confirm = "Put every binding back to its default?"
 verb = "Reset"
 place = { tab = "controls_page", section = "bindings", order = 330 }
+
+# (totk, fix/quicksave) Quick save and quick load: host/totk_quicksave.c reads these two keys (F6 and F7, as in TotK
+# Recomp and Half-Life: no key of the game's controls or the menu's)
+[[settings]]
+id = "quicksave_key"
+type = "keybind"
+default = "F6"
+label = "Quick save key"
+help = "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does."
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "controls", section = "keyboard_mouse", order = 120 }
+
+[[settings]]
+id = "quickload_key"
+type = "keybind"
+default = "F7"
+label = "Quick load key"
+help = "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does."
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "controls", section = "keyboard_mouse", order = 130 }

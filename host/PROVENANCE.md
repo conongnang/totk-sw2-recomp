@@ -57,7 +57,12 @@ Switch 2 build's sites and the host's pacing; no code is copied.
 (github.com/valentderah/totk-pc-recomp at `95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), its notice and the
 MIT licence text in `playtime.c`: the same rule (a second counts when the game presented with its window in front, two
 at most a wake, the total in a plain-text file replaced whole), the file in the profile's saves folder (`saves/modstore/`), Longshot's own
-present count and window check. The size table's TotK estimates and pack members in
+present count and window check. `totk_quicksave.c` (quick save and quick load) and the
+slot-commit and slot-read redirect in `nn_fs.c` (`hos_fs_save_commits`, `hos_fs_save_read_from`) are after TotK
+Recomp's `runtime/quicksave.c` and `runtime/fs_host.c` (same repository and licence), the notice in `totk_quicksave.c`:
+the same calls into the game's AutoSaveMgr (its Switch 2 addresses found again by the code's shape), the same timer skip,
+withdrawal and slot copy, and the same quick load through the pause menu's Load with the slot reads redirected; the
+presses here go by time, not by the game's UI. The size table's TotK estimates and pack members in
 `game/crates/content/src/restbl.rs` are after its `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`), under the
 notice already quoted there.
 

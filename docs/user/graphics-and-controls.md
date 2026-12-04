@@ -158,6 +158,7 @@ elements retain their usual placement, including the width limit on very wide sc
 | | Skip title screen | Off, On (after a restart) | Off |
 | | Area name banner | Off, On (the place's name at the top of the screen for a few seconds as you enter a new area) | Off |
 | | Skip opening | Off, On (skips the new-game opening: the story movie and Navi waking Link; later cutscenes and the title screen stay) | Off |
+| | Play time | How long you have played in this profile, over all sessions (the time the game runs with its window in front), read only | |
 | | Bug report | Saves a report into a new folder in `bug-reports` | |
 | Controls | Controls | Opens the Controls page | |
 | | Layout preset | Nintendo, Xbox / PC (Def), Swap Face, Switch 2 Pro (for a Switch pad); Custom once you bind a button yourself (on the Controls page) | Xbox / PC (Def) |
@@ -189,6 +190,8 @@ elements retain their usual placement, including the width limit on very wide sc
 | | Menu shortcut | Insert or F1; F1 only; Insert, F1 or Esc | Insert, F1 or Esc |
 | | Compact menu key | Any key: select it, press the key (Delete there clears it: no key). Makes the menu compact, and full again (a controller's Y does too). A key the menu already uses (Enter, Esc, Backspace, Tab, Space, Delete, the arrows, W, A, S, D, Q, E, Home, End, Page Up, Page Down, a left click) keeps its job in the menu and makes nothing compact | Right Shift |
 | | Command palette key | None, F2 to F9 (not shown in the menu for now: it opened the old menu's Commands page, which the Mods tab does not open from play yet; the line is kept) | None |
+| | Quick save key | Any key, as Compact menu key (Delete clears it: no key). Saves at once as one of the game's own autosaves, where the game itself would autosave, and keeps a copy as the quick save | F6 |
+| | Quick load key | Any key, as Compact menu key (Delete clears it: no key). Loads the quick save through the pause menu's Load, which shows for a moment | F7 |
 | NFC | NFC tag | The tag files of your NFC folder, by their names | The first |
 | | Tap tag | Holds the chosen tag to the game's reader | |
 | | Remove tag | Takes it off the reader | |

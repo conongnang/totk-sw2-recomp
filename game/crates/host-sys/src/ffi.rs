@@ -103,6 +103,8 @@ unsafe extern "C" {
     /// host/nn_applet.c: the render targets' GPU pool for this output, from the game's `game` bytes (with the sun
     /// shadows' room it grants, `hos_shadow_res_granted`).
     pub fn hos_rt_pool_size(game: u64) -> u64;
+    /// host/playtime.c: the seconds played in this profile, this run's included; 0 when not counted (no profile).
+    pub fn hos_playtime_seconds() -> u64;
 
     // ---- the host's C site callbacks (a site's `Handler::C`): 1 when it made the call or took the branch, 0 not ----
     /// host/hos_zstd.c: `zstd.stream`'s decode on the host's libzstd (x0 its result when it did the call).

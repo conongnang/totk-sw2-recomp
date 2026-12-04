@@ -914,5 +914,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "道具欄「更多升級」中的一項：德庫棒和德庫果的袋子。下方的「數量」會顯示並設定最後選擇的道具，無論在此處還是其他分區。請先讀取存檔。",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "林克擁有多少最後選擇的道具欄道具。對只有「有或沒有」的道具：0 收走，1 或以上給予。",
  "Applied": "已應用",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG 無法從本遊戲取得深度與運動資訊，因此由渲染器內建的生成（僅根據畫面）來產生影格。"
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG 無法從本遊戲取得深度與運動資訊，因此由渲染器內建的生成（僅根據畫面）來產生影格。",
+ "Quick save key": "快速存檔鍵",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "立即把遊戲存為遊戲本身的一個自動存檔（取代最舊的自動存檔），並保留一份副本作為你的快速存檔。僅在遊戲本身會自動存檔的地方有效：過場動畫、事件或戰鬥中不會存檔。Delete 清除它：則沒有按鍵執行此功能。",
+ "Quick load key": "快速讀檔鍵",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "透過遊戲暫停選單中的「讀取」載入你的快速存檔，選單會短暫出現。Delete 清除它：則沒有按鍵執行此功能。",
+ "Play time": "遊戲時間",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "你在此設定檔中的總遊戲時間（所有工作階段）：遊戲視窗位於前景時執行的時間。與設定檔的存檔一起保存。",
+ "%d h %02d min": "%d 小時 %02d 分鐘"
 }

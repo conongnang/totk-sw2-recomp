@@ -914,5 +914,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "持ち物の「その他の強化」のアイテム: デクの棒とデクの実の袋。下の「数」は、ここか他の区分で最後に選んだアイテムを表示・設定します。先にセーブデータを読み込んでください。",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "最後に選んだ持ち物アイテムをリンクがいくつ持っているか。持っているかどうかだけのアイテムでは、0で取り上げ、1以上で与えます。",
  "Applied": "適用",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "このゲームからは深度とモーションが得られないため、FSR 3.1 FG の代わりにレンダラー独自の生成（画像のみから）がフレームを作ります。"
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "このゲームからは深度とモーションが得られないため、FSR 3.1 FG の代わりにレンダラー独自の生成（画像のみから）がフレームを作ります。",
+ "Quick save key": "クイックセーブのキー",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "ゲームをすぐに、ゲーム自身のオートセーブの1つとして保存し（いちばん古いオートセーブが置き換わります）、そのコピーをクイックセーブとして残します。ゲーム自身がオートセーブする場面でのみ有効: ムービー、イベント、戦闘中は保存しません。Deleteで解除: どのキーも使いません。",
+ "Quick load key": "クイックロードのキー",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "ゲームのポーズメニューの「ロード」を通してクイックセーブを読み込みます。メニューが一瞬表示されます。Deleteで解除: どのキーも使いません。",
+ "Play time": "プレイ時間",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "このプロフィールで遊んだ時間の合計（すべてのセッション）: ゲームのウィンドウが前面にある間の時間です。プロフィールのセーブデータと一緒に保存されます。",
+ "%d h %02d min": "%d時間%02d分"
 }

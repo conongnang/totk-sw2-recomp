@@ -316,6 +316,16 @@ function MicLine({ d }: { d: SettingsHostDecl }) {
   );
 }
 
+/** The Gameplay tab's Play time: the minutes played in this profile (the host's count, the status's), read only. */
+function PlayTimeLine({ d }: { d: SettingsHostDecl }) {
+  const minutes = useStatusOf((s) => s.playMinutes ?? 0);
+  return (
+    <Column gap="$space.1" style={st.line}>
+      <Text>{`${d.label}: ${t("%d h %02d min", [Math.floor(minutes / 60), minutes % 60])}`}</Text>
+    </Column>
+  );
+}
+
 /** The empty Play recording page's line: none yet, and a press records one (Record input's press). */
 function NoRecordings({ d }: { d: SettingsHostDecl }) {
   return (
@@ -371,6 +381,7 @@ function PageRowsOf({ decls, page, go, bind }: { decls: readonly SettingsHostDec
       continue;
     const line = key === "microphone_level" ? <MicLine key={key} d={l.row} />
       : key === "no_recordings" ? <NoRecordings key={key} d={l.row} />
+      : key === "play_time" ? <PlayTimeLine key={key} d={l.row} />
       : <RowLine key={key} d={l.row} go={go} bind={bind} hasDlss={hasDlss} />;
     (section ?? out).push(line);
   }

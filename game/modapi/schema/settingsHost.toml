@@ -85,6 +85,9 @@ export interface SettingsHostStatus {
   readonly mic: { readonly state: number; readonly levels: readonly [number, number] };
   readonly upscaler: SettingsHostUpscaler | null;
   readonly menuOpen: boolean;
+  /** The whole minutes played in this profile, this run's included (the host's play time: the seconds the game
+   *  presented frames with its window in front); 0 when not counted (no profile). */
+  readonly playMinutes: number;
   /** A mod's permission prompt waits for the player: the menu shows the Mods tab, which draws it (the renderer opens the
    *  menu for it once; a close the player makes stands). */
   readonly prompt: boolean;
@@ -224,7 +227,7 @@ contexts = ["mod"]
 doc = """What the renderer does now: the question it waits on (Restart Needed, or the Output resolution preview's Keep \
 changes and its seconds left), the microphone test's state and levels, the upscaler that runs, whether the menu is \
 open, whether a mod's permission prompt waits. `changed` fires when any of it moves on."""
-returns = { type = "value", doc = "`{ question, previewSeconds, restart, mic: { state, levels }, upscaler, menuOpen, prompt }`: `restart` the labels of the settings a restart applies, while the question is Restart Needed; `prompt` true while a mod's permission prompt waits (the Mods tab draws it)." }
+returns = { type = "value", doc = "`{ question, previewSeconds, restart, mic: { state, levels }, upscaler, menuOpen, playMinutes, prompt }`: `restart` the labels of the settings a restart applies, while the question is Restart Needed; `prompt` true while a mod's permission prompt waits (the Mods tab draws it)." }
 ts = "status(): SettingsHostStatus"
 
 [[function]]

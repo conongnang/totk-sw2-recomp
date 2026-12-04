@@ -866,8 +866,61 @@ static int save_commit_refused(Save *s, int64_t start, const char *why) {
                            s->writers, 0x2EE202, (hos_now_ns() - start) / 1e6, why);
     return 0;
 }
+/* (totk, fix/quicksave) What host/totk_quicksave.c needs of the save. Quick save: the slot folder the latest commit wrote
+   (TotK's slots are folders slot_00 .. slot_NN of the save, a commit writes one), with the commit's count, so it can copy
+   that slot after the autosave it asked for. Quick load: while a folder is named (hos_fs_save_read_from), the game's
+   reads of a slot's files (save:/slot_NN/<file>) open that folder's <file> instead, whichever slot the game loads, and
+   nothing is written for it. After TotK Recomp's runtime/fs_host.c fs_save_commits and fs_save_read_from (MIT,
+   Copyright (c) 2026 Valiantsin Dzerakh). */
+static volatile LONG save_commits;
+static char save_commit_slot[64], save_commit_dir[HOS_FS_PATH];   /* (under save_lock) */
+static SRWLOCK read_from_lock = SRWLOCK_INIT;
+static char read_from[HOS_FS_PATH];
+static volatile LONG read_from_hits;
+/* rel's slot folder ("slot_05" of "slot_05/progress.sav") into out; 0 when rel is in no slot folder */
+static int save_slot_of(const char *rel, char *out, size_t cap) {
+    if (strncmp(rel, "slot_", 5)) return 0;
+    size_t i = 5;
+    while (rel[i] >= '0' && rel[i] <= '9') i++;
+    if (i == 5 || (rel[i] != '/' && rel[i]) || i >= cap) return 0;
+    memcpy(out, rel, i);
+    out[i] = 0;
+    return 1;
+}
+uint32_t hos_fs_save_commits(char *slot, size_t cap, char *dir, size_t dir_cap) {
+    AcquireSRWLockShared(&save_lock);
+    const uint32_t n = (uint32_t)save_commits;
+    if (slot) snprintf(slot, cap, "%s", save_commit_slot);
+    if (dir) snprintf(dir, dir_cap, "%s", save_commit_dir);
+    ReleaseSRWLockShared(&save_lock);
+    return n;
+}
+void hos_fs_save_read_from(const char *dir) {
+    AcquireSRWLockExclusive(&read_from_lock);
+    snprintf(read_from, sizeof read_from, "%s", dir ? dir : "");
+    InterlockedExchange(&read_from_hits, 0);
+    ReleaseSRWLockExclusive(&read_from_lock);
+}
+int hos_fs_save_read_from_hits(void) { return (int)InterlockedCompareExchange(&read_from_hits, 0, 0); }
+/* A read of the save's rel: the quick save's file to open instead into path, 1; 0 to read the save's own */
+static int save_read_redirect(const char *rel, char *path, size_t cap) {
+    char slot[64];
+    if (!save_slot_of(rel, slot, sizeof slot) || !rel[strlen(slot)]) return 0;
+    AcquireSRWLockShared(&read_from_lock);
+    const int on = read_from[0] && snprintf(path, cap, "%s\\%s", read_from, rel + strlen(slot) + 1) < (int)cap;
+    ReleaseSRWLockShared(&read_from_lock);
+    if (!on) return 0;
+    for (char *q = path; *q; q++)
+        if (*q == '/') *q = '\\';
+    InterlockedIncrement(&read_from_hits);
+    hos_log("fs: quick load: %s read from %s", rel, path);
+    return 1;
+}
+
 static int save_publish(Save *s) {
     const int64_t start = hos_now_ns();
+    char slot[64] = "";   /* (the slot folder this commit writes, for quick save) */
+    for (SaveNote *n = s->notes; n && !slot[0]; n = n->next) save_slot_of(n->path, slot, sizeof slot);
     DWORD root_at;
     if (!save_attr(s->work, &root_at) || root_at == INVALID_FILE_ATTRIBUTES ||
         !(root_at & FILE_ATTRIBUTE_DIRECTORY) || (root_at & FILE_ATTRIBUTE_REPARSE_POINT))
@@ -909,6 +962,11 @@ static int save_publish(Save *s) {
     if (fs_trace()) hos_log("fs: Commit: %u files, %u ops, %d failed paths, %d open writers, result %#x in %.3f ms",
                            p.files, p.count, failed, s->writers, ok ? 0 : 0x2EE202, ms);
     if (ok && p.count) hos_log("fs: save: published %u files in %.3f ms", p.files, ms);
+    if (ok && p.count && slot[0]) {   /* (save_lock is held exclusive here) */
+        snprintf(save_commit_slot, sizeof save_commit_slot, "%s", slot);
+        if (!save_join(save_commit_dir, s->committed, slot)) save_commit_dir[0] = 0;
+        InterlockedIncrement(&save_commits);
+    }
     if (ok && !failed) save_clear(s);
     save_plan_free(&p);
     return ok;
@@ -1322,6 +1380,7 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
         if (away) hos_vcore_back();
         RET(R_PATH_NOT_FOUND); return;
     }
+    if (save && !want_write) save_read_redirect(relative, path, sizeof path);   /* (a quick load: totk_quicksave.c) */
     const char *in_romfs = !want_write && !save ? romfs_rel(path) : NULL;
     HosRomfsFile *rom = in_romfs ? hos_romfs_open(in_romfs) : NULL;   /* (longshot) the RomFS: romfs.h */
     if (in_romfs && !rom) {

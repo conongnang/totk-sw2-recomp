@@ -173,6 +173,8 @@ int hos_totk_mouse_native(int wheel) { (void)wheel; return -1; }   /* (the panel
     glue = (ROOT / "host/mkw_glue.c").read_text(encoding="utf-8")
     actual += "\n" + "\n".join(block(glue, "uint64_t " + name + "(")
                                   for name in ("hos_title_input", "hos_frame_step_buttons"))
+    # (host/totk_quicksave.c's keys and quick load's presses: TotK's alone, the player's buttons as they are here)
+    actual += "\nuint64_t hos_totk_quicksave_input(Ctx *c, uint64_t b, int32_t s[4]) { (void)c, (void)s; return b; }\n"
     env = os.environ.copy()
     for name in list(env):
         # (HOS_MOUSE_* as well: read_input reads HOS_MOUSE_NATIVE itself, overriding the fixture's mouse_mode)

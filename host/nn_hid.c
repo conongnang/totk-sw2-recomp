@@ -409,6 +409,11 @@ static int game_in_front(void) {
     return front;
 }
 
+/* (totk, fix/quicksave) A key (or mouse button) down for host/totk_quicksave.c's quick save and quick load keys: the
+   game's window in front (or the input script's keys standing for the keyboard: KEY_F6 in HOS_INPUT_SCRIPT), the
+   Insert menu not holding the input, the Keyboard row letting the keyboard count */
+int hos_hid_key_down(int vk) { return vk > 0 && vk < 256 && (script_devices || game_in_front()) && key(vk); }
+
 /* HOS_INPUT_SCRIPT, and HOS_INPUT_LIVE=<file>: lines appended to that file while the game runs are presses in the
    script's syntax, their times counted from when the line is read ("0:LUP/2000,2:A"): a test can steer the game
    by looking at its screenshots. */
@@ -1800,6 +1805,8 @@ static void npad_states(Ctx *c) {
     if (connected && !played) buttons = hos_title_input(buttons);
     uint64_t hos_frame_step_buttons(uint64_t buttons);   /* nn_vi.c: the frame step of the wheel and quick menus */
     if (connected && !played) buttons = hos_frame_step_buttons(buttons);
+    uint64_t hos_totk_quicksave_input(Ctx *c, uint64_t buttons, int32_t stick[4]);   /* totk_quicksave.c: its keys, quick load's presses */
+    if (connected && !played) buttons = hos_totk_quicksave_input(c, buttons, stick);
     /* (the mods' controller, host/pad_mods.c: the player's read recorded, then the mods' filters, consumed buttons and
        presses; with no mod using input, one relaxed load) */
     hos_pad_hook(connected, &buttons, stick);

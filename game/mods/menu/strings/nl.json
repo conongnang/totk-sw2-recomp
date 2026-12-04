@@ -898,5 +898,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Een voorwerp van Meer upgrades in de inventaris: de Deku-stokken- en Deku-nootbuidels. Aantal hieronder toont en zet het laatst gekozen voorwerp, hier of in een andere sectie. Laad eerst een opslag.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Hoeveel Link heeft van het laatst gekozen inventarisvoorwerp. Voor een voorwerp dat hij heeft of niet: 0 neemt het af, 1 of meer geeft het.",
  "Applied": "Toegepast",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG krijgt van deze game geen diepte en beweging, dus maakt de eigen generator van de renderer (alleen uit het beeld) de frames."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG krijgt van deze game geen diepte en beweging, dus maakt de eigen generator van de renderer (alleen uit het beeld) de frames.",
+ "Quick save key": "Toets voor snel opslaan",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Slaat het spel meteen op als een van zijn eigen automatische opslagen (de oudste automatische opslag wordt vervangen) en houdt er een kopie van als je snelle opslag. Alleen waar het spel zelf automatisch zou opslaan: niet in een tussenfilmpje, een gebeurtenis of een gevecht. Delete wist hem: dan doet geen toets het.",
+ "Quick load key": "Toets voor snel laden",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Laadt je snelle opslag via Laden in het pauzemenu van het spel, dat even te zien is. Delete wist hem: dan doet geen toets het.",
+ "Play time": "Speeltijd",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Hoe lang je in dit profiel hebt gespeeld, over al je sessies: de tijd dat het spel draait met zijn venster vooraan. Bewaard bij de opslagen van het profiel.",
+ "%d h %02d min": "%d u %02d min"
 }

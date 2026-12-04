@@ -1008,6 +1008,7 @@ void game_menu_input(uint64_t buttons);
 void game_clock_read(uint64_t lr, uint64_t x19);
 
 // The one return address [`game_clock_read`] looks for: the host compares it inline (once read), and calls only there.
+// 0 in a game build other than the one the address is of (`game_core::video::clock_read_lr`).
 uint64_t game_clock_read_lr(void);
 
 // When a movie player last updated, on the host's clock in nanoseconds (0: none yet): the host's movie pacing
@@ -1019,9 +1020,12 @@ int64_t game_movie_seen_ns(void);
 // limiter, the engine's rate and the frame's seconds). The present's thread.
 void game_presented(int64_t now_ns, uint32_t cap);
 
-// Whether this game build's site tables place the hook site `name` ("totk.frameStep"): 1 placed, 0 not (no such site,
-// another build's, or a build the tables do not name). For a host feature that works only where its site is
-// (`host/totk_frame.c`). Any thread.
+// Whether this game build's site tables place the hook site `name` (a NUL-terminated name, `"totk.frameStep"`): 1
+// placed, 0 not (no such site, another build's, or a build the tables do not name). The host's C asks it once for a
+// feature that only works where its site is (host/totk_frame.c). Any thread.
+//
+// # Safety
+// `name` is null or a NUL-terminated string.
 int game_site_placed(const char *name);
 
 // A setting's value now by its old number (`HOS_OPT_*`), for an input movie's recording of it: 1 with `*value`, 0 no
@@ -1455,6 +1459,8 @@ uint32_t game_shadow_res_wide(uint32_t w, uint32_t h);
 // The picture for a screen of ratio `want` (0: none known) at the Output resolution `output_w` x `output_h`, at most
 // `HOS_WIDE_MAX_PX` pixels: 1 with `*out` filled and the widescreen sites given it, 0 for 16:9 (the game's own
 // picture). Once, at the start, before the game makes its render targets; logs the picture as the C's boot did.
+// Always 0 in a game build that does not place the widescreen sites ([`WIDE_OUT_SIZE`]): the game's 16:9 picture
+// there is shown whole, in bars, not stretched to the screen's shape.
 //
 // # Safety
 //

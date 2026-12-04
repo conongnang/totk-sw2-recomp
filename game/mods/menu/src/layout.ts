@@ -2,8 +2,9 @@
 // order, its links to pages and its own lines. No row is named here: each goes where its setting's declaration's
 // `place` says (game/mods/<area>/mod.toml for Longshot's own rows, any mod's the same way), laid out by view.ts
 // laidOut. A link or line here is placed as a row is: in the section of the heading before it (the page's top before
-// the first), after or before a row or link of its page, by its order. Two lines are the menu's own: the Microphone
-// level meter (the renderer's status) and the empty Play recording page's line.
+// the first), after or before a row or link of its page, by its order. Three lines are the menu's own: the Microphone
+// level meter (the renderer's status), the empty Play recording page's line and the Gameplay tab's Play time (the
+// host's count, through the status).
 // Pure data: view.ts reads it, the tests check it.
 
 /** Where a link or one of the menu's own lines goes, as a row's place says it: after or before a row or link of its
@@ -20,7 +21,7 @@ export type Entry =
   | Placed & { readonly link: string; readonly opens: string; readonly label: string; readonly help?: string;
       /** A row's key: the link shows only while that row is shown and on (DLSS 5 settings, while DLSS 5 is). */
       readonly shownWith?: string }
-  | Placed & { readonly own: "microphone_level" | "no_recordings" };
+  | Placed & { readonly own: "microphone_level" | "no_recordings" | "play_time" };
 
 /** A tab of the strip, or a page a link opens: its id, its title (a key in English), its own lines. */
 export interface Panel {
@@ -53,6 +54,8 @@ export const TABS: readonly Panel[] = [
   { key: "gameplay", label: "Gameplay", entries: [
     { link: "discord_settings", opens: "discord_settings", label: "Discord status", after: "menu_language",
       help: "Opens the Discord status page: the status's text, its picture and the picture's text, the Discord application it shows as, and whether other mods may set it. The Discord status mod's switch is its line on the Mods tab." },
+    // (fix/quicksave: the play time, read only, above Bug report)
+    { own: "play_time", before: "bug_report", order: 900 },
   ] },
   // (a section for each input a row changes: General what every way of playing shares, its first line the page of
   //  every binding; the keyboard's and the mouse's rows are one section, the menu's keys with them)
@@ -110,6 +113,10 @@ export const OWN = {
     + "- First percentage: incoming peak before gain.\n"
     + "- Second percentage: peak after Microphone gain, also shown by the bar.\n\n"
     + "At 100% gain they match. Increasing gain also raises noise and can clip the signal." },
+  play_time: {
+    label: "Play time",
+    help: "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.",
+  },
   no_recordings: {
     label: "No recordings yet",
     help: "Record input, on the Debug tab, records what you do from Link's next update until you press it again (here too: "

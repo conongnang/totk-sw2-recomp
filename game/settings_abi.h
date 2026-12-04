@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x79b1712ffa460cccull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0xad748e678da54132ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -63,6 +63,8 @@ typedef struct LsSettings {
     int32_t bind_left;                       /* bind_left (controls: host) */
     int32_t bind_right;                      /* bind_right (controls: host) */
     int32_t bind_sprint;                     /* bind_sprint (controls: host) */
+    int32_t quicksave_key;                   /* quicksave_key (controls: host) */
+    int32_t quickload_key;                   /* quickload_key (controls: host) */
     int32_t autosave;                        /* autosave: (developer: renderer, host) */
     int32_t skip_cinematics;                 /* skip_cinematics (developer: host) */
     int32_t frame_pacing;                    /* frame_pacing (developer: renderer) */
@@ -315,6 +317,8 @@ typedef struct LsSettings {
     X(invert_motion_x, "invert_motion_x") \
     X(invert_motion_y, "invert_motion_y") \
     X(motion_deadzone, "motion_deadzone") \
+    X(quicksave_key, "quicksave_key") \
+    X(quickload_key, "quickload_key") \
     X(autosave, "autosave:") \
     X(skip_cinematics, "skip_cinematics") \
     X(frame_pacing, "frame_pacing") \

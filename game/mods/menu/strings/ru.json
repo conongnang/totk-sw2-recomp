@@ -917,5 +917,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Предмет из раздела «Другие улучшения» инвентаря: сумки для палок Деку и орехов Деку. «Кол-во» ниже показывает и задаёт последний выбранный предмет, здесь или в другом разделе. Сначала загрузите сохранение.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Сколько у Линка последнего выбранного предмета инвентаря. Для предмета, который либо есть, либо нет: 0 забирает его, 1 и больше даёт.",
  "Applied": "Применённые",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG не получает от этой игры глубину и движение, поэтому кадры создаёт собственный генератор рендерера (только по изображению)."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG не получает от этой игры глубину и движение, поэтому кадры создаёт собственный генератор рендерера (только по изображению).",
+ "Quick save key": "Клавиша быстрого сохранения",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Сразу сохраняет игру как одно из её собственных автосохранений (самое старое автосохранение заменяется) и хранит его копию как быстрое сохранение. Только там, где игра сама сделала бы автосохранение: не в заставке, не в событии и не в бою. Delete очищает её: тогда ни одна клавиша этого не делает.",
+ "Quick load key": "Клавиша быстрой загрузки",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Загружает быстрое сохранение через пункт «Загрузить» в меню паузы игры, которое ненадолго появляется. Delete очищает её: тогда ни одна клавиша этого не делает.",
+ "Play time": "Время игры",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Сколько вы играли в этом профиле за все сеансы: время, пока игра работает с окном на переднем плане. Хранится вместе с сохранениями профиля.",
+ "%d h %02d min": "%d ч %02d мин"
 }

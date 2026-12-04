@@ -905,5 +905,12 @@
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Um item de Mais melhorias do inventário: as bolsas de gravetos Deku e de nozes Deku. Quantidade abaixo mostra e define o último item escolhido, aqui ou em outra seção. Carregue um jogo salvo antes.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Quantos Link tem do último item do inventário escolhido. Para um item que ele tem ou não: 0 o tira, 1 ou mais o dá.",
  "Applied": "Aplicadas",
- "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "O FSR 3.1 FG não recebe profundidade nem movimento deste jogo, então o próprio gerador do renderizador (só a partir da imagem) cria os quadros."
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "O FSR 3.1 FG não recebe profundidade nem movimento deste jogo, então o próprio gerador do renderizador (só a partir da imagem) cria os quadros.",
+ "Quick save key": "Tecla de salvamento rápido",
+ "Saves the game at once as one of its own autosaves (the oldest autosave is replaced) and keeps a copy of it as your quick save. Only where the game itself would autosave: not in a cutscene, an event or a fight. Delete clears it: no key does.": "Salva o jogo na hora como um dos salvamentos automáticos do próprio jogo (o salvamento automático mais antigo é substituído) e guarda uma cópia como seu salvamento rápido. Só onde o próprio jogo salvaria automaticamente: não numa cena, num evento ou numa luta. Delete a limpa: nenhuma tecla faz isso.",
+ "Quick load key": "Tecla de carregamento rápido",
+ "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Carrega seu salvamento rápido pela opção Carregar do menu de pausa do jogo, que aparece por um instante. Delete a limpa: nenhuma tecla faz isso.",
+ "Play time": "Tempo de jogo",
+ "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Quanto tempo você jogou neste perfil, somando todas as sessões: o tempo em que o jogo roda com a janela em primeiro plano. Guardado junto com os salvamentos do perfil.",
+ "%d h %02d min": "%d h %02d min"
 }

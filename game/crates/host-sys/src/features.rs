@@ -45,3 +45,18 @@ pub fn jitter_clip(projection: u64) -> Option<[f32; 2]> {
         None
     }
 }
+
+/// The seconds played in this profile, this run's included (`hos_playtime_seconds`, host/playtime.c); 0 when not
+/// counted (no profile). Under the stand-in host, 0.
+#[must_use]
+pub fn playtime_seconds() -> u64 {
+    #[cfg(not(feature = "fake"))]
+    // SAFETY: a value call; the host's counter is read under its lock.
+    unsafe {
+        crate::ffi::hos_playtime_seconds()
+    }
+    #[cfg(feature = "fake")]
+    {
+        0
+    }
+}
