@@ -1,59 +1,132 @@
 # One time-capped TotK run from an agent's shell (docs/totk/progress.md, "How to start the game").
 #
-#   & .\scripts\totk_run.ps1 -Name m2a -Seconds 90 [-Profile profile-m1] [-Pristine] [-Shots] [-ShotEvery 120]
-#       [-Env @{HOS_NVN_STRICT='1'}] [-WaitMinutes 40]
+#   & D:\git\totk-sw2-recomp\scripts\totk_run.ps1 -Name m2a [-Root <worktree>] [-Seconds 90] [-Profile profile-m1]
+#       [-Pristine] [-Shots] [-ShotEvery 120] [-Env @{HOS_NVN_STRICT='1'}] [-Until '<log regex>'] [-AfterPresents 3000]
+#       [-FastUntil 2400] [-Exclusive] [-Priority] [-Audio] [-KeepOnFatal] [-WaitMinutes 60]
 #
-# The PC has one GPU, so one game runs at a time (AGENTS.md). The script first takes the GPU lock, a named mutex shared
-# by this checkout and every worktree of it, so runs from several agents queue instead of failing; Windows frees the
-# mutex when its holder ends, so a killed run never leaves it held. Holding it, it also waits while a game runs (the
-# user's own play takes no lock). It gives up after -WaitMinutes (exit 2): start a
-# run that may wait in the background rather than block a shell.
-# -Pristine puts the test save (work\saves\totk-current\save) back into the profile first, under the lock.
-# It starts the builder's `game` command with a profile and a user folder under work\ (never %APPDATA%\Longshot), the
-# window kept in the background, the game's log (stderr) in work\run-<name>.err, screenshots (game data, never
-# committed) in work\shots-<name>\, then stops the builder it started by its PID after -Seconds (the game is in the
-# builder's kill-on-close job and ends with it).
+# -Root: the checkout or worktree whose work\game runs and whose work\ gets the logs (default: the one this script is
+# in). Agents in worktrees call main's copy with -Root, so the queue's rules are one script's.
+#
+# The GPU queue. The PC runs at most two games at once (TOTK_GPU_SLOTS, default 2): two named mutexes shared by this
+# checkout and every worktree, which Windows frees when a holder ends, so a killed run never leaves a slot taken. Runs
+# wait in one queue, first come first served (a ticket each in <main checkout>\work\gpu-queue\; -Priority goes ahead
+# of the others), and start only while the user's own play (scripts\totk_play.ps1, a ticket of its own) is not running.
+# A second run starts beside a first only while at least -MinFreeGB of RAM is free. -Exclusive takes both slots: for
+# timing measurements (frame times, pacing, hitches), which a second game on the same GPU and CPU would disturb.
+# scripts\totk_queue.ps1 shows who runs and who waits. -WaitMinutes gives up (exit 2); start a run that may wait in
+# the background rather than block a shell.
+#
+# The run. -Pristine puts the test save (work\saves\totk-current\save) back into the profile first. The builder's
+# `game` command starts with the profile and a user folder under work\ (never %APPDATA%\Longshot), the window kept in
+# the background, the sound muted (-Audio to hear it; the mix and its levels are made either way), the game's log
+# (stderr) in work\run-<name>.err, screenshots (game data, never committed) in work\shots-<name>\. It ends at the first
+# of: -Seconds; the log matching -Until (a regex, 2 s later, so the shot it waited for is written); -AfterPresents
+# frames presented (the vi log's 5 s lines); a FATAL line (-KeepOnFatal to keep running); the game ending by itself.
+# The builder is stopped by its PID (the game is in its kill-on-close job and ends with it). -FastUntil <presents>
+# fast-forwards the game until that frame (HOS_FAST_FORWARD: no pacing, a frame's 1/60 s of game time each) and times
+# the input script by frames (HOS_INPUT_FRAME_CLOCK=1), so the boot, the title and scripted menus take seconds; set it
+# to the frame the part you look at begins (the world is up at about 2,300 presents on Continue).
 param(
     [Parameter(Mandatory = $true)][string]$Name,
+    [string]$Root = '',
     [int]$Seconds = 90,
     [string]$Profile = 'profile-m1',
     [switch]$Pristine,
     [switch]$Shots,
     [int]$ShotEvery = 120,
     [hashtable]$Env = @{},
-    [int]$WaitMinutes = 40
+    [string]$Until = '',
+    [int]$AfterPresents = 0,
+    [int]$FastUntil = 0,
+    [switch]$Exclusive,
+    [switch]$Priority,
+    [switch]$Audio,
+    [switch]$KeepOnFatal,
+    [int]$MinFreeGB = 9,
+    [int]$WaitMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-$work = Join-Path $root 'work'
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+$Root = (Resolve-Path $Root).Path
+$work = Join-Path $Root 'work'
 if ($Profile -eq 'profile-play') { Write-Output "profile-play is the user's own play: agents never run it"; exit 1 }
-# A game on the GPU: longshot-game.exe, Longshot.exe, totk.exe, or a builder's `game` command starting one (a builder
-# that builds uses no GPU, so the runs do not wait for the other worktrees' builds).
-function Get-Busy {
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.Name -in @('longshot-game.exe', 'Longshot.exe', 'totk.exe') -or
-        ($_.Name -like 'longshot*.exe' -and $_.CommandLine -match '\sgame\s' -and $_.CommandLine -notmatch '\sdev\s')
-    } | ForEach-Object { [pscustomobject]@{ ProcessName = $_.Name; Id = $_.ProcessId } }
+$builder = Join-Path $Root 'target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe'
+$game = Join-Path $work 'game\longshot-game.exe'
+foreach ($f in @($builder, $game)) { if (-not (Test-Path $f)) { Write-Output "missing $($f): build first"; exit 1 } }
+
+# ---- the queue ----
+$common = (& git -C $Root rev-parse --path-format=absolute --git-common-dir).Trim()
+$queue = if ($env:TOTK_GPU_QUEUE) { $env:TOTK_GPU_QUEUE } else { Join-Path (Split-Path -Parent $common) 'work\gpu-queue' }
+New-Item -ItemType Directory -Force $queue | Out-Null
+$slotCount = if ($env:TOTK_GPU_SLOTS) { [Math]::Max(1, [int]$env:TOTK_GPU_SLOTS) } else { 2 }
+# (slot 0 keeps the name the one-slot script took, so runs of either script count against each other)
+$slots = @(0..($slotCount - 1) | ForEach-Object { New-Object System.Threading.Mutex($false, $(if ($_ -eq 0) { 'Local\totk-sw2-recomp-gpu' } else { "Local\totk-sw2-recomp-gpu-$_" })) })
+$held = New-Object System.Collections.Generic.List[int]
+function Take-Slot([int]$i) {
+    try { $ok = $slots[$i].WaitOne(0) } catch {
+        $e = $_.Exception
+        if ($e -is [System.Threading.AbandonedMutexException] -or $e.InnerException -is [System.Threading.AbandonedMutexException]) { $ok = $true } else { throw }
+    }
+    if ($ok) { $held.Add($i) }
+    return $ok
+}
+function Free-Slots { foreach ($i in $held) { try { $slots[$i].ReleaseMutex() } catch {} }; $held.Clear() }
+function Test-Alive([int]$id) { return [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
+# (a ticket: <class><ticks>-<pid>.<state>, class 0 for -Priority, 1 else; state wait, run or play; its body the run's line)
+$stamp = '{0}{1:D19}' -f $(if ($Priority) { 0 } else { 1 }), [DateTime]::UtcNow.Ticks
+$ticket = Join-Path $queue "$stamp-$PID.wait"
+$what = "$Name $(if ($Exclusive) { 'exclusive ' })$(Split-Path -Leaf $Root) $Profile"
+Set-Content -Path $ticket -Value $what -Encoding ascii
+function Get-Tickets {
+    Get-ChildItem $queue -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $m = [regex]::Match($_.Name, '^(\d+)-(\d+)\.(wait|run|play)$')
+        if (-not $m.Success) { return }
+        $owner = [int]$m.Groups[2].Value
+        if (-not (Test-Alive $owner)) { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; return }
+        $body = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
+        [pscustomobject]@{ Key = $m.Groups[1].Value; Owner = $owner; State = $m.Groups[3].Value; File = $_.FullName
+                           Exclusive = ($body -match ' exclusive '); Body = "$body".Trim() }
+    } | Sort-Object Key
 }
 $deadline = (Get-Date).AddMinutes($WaitMinutes)
-$gpu = New-Object System.Threading.Mutex($false, 'Local\totk-sw2-recomp-gpu')
-$held = $false
+$said = ''
+$why = ''
+$code = 0
 try {
-    $held = $gpu.WaitOne([TimeSpan]::FromMinutes($WaitMinutes))
-} catch {
-    # (a holder that ended without releasing it: the mutex is ours now)
-    $e = $_.Exception
-    if ($e -is [System.Threading.AbandonedMutexException] -or $e.InnerException -is [System.Threading.AbandonedMutexException]) { $held = $true } else { throw }
-}
-if (-not $held) { Write-Output "the GPU lock was not free within $WaitMinutes min; not started"; exit 2 }
-try {
-    while ($busy = Get-Busy) {
-        if ((Get-Date) -gt $deadline) {
-            Write-Output ("a game runs already: " + (($busy | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', ') + "; not started")
-            exit 2
+    while ($true) {
+        $all = @(Get-Tickets)
+        $waiting = @($all | Where-Object { $_.State -eq 'wait' })
+        $rank = 0; foreach ($t in $waiting) { if ($t.Owner -eq $PID) { break }; $rank++ }
+        $playing = @($all | Where-Object { $_.State -eq 'play' }).Count -gt 0
+        $olderExclusive = @($waiting | Select-Object -First $rank | Where-Object { $_.Exclusive }).Count -gt 0
+        $running = @($all | Where-Object { $_.State -eq 'run' }).Count
+        $go = $false
+        if (-not $playing -and -not $olderExclusive -and $rank -lt $slotCount) {
+            if ($Exclusive) {
+                if ($rank -eq 0) {
+                    $all_ok = $true; for ($i = 0; $i -lt $slotCount; $i++) { if (-not (Take-Slot $i)) { $all_ok = $false } }
+                    if ($all_ok) { $go = $true } else { Free-Slots }
+                }
+            } else {
+                for ($i = 0; $i -lt $slotCount -and -not $go; $i++) { if (Take-Slot $i) { $go = $true } }
+                if ($go -and @(Get-Process -Name 'longshot-game' -ErrorAction SilentlyContinue).Count -gt 0) {
+                    # (beside another game: only with the RAM for two)
+                    $freeGB = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+                    if ($freeGB -lt $MinFreeGB) { Free-Slots; $go = $false; $why = "waiting for RAM ($([Math]::Round($freeGB, 1)) GB free, $MinFreeGB wanted beside another game)" }
+                }
+            }
         }
-        Start-Sleep -Seconds 15
+        if ($go) { break }
+        if ((Get-Date) -gt $deadline) { Write-Output "the GPU queue did not reach this run within $WaitMinutes min; not started"; exit 2 }
+        $now = if ($playing) { "waiting: the user is playing" } elseif ($why) { $why } else { "waiting: $rank ahead in the queue, $running running" }
+        $why = ''
+        if ($now -ne $said) { Write-Output "$(Get-Date -Format HH:mm:ss) $now"; $said = $now }
+        Start-Sleep -Seconds 1
     }
+    Rename-Item $ticket ([IO.Path]::ChangeExtension($ticket, '.run'))
+    $ticket = [IO.Path]::ChangeExtension($ticket, '.run')
+    Write-Output "$(Get-Date -Format HH:mm:ss) GPU slot$(if ($held.Count -gt 1) { 's' }) $($held -join ',') taken"
+
     if ($Pristine) {
         $pristineSave = Join-Path $work 'saves\totk-current\save'
         if (-not (Test-Path $pristineSave)) { Write-Output "no test save at $($pristineSave)"; exit 1 }
@@ -63,8 +136,6 @@ try {
         Copy-Item -Recurse $pristineSave (Join-Path $saves 'save')
         Write-Output "the test save put back into $saves"
     }
-    $builder = Join-Path $root 'target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe'
-    $game = Join-Path $work 'game\longshot-game.exe'
     $user = Join-Path $work 'user'
     New-Item -ItemType Directory -Force $user | Out-Null
     $vars = @{
@@ -72,6 +143,8 @@ try {
         HOS_WINDOW_NOACTIVATE = '1'
         LOCALAPPDATA          = (Join-Path $work 'localappdata')
     }
+    if (-not $Audio) { $vars['HOS_AUDIO_MUTE'] = '1' }
+    if ($FastUntil -gt 0) { $vars['HOS_FAST_FORWARD'] = "$FastUntil"; $vars['HOS_INPUT_FRAME_CLOCK'] = '1' }
     if ($Shots) {
         $dir = Join-Path $work "shots-$Name"
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -89,19 +162,53 @@ try {
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
+    $null = $p.Handle
     Write-Output "started the builder, PID $($p.Id); log $err"
-    $ended = $p.WaitForExit($Seconds * 1000)
-    if (-not $ended) {
-        Stop-Process -Id $p.Id -Force
-        # (the game ends with the builder's job; wait for it so the next run in the queue starts on a free GPU)
+
+    # ---- the run, watched: the cap, -Until, -AfterPresents, a FATAL line ----
+    $start = Get-Date
+    $pos = 0L; $rest = ''; $reason = ''; $presents = 0; $stopAt = $null
+    while (-not $p.HasExited) {
+        if ($stopAt -and (Get-Date) -ge $stopAt) { break }
+        if (((Get-Date) - $start).TotalSeconds -ge $Seconds) { $reason = "the cap of $Seconds s"; break }
+        Start-Sleep -Milliseconds 500
+        if ($stopAt -or -not (Test-Path $err)) { continue }
+        try {
+            $fs = [IO.File]::Open($err, 'Open', 'Read', 'ReadWrite')
+            try {
+                if ($fs.Length -gt $pos) {
+                    $fs.Seek($pos, 'Begin') | Out-Null
+                    $buf = New-Object byte[] ($fs.Length - $pos)
+                    $n = $fs.Read($buf, 0, $buf.Length); $pos += $n
+                    $text = $rest + [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+                    $lines = @($text -split "`n"); $rest = $lines[-1]
+                    $whole = if ($lines.Count -gt 1) { $lines[0..($lines.Count - 2)] } else { @() }
+                    foreach ($l in $whole) {
+                        if (-not $KeepOnFatal -and $l -match '\] FATAL: ') { $reason = "a FATAL line: $($l.Trim())"; $stopAt = (Get-Date).AddSeconds(2); break }
+                        if ($Until -and $l -match $Until) { $reason = "-Until matched: $($l.Trim())"; $stopAt = (Get-Date).AddSeconds(2); break }
+                        if ($AfterPresents -gt 0) {
+                            $m = [regex]::Match($l, 'vi: (\d+) frames presented')
+                            if ($m.Success) { $presents = [int]$m.Groups[1].Value; if ($presents -ge $AfterPresents) { $reason = "$presents frames presented"; $stopAt = Get-Date; break } }
+                        }
+                    }
+                }
+            } finally { $fs.Close() }
+        } catch { }
+    }
+    $took = [Math]::Round(((Get-Date) - $start).TotalSeconds)
+    if (-not $p.HasExited) {
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
         $p.WaitForExit(15000) | Out-Null
+        # (the game ends with the builder's job: waited for, so the next run starts on a free GPU)
         $until = (Get-Date).AddSeconds(20)
-        while ((Get-Busy) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
-        Write-Output "stopped after $Seconds s (PID $($p.Id))"
+        while ((Get-Process -Name 'longshot-game' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $game -and $_.StartTime -ge $start }) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
+        Write-Output "stopped after $took s: $reason (PID $($p.Id))"
     } else {
-        Write-Output "ended by itself, exit code $($p.ExitCode)"
+        Write-Output "ended by itself after $took s, exit code $($p.ExitCode)"
     }
 } finally {
-    $gpu.ReleaseMutex()
-    $gpu.Dispose()
+    Free-Slots
+    foreach ($m in $slots) { $m.Dispose() }
+    Remove-Item $ticket -Force -ErrorAction SilentlyContinue
 }
+exit $code

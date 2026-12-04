@@ -89,6 +89,17 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
     static int64_t win_start;
     static double win_game;
     static long long win_frames;
+    int hos_fast_forward(void);   /* (host/nn_vi.c: a test run's fast forward) */
+    if (hos_fast_forward()) {   /* (a frame's 1/60 s, however fast the frames come) */
+        const float one = 1.0f;
+        uint32_t bits;
+        memcpy(&bits, &one, 4);
+        __atomic_store_n(&hos_frame_vsyncs_bits, bits, __ATOMIC_RELAXED);
+        step_now = 0;
+        st.last = 0, st.count = st.next = 0;
+        win_start = 0;
+        return;
+    }
     if (per_frame && cap == 60) {   /* (the game's own step at its interval: Per frame) */
         __atomic_store_n(&hos_frame_vsyncs_bits, 0, __ATOMIC_RELAXED);
         step_now = 0;

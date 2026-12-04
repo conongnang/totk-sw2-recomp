@@ -51,6 +51,7 @@ void hos_background_pause_point() {}   // (host/background_pause.c: Pause in bac
 void hos_sleep_ns(int64_t ns) { slept_ns = ns; }
 int hos_game_is_totk() { return 0; }   // (host/hos_main.c: another game than TotK, Longshot's pacing)
 int hos_totk_realtime() { return 0; }   // (host/totk_frame.c: no TotK step here)
+int hos_fast_forward() { return 0; }   // (host/nn_vi.c HOS_FAST_FORWARD: a test run's, off here)
 void hos_totk_frame_presented(int64_t, int, int) {}
 bool per_frame = false;
 int setting_value(const char* field, int fallback) {

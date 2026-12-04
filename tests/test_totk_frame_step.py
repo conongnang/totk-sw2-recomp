@@ -48,6 +48,7 @@ int game_site_placed(const char *name) {
                       !strcmp(name, "totk.cooldownFloor"));
 }
 int64_t game_movie_seen_ns(void) { return 0; }
+int hos_fast_forward(void) { return 0; }
 int setting_value(const char *field, int other) {
     return !strcmp(field, "frame_rate_cap") ? chosen : !strcmp(field, "game_speed") ? !per_frame : other;
 }

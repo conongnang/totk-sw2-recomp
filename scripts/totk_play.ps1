@@ -10,7 +10,9 @@
 # never writes over it. -Fresh puts the test save back over the profile's own. Whatever the profile held before a copy
 # is first copied to work\saves\<Profile>-<date>-<time>, which the script never deletes. The agents' pristine copy and
 # their work\profile-totk are never touched. The game's log goes to work\play-<Profile>.err.
-# It waits for the game to close and refuses to start while a longshot*.exe, totk.exe or Longshot.exe runs.
+# It waits for the game to close. While it plays, the agents' test runs (scripts\totk_run.ps1) start no new game: a
+# ticket in work\gpu-queue\ says the user is playing; a run already going ends at its own cap. A second start of the
+# same profile is refused by the builder (one game per profile).
 param(
     [string]$Profile = 'profile-play',
     [switch]$Fresh
@@ -18,11 +20,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $root 'work'
-$busy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'longshot*' -or $_.ProcessName -eq 'totk' -or $_.ProcessName -eq 'Longshot' }
-if ($busy) {
-    Write-Output ("a game runs already: " + (($busy | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', ') + "; not started")
-    exit 2
-}
+$queue = Join-Path $work 'gpu-queue'
+New-Item -ItemType Directory -Force $queue | Out-Null
+$playTicket = Join-Path $queue ('0{0:D19}-{1}.play' -f [DateTime]::UtcNow.Ticks, $PID)
+Set-Content -Path $playTicket -Value "play $Profile" -Encoding ascii
 $builder = Join-Path $root 'target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe'
 $game = Join-Path $work 'game\longshot-game.exe'
 foreach ($f in @($builder, $game)) {
@@ -74,5 +75,5 @@ try {
 }
 Write-Output "TotK started (builder PID $($p.Id)); profile $prof; log $err"
 Write-Output "Insert opens the game's menu; close the window to stop."
-$p.WaitForExit()
+try { $p.WaitForExit() } finally { Remove-Item $playTicket -Force -ErrorAction SilentlyContinue }
 Write-Output "the game closed (exit code $($p.ExitCode)); log $err"

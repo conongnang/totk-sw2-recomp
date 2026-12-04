@@ -299,6 +299,23 @@ static int fps_max(void) {
 }
 static int64_t next_frame_at, window_start, frames_in_window;
 static volatile LONG64 presents;
+/* (tests) HOS_FAST_FORWARD=<presents>: until that many frames are presented, no frame waits for the display (the acquire
+   returns its texture at once, its sync signalled) and TotK's step stays 1/60 s a frame (host/totk_frame.c), so the
+   game's clock moves a frame's worth each frame however fast they come: a test run's boot, logos, title and scripted
+   menus pass as fast as the GPU draws them. Scripts timed by frames (HOS_INPUT_FRAME_CLOCK=1) press at the same game
+   moments; loads still take their time. After it, paced as usual. scripts\totk_run.ps1 -FastUntil sets both */
+int hos_fast_forward(void) {
+    static int64_t until = -1;
+    if (until < 0) {
+        until = env_int("HOS_FAST_FORWARD", 0);
+        if (until > 0) hos_log("vi: fast forward to %lld presents: frames not paced, the game's step a frame's 1/60 s", (long long)until);
+    }
+    if (until <= 0) return 0;
+    if (__atomic_load_n(&presents, __ATOMIC_RELAXED) < until) return 1;
+    static volatile LONG said;
+    if (!InterlockedExchange(&said, 1)) hos_log("vi: fast forward ended at %lld presents: paced as usual", (long long)until);
+    return 0;
+}
 int hos_vi_native_interval(Ctx *c, int requested) {
     (void)c;
     /* (longshot) the game's frame-rate controller asks for 2, 3 or 4 vsyncs a frame whenever one runs long (480 changes a minute
@@ -381,7 +398,10 @@ static int acquire_sleep(int64_t until, uint64_t timeout) {
     if (hos_fps_timing) InterlockedAdd64(&hos_acquire_slept_ns, hos_now_ns() - now);
     return reached;
 }
-void hos_vi_native_acquire(int active) { acquire_sleep(acquire_until(active), ~0ull); }
+void hos_vi_native_acquire(int active) {
+    if (hos_fast_forward()) return;
+    acquire_sleep(acquire_until(active), ~0ull);
+}
 /* (totk) The frame's wait at the acquire's sync, not in the acquire. TotK's frame (main 0x803b5370, once a loop of
    0x80bee57c) acquires its window texture (its vtable +0x120, nvnWindowAcquireTexture at 0x803d586c), draws, takes its
    CPU time since the last frame's end (+0x130 = GetSystemTick - [+0xf0], 0x803b5478), and only then waits on the
@@ -402,6 +422,7 @@ static volatile int64_t acquire_pending;   /* (the time an acquire's sync holds 
 /* The acquire's phase and pacing without its wait: the time its sync is signalled. A game that acquires again before it
    waited on the last sync is held here to that sync's time, so the frames stay paced */
 int64_t hos_vi_native_acquire_later(int active) {
+    if (hos_fast_forward()) return 0;   /* (no wait: the sync signalled at once) */
     const int64_t pending = __atomic_exchange_n(&acquire_pending, 0, __ATOMIC_RELAXED);
     if (pending > hos_now_ns()) {
         static int told;
