@@ -796,6 +796,37 @@ fn a_built_in_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_no
 }
 
 #[test]
+fn a_built_in_script_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_not_name() {
+    // (system/text is a script mod: its sites.toml defines text.letterStep, its mod.toml lists none. In TotK's build,
+    // which no table names, it started and its hook requests were refused; it is held as a Rust mod is, never started,
+    // and in Ocarina of Time's build it runs as before)
+    for (build, held) in
+        [("6fc84352f8ff29908d3e708f11be183a9593c8e6", true), ("e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348", false)]
+    {
+        let disk = Arc::new(MemDisk::new());
+        let cfg = system_glow(&disk, "text");
+        let main = MainThread::for_tests();
+        let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+        host_sys::fake::set_build("1.0.0", build);
+        let mut l = Loader::new(cfg);
+        let mut s = Scripts::default();
+        l.start(&main, &mut services);
+        l.frame(&main, &mut services, &mut s);
+        let i = l.row("system/text").expect("its row");
+        let row = &l.rows()[i];
+        if held {
+            assert_eq!(row.state, State::Held, "{row:?}");
+            let why = row.held.clone().unwrap_or_default();
+            assert!(why.contains("written for another game build"), "{why}");
+        } else {
+            assert!(row.held.is_none(), "{row:?}");
+            assert_ne!(row.state, State::Held, "{row:?}");
+        }
+    }
+    host_sys::fake::set_build("", "");
+}
+
+#[test]
 fn a_built_in_mod_with_no_sites_runs_in_a_build_the_tables_do_not_name() {
     // (the settings and renderer rows' mods hook nothing: they run in any game build)
     let disk = Arc::new(MemDisk::new());

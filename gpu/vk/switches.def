@@ -78,6 +78,7 @@ SW(HOS_HLE_STATS, diag, bool, "off", "Counts each HLE function's and host call's
 SW(HOS_HOSTCALL_SLOW, kill, bool, "host calls without user data are called directly as plain functions", "=1 sends every host call through the slower a64_call_miss path, as before the direct call.")
 SW(HOS_HOSTCALL_STATS, diag, bool, "off", "Counts host calls and keeps the last 256; printed at exit (or at HOS_STATS_AFTER).")
 SW(HOS_INPUT_BACKGROUND, player, bool, "the menu's Controller in background row (off)", "Controllers and motion count while another window has the focus (1), or never (0), over the menu.")
+SW(HOS_INPUT_DEVICES, diag, string, "the real keyboard, mouse and controllers", "script: the input script's keys and mouse (KEY_<name>, MX=, MY=) stand for the keyboard and mouse from the start, and no real device is read; a KEY_ in the script does the same.")
 SW(HOS_INPUT_EXCLUSIVE, diag, bool, "off: the player's devices count during a script", "During an input script, the player's devices are ignored until 5 s after its last press.")
 SW(HOS_INPUT_FRAME_CLOCK, diag, bool, "off: script time is the wall clock", "The input script's time runs at 60 game frames a second instead of the wall clock.")
 SW(HOS_INPUT_FROM, diag, enum, "play: a recording starts at the first controller read after Link's first update", "=boot starts HOS_INPUT_RECORD's recording at the game's first controller read instead, the title and the load in it.")

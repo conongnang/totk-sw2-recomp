@@ -514,16 +514,23 @@ pub struct Resolved {
     pub result: Resolution,
 }
 
-/// Why a built-in Rust mod is held back in this game build: a hook site its manifest lists that this build's tables do
-/// not place (one of its own the build had no place for, so the build left the whole mod out: `site_table::load`), or,
-/// when the build is one the tables do not name (another game's: nothing is placed), any site at all that its manifest
-/// lists or its own `sites.toml` defines: a mod written around its hooks would run there on that game's frames and
-/// controller reads with none of them, and its settings would do nothing. `None` when every one is placed, or the mod
-/// has none.
+/// Why a built-in Rust mod is held back in this game build ([`sites_not_here`] with its manifest's sites).
 fn native_not_here(man: &crate::mods::Manifest) -> Option<String> {
-    let id: &str = &man.id;
+    sites_not_here(&man.id, &man.sites)
+}
+
+/// Why a built-in mod is held back in this game build: a hook site its manifest lists (`listed`) that this build's
+/// tables do not place (one of its own the build had no place for, so the build left the whole mod out:
+/// `site_table::load`), or, when the build is one the tables do not name (another game's: nothing is placed), any site
+/// at all that it lists or its own `sites.toml` defines (the sites the tables give `id` as owner): a mod written around
+/// its hooks would run there on that game's frames and controller reads with none of them, its hook requests refused,
+/// and its settings would do nothing. A built-in script mod (`system/text`, whose `sites.toml` defines
+/// `text.letterStep`) is held by its own sites as a Rust one is: its manifest lists none. `None` when every one is
+/// placed, or the mod has none.
+pub(crate) fn sites_not_here(id: &str, listed: &[&'static str]) -> Option<String> {
+    let man_sites = listed;
     let mut sites =
-        man.sites.iter().copied().chain(game_sites::SiteId::all().filter(|s| s.owner() == id).map(|s| s.name()));
+        man_sites.iter().copied().chain(game_sites::SiteId::all().filter(|s| s.owner() == id).map(|s| s.name()));
     if let Some(first) = sites.next()
         && game_sites::placed_in_build(first).is_none()
     {
@@ -533,7 +540,7 @@ fn native_not_here(man: &crate::mods::Manifest) -> Option<String> {
                 .to_owned(),
         );
     }
-    let lost: Vec<&str> = man.sites.iter().copied().filter(|s| game_sites::placed_in_build(s) == Some(false)).collect();
+    let lost: Vec<&str> = man_sites.iter().copied().filter(|s| game_sites::placed_in_build(s) == Some(false)).collect();
     (!lost.is_empty()).then(|| {
         format!(
             "not available for your game version: its hook site{} {} {} not placed in this game build",

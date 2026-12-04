@@ -23,7 +23,9 @@
 
    HOS_INPUT_SCRIPT (test runs): timed presses added to the input, "<seconds>:<button>[+<button>...][/<ms held>],..."
    with buttons A B X Y L R ZL ZR PLUS MINUS LS RS LEFT UP RIGHT DOWN and the stick directions LUP LDOWN LLEFT
-   LRIGHT RUP RDOWN RLEFT RRIGHT; held 200 ms unless given. Example: "50:A,52:A,80:LUP/4000".
+   LRIGHT RUP RDOWN RLEFT RRIGHT; held 200 ms unless given. Example: "50:A,52:A,80:LUP/4000". KEY_<name> holds a key of
+   the keyboard (or a mouse button) and MX=, MY= move the mouse, through the bound controls: a test of the keyboard and
+   mouse that types into no window ("48:KEY_W/3000,53:MX=40/1500"; script_devices below).
 
    Npad states share one layout (NpadCommonState): { s64 sampling; u64 buttons; s32 lx, ly; s32 rx, ry; u32 attributes;
    pad } = 0x28 bytes. */
@@ -98,8 +100,28 @@ void hos_keyboard_note_dropped(void) {
 }
 /* The menu shares gameplay's keyboard policy, even while the connected controller is idle. */
 int hos_keyboard_counts(int vk) { return keyboard_counts(vk); }
+/* (longshot, tests) The input script's keyboard and mouse: a KEY_<name> in HOS_INPUT_SCRIPT or HOS_INPUT_LIVE
+   (host/hid_script_keys.h's names: KEY_W, KEY_SPACE, KEY_LBUTTON, ...) holds that key, and MX=, MY= move the mouse,
+   through the same reads the real devices go through: the bound controls (bound_down), the movement and camera keys, the
+   mouse as the right stick (mouse_stick) and its buttons. A test run can so check the keyboard and mouse without typing
+   into whatever window has the focus (the player may be using the PC). From the first KEY_ on (or with
+   HOS_INPUT_DEVICES=script) the run is the script's alone: the real keyboard, mouse and controllers are not read, the
+   game's window counts as in front, and the mouse counts as captured. script_keys: the keys the script holds at the
+   last read, a bit each Windows key code. */
+#include "hid_script_keys.h"
+static volatile LONG script_devices;
+static volatile LONG64 script_keys[4];
+static int script_key_down(int vk) {
+    return vk > 0 && vk < 256 && ((uint64_t)InterlockedCompareExchange64(&script_keys[vk >> 6], 0, 0) >> (vk & 63) & 1);
+}
+static void script_devices_on(const char *why) {
+    if (InterlockedExchange(&script_devices, 1) == 0)
+        hos_log("hid: the input script's keys and mouse stand for the keyboard and mouse (%s): the real keyboard, mouse "
+                "and controllers are not read, the game's window counts as in front and the mouse as captured", why);
+}
 /* (the Insert menu takes the keyboard while it is open) */
-static int key(int vk) { return !hos_input_held() && keyboard_counts(vk) && (GetAsyncKeyState(vk) & 0x8000) != 0; }
+static int key(int vk) { return !hos_input_held() && keyboard_counts(vk) &&
+                                (script_devices ? script_key_down(vk) : (GetAsyncKeyState(vk) & 0x8000) != 0); }
 
 int hos_mouse_take(int32_t *dx, int32_t *dy);   /* display.c */
 
@@ -307,6 +329,7 @@ int hos_mouse_item_choice(void) {
     return at && hos_now_ns() - at < 100000000;
 }
 
+int hos_script_mouse_take(int32_t *dx, int32_t *dy);   /* (below: the script's MX=, MY=) */
 static int mouse_stick(int32_t *rx, int32_t *ry, int pointing) {
     static int64_t next_tick;
     static int32_t shown[2];
@@ -321,7 +344,11 @@ static int mouse_stick(int32_t *rx, int32_t *ry, int pointing) {
         int32_t dx, dy;
         /* (a mod's pointer capture has the mouse's motion: host/pad_mods.h hos_pointer_held) */
         if (hos_pointer_held()) dx = dy = 0, captured = 1;
-        else captured = hos_mouse_take(&dx, &dy);
+        else if (script_devices) {   /* (the script's mouse, MX= and MY=, captured; the real one's motion dropped) */
+            hos_mouse_take(&dx, &dy);
+            captured = 1;
+            hos_script_mouse_take(&dx, &dy);
+        } else captured = hos_mouse_take(&dx, &dy);
         if (pointing != was_pointing) look_x = look_y = 0, was_pointing = pointing;
         if (!captured) look_x = look_y = 0;
         else if (pointing) {
@@ -382,7 +409,8 @@ static int game_in_front(void) {
 /* HOS_INPUT_SCRIPT, and HOS_INPUT_LIVE=<file>: lines appended to that file while the game runs are presses in the
    script's syntax, their times counted from when the line is read ("0:LUP/2000,2:A"): a test can steer the game
    by looking at its screenshots. */
-typedef struct { int64_t start_ms, end_ms; uint64_t buttons; int32_t stick[4]; int32_t mouse[2]; int host; } Press;   /* (host: hos_hid_tap's) */
+typedef struct { int64_t start_ms, end_ms; uint64_t buttons; int32_t stick[4]; int32_t mouse[2]; int host;
+                 uint8_t keys[HID_SCRIPT_KEYS_A_PRESS]; } Press;   /* (host: hos_hid_tap's; keys: KEY_<name>'s codes) */
 #define MAX_PRESSES 1024
 static Press presses[MAX_PRESSES];
 static int npresses = -1;
@@ -415,6 +443,10 @@ static void parse_script(void) {
             script_frame0 = InterlockedCompareExchange64(&hos_present_count, 0, 0);
             hos_log("hid: input frame clock origin=%lld native presents; rate=60", (long long)script_frame0);
         }
+    }
+    {   /* (HOS_INPUT_DEVICES=script: the script's keyboard and mouse from the start, before its first KEY_) */
+        const char *d = getenv("HOS_INPUT_DEVICES");
+        if (d && !strcmp(d, "script")) script_devices_on("HOS_INPUT_DEVICES=script");
     }
     parse_presses(getenv("HOS_INPUT_SCRIPT"), 0, 0);
     if (npresses)
@@ -493,6 +525,14 @@ static int parse_presses(const char *s, int64_t base_ms, int live) {
                hos_script_mouse_take) */
             if (n > 3 && s[0] == 'M' && (s[1] == 'X' || s[1] == 'Y') && s[2] == '=')
                 p.mouse[s[1] == 'Y'] = (int32_t)strtol(s + 3, NULL, 10);
+            /* (KEY_<name>: a key of the keyboard or a button of the mouse held, as the real one: script_devices) */
+            if (n > 4 && !strncmp(s, "KEY_", 4)) {
+                const int vk = hid_script_key_vk(s + 4, n - 4);
+                if (!vk) hos_log("hid: input script: no key %.*s (host/hid_script_keys.h has the names)", (int)n, s);
+                for (int k = 0; vk && k < HID_SCRIPT_KEYS_A_PRESS; k++)
+                    if (!p.keys[k]) { p.keys[k] = (uint8_t)vk; break; }
+                if (vk) script_devices_on("KEY_ in the script");
+            }
             for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
                 if (strlen(names[i].name) == n && !strncmp(s, names[i].name, n)) {
                     if (names[i].b >= 0) p.buttons |= 1ULL << names[i].b;
@@ -540,14 +580,18 @@ static void scripted_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) 
     live_input();
     host_taps();
     const int64_t ms = script_elapsed_ms(hos_now_ns());
+    uint64_t held_keys[4] = {0};
     for (int i = 0; i < npresses; i++)
         if (ms >= presses[i].start_ms && ms < presses[i].end_ms) {
+            for (int k = 0; k < HID_SCRIPT_KEYS_A_PRESS; k++)
+                if (presses[i].keys[k]) held_keys[presses[i].keys[k] >> 6] |= 1ULL << (presses[i].keys[k] & 63);
             *(presses[i].host ? taps : buttons) |= presses[i].buttons;
             for (int k = 0; k < 4; k++)
                 if (presses[i].stick[k]) stick[k] = presses[i].stick[k];
             if (presses[i].mouse[0]) __atomic_fetch_add(&script_mouse[0], presses[i].mouse[0], __ATOMIC_RELAXED);
             if (presses[i].mouse[1]) __atomic_fetch_add(&script_mouse[1], presses[i].mouse[1], __ATOMIC_RELAXED);
         }
+    for (int w = 0; w < 4; w++) InterlockedExchange64(&script_keys[w], (LONG64)held_keys[w]);
     host_stick_read(stick);
     host_drag_read(stick);
 }
@@ -1514,7 +1558,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
             hos_log("hid: HOS_INPUT_SCRIPT_BACKGROUND is no longer needed: scripted and control-bridge presses count with "
                     "the game's window behind another one, and the player's keyboard and mouse stay out");
     }
-    input_in_front = game_in_front();
+    input_in_front = script_devices ? 1 : game_in_front();   /* (the script's keyboard and mouse: in front, script_devices) */
     if (!input_in_front) {   /* (the pads alone, when the player asked for them behind other windows) */
         static const char *env;
         static int looked;
@@ -1532,7 +1576,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
            no longer keeps the rest from the game */
         uint64_t pb = 0;
         int32_t ps[4] = {0};
-        pads_read(&pb, ps, &deck_builtin_input);
+        if (!script_devices) pads_read(&pb, ps, &deck_builtin_input);   /* (the script's run: no player's controller) */
         down = pb;
         static int menu_was;
         const int menu = hos_input_held();
@@ -1567,11 +1611,17 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
        with their right stick too, so while those controls give gameplay input the mouse's motion must steer nothing:
        Native's camera hook is not asked for, and the stick path's motion is dropped below. The mouse is still taken
        in (mouse_stick) so its pointer stays held at the center and never flies across the window. */
-    const int native = mode == 1 && !deck_builtin_input;
+    /* (TotK: Native turns the camera through Ocarina of Time's camera hook (camera.update), which TotK's build does not
+       place, so there the mouse is the right stick whatever the row says; said once) */
+    static int native_elsewhere_said;
+    if (mode == 1 && hos_game_is_totk() && !native_elsewhere_said)
+        native_elsewhere_said = 1, hos_log("hid: Mouse camera Native is Ocarina of Time's camera hook, not placed in TotK's build: "
+                                           "the mouse is the right stick");
+    const int native = mode == 1 && !deck_builtin_input && !hos_game_is_totk();
     int hos_mouse_native(void);
     void hos_mouse_native_free(int free);
     const uint64_t game_stick = (1ULL << B_ZR) | (1ULL << B_L) | (1ULL << B_R);
-    int captured = 0, as_stick = mode == 0 || deck_builtin_input;
+    int captured = 0, as_stick = mode == 0 || deck_builtin_input || (mode == 1 && !native);
     if (native) {
         mouse_setup();
         mouse_sens_keys();
@@ -1776,6 +1826,33 @@ HLE(_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj) { npad_states(c); }
 HLE(_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj) { npad_states(c); }
 /* GetNpadStyleSet(unsigned int const&) -> BitFlagSet<32, NpadStyleTag> */
 HLE(_ZN2nn3hid15GetNpadStyleSetERKj) { RET(G32(ARG(0)) == NPAD_NO1 ? STYLE_FULLKEY : 0); }
+
+/* The game's own keyboard and mouse (nn::hid::GetKeyboardState, GetMouseStates): on the console a USB keyboard or
+   mouse, which games read for text or debug menus, and which TotK's Switch 2 Edition imports (stubbed before, so the
+   states were never written). The PC's keyboard and mouse are the controller's here (read_input: the bound keys, the
+   mouse as the right stick), so these say none is connected: handed to the game as its own keyboard too, a key would
+   press two things. A sampling number that moves on, as the console's does, so a game that waits for a new sample is
+   not stuck. The layouts: hid_kbm_states.h. tests/test_hid_kbm_states.py */
+#include "hid_kbm_states.h"
+static volatile LONG64 kbm_sampling;
+HLE(_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE) {
+    const uint64_t out = ARG(0);
+    static int said;
+    if (!said) said = 1, hos_log("hid: the game reads the keyboard (none connected: the PC's keyboard is the controller's)");
+    if (hos_guest_range(out, HID_KEYBOARD_STATE_SIZE))
+        hid_keyboard_state_none(GP(out), InterlockedIncrement64(&kbm_sampling));
+}
+/* GetMouseStates(MouseState* out, int count) -> int: the newest first, count of them written */
+HLE(_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi) {
+    const uint64_t out = ARG(0);
+    int count = (int)ARG(1) < 0 ? 0 : (int)ARG(1) > 16 ? 16 : (int)ARG(1);
+    if (!hos_guest_range(out, (uint64_t)count * HID_MOUSE_STATE_SIZE)) count = 0;
+    static int said;
+    if (!said) said = 1, hos_log("hid: the game reads the mouse (none connected: the PC's mouse is the controller's)");
+    const int64_t s = InterlockedIncrement64(&kbm_sampling);
+    for (int i = 0; i < count; i++) hid_mouse_state_none(GP(out + (uint64_t)i * HID_MOUSE_STATE_SIZE), s - i);
+    RET(count);
+}
 
 HLE(_ZN2nn3hid14InitializeNpadEv) {}
 HLE(_ZN2nn3hid18InitializeKeyboardEv) {}

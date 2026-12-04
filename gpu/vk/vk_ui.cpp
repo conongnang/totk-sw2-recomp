@@ -542,6 +542,7 @@ bool ui_owns_text() { return (asked.load(std::memory_order_relaxed) & MKW_UI_OUT
 /// but F1 and Insert, the menu's own, and the modifiers unless a Keybind listens: MKW_UI_OUT_LISTENS, which takes them
 /// as its key), into keys and as in's moves. A headless run's too: the control bridge's menu_key presses come through the
 /// same queue (l8: its headless walks never left their first tab)
+static int ui_pad_back_now = -1;   // (the controller's back button by position at the last read: the Back log line)
 static void take_keys(MkwUiInput& in, std::vector<uint16_t>& keys, bool hosting) {
     (void)hosting;   // (the menu's letters and Space are UI's own now: Core::wasd)
     const bool listens = (asked.load(std::memory_order_relaxed) & MKW_UI_OUT_LISTENS) != 0;
@@ -690,6 +691,7 @@ void ui_tick() {
                 if (now >= rep_next[i]) in.nav |= dirs[i], rep_next[i] = now + 83000000LL;
             }
             if (press >> confirm & 1) in.nav |= MKW_UI_NAV_CONFIRM;
+            ui_pad_back_now = back;
             if (press >> back & 1) in.nav |= MKW_UI_NAV_BACK;
             if (press >> HOS_PAD_LSHOULDER & 1) in.nav |= MKW_UI_NAV_TAB_PREV;
             if (press >> HOS_PAD_RSHOULDER & 1) in.nav |= MKW_UI_NAV_TAB_NEXT;
@@ -775,6 +777,12 @@ void ui_tick() {
         if (debug_mod == debug_now) debug_mod.clear();
     } else if (out.flags & (MKW_UI_OUT_BACK | MKW_UI_OUT_CLOSE)) {
         host_asks.fetch_or(out.flags & (MKW_UI_OUT_BACK | MKW_UI_OUT_CLOSE));
+        // (what gave the page its Back, for a menu that closes by itself: the controller's buttons by position (HOS_PAD_*,
+        // raw: held now; the back button is the one the Switch's B is bound to), the keys taken, the mouse's presses)
+        logf("vk: UI: %s to the menu (input: nav 0x%x, controller held 0x%x, back button %d, keys %u%s%s, mouse pressed 0x%x)",
+             (out.flags & MKW_UI_OUT_CLOSE) ? "a @close control pressed: close" : "Back the page did not take: back",
+             in.nav, host->pad_raw ? host->pad_raw() : 0u, ui_pad_back_now, in.nkeys, in.nkeys ? ", the first " : "",
+             in.nkeys ? std::to_string(in.keys[0]).c_str() : "", in.pressed);
     }
     // (the focused control's name and help, for the menu's help box: copied, the texts live until the next present)
     help_label.assign(out.label ? (const char*)out.label : "", out.label ? out.nlabel : 0);

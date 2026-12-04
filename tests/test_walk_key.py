@@ -124,6 +124,11 @@ int setting_value(const char *field, int otherwise) {
 int game_note_wait(void) { return 0; }
 int game_note_wait_poll(void) { return 0; }
 int game_note_kind(void) { return 0; }
+/* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
+static volatile long script_devices;
+static int script_key_down(int vk) { (void)vk; return 0; }
+/* (host/hos_main.c: the build is not TotK's here) */
+int hos_game_is_totk(void) { return 0; }
 static short GetAsyncKeyState(int vk) { return held[vk & 255] ? (short)0x8000 : 0; }
 static int64_t hos_now_ns(void) { return 0; }
 /* read_input's other sources: no script, no Skip title presses, no control bridge, the window as front says */

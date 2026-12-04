@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::{
     Found, Loader, MANIFEST_MAX, Row, RowKind, has_manifest_file, manifest_why, native_manifest, native_not_here,
+    sites_not_here,
 };
 use crate::manifest::{self, Reader};
 use crate::mods::Enabled;
@@ -127,9 +128,13 @@ impl Loader {
                 host_sys::log::error(&format!("mods: the built-in mod {} is not loaded: {}", s.id, f.why));
             }
             self.found.push(f);
+            // (held by its own hook sites as a Rust one is: system/text's sites.toml places text.letterStep in Ocarina of
+            // Time's build alone, and in another game's its hook requests were refused while it ran)
+            let held = sites_not_here(&s.id, &[]);
             let mut row = Row::new(s.id, s.folder, RowKind::ScriptSystem, s.entry.on);
             row.system = true;
             row.required = s.entry.required;
+            row.held = held;
             systems.push(row);
         }
         self.pending_systems = systems;

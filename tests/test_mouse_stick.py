@@ -43,6 +43,10 @@ static int setting_value(const char *field, int otherwise) {
     return !strcmp(field, "invert_mouse_vertical") ? menu_invert : !strcmp(field, "invert_mouse_horizontal") ? menu_invert_x
          : otherwise;
 }
+/* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
+static volatile long script_devices;
+static int script_key_down(int vk) { (void)vk; return 0; }
+static int hos_script_mouse_take(int32_t *dx, int32_t *dy) { *dx = *dy = 0; return 0; }
 static int hos_mouse_take(int32_t *dx, int32_t *dy) { *dx = move_x, *dy = move_y; move_x = move_y = 0; return captured; }
 static int pointer_held;   /* (host/pad_mods.c: a mod's pointer capture has the mouse) */
 static int hos_pointer_held(void) { return pointer_held; }

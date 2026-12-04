@@ -125,6 +125,15 @@ DWORD GetWindowThreadProcessId(HWND window, DWORD *pid) { *pid = window == (HWND
 DWORD GetCurrentProcessId(void) { return 10; }
 LONG_PTR GetWindowLongPtrA(HWND window, int index) { (void)window; (void)index; return 0; }
 int GetClassNameA(HWND window, char *text, int size) { (void)window; return snprintf(text, (size_t)size, "fixture"); }
+/* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
+static volatile long script_devices;
+static int script_key_down(int vk) { (void)vk; return 0; }
+#include "../host/hid_script_keys.h"
+static volatile LONG64 script_keys[4];
+static void script_devices_on(const char *why) { (void)why; script_devices = 1; }
+static LONG64 InterlockedExchange64(volatile LONG64 *p, LONG64 v) { LONG64 old = *p; *p = v; return old; }
+/* (host/hos_main.c: the build is not TotK's here) */
+int hos_game_is_totk(void) { return 0; }
 short GetAsyncKeyState(int key) {
     key_queries++;
     return (controls_case ? held_keys[key & 255] : key == 'P' || key == 'D') ? (short)-32768 : 0;

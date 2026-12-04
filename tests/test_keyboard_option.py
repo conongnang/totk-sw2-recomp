@@ -96,6 +96,9 @@ static int menu_open, keyboard_mode, key_down, mouse_button;
 #define HOS_SETTING(field, otherwise) \\
     (strcmp(#field, "keyboard") ? (abort(), 0) : keyboard_mode < 0 ? (otherwise) : keyboard_mode)
 static int hos_input_held(void) { return menu_open; }
+/* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
+static volatile long script_devices;
+static int script_key_down(int vk) { (void)vk; return 0; }
 SHORT GetAsyncKeyState(int vk) {
     const int button = vk >= 0x01 && vk <= 0x06 && vk != 0x03;
     return (button ? mouse_button : key_down) ? (SHORT)0x8000 : 0;

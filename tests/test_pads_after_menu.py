@@ -80,6 +80,9 @@ int setting_value(const char *field, int otherwise) {
 }
 static uint64_t pads_down;      /* (by position, 1 << HOS_PAD_*: every pad SDL has, merged as pad_sdl.c merges them) */
 static int32_t pads_stick[4];
+/* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
+static volatile long script_devices;
+static int script_key_down(int vk) { (void)vk; return 0; }
 int hos_sdl_pads(uint64_t *buttons, int32_t stick[4], int *deck_builtin_input) { (void)deck_builtin_input; *buttons |= pads_down; memcpy(stick, pads_stick, sizeof pads_stick); return 2; }
 static void player_used(void) {}
 static void binds_load(void) {}

@@ -225,6 +225,10 @@ void outputs_sync() {
 
 
 std::atomic<bool> open_now{false};
+// (why the menu last closed, said in the log as it closes: menu_tick's "menu: closed (...)". Each place that closes it
+// sets it first; a close it does not name says "for another reason". A player who sees the menu close by itself can
+// so tell from the log what closed it: Back from a controller, the game, a playback, a mod's prompt)
+std::atomic<const char*> close_why{nullptr};
 bool menu_refresh = false;
 // (a value too long for its row, a GPU's name: the selected row's slides through it, a character a step, resting at
 // each end; the other rows end it with "...". The drawing (fit) says how far it can slide, menu_tick moves it)
@@ -543,6 +547,7 @@ const char* menu_version() { return LONGSHOT_VERSION; }
 /// (as the restart question's Restart now: the window closes, then the builder starts the game again, host/hos_close.c)
 void menu_restart_game() {
     logf("menu: restart");
+    close_why = "Restart now";
     open_now = false;
     PostMessageA(app_window(), WM_APP + 9, 0, 0);   // (no window, HOS_HEADLESS: the main thread's wait takes it, host/posix/display_sdl.c)
 }
@@ -611,6 +616,7 @@ static void input_play(int start, int index) {
     const int r = host->input_play(start, syncs[std::clamp(settings_now().drift_correction, 0, 3)], path);
     input_status_stale = true;
     if (start && r == 1 && open_now.load()) {   // (the game in view while it plays: the menu closes)
+        close_why = "an input playback started";
         open_now = false;
         menu_refresh = true;
     }
@@ -1598,7 +1604,7 @@ void menu_tick() {
             open_now = true, page = 0, changed = true;
             logf("menu: opened for a mod's permission prompt (serial %u), on the Mods tab", serial);
             break;
-        case -1: open_now = false, page = 0, changed = true; break;
+        case -1: close_why = "a mod's permission prompt it opened for was answered", open_now = false, page = 0, changed = true; break;
         default:
             // (said once a prompt: a menu that opened for one and was closed over it, which before opened again at once)
             if (serial && !was_open && told != serial) {
@@ -1614,7 +1620,9 @@ void menu_tick() {
     // ESC alone (the gamepad's back is Esc only while it is open, above). The press that opened it does not go back a page
     // below. No control can be bound to Esc, so nothing in play changes; the window gives the captured mouse back on the close)
     // (#2434: the game's question answered: the menu closes as the player closed it)
-    if (close_wanted.exchange(false, std::memory_order_acq_rel) && open_now.load()) open_now = false, page = 0, changed = true;
+    if (close_wanted.exchange(false, std::memory_order_acq_rel) && open_now.load())
+        close_why = "the game asked (its question answered, or a recording started from the menu)", open_now = false, page = 0,
+        changed = true;
     const bool esc_opens = settings_now().menu_shortcut == 2 && press[5] && !open_now.load();
     if (esc_opens) press[5] = false;
     const bool comparing = open_now.load() && reshade_menu::comparing();
@@ -1628,6 +1636,9 @@ void menu_tick() {
         changed = true;
     } else if (press[0] || press[6] || esc_opens) {
         open_now = !open_now.load(), changed = true;
+        if (!open_now.load())
+            close_why = press[0] && chord_now ? "the controller's Back and Start together"
+                        : press[0] ? "Insert, or the controller's menu button" : press[6] ? "F1 or a touchpad click" : "Esc";
         page = 0;
         // (the layout row shows the controls as they are: host/nn_hid.c keeps them, the ini's pad_ lines, and a saved
         // layout is not applied over them at start)
@@ -1654,7 +1665,7 @@ void menu_tick() {
             const uint32_t asks = ui_take_host_asks();
             for (int k : {1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12}) press[k] = false;   // (not 6, F1: the menu's own)
             press[5] = (asks & (MKW_UI_OUT_BACK | MKW_UI_OUT_CLOSE)) != 0;
-            if (close_for_debug.exchange(false)) open_now = false, page = 0;   // (the Mods tab's Open debug page)
+            if (close_for_debug.exchange(false)) close_why = "a mod's debug page opened", open_now = false, page = 0;   // (the Mods tab's Open debug page)
             changed = true;
         } else {
             // (no page yet: the menu's keys do nothing but Back)
@@ -1665,6 +1676,8 @@ void menu_tick() {
             close_asked.store(true, std::memory_order_release);   // (the game's restart question first)
             changed = true;
         } else if (press[5]) {
+            close_why = ui_hosted() ? "Back: the page did not take it (the line \"vk: UI: Back\" before says from what)"
+                                    : "Back, with no page yet (Esc, the controller's back or a right click)";
             open_now = false;
         }
     }
@@ -1676,6 +1689,15 @@ void menu_tick() {
         if (!now_open) {
             mouse_read = false;
         }
+        static bool was_now_open = false;
+        if (was_now_open && !now_open) {
+            const char* why = close_why.exchange(nullptr);
+            logf("menu: closed (%s)", why ? why : "for another reason");
+        } else if (!was_now_open && now_open) {
+            close_why = nullptr;
+            logf("menu: opened");
+        }
+        was_now_open = now_open;
         if (free_mouse != told && app_window()) {
             told = free_mouse;
             PostMessageA(app_window(), WM_APP + 8, (WPARAM)free_mouse, (LPARAM)(now_open && esc_opens));
