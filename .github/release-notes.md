@@ -30,8 +30,8 @@ Never ask for, or share, game files or keys.
 From a terminal, in that folder:
 
 ```powershell
-$setup_ps check --game "D:\Dumps\<dump>.nup"
-$setup_ps build --profile "$$PWD\profile" --game "D:\Dumps\<dump>.nup"
+$setup_ps check --game "D:\Dumps\your-dump.nup"
+$setup_ps build --profile "$$PWD\profile" --game "D:\Dumps\your-dump.nup"
 $setup_ps
 ```
 
