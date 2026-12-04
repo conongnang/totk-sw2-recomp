@@ -545,6 +545,7 @@ static void realtime_step(int64_t now) {
        seconds: game/game.h game_presented, at the cap this present runs at) */
     game_presented(now, (uint32_t)fps_max());
     hos_totk_frame_presented(now, fps_max(), !HOS_SETTING(game_speed, 1));   /* (totk: its own step, host/totk_frame.c) */
+    { void hos_totk_display_presented(void); hos_totk_display_presented(); }   /* (totk: the field of view, host/totk_display.c) */
 }
 /* HOS_PRESENT_TRACE=<csv>: native game present-call returns, not GPU completion or display times.
    Uses the existing frame ID/clock; a forced stop can lose the last second of buffered present records. */

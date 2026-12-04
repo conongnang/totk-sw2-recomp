@@ -76,3 +76,12 @@ the Empire's `engine/runtime/pc_mouse.cpp`), the sample of a camera input step, 
 stick-and-base pair of loads, rewritten for the Switch 2 build's sites (C callbacks on the context, not a patch page's
 veneers) and Longshot's mouse (sensitivity, the Invert mouse rows, the script's motion). The copyright line is kept in
 the file's header.
+`totk_display.c` (TotK's picture at the Output resolution and the screen's shape, the camera's aspect ratio and field
+of view with Vert+, the full map's view bounds) follows the method of TotK Recomp's `runtime/resolution.c` and its patch
+sets `output`, `scene`, `aspect`, `fov` and `mapview` (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026
+Valiantsin Dzerakh), after MacNativeGames' `games/totk/runtime/game_patches_v143.c` (MIT, Copyright (c) 2026
+MacNativeGames contributors); written anew for the Switch 2 build's sites. `totk_layout.c` (the HUD and menu layouts
+rewritten for another shape than 16:9) is a C port of TotK Recomp's `tools/ultrawide_layout.py` (MIT, Copyright (c)
+2026 Valiantsin Dzerakh; adapted from MacNativeGames' `games/totk/scripts/ultrawide_layout.py`, MIT, Copyright (c) 2026
+MacNativeGames contributors): its pane list, distances and checks; the pane names and distances are the values the
+community TOTK-Ultrawide mod found (only those values, no code).

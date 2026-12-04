@@ -53,6 +53,7 @@ int hos_game_is_totk() { return 0; }   // (host/hos_main.c: another game than To
 int hos_totk_realtime() { return 0; }   // (host/totk_frame.c: no TotK step here)
 int hos_fast_forward() { return 0; }   // (host/nn_vi.c HOS_FAST_FORWARD: a test run's, off here)
 void hos_totk_frame_presented(int64_t, int, int) {}
+void hos_totk_display_presented() {}   // (host/totk_display.c: no TotK picture here)
 bool per_frame = false;
 int setting_value(const char* field, int fallback) {
     if (!std::strcmp(field, "frame_rate_cap")) return opts.fps_cap;

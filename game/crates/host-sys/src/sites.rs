@@ -79,4 +79,18 @@ site_fns! {
     totk_ability_pitch => hos_site_totk_ability_pitch;
     /// `totk.abilityYaw`: the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
     totk_ability_yaw => hos_site_totk_ability_yaw;
+    /// `totk.canvasSize: the picture in the display settings object` (host/totk_display.c).
+    totk_canvas => hos_site_totk_canvas;
+    /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).
+    totk_scene => hos_site_totk_scene;
+    /// `totk.windowSize: the window's textures large enough for the picture` (host/totk_display.c).
+    totk_window => hos_site_totk_window;
+    /// `totk.cameraAspect, totk.cameraAspectSetup, totk.viewportAspect, totk.viewportAspectOther: a 16:9 ratio the picture's` (host/totk_display.c).
+    totk_aspect => hos_site_totk_aspect;
+    /// `totk.cameraFov, totk.cameraFovSetup: the camera's vertical angle times the field of view's factor` (host/totk_display.c).
+    totk_fov => hos_site_totk_fov;
+    /// `the totk.map* sites with their bound in w8: the screen's half size` (host/totk_display.c).
+    totk_map_w8 => hos_site_totk_map_w8;
+    /// `the totk.map*Icons sites with their bound in w10: the screen's half size` (host/totk_display.c).
+    totk_map_w10 => hos_site_totk_map_w10;
 }

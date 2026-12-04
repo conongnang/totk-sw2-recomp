@@ -795,6 +795,10 @@ static int game_main(int argc, char **argv) {
             hos_wide_margin = picture.margin;
             hos_aspect_ratio = hos_wide_ratio;
         }
+        /* (totk) TotK's own picture, camera and map at the Output resolution and that shape (host/totk_display.c): its
+           build places no widescreen site, so game_wide_picture gave the game's 16:9 */
+        void hos_totk_display_start(double want, uint32_t ow, uint32_t oh);
+        hos_totk_display_start(want, hos_output_size(0), hos_output_size(1));
     }
     hos_log("boot: image %zu MB at %#llx, %llu MB of memory for the game", n >> 20, IMAGE_BASE,
             (unsigned long long)(hos_total_memory >> 20));

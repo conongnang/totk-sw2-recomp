@@ -454,6 +454,20 @@ unsafe extern "C" {
     pub fn hos_site_totk_ability_pitch(c: *mut Ctx) -> c_int;
     /// `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
     pub fn hos_site_totk_ability_yaw(c: *mut Ctx) -> c_int;
+    /// `totk.canvasSize: the picture in the display settings object` (host/totk_display.c).
+    pub fn hos_site_totk_canvas(c: *mut Ctx) -> c_int;
+    /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).
+    pub fn hos_site_totk_scene(c: *mut Ctx) -> c_int;
+    /// `totk.windowSize: the window's textures large enough for the picture` (host/totk_display.c).
+    pub fn hos_site_totk_window(c: *mut Ctx) -> c_int;
+    /// `totk.cameraAspect, totk.cameraAspectSetup, totk.viewportAspect, totk.viewportAspectOther: a 16:9 ratio the picture's` (host/totk_display.c).
+    pub fn hos_site_totk_aspect(c: *mut Ctx) -> c_int;
+    /// `totk.cameraFov, totk.cameraFovSetup: the camera's vertical angle times the field of view's factor` (host/totk_display.c).
+    pub fn hos_site_totk_fov(c: *mut Ctx) -> c_int;
+    /// `the totk.map* sites with their bound in w8: the screen's half size` (host/totk_display.c).
+    pub fn hos_site_totk_map_w8(c: *mut Ctx) -> c_int;
+    /// `the totk.map*Icons sites with their bound in w10: the screen's half size` (host/totk_display.c).
+    pub fn hos_site_totk_map_w10(c: *mut Ctx) -> c_int;
 
     // ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line says otherwise. ----
     /// Reserves (1) or releases (0) the native item triggers while a custom item is selected.

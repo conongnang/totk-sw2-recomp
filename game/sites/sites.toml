@@ -3424,6 +3424,506 @@ args = ["x19:ptr:camera", "s1:f32:yaw"]
 signature_offset = 0x784
 signature = "bc5b03a1 1e202820"   # (ldur s1, [x29, #-0x50]; fadd s0, s1, s0)
 builds.6fc84352 = { fn = "f_824a3770", offset = 0x784 }
+# ---- fix/display: TotK's screen shape and resolution (host/totk_display.c). The picture (the display settings
+# object's canvas and scene sizes, the window's textures) takes the Output resolution and the screen's shape; the
+# camera's aspect ratio and field of view follow (TotK Recomp's sets aspect and fov, Switch 1 1.4.3 main+0x628c74,
+# 0xb43460, 0x1ff04f4, 0x253fbb0; main+0x628c3c, 0xb4342c), and the full map draws its names and icons over the whole
+# screen (set mapview, the 7 view tests at main+0x735b00..0x20ff16c). Every callback leaves the game's value at 16:9 and
+# the game's own output.
+
+[[site]]
+name = "totk.canvasSize"
+engine = "hos_site_totk_canvas"
+doc = "TotK's display settings object made its picture size {2560, 1440} in x9 (its movk), before it stores it at +0xb68: the host's picture in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x9:u64:size"]
+# 6fc84352: the display settings object (f_80d72a28, as Ocarina of Time's f_83213890 with the same fields): +0xb68 the picture (the frame's canvas, the window's crop), +0xb70 the scene the game upscales from.
+signature_offset = 0x1114
+signature = "f2c0b409"
+builds.6fc84352 = { fn = "f_80d72a28", offset = 0x1114 }
+
+[[site]]
+name = "totk.sceneSize"
+engine = "hos_site_totk_scene"
+doc = "TotK's display settings object made its scene size {1920, 1080} in x11 (its movk), before it stores it at +0xb70: 3/4 of the host's picture in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x11:u64:size"]
+signature_offset = 0x1104
+signature = "f2c0870b"
+builds.6fc84352 = { fn = "f_80d72a28", offset = 0x1104 }
+
+[[site]]
+name = "totk.windowSize"
+engine = "hos_site_totk_window"
+doc = "nnMain made the window's size {3840, 2160} in x8 (its movk) for the framework's create argument (+0x14): grown to hold the host's picture"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x8:u64:size"]
+# 6fc84352: the framework's create argument; the window's two textures are made at this size and the game draws its picture at its top left (the window crop).
+signature_offset = 0x150
+signature = "f2c10e08"
+builds.6fc84352 = { fn = "f_80c2b0e0", offset = 0x150 }
+
+[[site]]
+name = "totk.cameraAspect"
+engine = "hos_site_totk_aspect"
+doc = "The camera update loaded the camera's aspect ratio (s0, its copy of 16:9) to store it in sead's perspective projection (+0xb0): the picture's in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:ratio"]
+# 6fc84352: the camera update: +0x134..+0x144 into the projection (+0x98 near, +0x9c far, +0xa0 the vertical angle, +0xb0 the ratio).
+signature_offset = 0x628
+signature = "bd414260 39002295"
+builds.6fc84352 = { fn = "f_80700120", offset = 0x628 }
+
+[[site]]
+name = "totk.cameraAspectSetup"
+engine = "hos_site_totk_aspect"
+doc = "The camera setup loaded the camera's aspect ratio (s0) to store it in sead's perspective projection (+0xb0): the picture's in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:ratio"]
+signature_offset = 0x1a8
+signature = "bd406ac0 390022f8"
+builds.6fc84352 = { fn = "f_80c5d3c4", offset = 0x1a8 }
+
+[[site]]
+name = "totk.viewportAspect"
+engine = "hos_site_totk_aspect"
+doc = "A viewport's projection divided its width by its height (s0) for sead's perspective projection (+0xb0): the picture's in place of a 16:9 ratio"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:ratio"]
+# 6fc84352: one of two copies of the same routine (f_8261d1b8), told apart by their calls alone: the signature is its call at +0x8c, the guard the site's fdiv and store.
+signature_offset = 0x8c
+signature = "942e6b9c"
+guards = [{ offset = 0xf4, signature = "1e211800 bd00b100" }]
+builds.6fc84352 = { fn = "f_820a5244", offset = 0xf4 }
+
+[[site]]
+name = "totk.viewportAspectOther"
+engine = "hos_site_totk_aspect"
+doc = "The other viewport routine divided its width by its height (s0) for sead's perspective projection (+0xb0): the picture's in place of a 16:9 ratio"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:ratio"]
+# 6fc84352: the copy of f_820a5244 (totk.viewportAspect).
+signature_offset = 0x8c
+signature = "94188bbf"
+guards = [{ offset = 0xf4, signature = "1e211800 bd00b100" }]
+builds.6fc84352 = { fn = "f_8261d1b8", offset = 0xf4 }
+
+[[site]]
+name = "totk.cameraFov"
+engine = "hos_site_totk_fov"
+doc = "The camera update loaded the camera's vertical view angle (s0, radians) for sead's perspective projection (+0xa0): times the host's field-of-view factor"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:angle"]
+# 6fc84352: then fmul s8, s0, #0.5 and sin, cos, tan of the half angle at +0xa4..+0xac.
+signature_offset = 0x5f0
+signature = "bd413e60 1e210808"
+builds.6fc84352 = { fn = "f_80700120", offset = 0x5f0 }
+
+[[site]]
+name = "totk.cameraFovSetup"
+engine = "hos_site_totk_fov"
+doc = "The camera setup loaded the camera's vertical view angle (s0, radians) for sead's perspective projection (+0xa0): times the host's field-of-view factor"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:angle"]
+signature_offset = 0x174
+signature = "bd4066c0 1e210808"
+builds.6fc84352 = { fn = "f_80c5d3c4", offset = 0x174 }
+
+# The full map draws an icon group only where a record's offset from the map's centre, scaled by the zoom, is within
+# -960..960 x -540..540, the 1920x1080 layout's half size, made by movz of the floats' bits: on a wider (or taller)
+# screen the map is as wide as the screen and the groups past the middle 16:9 were left out (TotK Recomp's set mapview,
+# #1560). Each callback puts the screen's half size in the layout's units in the register (the same sign); at 16:9 the
+# game's. Seven groups as on Switch 1, in its order (by their functions' order; f_82038488's test of the same bounds is a
+# marker's on-screen test in the grid that spans the whole screen, left alone).
+
+[[site]]
+name = "totk.mapIconsLeft"
+engine = "hos_site_totk_map_w10"
+doc = "The full map's view test for the map's icon records made its bound -960.0 in w10 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:bound"]
+# 6fc84352: the map's icon records (1.4.3 main+0x7359c8): the signature is the function's, the guard is the site's movz
+signature_offset = 0x134
+signature = "52b88e0a"
+guards = [{ offset = 0x134, signature = "52b88e0a" }]   # (mov w10, #-960.0)
+builds.6fc84352 = { fn = "f_80912428", offset = 0x134 }
+
+[[site]]
+name = "totk.mapIconsRight"
+engine = "hos_site_totk_map_w10"
+doc = "The full map's view test for the map's icon records made its bound 960.0 in w10 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:bound"]
+signature_offset = 0x134
+signature = "52b88e0a"
+guards = [{ offset = 0x150, signature = "52a88e0a" }]   # (mov w10, #960.0)
+builds.6fc84352 = { fn = "f_80912428", offset = 0x150 }
+
+[[site]]
+name = "totk.mapIconsBottom"
+engine = "hos_site_totk_map_w10"
+doc = "The full map's view test for the map's icon records made its bound -540.0 in w10 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:bound"]
+signature_offset = 0x134
+signature = "52b88e0a"
+guards = [{ offset = 0x15c, signature = "52b880ea" }]   # (mov w10, #-540.0)
+builds.6fc84352 = { fn = "f_80912428", offset = 0x15c }
+
+[[site]]
+name = "totk.mapIconsTop"
+engine = "hos_site_totk_map_w10"
+doc = "The full map's view test for the map's icon records made its bound 540.0 in w10 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:bound"]
+signature_offset = 0x134
+signature = "52b88e0a"
+guards = [{ offset = 0x168, signature = "52a880ea" }]   # (mov w10, #540.0)
+builds.6fc84352 = { fn = "f_80912428", offset = 0x168 }
+
+[[site]]
+name = "totk.mapCavesLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for caves, N_CaveRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: caves, N_CaveRoot_00 (1.4.3 main+0x7362c0): the signature is the function's, the guard is the site's movz
+signature_offset = 0xc4
+signature = "b9401109 f9400e68"
+guards = [{ offset = 0x50, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_809130d4", offset = 0x50 }
+
+[[site]]
+name = "totk.mapCavesRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for caves, N_CaveRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xc4
+signature = "b9401109 f9400e68"
+guards = [{ offset = 0x68, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_809130d4", offset = 0x68 }
+
+[[site]]
+name = "totk.mapCavesBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for caves, N_CaveRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xc4
+signature = "b9401109 f9400e68"
+guards = [{ offset = 0x74, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_809130d4", offset = 0x74 }
+
+[[site]]
+name = "totk.mapCavesTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for caves, N_CaveRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xc4
+signature = "b9401109 f9400e68"
+guards = [{ offset = 0x80, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_809130d4", offset = 0x80 }
+
+[[site]]
+name = "totk.mapDungeonsLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for dungeons, N_DungeonRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: dungeons, N_DungeonRoot_00 (1.4.3 main+0x20f6f10): the signature is the function's, the guard is the site's movz
+signature_offset = 0x20
+signature = "39409009 b9400108"
+guards = [{ offset = 0x54, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_821b4b94", offset = 0x54 }
+
+[[site]]
+name = "totk.mapDungeonsRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for dungeons, N_DungeonRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x20
+signature = "39409009 b9400108"
+guards = [{ offset = 0x6c, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_821b4b94", offset = 0x6c }
+
+[[site]]
+name = "totk.mapDungeonsBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for dungeons, N_DungeonRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x20
+signature = "39409009 b9400108"
+guards = [{ offset = 0x78, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_821b4b94", offset = 0x78 }
+
+[[site]]
+name = "totk.mapDungeonsTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for dungeons, N_DungeonRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x20
+signature = "39409009 b9400108"
+guards = [{ offset = 0x84, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_821b4b94", offset = 0x84 }
+
+[[site]]
+name = "totk.mapNamesLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for place names, N_MapNameRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: place names, N_MapNameRoot_00 (1.4.3 main+0x20f9d90): the signature is the function's, the guard is the site's movz
+signature_offset = 0xdc
+signature = "29425528"
+guards = [{ offset = 0x58, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_821b7a84", offset = 0x58 }
+
+[[site]]
+name = "totk.mapNamesRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for place names, N_MapNameRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xdc
+signature = "29425528"
+guards = [{ offset = 0x6c, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_821b7a84", offset = 0x6c }
+
+[[site]]
+name = "totk.mapNamesBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for place names, N_MapNameRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xdc
+signature = "29425528"
+guards = [{ offset = 0x78, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_821b7a84", offset = 0x78 }
+
+[[site]]
+name = "totk.mapNamesTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for place names, N_MapNameRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0xdc
+signature = "29425528"
+guards = [{ offset = 0x84, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_821b7a84", offset = 0x84 }
+
+[[site]]
+name = "totk.mapLocationsLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for location names, N_LocationNameRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: location names, N_LocationNameRoot_00 (1.4.3 main+0x20fa2b4): the signature is the function's, the guard is the site's movz
+signature_offset = 0x38
+signature = "aa0003f4 2d420400"
+guards = [{ offset = 0x58, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_821b7fb8", offset = 0x58 }
+
+[[site]]
+name = "totk.mapLocationsRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for location names, N_LocationNameRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x38
+signature = "aa0003f4 2d420400"
+guards = [{ offset = 0x6c, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_821b7fb8", offset = 0x6c }
+
+[[site]]
+name = "totk.mapLocationsBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for location names, N_LocationNameRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x38
+signature = "aa0003f4 2d420400"
+guards = [{ offset = 0x78, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_821b7fb8", offset = 0x78 }
+
+[[site]]
+name = "totk.mapLocationsTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for location names, N_LocationNameRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x38
+signature = "aa0003f4 2d420400"
+guards = [{ offset = 0x84, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_821b7fb8", offset = 0x84 }
+
+[[site]]
+name = "totk.mapKoroksLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Koroks, N_KorokRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: Koroks, N_KorokRoot_00 (1.4.3 main+0x20fc6c8): the signature is the function's, the guard is the site's movz
+signature_offset = 0x80
+signature = "2d422688"
+guards = [{ offset = 0x94, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_821ba49c", offset = 0x94 }
+
+[[site]]
+name = "totk.mapKoroksRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Koroks, N_KorokRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d422688"
+guards = [{ offset = 0xac, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_821ba49c", offset = 0xac }
+
+[[site]]
+name = "totk.mapKoroksBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Koroks, N_KorokRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d422688"
+guards = [{ offset = 0xb8, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_821ba49c", offset = 0xb8 }
+
+[[site]]
+name = "totk.mapKoroksTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Koroks, N_KorokRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d422688"
+guards = [{ offset = 0xc4, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_821ba49c", offset = 0xc4 }
+
+[[site]]
+name = "totk.mapReliefsLeft"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Zonai reliefs, N_ZonauReliefRoot_00 made its bound -960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+# 6fc84352: Zonai reliefs, N_ZonauReliefRoot_00 (1.4.3 main+0x20ff0a4): the signature is the function's, the guard is the site's movz
+signature_offset = 0x80
+signature = "2d4127e8 2d400500"
+guards = [{ offset = 0x94, signature = "52b88e08" }]   # (mov w8, #-960.0)
+builds.6fc84352 = { fn = "f_821bcb78", offset = 0x94 }
+
+[[site]]
+name = "totk.mapReliefsRight"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Zonai reliefs, N_ZonauReliefRoot_00 made its bound 960.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d4127e8 2d400500"
+guards = [{ offset = 0xac, signature = "52a88e08" }]   # (mov w8, #960.0)
+builds.6fc84352 = { fn = "f_821bcb78", offset = 0xac }
+
+[[site]]
+name = "totk.mapReliefsBottom"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Zonai reliefs, N_ZonauReliefRoot_00 made its bound -540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d4127e8 2d400500"
+guards = [{ offset = 0xb8, signature = "52b880e8" }]   # (mov w8, #-540.0)
+builds.6fc84352 = { fn = "f_821bcb78", offset = 0xb8 }
+
+[[site]]
+name = "totk.mapReliefsTop"
+engine = "hos_site_totk_map_w8"
+doc = "The full map's view test for Zonai reliefs, N_ZonauReliefRoot_00 made its bound 540.0 in w8 (movz): the screen's half size in its place"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:bound"]
+signature_offset = 0x80
+signature = "2d4127e8 2d400500"
+guards = [{ offset = 0xc4, signature = "52a880e8" }]   # (mov w8, #540.0)
+builds.6fc84352 = { fn = "f_821bcb78", offset = 0xc4 }
 
 # ---- The named locations: a function or a datum of the game's that the game side's Rust reads by its name
 # (game/crates/game-core/src/locations.rs), each with where it is in each build (docs/dev/reference/hooks.md, "Named

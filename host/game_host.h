@@ -507,6 +507,21 @@ int hos_site_totk_ability_stick_x(Ctx *c);
 int hos_site_totk_ability_stick_y(Ctx *c);
 int hos_site_totk_ability_pitch(Ctx *c);
 int hos_site_totk_ability_yaw(Ctx *c);
+/* (fix/display) TotK's picture, camera and map sites (host/totk_display.c). */
+/* `totk.canvasSize: the picture in the display settings object`. */
+int hos_site_totk_canvas(Ctx *c);
+/* `totk.sceneSize: the scene at 100 % in the display settings object`. */
+int hos_site_totk_scene(Ctx *c);
+/* `totk.windowSize: the window's textures large enough for the picture`. */
+int hos_site_totk_window(Ctx *c);
+/* `totk.cameraAspect, totk.cameraAspectSetup, totk.viewportAspect, totk.viewportAspectOther: a 16:9 ratio the picture's`. */
+int hos_site_totk_aspect(Ctx *c);
+/* `totk.cameraFov, totk.cameraFovSetup: the camera's vertical angle times the field of view's factor`. */
+int hos_site_totk_fov(Ctx *c);
+/* `the totk.map* sites with their bound in w8: the screen's half size`. */
+int hos_site_totk_map_w8(Ctx *c);
+/* `the totk.map*Icons sites with their bound in w10: the screen's half size`. */
+int hos_site_totk_map_w10(Ctx *c);
 
 /* ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line
    says otherwise. */
