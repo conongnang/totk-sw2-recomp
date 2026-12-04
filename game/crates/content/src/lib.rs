@@ -50,6 +50,7 @@ pub mod plan;
 pub mod read;
 pub mod restbl;
 pub mod sarc;
+pub mod switch1;
 pub mod text;
 pub mod texts;
 pub mod textures;

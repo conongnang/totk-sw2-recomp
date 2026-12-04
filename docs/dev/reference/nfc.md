@@ -53,6 +53,7 @@ reader's commands and their answers are documented in a comment in `host/nn_nfp.
 |---|---|
 | `LONGSHOT_NFC_DIR` | The tag folder (above) |
 | `HOS_NFP_SEARCH=1` | The reader looks for a tag from the start, without the game's NFC screen |
+| `HOS_NFP_TAP=<name>` | Holds the NFC folder's tag of that name to the reader each time the game starts looking (a scripted run's tap) |
 | `HOS_NFP_TRACE=1` | Logs the application-area calls and their results |
 
 `tests/test_nfc_list_cap.py` checks the 256-file list.

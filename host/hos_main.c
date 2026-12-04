@@ -828,6 +828,8 @@ static int game_main(int argc, char **argv) {
     void hos_display_start(void);
     hos_display_start();  /* the game's window; HOS_HEADLESS=1 for none */
     hos_start_mark("display");
+    void hos_playtime_start(void);
+    hos_playtime_start();   /* (the play time in the profile: host/playtime.c) */
     /* nn::init::Start's order (sdk+0xfa060), with rtld's three callbacks done here: f1 only marks rtld initialized,
        f2 is every module's DT_INIT, f3 the DT_FINIs (not needed: we never return from nnMain to unload). */
     call_guest(c, im->entry_init_libc0, sp, "_init_libc0");

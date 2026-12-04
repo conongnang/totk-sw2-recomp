@@ -52,3 +52,11 @@ method of TotK Recomp's `runtime/frame_rate.c` and its patch sets `realtime` and
 totk-pc-recomp; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames'
 `games/totk/runtime/game_patches.c` (MIT, Copyright (c) 2026 MacNativeGames contributors). It is written anew for the
 Switch 2 build's sites and the host's pacing; no code is copied.
+
+`playtime.c` and `playtime.h` (the play time kept in the profile) are after TotK Recomp's `runtime/playtime.c`
+(github.com/valentderah/totk-pc-recomp at `95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), its notice and the
+MIT licence text in `playtime.c`: the same rule (a second counts when the game presented with its window in front, two
+at most a wake, the total in a plain-text file replaced whole), the file in the profile's saves folder (`saves/modstore/`), Longshot's own
+present count and window check. The size table's TotK estimates and pack members in
+`game/crates/content/src/restbl.rs` are after its `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`), under the
+notice already quoted there.

@@ -302,3 +302,131 @@ fn a_new_files_crc_clash_with_a_game_entry_gets_a_named_entry() {
     assert_eq!(t.get("a/x.bin"), Some(100), "the other file's entry is left");
     assert!(!t.raise_named("b/y.bin", 40));
 }
+
+#[test]
+fn the_switch_2_table_is_the_games_when_there_are_two() {
+    // (TotK's Switch 2 Edition carries the Switch 1 1.4.3 table beside its own, and reads its own)
+    let names = [
+        "ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable.zs",
+        "AddressTable.Product.143.bin",
+        "ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs",
+    ];
+    assert_eq!(pick_game_table(names), Some("ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs"));
+    assert_eq!(
+        pick_game_table(["ResourceSizeTable.Product.111.rsizetable.zs"]),
+        Some("ResourceSizeTable.Product.111.rsizetable.zs"),
+        "one table: that one"
+    );
+    assert_eq!(pick_game_table(["Other.bin"]), None);
+}
+
+#[test]
+fn totks_estimates_are_its_own() {
+    assert_eq!(Estimates::of_build("6FC84352f8ff29908d3e708f11be183a9593c8e6"), Estimates::Totk);
+    assert_eq!(Estimates::of_build("e0f3ccfa00"), Estimates::Ocarina);
+    // (a bfres: 1.5 times its size and 8 KiB in TotK, 10.7 times in Ocarina of Time)
+    assert_eq!(estimate_by(Estimates::Totk, "Model/A.bfres", 100_000), 159_744);
+    assert_eq!(estimate_by(Estimates::Ocarina, "Model/A.bfres", 100_000), estimate("Model/A.bfres", 100_000));
+    assert_eq!(estimate_by(Estimates::Totk, "TexToGo/A.txtg", 4096), 12288);
+    assert_eq!(estimate_by(Estimates::Totk, "Sound/A.bwav", 4096), 0);
+}
+
+/// A TotK-like host: TotK's estimates.
+struct TotkSizes(FakeSizes);
+
+impl SizeHost for TotkSizes {
+    fn game_table(&self) -> Option<String> {
+        self.0.game_table()
+    }
+    fn game_zs(&self, rel: &str) -> Option<Vec<u8>> {
+        self.0.game_zs(rel)
+    }
+    fn game_file(&self, rel: &str) -> Option<(String, u64)> {
+        self.0.game_file(rel)
+    }
+    fn game_zs_size(&self, rel: &str) -> u64 {
+        self.0.game_zs_size(rel)
+    }
+    fn host_zs(&self, path: &Path) -> Option<Vec<u8>> {
+        self.0.host_zs(path)
+    }
+    fn host_zs_size(&self, path: &Path) -> u64 {
+        self.0.host_zs_size(path)
+    }
+    fn host_size(&self, path: &Path) -> Option<u64> {
+        self.0.host_size(path)
+    }
+    fn prompts_font_entry(&self, entry: u32) -> u32 {
+        self.0.prompts_font_entry(entry)
+    }
+    fn write_zs(&self, path: &Path, data: &[u8]) -> bool {
+        self.0.write_zs(path, data)
+    }
+    fn estimates(&self) -> Estimates {
+        Estimates::Totk
+    }
+}
+
+const PACK: &str = "Pack/Actor/Enemy_Test.pack.zs";
+
+#[test]
+fn a_packs_grown_member_gets_its_entry_where_the_game_lists_members() {
+    let mut h = FakeSizes::default();
+    // (the game's table lists the pack's members, as TotK's does)
+    game(&mut h, &[("AI/Test.ainb", 2000), ("Component/Test.bgyml", 1000), (key(PACK), 9000)]);
+    let game_pack = crate::sarc::build(&[("AI/Test.ainb", &[0; 1500]), ("Component/Test.bgyml", &[0; 500])]).unwrap();
+    h.game.insert(PACK.into(), game_pack.clone());
+    let mod_pack = crate::sarc::build(&[
+        ("AI/Test.ainb", &[0; 3000]),        // (grown: 2000 * 3000 / 1500)
+        ("Component/Test.bgyml", &[0; 400]), // (shrunk: left)
+        ("Component/New.bgyml", &[0; 100]),  // (new to the pack: estimated, TotK's bgyml 3.85)
+    ])
+    .unwrap();
+    let t = layered(&mut h, &[(PACK, "/m0/romfs/Pack/Actor/Enemy_Test.pack.zs", 0, mod_pack)]);
+    let h = TotkSizes(h);
+    let fit = fit(&t, &h).unwrap().unwrap();
+    assert_eq!((fit.members, fit.packs), (2, 1));
+    let out = Restbl::parse(&fit.table.unwrap()).unwrap();
+    assert_eq!(out.get("AI/Test.ainb"), Some(4000));
+    assert_eq!(out.get("Component/Test.bgyml"), Some(1000));
+    assert_eq!(out.get("Component/New.bgyml"), Some(estimate_by(Estimates::Totk, "Component/New.bgyml", 100)));
+}
+
+#[test]
+fn a_pack_whose_members_the_game_does_not_list_is_sized_whole() {
+    // (Ocarina of Time's table lists no member: a new member gets no entry, the pack its own)
+    let mut h = FakeSizes::default();
+    game(&mut h, &[(key(PACK), 9000)]);
+    h.game.insert(PACK.into(), crate::sarc::build(&[("AI/Test.ainb", &[0; 1500])]).unwrap());
+    let mod_pack = crate::sarc::build(&[("AI/Test.ainb", &[0; 3000]), ("AI/New.ainb", &[0; 10])]).unwrap();
+    let t = layered(&mut h, &[(PACK, "/m0/romfs/Pack/Actor/Enemy_Test.pack.zs", 0, mod_pack)]);
+    let fit = fit(&t, &h).unwrap().unwrap();
+    assert_eq!((fit.members, fit.packs), (0, 0));
+    let out = Restbl::parse(&fit.table.unwrap()).unwrap();
+    assert_eq!(out.get("AI/Test.ainb"), None);
+    assert_eq!(out.get("AI/New.ainb"), None);
+    assert!(out.get(key(PACK)).unwrap() > 9000, "the pack itself grew");
+}
+
+#[test]
+fn a_switch_1_mods_table_gives_its_packs_members() {
+    // (a 1.4.3 mod's table, at the Switch 1 path: the entries of its own pack's members, even one the game's table
+    // does not list)
+    let mut h = FakeSizes::default();
+    game(&mut h, &[("AI/Test.ainb", 2000)]);
+    h.game.insert(PACK.into(), crate::sarc::build(&[("AI/Test.ainb", &[0; 1500])]).unwrap());
+    let mod_pack = crate::sarc::build(&[("AI/Test.ainb", &[0; 1500]), ("Phive/New.bphsh", &[0; 10])]).unwrap();
+    let nx = "System/Resource/ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable.zs";
+    let t = layered(
+        &mut h,
+        &[
+            (PACK, "/m0/romfs/Pack/Actor/Enemy_Test.pack.zs", 0, mod_pack),
+            (nx, "/m0/romfs/nx.zs", 0, table(&[("AI/Test.ainb", 2500), ("Phive/New.bphsh", 77)], &[], 160)),
+        ],
+    );
+    let fit = fit(&t, &TotkSizes(h)).unwrap().unwrap();
+    assert_eq!((fit.members, fit.packs), (2, 1));
+    let out = Restbl::parse(&fit.table.unwrap()).unwrap();
+    assert_eq!(out.get("AI/Test.ainb"), Some(2500), "the mod's table over the game's entry");
+    assert_eq!(out.get("Phive/New.bphsh"), Some(77), "a member the game's table lists not: the mod's entry");
+}

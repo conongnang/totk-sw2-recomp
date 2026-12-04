@@ -20,8 +20,15 @@
 //! constant of up to 8 KiB). A type the table does not list takes 1.5 times its size plus 8 KiB, as TOTK's does. A file
 //! that grew takes its entry in proportion (the same allowance per byte as the game's own copy), not TOTK's per-type
 //! factor: the types whose entry is a multiple of the size vary from file to file here. A BYML file that grew takes
-//! more still ([`BYML_GROWTH`]). The members of packs (TOTK
-//! sizes them each) are left out: the game's packs are sized as a whole.
+//! more still ([`BYML_GROWTH`]). Tears of the Kingdom's build takes TotK Recomp's measurements of its 1.4.3 table
+//! instead ([`Estimates::Totk`]): far closer to the sizes.
+//!
+//! **The members of packs** ([`fit_members`]): Ocarina of Time's table sizes its packs as a whole and lists no member,
+//! so nothing changes there. TotK's lists each member of its packs, and a member a mod grew gets its entry grown as a
+//! file's is. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries its Switch 1 1.4.3 table
+//! (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own, which the fit serves;
+//! a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its own mod's files and
+//! pack members.
 //!
 //! From valentderah/totk-pc-recomp `runtime/restbl.c` and `runtime/mods.c` (MIT):
 //!
@@ -44,6 +51,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::layers::{self, Table};
+use crate::sarc;
 
 /// The header's bytes: magic, version, name length, the two counts.
 const HEADER: usize = 22;
@@ -303,6 +311,84 @@ impl Restbl {
     }
 }
 
+/// Whose measurements an estimate takes: the game's own table decides how much a file of a type needs over its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Estimates {
+    /// Ocarina of Time's (Longshot's game), measured against its 1.1.1 table ([`type_factor`]).
+    #[default]
+    Ocarina,
+    /// Tears of the Kingdom's, measured by TotK Recomp against the 1.4.3 table and its own files
+    /// ([`totk_type_factor`]). Its entries are far closer to the sizes: an Ocarina estimate of a TotK model (10.7 times
+    /// its size) would size its heap at seven times what TotK's own table gives a model of that size.
+    Totk,
+}
+
+/// TotK's build (`game-files`' `TOTK_BUILD`): main's build id starts with it.
+pub const TOTK_BUILD: &str = "6fc84352";
+
+impl Estimates {
+    /// The estimates of the game a main build id names: TotK's for TotK's build, else Ocarina of Time's.
+    #[must_use]
+    pub fn of_build(build_id: &str) -> Estimates {
+        if build_id.to_ascii_lowercase().starts_with(TOTK_BUILD) { Estimates::Totk } else { Estimates::Ocarina }
+    }
+}
+
+/// TotK's factor a type's entry needs over its decompressed size (1000 = 1.0), 0 for a type its table never lists:
+/// TotK Recomp's `runtime/restbl.c` `type_factor`, from the 1.4.3 table against its own files (most types the size
+/// plus at most 8 KiB; bfres 1.5, bkres 2.05, bgyml 3.85, asb 1.4, bstar 1.2, bphsc 1.1). A type it does not list takes
+/// 1.5 times its size plus 8 KiB.
+fn totk_type_factor(key: &str) -> u64 {
+    const TYPES: &[(&str, u64)] = &[
+        ("bfres", 1500),
+        ("bkres", 2050),
+        ("bgyml", 3850),
+        ("asb", 1400),
+        ("bstar", 1200),
+        ("bphsc", 1100),
+        ("byml", 1000),
+        ("txtg", 1000),
+        ("pack", 1000),
+        ("bntx", 1000),
+        ("bphsh", 1000),
+        ("vsts", 1000),
+        ("ainb", 1000),
+        ("bphnm", 1000),
+        ("bars", 1000),
+        ("chunk", 1000),
+        ("bfevfl", 1000),
+        ("quad", 1000),
+        ("baev", 1000),
+        ("bcul", 1000),
+        ("crbin", 1000),
+        ("wbr", 1000),
+        ("bhtmp", 1000),
+        ("dpi", 1000),
+        ("cai", 1000),
+        ("png", 1000),
+        ("cutinfo", 1000),
+        ("blwp", 1000),
+        ("sarc", 1000),
+        ("tscb", 1000),
+        ("bfsha", 1000),
+        ("jpg", 1000),
+        ("beco", 1000),
+        ("bfarc", 1000),
+        ("blarc", 1000),
+        ("belnk", 1000),
+        ("genvb", 1000),
+        ("bnsh", 1000),
+        ("bslnk", 1000),
+        ("baatarc", 1000),
+        ("bagst", 1000),
+        ("bwav", 0),
+        ("webm", 0),
+    ];
+    let leaf = key.rsplit('/').next().unwrap_or(key);
+    let Some((_, ext)) = leaf.rsplit_once('.') else { return 1500 };
+    TYPES.iter().find(|(t, _)| *t == ext).map_or(1500, |&(_, f)| f)
+}
+
 /// The factor a type's entry needs over its decompressed size (1000 = 1.0); 0 for a type the table never lists. The
 /// type is the key's last extension (the game's keys carry more than one: `x.anim.bfres`, `x.child.bake_ao.extm`).
 fn type_factor(key: &str) -> u64 {
@@ -362,7 +448,16 @@ fn clamp32(v: u128) -> u32 {
 /// 0 for a type the table never lists (streamed sound).
 #[must_use]
 pub fn estimate(key: &str, size: u64) -> u32 {
-    let f = type_factor(key);
+    estimate_by(Estimates::Ocarina, key, size)
+}
+
+/// [`estimate`] by the measurements of `by`.
+#[must_use]
+pub fn estimate_by(by: Estimates, key: &str, size: u64) -> u32 {
+    let f = match by {
+        Estimates::Ocarina => type_factor(key),
+        Estimates::Totk => totk_type_factor(key),
+    };
     if f == 0 {
         return 0;
     }
@@ -388,11 +483,17 @@ pub const BYML_SLACK: u64 = 4096;
 /// byte grown plus [`BYML_SLACK`]), rounded up to 32 bytes; never lowered.
 #[must_use]
 pub fn grow(key: &str, entry: u32, old: u64, new_size: u64) -> u32 {
+    grow_by(Estimates::Ocarina, key, entry, old, new_size)
+}
+
+/// [`grow`], a file of no known size estimated by the measurements of `by`.
+#[must_use]
+pub fn grow_by(by: Estimates, key: &str, entry: u32, old: u64, new_size: u64) -> u32 {
     if new_size <= old {
         return entry;
     }
     if old == 0 {
-        return estimate(key, new_size).max(entry);
+        return estimate_by(by, key, new_size).max(entry);
     }
     let grown = u128::from(new_size - old);
     let scaled = (u128::from(entry) * u128::from(new_size)).div_ceil(u128::from(old));
@@ -428,6 +529,26 @@ pub trait SizeHost {
     fn prompts_font_entry(&self, entry: u32) -> u32;
     /// `data` written as a zstd frame at `path`, whole or not at all: whether written.
     fn write_zs(&self, path: &Path, data: &[u8]) -> bool;
+    /// Whose measurements the estimates take: the game's ([`Estimates::of_build`] of main's build id).
+    fn estimates(&self) -> Estimates {
+        Estimates::Ocarina
+    }
+}
+
+/// The game's table among the size tables of its RomFS (their names in `System/Resource`): the Switch 2 one
+/// (`.Nin_Ounce_NVN2.` in its name) when there are several, else the first. TotK's Switch 2 Edition carries the
+/// Switch 1 1.4.3 table (`ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable.zs`) beside its own
+/// (`...Product.143.Nin_Ounce_NVN2...`), and reads its own: a table fitted at the Switch 1 path would never be read.
+#[must_use]
+pub fn pick_game_table<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let tables: Vec<&str> = names
+        .into_iter()
+        .filter(|n| {
+            let n = n.to_ascii_lowercase();
+            n.starts_with("resourcesizetable.") && n.ends_with(".rsizetable.zs")
+        })
+        .collect();
+    tables.iter().find(|n| n.to_ascii_lowercase().contains(".nin_ounce_nvn2.")).or(tables.first()).copied()
 }
 
 /// The host's side of the fit, through `host-sys`.
@@ -437,13 +558,8 @@ pub struct HostSizes;
 impl SizeHost for HostSizes {
     fn game_table(&self) -> Option<String> {
         let entries = host_sys::romfs::list("System/Resource")?;
-        entries
-            .into_iter()
-            .find(|e| {
-                let n = e.name.to_ascii_lowercase();
-                !e.is_dir && n.starts_with("resourcesizetable.") && n.ends_with(".rsizetable.zs")
-            })
-            .map(|e| format!("System/Resource/{}", e.name))
+        pick_game_table(entries.iter().filter(|e| !e.is_dir).map(|e| e.name.as_str()))
+            .map(|n| format!("System/Resource/{n}"))
     }
     fn game_zs(&self, rel: &str) -> Option<Vec<u8>> {
         host_sys::romfs::read_zs(rel, READ_MAX)
@@ -475,6 +591,9 @@ impl SizeHost for HostSizes {
         }
         host_sys::files::zs_write(path, data)
     }
+    fn estimates(&self) -> Estimates {
+        Estimates::of_build(&host_sys::info::build_id())
+    }
 }
 
 /// What the fit made of the layers' files.
@@ -492,6 +611,10 @@ pub struct Fit {
     pub raised: usize,
     /// Of those, entries estimated for files the game has not.
     pub estimated: usize,
+    /// Entries raised for the members of the packs the layers serve ([`fit_members`]).
+    pub members: usize,
+    /// The packs with a member whose entry was raised.
+    pub packs: usize,
 }
 
 /// Why no table was fitted: the layers serve the last mod's own table, if one has it, as they would anyway.
@@ -538,6 +661,9 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         .ok_or_else(|| FitError::GameTableUnread(rel.clone()))?;
     let mut out = base.clone();
     let mut res = Fit { key: sizes_key.clone(), ..Fit::default() };
+    let by = host.estimates();
+    // (the tables of another version, by their mod's layer: the entries of that mod's own files and pack members)
+    let mut other_tables: Vec<(usize, Restbl)> = Vec::new();
 
     // (the game's own table, the button prompts' font entry raised in it as host/prompts.c raises it without mods)
     let font_key = key(PROMPTS_FONT);
@@ -568,6 +694,7 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
                 continue;
             }
             // (another version's table: the entries of its own mod's files)
+            other_tables.push((copy.layer, t.clone()));
             for f in &files {
                 if f.top().is_some_and(|top| top.layer == copy.layer)
                     && let Some(size) = t.get(key(f.rel()))
@@ -612,7 +739,7 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
                 None => continue,
             };
             let was = if zs { host.game_zs_size(&game) } else { game_size };
-            grow(&k, entry, was, now)
+            grow_by(by, &k, entry, was, now)
         } else {
             // (a file the game has not: a hashed entry of the game's with its CRC is another file's, so it gets a
             // named entry of its own; else one a mod's table gave stands)
@@ -620,7 +747,7 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
             if out.named_of(&k).is_some() || (!collides && out.get(&k).is_some()) {
                 continue;
             }
-            let want = estimate(&k, now);
+            let want = estimate_by(by, &k, now);
             res.estimated += usize::from(want != 0);
             if collides {
                 res.raised += usize::from(want != 0 && out.raise_named(&k, want));
@@ -631,10 +758,110 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         res.raised += usize::from(want != 0 && out.raise(&k, want));
     }
 
-    if res.merged > 0 || res.raised > 0 {
+    for f in &files {
+        let (Some(served), Some(top)) = (f.served(), f.top()) else { continue };
+        if !is_pack(f.rel()) {
+            continue;
+        }
+        let own: Vec<&Restbl> = other_tables.iter().filter(|(l, _)| *l == top.layer).map(|(_, t)| t).collect();
+        if let Some(n) = fit_members(&mut out, &base, by, host, f.rel(), served, &own) {
+            res.members += n;
+            res.packs += usize::from(n > 0);
+        }
+    }
+
+    if res.merged > 0 || res.raised > 0 || res.members > 0 {
         res.table = Some(out.to_bytes());
     }
     Ok(Some(res))
+}
+
+/// Whether a RomFS path is a pack (`Pack/**/*.pack.zs`, any case): a SARC archive whose members the game loads each
+/// as a resource of its own.
+fn is_pack(rel: &str) -> bool {
+    rel.len() > 8 && rel.as_bytes()[rel.len() - 8..].eq_ignore_ascii_case(b".pack.zs")
+}
+
+/// The decoded size a zstd frame records (its Frame_Content_Size), `None` when the bytes are no frame or it records
+/// none (TotK Recomp's `frame_content_size`).
+fn frame_content_size(p: &[u8]) -> Option<u64> {
+    if p.len() < 6 || rd32(p, 0) != 0xFD2F_B528 {
+        return None;
+    }
+    let fhd = p[4];
+    let single = usize::from(fhd >> 5 & 1);
+    let fcs = fhd >> 6;
+    let at = 5 + (1 - single) + [0usize, 1, 2, 4][usize::from(fhd & 3)];
+    let len = if fcs > 0 { 1usize << fcs } else { single };
+    if len == 0 || at + len > p.len() {
+        return None;
+    }
+    let v = p[at..at + len].iter().rev().fold(0u64, |v, &b| v << 8 | u64::from(b));
+    Some(if len == 2 { v + 256 } else { v })
+}
+
+/// A pack member's size as the game unpacks it: a `.zs` member's decoded size, else its bytes.
+fn member_size(name: &str, data: &[u8]) -> u64 {
+    if name.ends_with(".zs") { frame_content_size(data).unwrap_or(data.len() as u64 * 4) } else { data.len() as u64 }
+}
+
+/// The entries of the members of a pack the layers serve, raised in `out`; the number raised, `None` when the pack (or
+/// the game's copy of it) cannot be read.
+///
+/// TotK loads each member of a pack as a resource of its own, in a heap its own entry sizes (its table lists the
+/// members' paths: `Component/...`, `AI/...`, `Phive/...`); a member a mod grew, with the game's entry, loads and then
+/// runs its heap out (TotK 1.4.3 writes through a null pointer when an `.ainb` member's object no longer fits). So
+/// each member the game's copy of the pack also has gets its entry grown from the game's entry for it, as a file of
+/// the RomFS does; a member the game has no entry for is left alone (the game sizes it without the table). A member
+/// new to the pack is estimated, but only when the game's table lists the members of that pack (some other member of
+/// its copy has an entry): Ocarina of Time's table sizes its packs as a whole and lists no member, so there nothing
+/// changes. The mod's own table of another version (`own`, a 1.4.3 mod's `...Nin_NX_NVN...` table) gives a floor for
+/// its members, as it does for its files. From TotK Recomp's `restbl_pack_raise` (`runtime/restbl.c`, MIT).
+fn fit_members(
+    out: &mut Restbl,
+    base: &Restbl,
+    by: Estimates,
+    host: &dyn SizeHost,
+    rel: &str,
+    served: &Path,
+    own: &[&Restbl],
+) -> Option<usize> {
+    // (each named member's path and its size as the game unpacks it)
+    fn sized(arc: &[u8]) -> Option<Vec<(String, u64)>> {
+        let members = sarc::members(arc).ok()?;
+        Some(members.into_iter().filter_map(|m| m.name_str().map(|n| (n.to_owned(), member_size(n, m.data)))).collect())
+    }
+    let mine = sized(&host.host_zs(served)?)?;
+    let game = match host.game_file(rel) {
+        Some((spelled, _)) => sized(&host.game_zs(&spelled)?)?,
+        None => Vec::new(),
+    };
+    // (a member's lookup in the game's copy: by name)
+    let game: std::collections::HashMap<&str, u64> = game.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    let listed = game.keys().any(|n| base.get(key(n)).is_some());
+    let mut raised = 0;
+    for (name, now) in &mine {
+        let k = key(name);
+        // (the mod's own table's entry: a floor for a member the game has, the entry of one it has not)
+        let shipped = own.iter().filter_map(|t| t.get(k)).max().map(|s| s.min(MOD_ENTRY_MAX));
+        let want = match game.get(name.as_str()) {
+            Some(was) => match base.get(k) {
+                Some(entry) => grow_by(by, k, entry, *was, *now).max(shipped.unwrap_or(0)),
+                None => shipped.unwrap_or(0),
+            },
+            None => match shipped {
+                Some(size) => size,
+                None if listed && out.get(k).is_none() => {
+                    estimate_by(by, k, if name.ends_with(".mc") { now.saturating_mul(8) } else { *now })
+                }
+                None => 0,
+            },
+        };
+        if want != 0 && out.raise(k, want) {
+            raised += 1;
+        }
+    }
+    Some(raised)
 }
 
 /// Where the merged table is written: the cache folder's [`MERGED_FILE`].

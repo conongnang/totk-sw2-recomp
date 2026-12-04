@@ -257,7 +257,13 @@ impl Loader {
                             stale += 1;
                         }
                     }
-                    Some(ExefsKind::Other) => e.other += 1,
+                    Some(ExefsKind::Other) => {
+                        e.other += 1;
+                        // (the build it was made for, said on the mod's row: a 1.4.3 Switch 1 patch says so)
+                        if e.note.is_empty() {
+                            e.note = line.map(|f| f.note.trim().to_owned()).unwrap_or_default();
+                        }
+                    }
                     Some(ExefsKind::Empty) => e.built += 1,
                     Some(ExefsKind::Bad) => {
                         e.bad += 1;
@@ -266,7 +272,11 @@ impl Loader {
                         }
                     }
                 }
-                log(&format!("mods: {name}: ExeFS {file}: {said}"));
+                let why = line.map(|f| f.note.trim()).filter(|n| !n.is_empty() && kind == Some(ExefsKind::Other));
+                match why {
+                    Some(why) => log(&format!("mods: {name}: ExeFS {file}: {said} ({why})")),
+                    None => log(&format!("mods: {name}: ExeFS {file}: {said}")),
+                }
             }
             r.exefs = Some(e);
             // (its code modules, against the build's list of them)

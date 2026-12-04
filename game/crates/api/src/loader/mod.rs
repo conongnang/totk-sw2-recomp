@@ -1077,6 +1077,8 @@ impl Loader {
             if let Some((host, cache_dir)) = sizes {
                 let fit = b.fit_sizes(host, cache_dir);
                 self.start_sizes = Some(fit.and_then(|f| f.table));
+                // (a Switch 1 mod's platform files in the Switch 2 Edition: said, as the game reads its own copies)
+                content::switch1::report(b.table(), host);
             }
             b.publish();
             // (the made files no mod that is on uses now, oldest first, while there are too many)

@@ -76,6 +76,28 @@ pub fn same_build(name: &str, build_id: &str) -> bool {
     }
 }
 
+/// The first eight hex digits of main's build id in TotK 1.4.3 for the Switch 1 (`EX-King.nss` for NX64), the
+/// version most players' TotK patches are made for. The Switch 2 Edition's main is a new compile (build `6fc84352`):
+/// none of its code is at the 1.4.3 offsets.
+pub const TOTK_143_SWITCH1_BUILD: &str = "277178b7";
+
+/// Why a patch file for another build is not applied: the build it names (an IPS file's name, a pchtxt's `@nsobid`)
+/// against main's, and for a TotK 1.4.3 (Switch 1) patch on the Switch 2 Edition, that its offsets are the Switch 1
+/// game's.
+pub fn other_note(bid: &str, main_build_id: &str) -> String {
+    let short = |b: &str| b.trim().to_lowercase().chars().take(8).collect::<String>();
+    let (theirs, ours) = (short(bid), short(main_build_id));
+    if theirs.is_empty() {
+        return format!("it names no build id (a pchtxt needs @nsobid-<build id>): not applied to the game's {ours}");
+    }
+    if theirs == TOTK_143_SWITCH1_BUILD {
+        return format!(
+            "made for build {theirs}, TotK 1.4.3 on the Switch 1: its offsets are that game's code, not the Switch 2 Edition's ({ours}); not applied"
+        );
+    }
+    format!("made for build {theirs}, not this game's {ours}: not applied")
+}
+
 /// The largest patch file read (an IPS or pchtxt of a mod is a few KB): a larger one is not a patch of main's.
 pub const MAX_PATCH_FILE: u64 = 4 << 20;
 /// The most bytes one file may write, runs and repeats counted (an IPS run of 64 KB is 3 bytes of the file).
@@ -420,14 +442,16 @@ impl<'a> Main<'a> {
         let parsed = if name.to_lowercase().ends_with(".ips") {
             let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             if !same_build(&stem, &self.nso.build_id) {
-                return (Kind::Other, String::new(), Writes::new());
+                return (Kind::Other, other_note(&stem, &self.nso.build_id), Writes::new());
             }
             parse_ips(raw, self.nso.image.len() as u64)
         } else {
             let text = String::from_utf8_lossy(raw);
             match parse_pchtxt(text.strip_prefix('\u{feff}').unwrap_or(&text), self.nso.image.len() as u64) {
                 Ok((Some(bid), w)) if same_build(&bid, &self.nso.build_id) => Ok(w),
-                Ok(_) => return (Kind::Other, String::new(), Writes::new()),
+                Ok((bid, _)) => {
+                    return (Kind::Other, other_note(bid.as_deref().unwrap_or(""), &self.nso.build_id), Writes::new());
+                }
                 Err(e) => Err(e),
             }
         };
@@ -700,6 +724,11 @@ mod tests {
         assert_eq!((k, note.as_str()), (Kind::Empty, "1 byte in words the dynamic linker relocates left out"));
         assert_eq!(m.classify_file("E0.ips", &ips(&[(0x140, &[0])])).0, Kind::Code);
         assert_eq!(m.classify_file("E1.ips", &ips(&[(0x140, &[0])])).0, Kind::Other);
+        let (_, note, _) = m.classify_file("277178B7AB.ips", &ips(&[(0x140, &[0])]));
+        assert!(note.contains("TotK 1.4.3 on the Switch 1") && note.contains("not applied"), "{note}");
+        let (kind, note, _) = m.classify_file("a.pchtxt", b"@enabled\n00000140 1F2003D5\n");
+        assert_eq!(kind, Kind::Other, "{note}");
+        assert!(note.contains("names no build id"), "{note}");
     }
 
     #[test]

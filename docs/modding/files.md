@@ -332,5 +332,11 @@ game's entries, each served file's entry raised to fit its size, and each file i
 same. A table a mod ships is still read: its entries are a floor (the larger entry wins), so an emulator mod made with
 its own table keeps working. A table for another game version gives only the entries of its own mod's files.
 
+In Tears of the Kingdom each file inside a pack has an entry of its own, and the fit raises those of the members a mod
+grew (or added, estimated from TotK's own table) as it raises a file's. The Switch 2 Edition's RomFS holds two tables,
+the Switch 1 game's (`ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable.zs`) and its own (`...Nin_Ounce_NVN2...`),
+and reads its own: the fit serves that one. A table that a mod made for the Switch 1 game 1.4.3 ships (TKMM's output
+carries one at the Switch 1 path) gives the entries of that mod's own files and pack members.
+
 The table is kept in `modcache/` with a record of the files it was made of, by their content: a start with the same mods
 serves the table made before and does no work. Changing a file, the order or a switch makes it again.
