@@ -227,6 +227,7 @@ SW(HOS_THREAD_TIMES, diag, int, "off (HOS_PROFILE=1 sets it to HOS_PROFILE_EVERY
 SW(HOS_TICK_CONVERT_192, kill, bool, "tick conversions use the counter's own 31.25 MHz", "=1 converts ticks at the Switch 1's 19.2 MHz, as before (spans 1.63x too long).")
 SW(HOS_TICK_LOG, diag, bool, "off", "Logs who reads the clock, by caller, every 5 s.")
 SW(HOS_TLS_TRACE, diag, bool, "off", "Logs thread-local storage setup, as HOS_TRACE does, without the rest of the trace.")
+SW(HOS_TOTK_AUDIO_DRAIN, kill, bool, "on: TotK's audio thread drains every queued sound command list each audio frame (the site totk.audioDrain), so its sound stays above 200 fps", "=0 runs the game's code as shipped: one list an audio frame, and above about 200 fps the game switches its sound off until a restart (host/totk_frame.c).")
 SW(HOS_TOTK_CAMERA_TRACE, diag, bool, "off", "=1 logs each turn the mouse makes of TotK's camera (host/totk_camera.c), for the test runs.")
 SW(HOS_TOTK_DISPLAY, kill, bool, "on: TotK draws its picture at the Output resolution and the screen's shape, its camera, HUD and map at that shape, where its build places the sites totk.canvasSize, totk.sceneSize and totk.windowSize", "=0 keeps TotK's own 2560x1440 16:9 picture, shown whole in bars on another shape (host/totk_display.c).")
 SW(HOS_TOTK_FOV, player, int, "the Field of view slider (field_of_view)", "TotK's camera's vertical angle as a percentage of the game's, 50 to 150, over the slider (host/totk_display.c).")
