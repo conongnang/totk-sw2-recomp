@@ -12,7 +12,7 @@ finding a later agent needs.
 | M2 | The game boots: leaves `nnMain`'s start, mounts the RomFS, reaches its first NVN calls | done (2026-12-03): with the jump-table fix it runs 150 s at 60 fps with no fatal (run `m2a`) |
 | M3 | First frames presented: the boot logo / title screen drawn | done (2026-12-03): the boot texts, the title screen (Continue, New Game, Options, amiibo, ZELDA NOTES Setting) and, with no save, the opening cutscene and its first gameplay; since fix/textures every file texture draws right (run `v-title`, `v-open`) |
 | M4 | Gameplay: a save loads and the world renders | done (2026-12-03; the open world since fix/world, 2026-12-04): Continue loads `slot_05` (Yamiyo Shrine); the other slots load Kakariko, Hyrule Field, Lookout Landing and the Central Hyrule Depths, all drawn right (fix/world runs world-1 to world-4); since fix/shaders every shader program translates (0 failed, 0 skipped draws) |
-| M5 | Playable: controller and keyboard input, audio, saves | mostly: the keyboard moves Link and the mouse turns the camera (fix/input, runs input-2 to input-4), a controller's face buttons go by their letters by default (Xbox / PC); TotK's audio effects run (fix/audio); a manual save writes `slot_01` (run `h9`); no controller checked in a run (none plugged in here); movies do not play yet (fix/movies at work) |
+| M5 | Playable: controller and keyboard input, audio, saves | mostly: the keyboard moves Link and the mouse turns the camera (fix/input, runs input-2 to input-4), a controller's face buttons go by their letters by default (Xbox / PC); TotK's audio effects run (fix/audio); a manual save writes `slot_01` (run `h9`); the memory movies play with their sound and hand control back at their end (fix/movies, runs movies-5, -6, -10); no controller checked in a run |
 | M6 | TotK features: unlocked frame rate and resolution, the PC's settings | partly: the real-time frame step (fix/realtime): 119-120 fps at a cap of 120, game speed 1.000 (runs realtime-2, `main-v3-cont`); HDR10 reaches the present (fix/dlss); ultrawide, resolution and the mouse camera at work (fix/display, fix/camera) |
 
 ## Now
@@ -27,7 +27,7 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs queue on
   the GPU lock in `scripts\totk_run.ps1` (`-Pristine` puts the test save back first), builds take one of two slots in
-  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/movies`, `fix/prepare` (shader and pipeline
+  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/prepare` (shader and pipeline
   preparation, the stutter), `fix/hostfeat` (RomFS mods, RESTBL, ExeFS patches, quick save, amiibo), `fix/qa` (gameplay
   coverage), `fix/display` (ultrawide, resolution), `fix/camera` (the direct mouse camera), `fix/realtime2` (the
   fixes above 60 not yet found, the cap row, frame generation).
@@ -85,8 +85,10 @@ finding a later agent needs.
   - Continue: `22:A,26:A,30:A` (A on Continue opens "Select save data to load" with the newest slot, `slot_05` Yamiyo
     Shrine, highlighted; A asks "Load save data?"; A on Load). The world is up at about 2,200-2,400 presents.
   - A memory movie: `22:A,26:A,30:A,46:MINUS,49:L,51:LEFT,52:DOWN,52.5:DOWN,53:DOWN,53.5:DOWN,56:RIGHT,57:DOWN,58.5:A,61:A`
-    (MINUS the map, L the Adventure Log, Memories, "View Memory" 04 "An Unfamiliar World",
-    `Event/Movie/Dm_ZE_0004_PreRender.webm`; the decoder is made at about 3,600 presents).
+    (MINUS the map, L the Adventure Log, Memories, "View Memory": it opens memory 2, "The Awakening", not 04 as this
+    line said before fix/movies; the decoder is made at about 3,600 presents). To the end of a memory, "The Master
+    Sword's Power", 110 s: `21:A,24:A,27:A,44:MINUS,47:L,49:LEFT,50:DOWN,50.5:DOWN,51:DOWN,51.5:DOWN,54:RIGHT,56.5:A,59:A`
+    in a 180 s run (branch-movies.md).
   - A manual save: PLUS (inventory), R ten times to System, A on Save, UP, A (writes `slot_01`).
   - `HOS_INPUT_LIVE=<file>` (lines appended while the game runs are pressed when read) works only for a file in a
     folder the sandbox grants: put it in the shots folder (`-Shots`, `HOS_INPUT_LIVE=...\work\shots-<run>\live.txt`)
@@ -119,6 +121,16 @@ finding a later agent needs.
 ## Findings
 
 - **The first parallel round, merged 2026-12-04** (each branch's page has the addresses, runs and leads):
+  - **fix/movies** ([branch-movies.md](branch-movies.md)): TotK's movie shim (subsdk0 `multimedia_compat_nx`) clears
+    the SDK 20 decoder's submission-ready event itself (its adapter thread `0x83c5a690`, and before each submission
+    `0x83c6b058`), and the host signalled it once, before Start: the decoder never got input. `host/nn_video.c` now
+    gives one credit per submission (the first at `Start*Decoder`), refuses no submission (the shim drops a refused
+    sample, and libavcodec then rejected every frame to the next key frame: the blocky stretches), leaves out
+    Longshot's catch-up and hold for these decoders (the shim takes pictures up to 8 ahead and paces them), and
+    submits the end of stream once. VP9 1080p through the static libavcodec at 2.9 ms a picture; the sound is Opus
+    through `nn::codec`'s hardware Opus decoder. The game presents at 30 fps while a movie plays (not compared with the
+    console). Not tried: a second movie in one run. `HOS_VIDEO_LOG` logs which holder wakes a WaitAny over the
+    decoder's event and who clears it.
   - **fix/realtime** ([branch-realtime.md](branch-realtime.md)): the site table supports another game's build by its
     own entries alone (`[[game]] build = "6fc84352"` in `game/sites/sites.toml`; a `totk.<word>` row and its
     `site_owners.txt` line add a site; `longshot-builder dev sites --image work\build\image --tables game` checks
