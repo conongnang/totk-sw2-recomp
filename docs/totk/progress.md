@@ -113,8 +113,11 @@ finding a later agent needs.
     are harmless, as "Load save data?" opens on Load and the loading screen ignores them). The shrine is drawn at
     frame 2,400, 33 s from the start of the run (about 50 s before); `-AfterPresents 2500` ends a load check there.
     Other recipes: fast-forward only up to the title (`-FastUntil 1250`), keep later presses at their old spacing.
-  - Continue: `22:A,26:A,30:A` (A on Continue opens "Select save data to load" with the newest slot, `slot_05` Yamiyo
-    Shrine, highlighted; A asks "Load save data?"; A on Load). The world is up at about 2,200-2,400 presents.
+  - Continue: `22:A,26:A,30:A` (A on Continue opens "Select save data to load" with the newest slot highlighted; A asks
+    "Load save data?"; A on Load). Since 2026-12-04 the newest is `slot_01`, a manual save at Lookout Landing's Skyview
+    Tower (1:20 PM, in daylight: the standard place to check what is seen; run lookout-save, the recipe below); the
+    world is up at about 4,200 presents with `HOS_INPUT_FRAME_CLOCK=1`. Before, it was `slot_05`, Yamiyo Shrine, up at
+    about 2,200-2,400 (the old test save: `work\saves\totk-current-before-lookout-2026-12-04`).
   - A memory movie: `22:A,26:A,30:A,46:MINUS,49:L,51:LEFT,52:DOWN,52.5:DOWN,53:DOWN,53.5:DOWN,56:RIGHT,57:DOWN,58.5:A,61:A`
     (MINUS the map, L the Adventure Log, Memories, "View Memory": it opens memory 2, "The Awakening", not 04 as this
     line said before fix/movies; the decoder is made at about 3,600 presents). To the end of a memory, "The Master

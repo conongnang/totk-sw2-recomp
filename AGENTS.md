@@ -50,7 +50,9 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - **The test save** is the user's current TotK save (from the Switch 1 port; the Switch 2 Edition reads the same
   save data), in the profile `work\profile-totk`: `LONGSHOT_PROFILE=D:\git\totk-sw2-recomp\work\profile-totk`. Its
   `saves\save\5a3c9e1f0b7d24680000000000000001\` holds `option.sav`, `slot_00`..`slot_05` (each `progress.sav`,
-  `caption.sav`; the newest is `slot_05`), `album`, `picturebook`. A pristine copy is in
+  `caption.sav`; the newest is `slot_01`, a manual save at Lookout Landing's Skyview Tower made 2026-12-04 for
+  checking what is seen: Continue goes there; the save before it is `work\saves\totk-current-before-lookout-2026-12-04`),
+  `album`, `picturebook`. A pristine copy is in
   `work\saves\totk-current\save\5a3c9e1f0b7d24680000000000000001\`: copy it back (and empty the profile's
   `saves\save-work\`) before a run that must start from the same state, and whenever a run may have written a broken
   save. Runs that need no save can keep using a throwaway profile. Saves are game data: never commit them.
