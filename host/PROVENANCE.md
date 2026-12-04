@@ -66,3 +66,13 @@ result code, used by `nn_swkbd.c`) is from TotK Recomp's `runtime/swkbd.c` (gith
 `95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames' `games/totk/runtime/swkbd_host.c`
 @ `b75be8cf` (MIT, Copyright (c) 2026 MacNativeGames contributors). The notices and the MIT licence text are in the
 header, with what changed (no window: the answer is a switch, the game's initial text or a default name).
+
+`totk_camera.c` (TotK's direct mouse camera: the mouse after the camera input update's dead zone, clamp and exponent,
+the free orbit's final angles and the aiming camera's stick and base loads, for the site table's `totk.cameraInput`,
+`totk.cameraActivity`, `totk.orbitBegin`, `totk.orbitAngles` and `totk.aim*` sites) is adapted from TotK Recomp's
+`runtime/mouse_direct.c`, its patch set `mouse_direct` (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026
+Valiantsin Dzerakh): its rates (0.08 degrees a count, the stick's 70 and 51 degrees a unit, which it takes from Weeping of
+the Empire's `engine/runtime/pc_mouse.cpp`), the sample of a camera input step, the free orbit's held pitch and the
+stick-and-base pair of loads, rewritten for the Switch 2 build's sites (C callbacks on the context, not a patch page's
+veneers) and Longshot's mouse (sensitivity, the Invert mouse rows, the script's motion). The copyright line is kept in
+the file's header.

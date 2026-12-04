@@ -168,6 +168,23 @@ fn features() -> Vec<EngineCallback> {
         },
         // ---- TotK's fixes for its real-time step: the host's C, beside the step (host/totk_frame.c) ----
         EngineCallback { site: "totk.bounceTest", handler: Handler::C(host_sys::sites::totk_bounce()) },
+        // ---- fix/camera: TotK's direct mouse camera, the host's C (host/totk_camera.c) ----
+        EngineCallback { site: "totk.cameraInput", handler: Handler::C(host_sys::sites::totk_camera_input()) },
+        EngineCallback { site: "totk.cameraActivity", handler: Handler::C(host_sys::sites::totk_camera_activity()) },
+        EngineCallback { site: "totk.orbitBegin", handler: Handler::C(host_sys::sites::totk_orbit_begin()) },
+        EngineCallback { site: "totk.orbitAngles", handler: Handler::C(host_sys::sites::totk_orbit_angles()) },
+        EngineCallback { site: "totk.aimStickY", handler: Handler::C(host_sys::sites::totk_aim_stick_y()) },
+        EngineCallback { site: "totk.aimPitch", handler: Handler::C(host_sys::sites::totk_aim_pitch()) },
+        EngineCallback { site: "totk.aimStickX", handler: Handler::C(host_sys::sites::totk_aim_stick_x()) },
+        EngineCallback { site: "totk.aimYaw", handler: Handler::C(host_sys::sites::totk_aim_yaw()) },
+        EngineCallback { site: "totk.finderStickY", handler: Handler::C(host_sys::sites::totk_finder_stick_y()) },
+        EngineCallback { site: "totk.finderPitch", handler: Handler::C(host_sys::sites::totk_finder_pitch()) },
+        EngineCallback { site: "totk.finderStickX", handler: Handler::C(host_sys::sites::totk_finder_stick_x()) },
+        EngineCallback { site: "totk.finderYaw", handler: Handler::C(host_sys::sites::totk_finder_yaw()) },
+        EngineCallback { site: "totk.abilityStickX", handler: Handler::C(host_sys::sites::totk_ability_stick_x()) },
+        EngineCallback { site: "totk.abilityStickY", handler: Handler::C(host_sys::sites::totk_ability_stick_y()) },
+        EngineCallback { site: "totk.abilityPitch", handler: Handler::C(host_sys::sites::totk_ability_pitch()) },
+        EngineCallback { site: "totk.abilityYaw", handler: Handler::C(host_sys::sites::totk_ability_yaw()) },
     ];
     // ---- the core fixes and the menus' mouse: each module's own list ----
     for list in [

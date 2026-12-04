@@ -421,6 +421,39 @@ unsafe extern "C" {
     /// `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
     /// (host/totk_frame.c).
     pub fn hos_site_totk_bounce(c: *mut Ctx) -> c_int;
+    // ---- fix/camera: TotK's direct mouse camera ----
+    /// `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c).
+    pub fn hos_site_totk_camera_input(c: *mut Ctx) -> c_int;
+    /// `totk.cameraActivity`, a mouse step counted as camera input (host/totk_camera.c).
+    pub fn hos_site_totk_camera_activity(c: *mut Ctx) -> c_int;
+    /// `totk.orbitBegin`, the free orbit's stick without the mouse (host/totk_camera.c).
+    pub fn hos_site_totk_orbit_begin(c: *mut Ctx) -> c_int;
+    /// `totk.orbitAngles`, the free orbit's final angles turned by the mouse (host/totk_camera.c).
+    pub fn hos_site_totk_orbit_angles(c: *mut Ctx) -> c_int;
+    /// `totk.aimStickY`, the aiming camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_aim_stick_y(c: *mut Ctx) -> c_int;
+    /// `totk.aimPitch`, the aiming camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_aim_pitch(c: *mut Ctx) -> c_int;
+    /// `totk.aimStickX`, the aiming camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_aim_stick_x(c: *mut Ctx) -> c_int;
+    /// `totk.aimYaw`, the aiming camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_aim_yaw(c: *mut Ctx) -> c_int;
+    /// `totk.finderStickY`, the Purah Pad camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_finder_stick_y(c: *mut Ctx) -> c_int;
+    /// `totk.finderPitch`, the Purah Pad camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_finder_pitch(c: *mut Ctx) -> c_int;
+    /// `totk.finderStickX`, the Purah Pad camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_finder_stick_x(c: *mut Ctx) -> c_int;
+    /// `totk.finderYaw`, the Purah Pad camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_finder_yaw(c: *mut Ctx) -> c_int;
+    /// `totk.abilityStickX`, the ability camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_ability_stick_x(c: *mut Ctx) -> c_int;
+    /// `totk.abilityStickY`, the ability camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_ability_stick_y(c: *mut Ctx) -> c_int;
+    /// `totk.abilityPitch`, the ability camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_ability_pitch(c: *mut Ctx) -> c_int;
+    /// `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_ability_yaw(c: *mut Ctx) -> c_int;
 
     // ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line says otherwise. ----
     /// Reserves (1) or releases (0) the native item triggers while a custom item is selected.

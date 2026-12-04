@@ -490,6 +490,23 @@ int hos_defer_native_output_rebuild(Ctx *c);
 /* `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
    (host/totk_frame.c). */
 int hos_site_totk_bounce(Ctx *c);
+/* fix/camera: TotK's direct mouse camera's sites (host/totk_camera.c) */
+int hos_site_totk_camera_input(Ctx *c);
+int hos_site_totk_camera_activity(Ctx *c);
+int hos_site_totk_orbit_begin(Ctx *c);
+int hos_site_totk_orbit_angles(Ctx *c);
+int hos_site_totk_aim_stick_y(Ctx *c);
+int hos_site_totk_aim_pitch(Ctx *c);
+int hos_site_totk_aim_stick_x(Ctx *c);
+int hos_site_totk_aim_yaw(Ctx *c);
+int hos_site_totk_finder_stick_y(Ctx *c);
+int hos_site_totk_finder_pitch(Ctx *c);
+int hos_site_totk_finder_stick_x(Ctx *c);
+int hos_site_totk_finder_yaw(Ctx *c);
+int hos_site_totk_ability_stick_x(Ctx *c);
+int hos_site_totk_ability_stick_y(Ctx *c);
+int hos_site_totk_ability_pitch(Ctx *c);
+int hos_site_totk_ability_yaw(Ctx *c);
 
 /* ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line
    says otherwise. */

@@ -1615,17 +1615,27 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
        with their right stick too, so while those controls give gameplay input the mouse's motion must steer nothing:
        Native's camera hook is not asked for, and the stick path's motion is dropped below. The mouse is still taken
        in (mouse_stick) so its pointer stays held at the center and never flies across the window. */
-    /* (TotK: Native turns the camera through Ocarina of Time's camera hook (camera.update), which TotK's build does not
-       place, so there the mouse is the right stick whatever the row says; said once) */
+    /* (TotK: Native turns TotK's own camera through its sites, host/totk_camera.c, the bow's aim included; while the
+       ability wheel is open (L) or the camera blocks input, the mouse is the right stick there. A build that does not
+       place them keeps the mouse as the right stick whatever the row says; said once) */
+    int hos_totk_camera_native(void), hos_totk_mouse_native(int wheel);
+    const int totk_native = mode == 1 && !deck_builtin_input && hos_game_is_totk() && hos_totk_camera_native();
     static int native_elsewhere_said;
-    if (mode == 1 && hos_game_is_totk() && !native_elsewhere_said)
-        native_elsewhere_said = 1, hos_log("hid: Mouse camera Native is Ocarina of Time's camera hook, not placed in TotK's build: "
-                                           "the mouse is the right stick");
+    if (mode == 1 && hos_game_is_totk() && !totk_native && !deck_builtin_input && !native_elsewhere_said)
+        native_elsewhere_said = 1, hos_log("hid: Mouse camera Native: this TotK build places no camera site of "
+                                           "host/totk_camera.c: the mouse is the right stick");
     const int native = mode == 1 && !deck_builtin_input && !hos_game_is_totk();
     int hos_mouse_native(void);
     void hos_mouse_native_free(int free);
     const uint64_t game_stick = (1ULL << B_ZR) | (1ULL << B_L) | (1ULL << B_R);
-    int captured = 0, as_stick = mode == 0 || deck_builtin_input || (mode == 1 && !native);
+    int captured = 0, as_stick = mode == 0 || deck_builtin_input || (mode == 1 && !native && !totk_native);
+    if (totk_native) {
+        mouse_setup();
+        mouse_sens_keys();
+        captured = hos_totk_mouse_native((int)((*buttons | *taps | toggles.latched) >> B_L & 1));
+        if (captured < 0) captured = 0, as_stick = 1;
+        else if (script_devices) captured = 1;   /* (the script's mouse is captured, as mouse_stick has it) */
+    }
     if (native) {
         mouse_setup();
         mouse_sens_keys();

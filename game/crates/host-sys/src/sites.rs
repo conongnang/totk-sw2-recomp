@@ -47,4 +47,36 @@ site_fns! {
     defer_native_output_rebuild => hos_defer_native_output_rebuild;
     /// `totk.bounceTest`: TotK's bounce test at its 60 fps value while the real-time step is on (host/totk_frame.c).
     totk_bounce => hos_site_totk_bounce;
+    /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).
+    totk_camera_input => hos_site_totk_camera_input;
+    /// `totk.cameraActivity`: a mouse step counted as camera input (host/totk_camera.c).
+    totk_camera_activity => hos_site_totk_camera_activity;
+    /// `totk.orbitBegin`: the free orbit's stick without the mouse (host/totk_camera.c).
+    totk_orbit_begin => hos_site_totk_orbit_begin;
+    /// `totk.orbitAngles`: the free orbit's final angles turned by the mouse (host/totk_camera.c).
+    totk_orbit_angles => hos_site_totk_orbit_angles;
+    /// `totk.aimStickY`: the aiming camera's stick y, the pad's share (host/totk_camera.c).
+    totk_aim_stick_y => hos_site_totk_aim_stick_y;
+    /// `totk.aimPitch`: the aiming camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_aim_pitch => hos_site_totk_aim_pitch;
+    /// `totk.aimStickX`: the aiming camera's stick x, the pad's share (host/totk_camera.c).
+    totk_aim_stick_x => hos_site_totk_aim_stick_x;
+    /// `totk.aimYaw`: the aiming camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_aim_yaw => hos_site_totk_aim_yaw;
+    /// `totk.finderStickY`: the Purah Pad camera's stick y, the pad's share (host/totk_camera.c).
+    totk_finder_stick_y => hos_site_totk_finder_stick_y;
+    /// `totk.finderPitch`: the Purah Pad camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_finder_pitch => hos_site_totk_finder_pitch;
+    /// `totk.finderStickX`: the Purah Pad camera's stick x, the pad's share (host/totk_camera.c).
+    totk_finder_stick_x => hos_site_totk_finder_stick_x;
+    /// `totk.finderYaw`: the Purah Pad camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_finder_yaw => hos_site_totk_finder_yaw;
+    /// `totk.abilityStickX`: the ability camera's stick x, the pad's share (host/totk_camera.c).
+    totk_ability_stick_x => hos_site_totk_ability_stick_x;
+    /// `totk.abilityStickY`: the ability camera's stick y, the pad's share (host/totk_camera.c).
+    totk_ability_stick_y => hos_site_totk_ability_stick_y;
+    /// `totk.abilityPitch`: the ability camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_ability_pitch => hos_site_totk_ability_pitch;
+    /// `totk.abilityYaw`: the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_ability_yaw => hos_site_totk_ability_yaw;
 }

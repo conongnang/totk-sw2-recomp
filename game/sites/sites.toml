@@ -3204,6 +3204,227 @@ signature_offset = 0x1a4
 signature = "f9400348 f9406508 bd402900 52a85908 1e270101 1e212000"   # (ldr x8, [x26]; ldr x8, [x8, #0xc8]; ldr s0, [x8, #0x28]; mov w8, #100.0; fmov s1, w8; fcmp s0, s1)
 builds.6fc84352 = { fn = "f_8046c364", offset = 0x1ac }
 
+# ---- fix/camera: TotK's direct mouse camera (host/totk_camera.c), with the Insert menu's Mouse camera on Native. TotK
+# Recomp's patch set mouse_direct (runtime/mouse_direct.c; its Switch 1 1.4.3 sites in recomp/patches-v143.txt), found
+# again by the code's shape: the camera controller's input update, the free orbit and the aiming camera. Each callback
+# reads and writes registers and the camera's own fields; with Native off they change nothing.
+
+# The camera input update (1.4.3 main+0x874c1c, its site main+0x874cb4): the stick after its radial dead zone, the
+# unit-circle clamp and StickExponent, x in s9 and y in s10, about to be stored at input +0x420 / +0x424.
+[[site]]
+name = "totk.cameraInput"
+engine = "hos_site_totk_camera_input"
+doc = "TotK's camera input update processed the stick (dead zone, clamp, exponent: x s9, y s10; the input object x20, its flags w21) and is about to store it: the mouse's linear share added, the step's sample taken"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x20:ptr:input", "w21:u32:flags", "s9:f32:x", "s10:f32:y"]
+# 6fc84352: f_808fd6c4 (x0 the input object, x1 the raw stick, w2 the flags), its two stores, then the second pair.
+signature_offset = 0x9c
+signature = "bd042289 bd04268a f9400668 d360fd09"   # (str s9, [x20, #0x420]; str s10, [x20, #0x424]; ldr x8, [x19, #8]; lsr x9, x8, #32)
+builds.6fc84352 = { fn = "f_808fd6c4", offset = 0x9c }
+
+# The same update's last flags (1.4.3 main+0x874d7c): w8 holds them before their store to +0x418.
+[[site]]
+name = "totk.cameraActivity"
+engine = "hos_site_totk_camera_activity"
+doc = "TotK's camera input update made its activity flags (w8, about to be stored at the input object's +0x418, x20): a step the mouse moved in counts as input"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x20:ptr:input", "w8:u32:flags"]
+signature_offset = 0x160
+signature = "121b7908 6d40a3e9 b9041a88 9110c280"   # (and w8, w8, #~0x10; ldp d9, d8, [sp, #8]; str w8, [x20, #0x418]; add x0, x20, #0x430)
+builds.6fc84352 = { fn = "f_808fd6c4", offset = 0x164 }
+
+# The free orbit, the field camera's update (1.4.3 main+0x18e444): the orbit in x0, its input object at +0x20.
+[[site]]
+name = "totk.orbitBegin"
+engine = "hos_site_totk_orbit_begin"
+doc = "TotK's free orbit camera starts its step (x0 the orbit, its input object at +0x20): the mouse's share of the stick goes back out, to be added as degrees at its final angles"
+at = "entry"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:orbit"]
+# 6fc84352: f_803551d8, after its prologue: ldr x8, [x0, #8]; mov x21, x1; mov x20, x0; ldr x26, [x0, #0x20].
+signature_offset = 0x34
+signature = "f9400408 aa0103f5 aa0003f4 f940101a"
+builds.6fc84352 = { fn = "f_803551d8" }
+
+# Its final spherical angles (1.4.3 main+0x18f108): pitch at sp + 0x34, yaw at sp + 0x38 (the copy of input +0x410 /
+# +0x414 the step made), loaded for the eye's position.
+[[site]]
+name = "totk.orbitAngles"
+engine = "hos_site_totk_orbit_angles"
+doc = "TotK's free orbit has its final pitch (sp + 0x34) and yaw (sp + 0x38) and is about to place the eye (x20 the orbit): the mouse's degrees added there and to its persistent pitch and yaw"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x20:ptr:orbit"]
+signature_offset = 0xd1c
+signature = "bd4037ec 1e2f0988 1e204100"   # (ldr s12, [sp, #0x34]; fmul s8, s12, s15; fmov s0, s8)
+guards = [{ offset = 0x9f0, signature = "bd0037e0" }, { offset = 0xd3c, signature = "bd403be0" }]   # (str s0, [sp, #0x34], the clamped pitch; ldr s0, [sp, #0x38], the yaw)
+builds.6fc84352 = { fn = "f_803551d8", offset = 0xd1c }
+
+# The aiming camera, the bow and throwing (ExecutePlayerCameraAiming, 1.4.3 main+0x23be978): per axis the stick's load
+# its turn is made from, and the load of the base angle the turn is added to (1.4.3 main+0x23beb94, +0x23bebc8,
+# +0x23bee2c, +0x23beeec). The camera in x19, its input object in x22.
+[[site]]
+name = "totk.aimStickY"
+engine = "hos_site_totk_aim_stick_y"
+doc = "TotK's aiming camera loaded the stick's y (s1, from input +0x424; x22 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s1:f32:stick"]
+# 6fc84352: f_8248eca0, ldr s1, [x22, #0x424]; add x0, sp, #0x50; add x1, sp, #0x40; fmul s0, s13, s0.
+signature_offset = 0x218
+signature = "bd4426c1 910143e0 910103e1 1e2009a0"
+builds.6fc84352 = { fn = "f_8248eca0", offset = 0x218 }
+
+[[site]]
+name = "totk.aimPitch"
+engine = "hos_site_totk_aim_pitch"
+doc = "TotK's aiming camera loaded its pitch target (s1, +0x15c; x19 the camera) to add the stick's turn to: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:pitch"]
+signature_offset = 0x258
+signature = "bd415e61 1e202820"   # (ldr s1, [x19, #0x15c]; fadd s0, s1, s0)
+guards = [{ offset = 0x264, signature = "bd015660" }]   # (str s0, [x19, #0x154])
+builds.6fc84352 = { fn = "f_8248eca0", offset = 0x258 }
+
+[[site]]
+name = "totk.aimStickX"
+engine = "hos_site_totk_aim_stick_x"
+doc = "TotK's aiming camera loaded the stick's x (s1, from input +0x420; x22 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s1:f32:stick"]
+signature_offset = 0x4b8
+signature = "bd4422c1 910103e0 910133e1 1e2009a0"   # (ldr s1, [x22, #0x420]; add x0, sp, #0x40; add x1, sp, #0x4c; fmul s0, s13, s0)
+builds.6fc84352 = { fn = "f_8248eca0", offset = 0x4b8 }
+
+[[site]]
+name = "totk.aimYaw"
+engine = "hos_site_totk_aim_yaw"
+doc = "TotK's aiming camera loaded its yaw (s1, [x29 - 0x48]; x19 the camera) to add the stick's turn to: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:yaw"]
+signature_offset = 0x584
+signature = "bc5b83a1 1e202820"   # (ldur s1, [x29, #-0x48]; fadd s0, s1, s0)
+builds.6fc84352 = { fn = "f_8248eca0", offset = 0x584 }
+
+# The Purah Pad camera (ExecutePlayerCameraCameraFinder, 1.4.3 main+0x23c26c8; its loads main+0x23c2890, +0x23c28b4,
+# +0x23c2934, +0x23c2964): pitch = +0x50 - speed * y * frame ratio, yaw = [sp + 0x48] - the same with x. The camera in
+# x19, its input object in x21.
+[[site]]
+name = "totk.finderStickY"
+engine = "hos_site_totk_finder_stick_y"
+doc = "TotK's Purah Pad camera loaded the stick's y (s11, from input +0x424; x21 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x21:ptr:input", "s11:f32:stick"]
+# 6fc84352: f_82492adc, after the pitch's clamp and store: fcsel s0, s9, s0, mi; str s0, [x19, #0x50]; ldr s11, [x21, #0x424].
+signature_offset = 0x1c0
+signature = "1e204d20 bd005260 bd4426ab"
+builds.6fc84352 = { fn = "f_82492adc", offset = 0x1c8 }
+
+[[site]]
+name = "totk.finderPitch"
+engine = "hos_site_totk_finder_pitch"
+doc = "TotK's Purah Pad camera loaded its pitch (s1, +0x50; x19 the camera) to take the stick's turn from: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:pitch"]
+signature_offset = 0x1ec
+signature = "bd405261 1e200940 f9401676 1e203820"   # (ldr s1, [x19, #0x50]; fmul s0, s10, s0; ldr x22, [x19, #0x28]; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_82492adc", offset = 0x1ec }
+
+[[site]]
+name = "totk.finderStickX"
+engine = "hos_site_totk_finder_stick_x"
+doc = "TotK's Purah Pad camera loaded the stick's x (s11, from input +0x420; x21 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x21:ptr:input", "s11:f32:stick"]
+signature_offset = 0x26c
+signature = "bd4422ab aa1303e0 bd0047e0"   # (ldr s11, [x21, #0x420]; mov x0, x19; str s0, [sp, #0x44])
+builds.6fc84352 = { fn = "f_82492adc", offset = 0x26c }
+
+[[site]]
+name = "totk.finderYaw"
+engine = "hos_site_totk_finder_yaw"
+doc = "TotK's Purah Pad camera loaded its yaw (s1, [sp + 0x48]; x19 the camera) to take the stick's turn from: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:yaw"]
+signature_offset = 0x298
+signature = "bd404be1 1e200940 1e203820"   # (ldr s1, [sp, #0x48]; fmul s0, s10, s0; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_82492adc", offset = 0x298 }
+
+# The ability camera (ExecutePlayerCameraSpecialPower: Ultrahand, Fuse, Ascend, Recall, Autobuild; 1.4.3 main+0x23d2d40,
+# its loads main+0x23d2eec, +0x23d2ef4, +0x23d3158, +0x23d34cc): yaw = [x29 - 0x50] + turn, pitch +0x160 clamped to
+# +0x1ac..+0x1b0, taken along an eased curve, moved by the stick and taken back. The camera in x19, its input object in
+# x23 (its +0x15c bit 8: the offset mode, Recall's cursor, where the stick moves a cursor).
+[[site]]
+name = "totk.abilityStickX"
+engine = "hos_site_totk_ability_stick_x"
+doc = "TotK's ability camera loaded the stick's x (s8, from input +0x420; x23 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s8:f32:stick"]
+# 6fc84352: f_824a3770, ldr s8, [x23, #0x420]; mov x0, x21; ldr s14, [x23, #0x424]; ldr s10, [x23, #0x438].
+signature_offset = 0x1b0
+signature = "bd4422e8 aa1503e0 bd4426ee bd443aea"
+guards = [{ offset = 0x1c8, signature = "bd41ae6c bd41b26f" }]   # (ldr s12, [x19, #0x1ac]; ldr s15, [x19, #0x1b0]: the pitch limits)
+builds.6fc84352 = { fn = "f_824a3770", offset = 0x1b0 }
+
+[[site]]
+name = "totk.abilityStickY"
+engine = "hos_site_totk_ability_stick_y"
+doc = "TotK's ability camera loaded the stick's y (s14, from input +0x424; x23 the input, x19 the camera): the pad's share only while the mouse turns it, and the mouse's share past the pitch limits"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s14:f32:stick"]
+signature_offset = 0x1b0
+signature = "bd4422e8 aa1503e0 bd4426ee bd443aea"
+builds.6fc84352 = { fn = "f_824a3770", offset = 0x1b8 }
+
+[[site]]
+name = "totk.abilityPitch"
+engine = "hos_site_totk_ability_pitch"
+doc = "TotK's ability camera loaded its pitch (s0, +0x160; x19 the camera) to clamp and turn: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:pitch"]
+signature_offset = 0x400
+signature = "1e202068 1e23bc83 1e23180d bd416260 1e212000"   # (fcmp s3, #0.0; fcsel s3, s4, s3, lt; fdiv s13, s0, s3; ldr s0, [x19, #0x160]; fcmp s0, s1)
+builds.6fc84352 = { fn = "f_824a3770", offset = 0x40c }
+
+[[site]]
+name = "totk.abilityYaw"
+engine = "hos_site_totk_ability_yaw"
+doc = "TotK's ability camera loaded its yaw (s1, [x29 - 0x50]; x19 the camera) to add the stick's turn to: plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:yaw"]
+signature_offset = 0x784
+signature = "bc5b03a1 1e202820"   # (ldur s1, [x29, #-0x50]; fadd s0, s1, s0)
+builds.6fc84352 = { fn = "f_824a3770", offset = 0x784 }
+
 # ---- The named locations: a function or a datum of the game's that the game side's Rust reads by its name
 # (game/crates/game-core/src/locations.rs), each with where it is in each build (docs/dev/reference/hooks.md, "Named
 # locations").

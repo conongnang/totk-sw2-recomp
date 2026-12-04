@@ -230,6 +230,27 @@ int main(void) {
         NEAR(dot3(a3, b3), 1, 2e-3);
     }
 
+    /* (fix/camera) the direction turns the way the angular velocity and the rotation say, as the game's gyro aim reads
+       them together: its rows are the pad's x, y and z axes in a frame whose z is up. A quarter turn about +z (flat,
+       turning left) takes the pad's x axis to the world's +y; an eighth turn about +x (nose up) tilts its y axis up
+       toward +z; the rotation sums the same turns */
+    start(&m, FLAT);
+    run(&m, 0, 0, 0, 0.5f, 1, 1, 0, 0);
+    run(&m, 0, HOS_MOTION_TAU / 4, 0, 1, 1, 1, 0, 0);
+    run(&m, 0, 0, 0, 0.1f, 1, 1, 0, 0);
+    NEAR(m.out.rotation[2], 0.25, 3e-3);
+    NEAR(m.out.direction[0], 0, 0.01); NEAR(m.out.direction[1], 1, 0.01);    /* (x axis: +y) */
+    NEAR(m.out.direction[3], -1, 0.01); NEAR(m.out.direction[4], 0, 0.01);   /* (y axis: -x) */
+    NEAR(m.out.direction[8], 1, 0.01);                                         /* (z stays up) */
+    start(&m, FLAT);
+    run(&m, 0, 0, 0, 0.5f, 1, 1, 0, 0);
+    run(&m, HOS_MOTION_TAU / 8, 0, 0, 1, 1, 1, 0, 0);
+    run(&m, 0, 0, 0, 0.1f, 1, 1, 0, 0);
+    NEAR(m.out.rotation[0], 0.125, 3e-3);
+    NEAR(m.out.direction[4], 0.7071, 0.01); NEAR(m.out.direction[5], 0.7071, 0.01);   /* (y axis: up toward +z) */
+    NEAR(m.out.direction[7], -0.7071, 0.01); NEAR(m.out.direction[8], 0.7071, 0.01);  /* (z axis: back toward -y) */
+    NEAR(m.out.direction[0], 1, 0.01);                                                  /* (x stays) */
+
     /* a repeat of the last reading is no reading (its time goes into the next), and a stall is no step */
     start(&m, FLAT);
     run(&m, 0, 0, 0, 0.2f, 1, 1, 0, 0);

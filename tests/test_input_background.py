@@ -152,7 +152,9 @@ static int free_camera_on(void) { return 0; }
 static void game_setting_set(const char *key, int value) { (void)key; (void)value; }
 static void hos_pad_hook(int connected, uint64_t *buttons, int32_t stick[4]) { (void)connected; (void)buttons; (void)stick; }
 static void oc_track(uint64_t word) { (void)word; }   /* (the songs' note buttons, for game-core's ocarina: not these cases') */
-static void game_menu_input(uint64_t buttons) { (void)buttons; }   /* (the panel's waiting page turn, dropped by a close: game-core's menus.rs) */
+static void game_menu_input(uint64_t buttons) { (void)buttons; }
+int hos_totk_camera_native(void) { return 0; }   /* (host/totk_camera.c: TotK's Native mouse camera, not these cases') */
+int hos_totk_mouse_native(int wheel) { (void)wheel; return -1; }   /* (the panel's waiting page turn, dropped by a close: game-core's menus.rs) */
 """
     actual = "\n".join(("static HoldToggle toggles;", cheat_state, cheat_spies, host_spies, block(hid, "static int keyboard_counts("), block(hid, "static int key("), block(hid, "static int kmap_down("),
         block(hid, "static int game_in_front("), hid[start:end],
