@@ -81,4 +81,7 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
   address alone (`host/hos_main.c` `hos_game_is_*`).
 - `host/` and `gpu/` stay generic where they can: TotK-specific code goes in new files or behind the build-id gate, so
   Longshot's fixes still merge.
+- **TotK is the only game this fork supports** (the user's decision, 2026-12-04). Ocarina of Time need not keep
+  working: don't build, run or check it, and don't spend work keeping its paths right. The gates above stay for
+  Longshot's merges, not for OoT. The user's OoT saves in `%APPDATA%\Longshot` are still never touched.
 - Longshot's reference pages describe its design and still apply to the parts this fork has not changed.
