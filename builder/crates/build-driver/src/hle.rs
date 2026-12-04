@@ -18,8 +18,18 @@ const OS_NAMESPACES: [&str; 41] = [
 /// on. `nn::movie::Initialize` allocates the movie library's thread-local slot (os::SdkAllocateTlsSlot) and keeps its
 /// number in the SDK's data, where `nn::movie::MediaExtractor` reads it; as a stub (returning 0, allocating nothing) the
 /// extractor used slot 0, another part of the SDK's (TotK's Switch 2 Edition, SDK 20.5.22, through its subsdk0's movie
-/// shim). `IsInitialized` and `Finalize` read and release what it made.
-const KEEP_LIFTED: [&str; 3] = ["_ZN2nn5movie10InitializeEv", "_ZN2nn5movie13IsInitializedEv", "_ZN2nn5movie8FinalizeEv"];
+/// shim). `IsInitialized` and `Finalize` read and release what it made. `nn::swkbd::MakePreset` fills the keyboard's
+/// config (0x518 bytes cleared, then the preset's fields) and `GetRequiredWorkBufferSize` / `GetRequiredStringBufferSize`
+/// return constants (0x1000 or 0xd000, 0x7d4): as stubs the config stayed as the caller left it and the game allocated
+/// buffers of 0 bytes for the keyboard (host/nn_swkbd.c answers ShowKeyboard itself).
+const KEEP_LIFTED: [&str; 6] = [
+    "_ZN2nn5movie10InitializeEv",
+    "_ZN2nn5movie13IsInitializedEv",
+    "_ZN2nn5movie8FinalizeEv",
+    "_ZN2nn5swkbd10MakePresetEPNS0_14KeyboardConfigENS0_6PresetE",
+    "_ZN2nn5swkbd25GetRequiredWorkBufferSizeEb",
+    "_ZN2nn5swkbd27GetRequiredStringBufferSizeEv",
+];
 
 /// The components of an Itanium nested name (`_ZN[K]<len><id>...E`), or `None` when it is not that simple shape.
 fn nested_name(sym: &str) -> Option<Vec<&str>> {

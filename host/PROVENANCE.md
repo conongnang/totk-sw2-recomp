@@ -60,3 +60,9 @@ at most a wake, the total in a plain-text file replaced whole), the file in the 
 present count and window check. The size table's TotK estimates and pack members in
 `game/crates/content/src/restbl.rs` are after its `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`), under the
 notice already quoted there.
+
+`swkbd_answer.h` (the software keyboard's ShowKeyboardArg offsets, UTF-8 / UTF-16 conversions, disabled-key filter and
+result code, used by `nn_swkbd.c`) is from TotK Recomp's `runtime/swkbd.c` (github.com/valentderah/totk-pc-recomp at
+`95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames' `games/totk/runtime/swkbd_host.c`
+@ `b75be8cf` (MIT, Copyright (c) 2026 MacNativeGames contributors). The notices and the MIT licence text are in the
+header, with what changed (no window: the answer is a switch, the game's initial text or a default name).

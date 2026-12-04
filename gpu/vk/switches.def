@@ -211,6 +211,7 @@ SW(HOS_STATS_AFTER, diag, int, "unset: the host call statistics come at exit onl
 SW(HOS_STICK_LOG, diag, bool, "off", "Logs each press of Action with the left stick held (the first 300): the stick as the game got it and as the pad gave it, and the Stick range row.")
 SW(HOS_SWITCH2, kill, bool, "Windows: on: the builder reads a Switch 2 Pro Controller plugged in over USB (build_core::switch2), as one of the game's pads", "=0 leaves that controller alone, so a bridge program can have it. Read by the builder, from the game's switches.")
 SW(HOS_SWITCH2_RUMBLE_TEST, diag, bool, "Windows: off", "=1 (a test's) logs, in the builder's log, how far the controller's accelerometer moved in a second at rest and in 0.8 s of rumble; the controller must lie still.")
+SW(HOS_SWKBD_ANSWER, diag, string, "the game's initial text, else the name Horse, confirmed at once", "Answers the software keyboard (TotK: naming a horse) with this text; <cancel> cancels it.")
 SW(HOS_SYNC_TABLE_COMPACT, kill, bool, "on: a half-full sync object table with under a quarter of its slots live is rehashed at its size, so finalized objects do not grow it", "=0 doubles the table at every half-full, as before (it grew for the whole session).")
 SW(HOS_SYNC_TABLE_LOCK, kill, bool, "off: lock-free table reads", "Sync object lookups take the table's shared lock, as before.")
 SW(HOS_SYNC_TRACE, diag, bool, "off", "Logs nvdrv fences and sync point waits.")
