@@ -354,6 +354,36 @@ static void mouse_capture(HWND w, int on) {
     pointer_update(w, 0, 0);
 }
 
+/* While the mouse is captured, the cursor's clip is the window's client area again if it was lost. Windows lets a clip go
+   by itself (a focus or desktop change, a display change, the secure desktop) and any program may call ClipCursor(NULL);
+   set only at the capture and at a move or resize, it stayed lost: in a window the hidden cursor then left the client area
+   and showed over the desktop while the camera turned (in fullscreen the screen's edge kept it in). Asked at each raw mouse
+   input, at most every 8 ms, and at the window's timer; the first loss is logged, then every 50th */
+static void mouse_clip_keep(HWND w, int force) {
+    static ULONGLONG last;
+    static unsigned losses;
+    if (!mouse_captured || GetForegroundWindow() != w) return;
+    const ULONGLONG now = GetTickCount64();
+    if (!force && now - last < 8) return;
+    last = now;
+    RECT want, have;
+    if (!GetClientRect(w, &want)) return;
+    MapWindowPoints(w, NULL, (POINT *)&want, 2);
+    {   /* (Windows keeps the clip within the screens: a window partly off them is compared as Windows holds it) */
+        const RECT screens = {GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+                              GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                              GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+        if (!IntersectRect(&want, &want, &screens)) return;
+    }
+    if (!GetClipCursor(&have) || EqualRect(&want, &have)) return;
+    ClipCursor(&want);
+    if (losses++ % 50 == 0)
+        hos_log("display: the cursor's clip was lost while the mouse was captured (%ld,%ld-%ld,%ld instead of the window's "
+                "%ld,%ld-%ld,%ld): set again (%u times)", have.left, have.top, have.right, have.bottom, want.left, want.top,
+                want.right, want.bottom, losses);
+    if (!cursor_hidden) { ShowCursor(FALSE); cursor_hidden = 1; }
+}
+
 /* the cursor hidden now while it is over the window (not at the next move's WM_SETCURSOR) */
 static void gm_cursor_off(HWND w) {
     POINT p;
@@ -682,6 +712,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (fullscreen) set_fullscreen(w,1); /* selection/hotplug changes, on the window thread */
         }
         pointer_update(w, 0, 0);
+        mouse_clip_keep(w, 1);
         /* (longshot) a controller is not input to Windows: playing with one, the display would go off at the power
            plan's timeout. While the game's window is in front and not minimized, the display's idle timer is reset every
            30 s (ES_DISPLAY_REQUIRED without ES_CONTINUOUS: nothing is held when the game is left or closed).
@@ -719,6 +750,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             ri.header.dwType == RIM_TYPEMOUSE && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
             InterlockedExchangeAdd(&mouse_dx, ri.data.mouse.lLastX);
             InterlockedExchangeAdd(&mouse_dy, ri.data.mouse.lLastY);
+            mouse_clip_keep(w, 0);
         }
         return DefWindowProcA(w, msg, wp, lp);
     }
