@@ -1206,6 +1206,10 @@ fn game_cmd(args: &[String]) -> ExitCode {
     loop {
         let mut cmd = std::process::Command::new(program);
         cmd.args(rest);
+        // (the shader store a build's preparation and `play` give the game, as `play` sets it: without it the game took
+        // the per-user store, `%LOCALAPPDATA%\Longshot\shaders`, while the preparation had written the cache's
+        // `shader-store`, and the program cache it left was out of reach: every program was translated again in play)
+        build_driver::shaders::configure_store(&mut cmd);
         if wait {
             cmd.env(build_driver::play::WAIT_FOR_DEBUGGER_VAR, "1");
         }

@@ -504,6 +504,52 @@ pub fn ship(dir: &Path, game: &Path, log: &mut dyn FnMut(String)) -> Result<usiz
     Ok(n)
 }
 
+/// The list a game with no shipped lists of the tools prepares from (any game but the one `assets/pipeline_states/`
+/// was recorded in): the pipelines this PC's own play recorded, kept in `store` (a file of the builder's cache, by the
+/// game's build: made from the player's game, it never goes in the repository), as the game folder's shipped list.
+/// Each of `gathered` (the game folders' own lists the game writes as it is played,
+/// `cache/longshot_pipeline_states.bin`, and any list the player names) adds its pipelines to `store` first, so what
+/// one game folder's play recorded is prepared in the next one built, and a cleared cache or a new game folder starts
+/// from it. A list that does not read is left out with a line in `log`. The game folder's `SHIPPED` is written only
+/// when it changed, and removed when there is nothing to ship. (Pipelines shipped, of them new to `store` now.)
+pub fn gather(store: &Path, gathered: &[PathBuf], game: &Path, log: &mut dyn FnMut(String)) -> Result<(usize, usize)> {
+    let mut lists = Vec::new();
+    let read = |path: &Path, lists: &mut Vec<Vec<Vec<u8>>>, log: &mut dyn FnMut(String)| {
+        let what = path.display().to_string();
+        let recs = load(path, Some(SENT_MOST))
+            .and_then(|data| Ok(parse(&data, &what, false)?.into_iter().map(<[u8]>::to_vec).collect::<Vec<_>>()));
+        match recs {
+            Ok(recs) => lists.push(recs),
+            Err(e) => log(format!("left out of the pipeline state list this game prepares from: {e}")),
+        }
+    };
+    if store.is_file() {
+        read(store, &mut lists, log);
+    }
+    let before = lists.first().map_or(0, Vec::len);
+    for path in gathered.iter().filter(|p| p.is_file()) {
+        read(path, &mut lists, log);
+    }
+    let (lists, lost) = as_v2(lists, false);
+    if lost > 0 {
+        log(format!("{lost} version 1 pipelines could not be converted to version 2: left out"));
+    }
+    let recs = unique(lists);
+    let shipped = game.join(SHIPPED);
+    if recs.is_empty() {
+        fsx::remove_file(&shipped)?;
+        return Ok((0, 0));
+    }
+    let n = recs.len();
+    let (data, _) = pack(recs);
+    if let Some(dir) = store.parent() {
+        std::fs::create_dir_all(dir).at(dir)?;
+    }
+    fsx::write_if_changed(store, &data)?;
+    fsx::write_if_changed(&shipped, &data)?;
+    Ok((n, n.saturating_sub(before)))
+}
+
 /// The pipelines recorded on the development PC (`longshot_pipelines_seed.bin` in the tools: program keys and draw
 /// states, no game code), as the game folder's list (`cache/longshot_pipelines.bin`, where the game keeps its notes),
 /// so its first start builds them before the title. The file's first 8 bytes are the stamp of the build that made it:
@@ -644,6 +690,43 @@ mod tests {
         assert_eq!(ship(&only_bad, &game, &mut |_| {}).unwrap(), 0);
         assert!(!game.join(SHIPPED).exists());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_game_s_own_lists_gather_in_its_store_and_ship_from_it() {
+        let d = std::env::temp_dir().join(format!("build-assets-gather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (store, game) = (d.join("store/6fc84352/played.bin"), d.join("game"));
+        std::fs::create_dir_all(game.join("cache")).unwrap();
+        let own = game.join("cache/longshot_pipeline_states.bin");
+        let graphics = |code: u64| {
+            let mut r = vec![0u8; SIZE2];
+            r[..8].copy_from_slice(&code.to_le_bytes());
+            r
+        };
+        let mut log = Vec::new();
+        assert_eq!(gather(&store, &[own.clone()], &game, &mut |l| log.push(l)).unwrap(), (0, 0), "nothing yet");
+        assert!(!game.join(SHIPPED).exists() && !store.exists());
+        // (a game ended while writing: its last record cut short, left out as the game leaves it)
+        let (mut data, _) = pack(vec![graphics(1), graphics(2), compute_record(3)]);
+        data.extend_from_slice(&[7; 10]);
+        std::fs::write(&own, &data).unwrap();
+        assert_eq!(gather(&store, &[own.clone()], &game, &mut |l| log.push(l)).unwrap(), (3, 3));
+        assert_eq!(std::fs::read(&store).unwrap(), std::fs::read(game.join(SHIPPED)).unwrap());
+        // (a new game folder: its play recorded one pipeline more and one the store has; a damaged list left out)
+        let other = d.join("other.bin");
+        std::fs::write(&other, pack(vec![graphics(2), graphics(4)]).0).unwrap();
+        let bad = d.join("bad.bin");
+        std::fs::write(&bad, b"HKSTATE9").unwrap();
+        std::fs::remove_file(&own).unwrap();
+        assert_eq!(gather(&store, &[own, other, bad], &game, &mut |l| log.push(l)).unwrap(), (4, 1));
+        assert_eq!(log.len(), 1, "{log:?}");
+        let shipped = load(&game.join(SHIPPED), None).unwrap();
+        let recs = parse(&shipped, "shipped", true).unwrap();
+        let codes: Vec<u64> = recs.iter().map(|r| u64_at(r, 0)).collect();
+        assert_eq!(codes, [1, 2, 3, 4], "the store's first, in the order first seen");
+        assert_eq!(kind(recs[2]), COMPUTE);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

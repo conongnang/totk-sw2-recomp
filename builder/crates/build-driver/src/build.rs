@@ -262,6 +262,64 @@ pub fn oot_assets(build_id: &str) -> bool {
     build_id.to_ascii_lowercase().starts_with(game_files::checks::OOT_BUILD)
 }
 
+/// The pipeline state list a game the tools have no lists for prepares from: what this PC's play of that build recorded
+/// (`build_assets::pipelines::gather`), kept in the builder's cache by the game's build, `<cache>/pipeline_states/<build
+/// id>/played.bin`. It is made from the player's game on this PC and stays there. The lists gathered into it at each
+/// build: the game folder's own (`cache/longshot_pipeline_states.bin`, which the game writes as it is played), the shared
+/// shader cache folder's for a profile's game folder, and the files `LONGSHOT_PIPELINE_STATES` names (separated as
+/// `PATH` is; `0`: none of this, no list shipped).
+pub struct PlayedLists {
+    store: PathBuf,
+    gathered: Vec<PathBuf>,
+}
+
+/// The state lists the game writes in its shader cache folder as it is played (gpu/vk/vk_draw.cpp `state_list_path`).
+const OWN_STATE_LISTS: [&str; 2] = ["longshot_pipeline_states.bin", "longshot_pipeline_states_v1.bin"];
+
+impl PlayedLists {
+    /// The lists for game build `build_id` and game folder `out` (its shader cache folder `shared` when it has a shared
+    /// one), the store under the builder's cache folder `cache`; `None` when `LONGSHOT_PIPELINE_STATES` is `0`.
+    pub fn new(
+        cache: &Path,
+        build_id: &str,
+        out: &Path,
+        shared: Option<&Path>,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Option<PlayedLists> {
+        let named = get("LONGSHOT_PIPELINE_STATES").unwrap_or_default();
+        if named.trim() == "0" {
+            return None;
+        }
+        let build: String =
+            build_id.chars().filter(char::is_ascii_hexdigit).take(16).collect::<String>().to_lowercase();
+        let store = cache.join("pipeline_states").join(if build.is_empty() { "unknown".into() } else { build });
+        let mut gathered = Vec::new();
+        for dir in std::iter::once(out.join("cache")).chain(shared.map(Path::to_path_buf)) {
+            gathered.extend(OWN_STATE_LISTS.iter().map(|f| dir.join(f)));
+        }
+        gathered.extend(std::env::split_paths(named.trim()).filter(|p| !p.as_os_str().is_empty()));
+        Some(PlayedLists { store: store.join("played.bin"), gathered })
+    }
+
+    /// The store gathered and shipped into the finish's folder `into`.
+    fn ship(&self, into: &Path, r: &Reporter) -> Result<()> {
+        let (n, new) = build_assets::pipelines::gather(&self.store, &self.gathered, into, &mut |l| r.log(l))?;
+        if n > 0 {
+            r.log(format!(
+                "the pipeline state list of this PC's play: {n} pipelines ({new} new since the last build), prepared \
+                 before the title; kept in {}",
+                self.store.display()
+            ));
+        } else {
+            r.log(
+                "no pipeline state list of this PC's play yet: each pipeline is made when it is first drawn, and play \
+                 records it for the next build",
+            );
+        }
+        Ok(())
+    }
+}
+
 /// The finish's assets, each with what it is and how its making came out (optional in the game: a failure is a
 /// warning at the finish). `oot`: the build is Ocarina of Time's ([`oot_assets`]); else its own assets are not made,
 /// and what an earlier build of them left in the finish's folder goes.
@@ -270,6 +328,7 @@ fn make_assets(
     at: &stages::AssetPlaces<'_>,
     windows: bool,
     oot: bool,
+    played: Option<&PlayedLists>,
     r: &Reporter,
 ) -> Vec<(&'static str, Result<()>)> {
     let mut made = Vec::new();
@@ -285,7 +344,15 @@ fn make_assets(
             "the texts reworded for a PC, the button prompts and the shipped pipeline lists are Ocarina of Time's: not \
              made for this game",
         );
-        for rel in ["texts", "prompts", build_assets::pipelines::SHIPPED] {
+        if let Some(played) = played {
+            made.push(("the shipped pipeline lists", played.ship(at.into, r)));
+        }
+        let gone: &[&str] = if played.is_some() {
+            &["texts", "prompts"]
+        } else {
+            &["texts", "prompts", build_assets::pipelines::SHIPPED]
+        };
+        for &rel in gone {
             let f = at.into.join(rel);
             if let Err(e) = if f.is_dir() { fsx::remove_tree(&f) } else { fsx::remove_file(&f) } {
                 r.log(format!("{} of an earlier build could not be taken out of the finish ({e})", f.display()));
@@ -567,6 +634,10 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
     if shared.as_deref().is_some_and(|cache| !shaders::has_prepared_outputs(cache)) {
         r.shaders_cached(false);
     }
+    // (the pipelines this PC's play of the game recorded, for a game the tools ship no lists for: PlayedLists)
+    let played = (!oot)
+        .then(|| PlayedLists::new(&layout::cache_root(crate::env_os), &read.build_id, &p.out, shared.as_deref(), env))
+        .flatten();
     let early = shaders::Early::new(
         o.prepare_shaders,
         windows,
@@ -584,6 +655,8 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
     );
     let _stop_early = StopEarly(early.clone());
     if let Some(early) = early.clone() {
+        // (the seed pipeline list is recorded in Ocarina of Time, as after the install below: none for another game)
+        early.seed_pipeline_list(oot);
         r.parallel_shaders(move || early.progress());
     }
     compile_opts.early = early.as_ref().map(shaders::renderer_hook);
@@ -603,7 +676,7 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
                     root: &p.root,
                     jobs: (p.jobs / 4).max(1),
                 };
-                make_assets(st, &at, windows, oot, r)
+                make_assets(st, &at, windows, oot, played.as_ref(), r)
             });
             if let Some(e) = &early {
                 let read = ["the shader list", "the shipped pipeline lists"];

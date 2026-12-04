@@ -381,6 +381,8 @@ pub struct Early {
     assets: (std::sync::Mutex<Option<bool>>, std::sync::Condvar),
     progress: std::sync::Mutex<Option<f64>>,
     scene_mode: std::sync::Mutex<Option<bool>>,
+    /// Whether the tools' seed pipeline list is placed in the caches before the preparation ([`Early::seed_pipeline_list`]).
+    seed_list: std::sync::atomic::AtomicBool,
     started: std::sync::Mutex<Option<(std::thread::JoinHandle<Prepared>, mpsc::Receiver<ShaderLine>)>>,
 }
 
@@ -446,8 +448,17 @@ impl Early {
             assets: Default::default(),
             progress: Default::default(),
             scene_mode: Default::default(),
+            seed_list: Default::default(),
             started: Default::default(),
         }))
+    }
+
+    /// Whether the tools' seed pipeline list (`longshot_pipelines_seed.bin`) goes into the caches before the preparation
+    /// starts: only for the game it was recorded in (`build::oot_assets`), as the build's own placing of it after the
+    /// install. Its notes name another game's programs and draw states: in any other game's caches they would be pipelines
+    /// the preparation builds for nothing, and notes the game keeps for ever. Off until said.
+    pub fn seed_pipeline_list(&self, yes: bool) {
+        self.seed_list.store(yes, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The finish's assets are made (`ok`: all of the ones the preparation reads), or could not be.
@@ -543,7 +554,9 @@ impl Early {
             }
             let quiet = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
             let cache = me.shared.clone().unwrap_or_else(|| me.staging.join("cache"));
-            let _ = build_assets::seed_pipelines_in(&me.root, &cache, None, &quiet);
+            if me.seed_list.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = build_assets::seed_pipelines_in(&me.root, &cache, None, &quiet);
+            }
             let Some(room) = me.gate.enter_beside(PREPARE_MB, &|| me.stopping()) else { return stopped() };
             let t = std::time::Instant::now();
             let exe = me.staging.join(build_core::game_layout::program_name(false));
