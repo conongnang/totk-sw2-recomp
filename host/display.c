@@ -709,7 +709,10 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (monitor_now-monitor_poll>=1000 || strcmp(previous_monitor,wanted_monitor)) {
             monitor_poll=monitor_now; strcpy(previous_monitor,wanted_monitor);
             refresh_monitors();
-            if (fullscreen) set_fullscreen(w,1); /* selection/hotplug changes, on the window thread */
+            /* (selection/hotplug changes, on the window thread; not while minimized: a minimized window's rectangle is never the
+               monitor's, so every second it was made fullscreen again, its swapchain remade, pulling at the window the
+               player had just left with Alt+Tab. Restored, the next tick applies a change) */
+            if (fullscreen && !IsIconic(w)) set_fullscreen(w,1);
         }
         pointer_update(w, 0, 0);
         mouse_clip_keep(w, 1);
