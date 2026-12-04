@@ -784,7 +784,10 @@ Shader::Profile make_profile() {
 Shader::HostTranslateInfo host_info() {
     Shader::HostTranslateInfo h{};
     h.support_handle_table_arrays = handle_tables_on();
-    h.support_float64 = true;
+    // (TotK's material and cave vertex programs widen values to F64 and back, fix/shaders) only where the GPU runs F64
+    // shaders (shaderFloat64; Intel Arc has none): elsewhere Eden lowers the F64 math to F32. dev.features is the set
+    // enabled at the device's creation, all the GPU offers
+    h.support_float64 = dev.features.shaderFloat64 != VK_FALSE;
     // (RX_VK_NO_F16, a test: the game's f16 math lowered to f32, as a card without f16 shaders would need (GTX 10xx, issue 98). Eden's
     // lowering made a picture of noise of Kokiri on an RTX card, so it is not used by itself)
     // (k10) and only where the GPU runs f16 shaders: RADV gives Polaris (RX 400/500) none (shaderFloat16 false), and f16 SPIR-V
@@ -1567,6 +1570,11 @@ uint64_t translator_stamp() {
     if (!dev.vk12.shaderFloat16) {
         const uint32_t no_f16 = 0x6e663136u;   // ("nf16")
         add(&no_f16, sizeof no_f16);
+    }
+    // (and F64 lowered to F32 on a GPU without F64 shaders (host_info): only then, so other GPUs keep their caches)
+    if (!dev.features.shaderFloat64) {
+        const uint32_t no_f64 = 0x6e663634u;   // ("nf64")
+        add(&no_f64, sizeof no_f64);
     }
     // (the records keep Shader::Info as it lies in memory: a cache written by another C++ library (the MSVC build's, then the
     // llvm-mingw one's libc++) has other layouts, and reading it crashed at start. The library and the sizes, so it starts again.
