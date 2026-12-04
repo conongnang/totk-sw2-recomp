@@ -12,19 +12,31 @@
 # after a translator change, the first start translating instead). The builder runs with LOCALAPPDATA set to
 # work\localappdata, so its shader store and pipeline lists are the ones the runs use and nothing is written under the
 # real %LOCALAPPDATA%. -Prepare is still taken (the default now). Exit code: the build's (2: no slot).
+# The dump (-Game): TOTK_DUMP, else the first `....nup` path named in the main checkout's work\LOCAL.md (untracked:
+# where the developer keeps their own dump, never in git).
 param(
     [switch]$Builder,
     [switch]$Prepare,
     [switch]$NoPrepare,
     [int]$Jobs = 16,
     [string]$Log = '',
-    [string]$Game = '<dump>.nup',
+    [string]$Game = '',
     [string[]]$Extra = @(),
     [int]$WaitMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $root 'work'
+if (-not $Game) { $Game = $env:TOTK_DUMP }
+if (-not $Game) {
+    $common = (& git -C $root rev-parse --path-format=absolute --git-common-dir).Trim()
+    $local = Join-Path (Split-Path -Parent $common) 'work\LOCAL.md'
+    if (Test-Path $local) {
+        $m = [regex]::Match((Get-Content $local -Raw), '`([^`]+\.nup)`')
+        if ($m.Success) { $Game = $m.Groups[1].Value }
+    }
+}
+if (-not $Game) { Write-Output "no dump: pass -Game <dump>.nup, set TOTK_DUMP, or name it in work\LOCAL.md"; exit 1 }
 New-Item -ItemType Directory -Force $work | Out-Null
 if (-not $Log) { $Log = Join-Path $work 'build-last.log' }
 $slots = @(0, 1 | ForEach-Object { New-Object System.Threading.Mutex($false, "Local\totk-sw2-recomp-build-$_") })
