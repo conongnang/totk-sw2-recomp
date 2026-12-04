@@ -1414,7 +1414,9 @@ fn main() -> ExitCode {
     if let Some(line) = mod_line(&args) {
         return mod_cmd(&exe, &line, &build_driver::modhook::run);
     }
-    if let Some(game_args) = play::wanted(&exe, &args) {
+    // (a release started with no arguments by a name of its own, before its folder is a version folder: play.rs's alone)
+    let wanted = play::wanted(&exe, &args).or_else(|| play::alone(&exe, &args, !carried.is_empty()).then(Vec::new));
+    if let Some(game_args) = wanted {
         let release = build_driver::sources::carried_release(carried).map(|(release, _)| release);
         let builder = builder_stamp(&exe, carried);
         // (the game's status as it is: on Windows a 32-bit one)

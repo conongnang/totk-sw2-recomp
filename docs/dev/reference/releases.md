@@ -13,6 +13,8 @@ run it from this repository's root as `python -I ../Tooling/scripts/release.py`.
 [`.tooling-rev`](../../../.tooling-rev) names, `main`'s for a tag's checks: a change to the release is a Tooling pull
 request, then one here that moves `.tooling-rev` to its commit.
 
+This fork (TotK NS2E) makes its own release on GitHub instead, without Tooling: [below](#this-forks-github-release).
+
 ## What a release is
 
 One Forgejo release of MagicBeanDev/Longshot: a tag, a page with the notes, and these files.
@@ -229,6 +231,39 @@ tagged:
   `python -I -B tests/test_invalidate_vcore.py --cxx cl`.
 
 A failure is an issue and blocks the stable.
+
+## This fork's GitHub release
+
+TotK NS2E is released on GitHub (`github.com/conongnang/totk-sw2-recomp`, which gets this repository's filtered
+`public` history) by [`.github/workflows/release.yml`](../../../.github/workflows/release.yml), with
+[`scripts/release_github.py`](../../../scripts/release_github.py); the rest of this page is Longshot's and does not
+apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
+
+| File | What it is |
+|---|---|
+| `TotK-NS2E-Setup-<v>-windows-x64.exe` | the player's program: a self-contained Windows `longshot-builder` carrying its pack (the sources, the third-party objects, RenHDrum, the game's Rust and tools.lock's Windows tools), as a [release's](#what-a-release-is) does, made windowed. Started with no arguments it plays in its own folder, asking for the player's `.nup` the first time |
+| `SHA256SUMS` | its SHA-256, `sha256sum`'s format |
+
+- **Made by** a pushed tag `v*`, or by hand (*Actions* > *Release* > *Run workflow*, with the version, which becomes
+  the tag on that commit). A version with a `-` (`v0.1.0-rc.1`) is published as a prerelease. A version that has a
+  release already stops the run before anything is built.
+- **How**, on `windows-latest`: rustup's Rust of tools.lock's version with the `x86_64-pc-windows-gnullvm` target,
+  `scripts/dev.py tools`, then `release_github.py build`: `git archive` of the commit, a `longshot-builder` compiled
+  from the checkout (`dev.py cargo -- build --release`), and that builder's [`from-source`](build.md#a-builder-from-source)
+  over the archive, which compiles the commit's own builder with the dist profile and packs it as a release's. The
+  program is checked to say its version; `release_github.py notes` writes the notes from
+  [`.github/release-notes.md`](../../../.github/release-notes.md); `gh` makes a draft with both files and publishes it.
+- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and the notes say so); no deltas, manifest or RecompLauncher
+  zip; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
+  `release_github.py` alone.
+- **Cached** between runs: downloads only (tools.lock's archives, checked by size and SHA-256 when used, and the cargo
+  registry). What the program carries (from-source's tools, crates and objects) is downloaded and built fresh each run.
+- **On a developer's PC**: `python -I scripts/release_github.py build --version v0.0.0-test [--builder <exe>]` makes
+  `work/release/dist/`; from-source's cache is `work/release/cache` and it runs with `LOCALAPPDATA` set to
+  `work/release/localappdata`. A copy of the filtered tree builds the same way.
+- **Needs no secret**: the workflow's own `GITHUB_TOKEN` with `contents: write`. The repository must allow Actions to
+  write (*Settings* > *Actions* > *General* > *Workflow permissions*, or the `permissions:` the workflow asks being
+  allowed).
 
 ## Release notes
 

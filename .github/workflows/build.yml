@@ -1,0 +1,69 @@
+# The builder still builds: on each push to main, longshot-builder compiled for Windows as a developer compiles it
+# (docs/totk/progress.md, "Build"): rustup's Rust of tools.lock's version with the x86_64-pc-windows-gnullvm target,
+# `scripts/dev.py tools`, `scripts/dev.py cargo -- build --release -p longshot-builder`. It reads no game and publishes
+# nothing; the release is release.yml's (docs/totk/branch-ci.md).
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  builder:
+    name: longshot-builder (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Rust (tools.lock's version, with the gnullvm target)
+        run: |
+          $rust = python -I scripts/release_github.py rust
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          rustup toolchain install $rust --profile minimal --target x86_64-pc-windows-gnullvm
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          rustup default $rust
+          rustc --version
+
+      # (downloads only, each checked again when it is used; the same cache as release.yml's)
+      - name: Cache the downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/AppData/Local/longshot-dev/tools-store/downloads
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: downloads-windows-${{ hashFiles('tools.lock', 'Cargo.lock') }}
+          restore-keys: downloads-windows-
+
+      - name: tools.lock's build tools
+        run: python -I scripts/dev.py tools
+
+      - name: Build longshot-builder
+        run: python -I scripts/dev.py cargo -- build --release --locked -p longshot-builder
+
+      - name: It runs
+        run: |
+          & target/x86_64-pc-windows-gnullvm/release/longshot-builder.exe --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }

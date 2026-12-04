@@ -74,8 +74,10 @@ members = [
     "game/mods/widescreen",
 ]
 # (third_party/'s crates are not members, so not linted or tested here: renhdrum is built apart (scripts/renhdrum.py), and
-# oxc-formatter's two are path dependencies by the manifests of game/crates/oxc-formatter and oxc-formatter-core)
-exclude = ["third_party", "game/crates/oxc-formatter", "game/crates/oxc-formatter-core"]
+# oxc-formatter's two are path dependencies by the manifests of game/crates/oxc-formatter and oxc-formatter-core; work/,
+# the ignored builds folder, holds crates copied there by a from-source run whose cache is in it:
+# scripts/release_github.py's)
+exclude = ["third_party", "game/crates/oxc-formatter", "game/crates/oxc-formatter-core", "work"]
 
 [workspace.package]
 version = "0.1.0"

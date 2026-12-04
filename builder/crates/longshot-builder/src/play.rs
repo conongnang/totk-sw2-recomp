@@ -93,6 +93,17 @@ pub fn wanted(exe: &Path, args: &[String]) -> Option<Vec<String>> {
     (named && !args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))).then(|| args.to_vec())
 }
 
+/// Whether a release's program started with no arguments, by a name of its own, plays: one that carries a pack
+/// (`carries`, a release's) and is not named as the builder (`longshot-builder...`, whose usage that is). A release
+/// downloaded on its own (TotK NS2E's GitHub release, `TotK-NS2E-Setup-<version>-windows-x64.exe`:
+/// scripts/release_github.py) is started so the first time, before its folder has a `builds/` or `profile/`: it plays
+/// there, so its folder becomes the version folder, and the player is asked for their copy (`after::pick`).
+pub fn alone(exe: &Path, args: &[String], carries: bool) -> bool {
+    let builder =
+        exe.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("longshot-builder"));
+    args.is_empty() && carries && !builder
+}
+
 /// A play's command line: its own option taken out of it.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct PlayArgs {
@@ -1006,6 +1017,16 @@ mod tests {
             assert_eq!(wanted(Path::new("/b/longshot-builder"), &words(line)), Some(words(line)), "{line}");
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_release_started_alone_by_a_name_of_its_own_plays() {
+        let setup = Path::new("/d/TotK-NS2E-Setup-v0.1.0-windows-x64.exe");
+        assert!(alone(setup, &[], true), "a release, double-clicked where it was downloaded");
+        assert!(!alone(setup, &[], false), "a developer's build carries nothing: its usage");
+        assert!(!alone(setup, &words("--version"), true), "a command is still one");
+        assert!(!alone(Path::new("/d/longshot-builder-v3.0.0-windows-x64.exe"), &[], true), "the builder's own name");
+        assert!(!alone(Path::new("/d/Longshot-Builder.exe"), &[], true), "Windows' names are any case");
     }
 
     #[test]

@@ -4,8 +4,8 @@ profile), and a new install's first field load was drawn white for seconds while
 
   - the committed sources are xz files of whole lists of this build's format, and hold pipelines;
   - `longshot-packager release sources` carries them in what a release's longshot-builder carries
-    (assets/pipeline_states/), and stops when there are none (build-driver's sources.rs:
-    the_tree_carries_the_pipeline_state_lists_and_its_version).
+    (assets/pipeline_states/) when the tree has them; this fork's has none, which a release takes (build-driver's
+    sources.rs: the_tree_carries_the_pipeline_state_lists_and_its_version).
 
 Game-free: the list holds shader hashes and draw state, and the rest is synthetic.
     python -I -B tests/test_ship_state_list.py

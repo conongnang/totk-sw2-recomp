@@ -815,7 +815,8 @@ fn executable_file(p: &Path) -> bool {
 /// `VERSION` (the release's name), `BUILD_ORIGIN` (`release`: build-compile's `toolchain::ORIGIN_FILE`, which a
 /// release's build on a CPU without x86-64-v3 is refused by), the third-party objects at `third_party_objects/` (`longshot-builder compile
 /// --third-party-objects`'s folder, its `set.json` in it) and each of `add` (`<path in the tree>=<file>`, over a tracked
-/// file of that path). A tree with no pipeline state list is refused: a release ships them.
+/// file of that path). The pipeline state lists in `assets/pipeline_states/` are carried when the tree has them; a tree
+/// with none (this fork's, and its public history, which leaves Longshot's out) is taken as it is.
 pub fn tree_entries(
     root: &Path,
     tracked: &[String],
@@ -1516,8 +1517,9 @@ mod tests {
     fn the_tree_carries_the_pipeline_state_lists_and_its_version() {
         let d = scratch("tree-entries");
         let tracked = checkout(&d, false);
-        let e = tree_entries(&d, &tracked, "v0.0.0-test", None, &[]).unwrap_err();
-        assert!(e.contains("no pipeline state list"), "{e}");
+        let names: Vec<String> =
+            tree_entries(&d, &tracked, "v0.0.0-test", None, &[]).unwrap().into_iter().map(|e| e.path).collect();
+        assert!(names.contains(&"VERSION".to_string()), "a tree with no pipeline state list is taken: {names:?}");
         let tracked = checkout(&d, true);
         let names: Vec<String> =
             tree_entries(&d, &tracked, "v0.0.0-test", None, &[]).unwrap().into_iter().map(|e| e.path).collect();

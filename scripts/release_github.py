@@ -1,0 +1,251 @@
+"""TotK NS2E's GitHub release: the player's program, one self-contained Windows longshot-builder, built from a commit of
+this repository (or of its filtered public history), with SHA256SUMS and the release notes
+(docs/dev/reference/releases.md, "This fork's GitHub release"; docs/totk/branch-ci.md). Python's standard library only;
+Windows only (the program is built for the PC it runs on, as a player's from-source build is).
+
+    python -I scripts/release_github.py build --version <name> [--out <folder>] [--work <folder>] [--ref <rev>]
+                                              [--builder <longshot-builder.exe>] [--jobs N]
+    python -I scripts/release_github.py notes --version <name> --out <file> [--ref <rev>] [--repository <owner/name>]
+    python -I scripts/release_github.py name --version <name>
+    python -I scripts/release_github.py rust
+
+`build` makes the release's files in --out (default work/release/dist):
+1. the commit's source, as git archive's .tar.gz of --ref (default HEAD; the commit in its pax header, one top folder):
+   what is committed, never the working tree's changes;
+2. a longshot-builder to start from (--builder, else this checkout's, compiled: `dev.py cargo -- build --release -p
+   longshot-builder`, which needs `dev.py tools` first);
+3. `longshot-builder from-source --archive <it> --commit <it>` (docs/dev/reference/build.md, "A builder from source"):
+   tools.lock's Rust and build tools for windows-x64 and Cargo.lock's crates, each checked by its SHA-256; the commit's
+   own longshot-builder compiled with the release's dist profile; RenHDrum, the third-party objects and the game's Rust
+   for that tree; the pack (the sources, the objects and the tools) appended to the program, read back and checked.
+   What it keeps goes in <work>/cache (LONGSHOT_CACHE) and <work>/localappdata (LOCALAPPDATA, for that run only), never
+   the user's own folders;
+4. that program (a windowed one, which still speaks in the terminal it is started from) as SETUP_NAME, run once for its
+   `--version`, which must name the version;
+5. SHA256SUMS (sha256sum's format) of the files in --out.
+
+Leaves out what Longshot's own release does with Tooling's release.py, which this repository has not: the signature by
+Longshot's release key (this release is unsigned, and its notes say so), the deltas and their manifest, and
+RecompLauncher's zip. Nothing made from a game goes in: from-source reads no dump.
+
+`notes` writes the release notes from NOTES_TEMPLATE (and the release's title, for the workflow). `name` prints the
+setup file's name, `rust` tools.lock's Rust version (the workflow's rustup toolchain).
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import string
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves the script's folder off the path)
+from helpers import ROOT  # noqa: E402
+
+# The project's name and its setup file's: kept here only, so a rename changes one place (the workflow asks `name`).
+PROJECT = "TotK NS2E"
+SETUP_NAME = "TotK-NS2E-Setup-{version}-windows-x64.exe"
+# (the archive's one top folder, which from-source takes off)
+ARCHIVE_PREFIX = "totk-ns2e/"
+NOTES_TEMPLATE = os.path.join(ROOT, ".github", "release-notes.md")
+SUMS = "SHA256SUMS"
+DEFAULT_REPOSITORY = "conongnang/totk-sw2-recomp"
+# (a version's name, as longshot-builder's from-source takes it: 1 to 64 of [A-Za-z0-9._-], a letter or digit first)
+VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# (the builder dev.py cargo makes: the checkout's own target folder, the target .cargo/config.toml names)
+DEV_BUILDER = os.path.join(ROOT, "target", "x86_64-pc-windows-gnullvm", "release", "longshot-builder.exe")
+
+
+def fail(message):
+    sys.exit("release_github: " + message)
+
+
+def say(message):
+    print("release_github: " + message, flush=True)
+
+
+def setup_name(version):
+    return SETUP_NAME.format(version=version)
+
+
+def checked_version(version):
+    if not VERSION_RE.match(version or ""):
+        fail("--version %r: 1 to 64 of A-Z a-z 0-9 . _ -, a letter or digit first (a tag such as v0.1.0)" % version)
+    return version
+
+
+def git(*args):
+    r = subprocess.run(["git", "-C", ROOT] + list(args), capture_output=True, text=True)
+    if r.returncode:
+        fail("git %s: %s" % (" ".join(args), r.stderr.strip()))
+    return r.stdout.strip()
+
+
+def commit_of(ref):
+    commit = git("rev-parse", "--verify", ref + "^{commit}")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        fail("%s is no commit (%s)" % (ref, commit))
+    return commit
+
+
+def rust_version():
+    """tools.lock's Rust version (its windows-x64 rust lines)"""
+    with open(os.path.join(ROOT, "tools.lock"), encoding="utf-8") as f:
+        for line in f:
+            w = line.split()
+            if len(w) > 3 and w[:2] == ["tool", "rust"] and w[3] == "windows-x64":
+                return w[2]
+    fail("tools.lock has no rust for windows-x64")
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def write_sums(folder):
+    """SHA256SUMS of every file in folder but itself, sorted, in sha256sum's format (`<hex>  <name>`)"""
+    names = sorted(n for n in os.listdir(folder) if n != SUMS and os.path.isfile(os.path.join(folder, n)))
+    lines = ["%s  %s\n" % (sha256_file(os.path.join(folder, n)), n) for n in names]
+    with open(os.path.join(folder, SUMS), "w", encoding="ascii", newline="\n") as f:
+        f.writelines(lines)
+    return lines
+
+
+def run(cmd, env=None, cwd=ROOT):
+    say("running " + subprocess.list2cmdline(cmd))
+    code = subprocess.run(cmd, env=env, cwd=cwd).returncode
+    if code:
+        fail("%s exited with %d" % (os.path.basename(cmd[0]), code))
+
+
+def bootstrap_builder(a):
+    """The longshot-builder that runs from-source: --builder, else this checkout's, compiled"""
+    if a.builder:
+        if not os.path.isfile(a.builder):
+            fail("--builder %s is not there" % a.builder)
+        return os.path.abspath(a.builder)
+    cmd = [sys.executable, "-I", os.path.join(ROOT, "scripts", "dev.py"), "cargo", "--", "build", "--release",
+           "--locked", "-p", "longshot-builder"] + (["-j", str(a.jobs)] if a.jobs else [])
+    run(cmd)
+    if not os.path.isfile(DEV_BUILDER):
+        fail("cargo made no %s" % DEV_BUILDER)
+    return DEV_BUILDER
+
+
+def write_output(**values):
+    """Each value for the workflow's later steps (GITHUB_OUTPUT), when it runs in one"""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            for k, v in values.items():
+                f.write("%s=%s\n" % (k, v))
+
+
+def cmd_build(a):
+    if os.name != "nt":
+        fail("the release's program is a Windows one, built on Windows (from-source builds for the PC it runs on)")
+    version = checked_version(a.version)
+    work = os.path.abspath(a.work or os.path.join(ROOT, "work", "release"))
+    out = os.path.abspath(a.out or os.path.join(work, "dist"))
+    commit = commit_of(a.ref)
+    if git("status", "--porcelain", "--untracked-files=no"):
+        say("the working tree has changes that are not committed: the release is built from commit %s alone"
+            % commit[:8])
+    os.makedirs(work, exist_ok=True)
+
+    # 1. the commit's source
+    archive = os.path.join(work, "source-%s.tar.gz" % commit[:12])
+    git("archive", "--format=tar.gz", "--prefix=" + ARCHIVE_PREFIX, "-o", archive, commit)
+    say("source: %s, %d KB, sha256 %s" % (archive, os.path.getsize(archive) >> 10, sha256_file(archive)))
+
+    # 2. a builder to start from; 3. the commit's own, with what it carries
+    builder = bootstrap_builder(a)
+    version_dir = os.path.join(work, "version")
+    env = dict(os.environ)
+    env["LONGSHOT_CACHE"] = os.path.abspath(a.cache or os.path.join(work, "cache"))
+    env["LOCALAPPDATA"] = os.path.join(work, "localappdata")
+    os.makedirs(env["LOCALAPPDATA"], exist_ok=True)
+    for k in ("LONGSHOT_ROOT", "LONGSHOT_PROFILE", "RUSTUP_TOOLCHAIN", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
+              "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR"):
+        env.pop(k, None)
+    run([builder, "from-source", "--archive", archive, "--commit", commit, "--out", version_dir, "--name", version,
+         "--output", "text"] + (["--jobs", str(a.jobs)] if a.jobs else []), env=env, cwd=work)
+    made = os.path.join(version_dir, "Longshot.exe")
+    if not os.path.isfile(made):
+        fail("from-source made no %s" % made)
+
+    # 4. the setup file, which must say its version
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out)
+    setup = os.path.join(out, setup_name(version))
+    shutil.copyfile(made, setup)
+    r = subprocess.run([setup, "--version"], capture_output=True, text=True, env=env, timeout=120, cwd=work)
+    line = (r.stdout + r.stderr).strip()
+    if r.returncode or ("longshot-builder %s (source " % version) not in line:
+        fail("%s --version said %r (exit %d), not version %s" % (setup, line, r.returncode, version))
+    say("%s --version: %s" % (os.path.basename(setup), line))
+
+    # 5. SHA256SUMS
+    for s in write_sums(out):
+        say("%s: %s" % (SUMS, s.strip()))
+    say("%s: %s, %d bytes, from commit %s" % (PROJECT, setup, os.path.getsize(setup), commit))
+    write_output(setup=setup, sums=os.path.join(out, SUMS), name=setup_name(version), commit=commit, dist=out)
+    return 0
+
+
+def cmd_notes(a):
+    version = checked_version(a.version)
+    commit = commit_of(a.ref)
+    with open(NOTES_TEMPLATE, encoding="utf-8") as f:
+        template = string.Template(f.read())
+    setup = setup_name(version)
+    text = template.substitute(project=PROJECT, version=version, setup=setup, setup_ps=".\\" + setup, commit=commit,
+                               commit_short=commit[:8], repository=a.repository)
+    with open(a.out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    say("notes: %s (%s %s, commit %s)" % (a.out, PROJECT, version, commit[:8]))
+    write_output(title="%s %s" % (PROJECT, version))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("build", help="the release's files: the setup program and SHA256SUMS")
+    b.add_argument("--version", required=True, help="the release's name, its tag (v0.1.0)")
+    b.add_argument("--out", help="the release's files (default <work>/dist; emptied first)")
+    b.add_argument("--work", help="the source archive, from-source's cache and version folder (default work/release)")
+    b.add_argument("--cache", help="from-source's cache, LONGSHOT_CACHE (default <work>/cache)")
+    b.add_argument("--ref", default="HEAD", help="the commit to release (default HEAD)")
+    b.add_argument("--builder",
+                   help="a longshot-builder.exe to run from-source with (default: this checkout's, compiled)")
+    b.add_argument("--jobs", type=int, help="compilers at once")
+    n = sub.add_parser("notes", help="the release notes, from " + os.path.relpath(NOTES_TEMPLATE, ROOT))
+    n.add_argument("--version", required=True)
+    n.add_argument("--out", required=True)
+    n.add_argument("--ref", default="HEAD")
+    n.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPOSITORY,
+                   help="owner/name on GitHub (default GITHUB_REPOSITORY, else %s)" % DEFAULT_REPOSITORY)
+    m = sub.add_parser("name", help="the setup file's name")
+    m.add_argument("--version", required=True)
+    sub.add_parser("rust", help="tools.lock's Rust version")
+    a = p.parse_args(argv)
+    if a.command == "build":
+        return cmd_build(a)
+    if a.command == "notes":
+        return cmd_notes(a)
+    if a.command == "name":
+        print(setup_name(checked_version(a.version)))
+        return 0
+    print(rust_version())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
