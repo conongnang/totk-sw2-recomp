@@ -51,6 +51,8 @@ static int locked;
 #define LOCK() (locked++)
 #define UNLOCK() (locked--)
 static void pages_mark_used_locked(uint64_t addr, uint64_t size) { (void)addr, (void)size; }
+/* (the mapped pages a freed region held: tests/test_region_free_unmaps.py checks them) */
+static uint64_t region_free_unmap_locked(uint64_t addr, uint64_t size) { (void)addr, (void)size; return 0; }
 
 /* what hos_region_alloc needs besides: the window, and the heap below the regions (no holes under it) */
 #define HOS_SPACE_END 0x8000000000ULL

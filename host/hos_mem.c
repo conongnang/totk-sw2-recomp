@@ -35,6 +35,7 @@ static uint64_t output_boot_addr, output_boot_bytes;
 static int output_boot_enabled;
 static unsigned output_page_changes;
 static int64_t pages_count_locked(uint64_t addr, uint64_t size, int map);
+static void pages_report_locked(void);
 #define OUTPUT_BOOT_BYTES 0x790000ULL  /* 7.5 MiB of textures plus descriptors, rounded to 64 KiB */
 
 /* Address regions are handed out top-down from HOS_SPACE_END; the heap grows up from HOS_HEAP_BASE. A region being freed
@@ -296,6 +297,26 @@ int hos_regions(uint64_t (*out)[2], int cap) {
     return n;
 }
 
+/* (fix/bloodmoon) The pages still mapped in a region being freed are unmapped with it, as nn::os::FreeAddressRegion does
+   on the console: they leave the count of the game's mapped pages (AllocateMemoryPages), and so the used memory the game
+   is told (hos_used_memory). TotK's resource memory frees a large block with FreeAddressRegion alone, no FreeMemoryPages
+   first (main+0x354054 in the Switch 2 Edition), and sizes what it may still map as total - used (QueryMemoryInfo). Kept
+   counted, every block it loaded and freed stayed "used": after a few loads its free room read 0 while it held little,
+   its resource system raised its memory shortage flag ("MSF R" in the log, reason R), and the game started its panic
+   Blood Moon, again at each load (run bm-1). Returns the bytes let go. */
+static uint64_t region_free_unmap_locked(uint64_t addr, uint64_t size) {
+    const uint64_t held = (uint64_t)pages_count_locked(addr, size, 0);
+    if (held) {
+        static int told;
+        if (!told++)
+            hos_log("mem: a freed address region held %llu KB of mapped pages: unmapped with it (the first such free)",
+                    (unsigned long long)(held >> 10));
+        mapped_bytes -= held < mapped_bytes ? held : mapped_bytes;
+        pages_report_locked();
+    }
+    return held;
+}
+
 /* nn::os::FreeAddressRegion's work. The discard hands the pages back to the system, milliseconds for a large region: the
    thread gives its virtual core up for it, as for a file read, so the threads that share the core (on the console, often
    of a higher priority than the game's resource memory thread that frees) are not held up for all of it. The region stays
@@ -316,6 +337,7 @@ void hos_region_free(uint64_t addr) {
             regions[i].freeing = 1;
             pages_mark_used_locked(regions[i].addr, regions[i].size);
             size = regions[i].size;
+            region_free_unmap_locked(regions[i].addr, size);
             found = 1;
             break;
         }
