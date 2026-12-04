@@ -78,10 +78,7 @@ static int log_each(void) { static int v = -1; if (v < 0) v = env_on("HOS_NVN_LO
    block-linear texture of TotK's; another game's are all Switch 2 */
 static int nx_mode(void) {
     static int v = -1;
-    if (v < 0) {
-        const char *e = getenv("HOS_TOTK_NX_GOB");
-        v = !hos_game_is_totk() ? 0 : e && *e ? atoi(e) : 2;
-    }
+    if (v < 0) v = !hos_game_is_totk() ? 0 : env_int("HOS_TOTK_NX_GOB", 2);
     return v;
 }
 /* once per distinct layout bytes, data kind and format (up to 64 lines) */
