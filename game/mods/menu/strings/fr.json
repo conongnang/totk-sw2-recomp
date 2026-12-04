@@ -906,5 +906,6 @@
  "More Upgrades": "Autres améliorations",
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Un objet des Autres améliorations de l'inventaire : les sacs de bâtons Mojo et de noix Mojo. Quantité ci-dessous affiche et règle le dernier objet choisi, ici ou dans une autre section. Chargez d'abord une sauvegarde.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Combien Link possède de l'objet d'inventaire choisi en dernier. Pour un objet qu'il a ou non : 0 le retire, 1 ou plus le donne.",
- "Applied": "Appliquées"
+ "Applied": "Appliquées",
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG ne reçoit ni profondeur ni mouvement de ce jeu : le générateur du moteur de rendu (à partir de l'image seule) crée les images."
 }

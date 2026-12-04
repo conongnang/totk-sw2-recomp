@@ -522,6 +522,9 @@ int hos_site_totk_fov(Ctx *c);
 int hos_site_totk_map_w8(Ctx *c);
 /* `the totk.map*Icons sites with their bound in w10: the screen's half size`. */
 int hos_site_totk_map_w10(Ctx *c);
+/* (fix/realtime2) `totk.climbFactor`, TotK's climb velocity factor raised to its fit above 60 while the real-time step is
+   on (host/totk_frame.c). */
+int hos_site_totk_climb(Ctx *c);
 
 /* ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line
    says otherwise. */

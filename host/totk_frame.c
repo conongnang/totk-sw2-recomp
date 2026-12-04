@@ -37,6 +37,11 @@ volatile uint32_t hos_frame_vsyncs_bits = 0;
    countdown is stepped while above 0; 0 leaves the game's floor. Set with the real-time step) */
 volatile uint32_t hos_totk_cooldown_floor_bits = 0;
 
+/* (fix/realtime2) The least increment of the mesh and pre-actor fades, the value totk.fadeFloor of the sites
+   totk.fadeMesh* and totk.fadeActor*: they add trunc(2.1 * the 30 Hz ratio) a frame, 0 above about 63 fps, where a fade
+   stops. 1 while the real-time step is on (TotK Recomp's set fade); 0 leaves the game's */
+volatile uint32_t hos_totk_fade_floor = 0;
+
 enum { STEP_SAMPLES = 5 };
 static const double STEP_MAX_S = 1.0 / 15.0, STEP_MIN_S = 1.0 / 240.0, STEP_RESET_S = 0.25;
 
@@ -46,6 +51,7 @@ int hos_totk_realtime(void) {
         const int placed = hos_game_is_totk() && game_site_placed("totk.frameStep") && game_site_placed("totk.globalRatio");
         on = placed && env_on_or("HOS_TOTK_REALTIME", 1);
         if (on && game_site_placed("totk.cooldownFloor")) __atomic_store_n(&hos_totk_cooldown_floor_bits, 1, __ATOMIC_RELAXED);
+        if (on) __atomic_store_n(&hos_totk_fade_floor, 1, __ATOMIC_RELAXED);
         if (hos_game_is_totk())
             hos_log("totk: frame step %s", on ? "real time (the 5-frame mean of the present intervals, 1/240 to 1/15 s): the "
                                                 "frame rate cap applies"
@@ -61,6 +67,7 @@ typedef struct {
     int64_t last;
     double samples[STEP_SAMPLES];
     unsigned count, next;
+    double owed;   /* (fix/realtime2: game time the 1/240 s floor gave ahead of the wall clock, seconds) */
 } TotkStep;
 static double totk_step_sample(TotkStep *s, int64_t now) {
     const int64_t last = s->last;
@@ -69,6 +76,7 @@ static double totk_step_sample(TotkStep *s, int64_t now) {
     double dt = (double)(now - last) * 1e-9;
     if (dt > STEP_RESET_S || dt < 0.001) {
         s->count = s->next = 0;
+        s->owed = 0;
         return 0;
     }
     if (dt > STEP_MAX_S) dt = STEP_MAX_S;
@@ -76,9 +84,24 @@ static double totk_step_sample(TotkStep *s, int64_t now) {
     if (s->count < STEP_SAMPLES) s->count++;
     double sum = 0;
     for (unsigned i = 0; i < s->count; i++) sum += s->samples[i];
-    const double step = sum / s->count;
-    return step < STEP_MIN_S ? STEP_MIN_S : step;
+    double step = sum / s->count;
+    /* (fix/realtime2) The floor gives a frame more time than it took when frames come faster than 240 a second for a
+       while (a jittery 235 fps at the cap of 240 ran the game 1.3 % fast, run rt2-unc). What it gave ahead is owed and
+       taken back from the next steps above the floor, never taking one under it: the game keeps the wall clock's time
+       and the floor still holds. At most a quarter second is kept owing */
+    if (step < STEP_MIN_S) {
+        s->owed += STEP_MIN_S - step;
+        if (s->owed > STEP_RESET_S) s->owed = STEP_RESET_S;
+        return STEP_MIN_S;
+    }
+    if (s->owed > 0) {
+        const double room = step - STEP_MIN_S, back = room < s->owed ? room : s->owed;
+        s->owed -= back, step -= back;
+    }
+    return step;
 }
+
+void totk_peek_log(void);   /* (fix/realtime2: below, a diagnostic) */
 
 /* The game presented a frame at `now` (host/nn_vi.c realtime_step, the present's thread), paced at `cap`; per_frame:
    the Insert menu's Game speed is Per frame */
@@ -127,6 +150,7 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
         hos_log("totk: %lld frames in %.2f s (%.1f fps, cap %d), %.3f s of game time stepped, speed %.3f, step now 1/%.1f s",
                 win_frames, wall, win_frames / wall, cap, win_game, win_game / wall, step_now > 0 ? 1.0 / step_now : 60.0);
         win_start = now, win_game = 0, win_frames = 0;
+        totk_peek_log();
     }
 }
 
@@ -146,5 +170,72 @@ int hos_site_totk_bounce(Ctx *c) {
     uint32_t bits;
     memcpy(&bits, &value, 4);
     c->vreg[0][0] = bits, c->vreg[0][1] = 0;   /* (a scalar write clears the rest of the register, as the ldr did) */
+    return 0;
+}
+
+/* ---- fix/realtime2 ---- */
+
+/* (fix/realtime2, HOS_TOTK_PEEK=1, diagnostic) The game's clocks every 5 s: the frame-rate object [0x83c45728] (+0 the
+   30 Hz ratio times the time scale that the climb controller reads; +0x10, +0x168 and +0x1c0, whose product is the
+   hair-and-cloth clock's factor) and the time object [[0x83ac2c78]]+0xc8 (+0x28 30 / (ratio * time scale), +0x38 the
+   ratio), so a run says which of them follow the frame. Build 6fc84352's addresses: only with the TotK gate */
+void totk_peek_log(void) {
+    static int on = -1;
+    if (on < 0) on = hos_game_is_totk() && env_on_or("HOS_TOTK_PEEK", 0);
+    if (!on) return;
+    uint64_t vfr = 0, tm = 0;
+    memcpy(&vfr, GP(0x83c45728), 8);
+    uint64_t got = 0;
+    memcpy(&got, GP(0x83ac2c78), 8);
+    if (got) memcpy(&tm, GP(got), 8);
+    if (tm) memcpy(&tm, GP(tm + 0xc8), 8);
+    float v[8] = {0}, t[2] = {0};
+    static const unsigned offs[8] = {0x0, 0x4, 0x8, 0xc, 0x10, 0x14, 0x168, 0x1c0};
+    if (vfr)
+        for (int i = 0; i < 8; i++) memcpy(&v[i], GP(vfr + offs[i]), 4);
+    if (tm) memcpy(&t[0], GP(tm + 0x28), 4), memcpy(&t[1], GP(tm + 0x38), 4);
+    hos_log("totk: peek vfr %llx: +0 %.4f +4 %.4f +8 %.4f +c %.4f +10 %.4f +14 %.4f +168 %.4f +1c0 %.4f; time %llx: +28 "
+            "%.3f +38 %.4f", (unsigned long long)vfr, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
+            (unsigned long long)tm, t[0], t[1]);
+}
+
+/* (the site totk.climbFactor, f_81ff8e70 after its fcsel s0, s0, s2, mi) The climb controller's velocity step, shared
+   by wall and ladder climbing, climb jumps and climb-overs, multiplies the requested velocity by a factor that makes up
+   for a movement loss growing with the frame rate: below r = 1 (s8, the frame-rate object's +0: the 30 Hz ratio times
+   the time scale) 1.272 + 1.189 (1 - r) clamped to [1, 2], Nintendo's fit for 30 and 60 fps. Flat at 2 from about
+   77 fps, it left Link climbing at 63 % of his speed at 120 fps and 34 % at 240. TotK Recomp's set climb (Switch 1 1.4.3
+   main+0x1f497f4; MIT, Copyright (c) 2026 Valiantsin Dzerakh), the same code: the factor becomes at least
+   g(u) = 0.66265 / u + 0.4982 + 0.0848 u - 16 max(u - 0.5, 0), at most 8, with u = max(the frame's own 30 Hz ratio, r),
+   fitted to the replayed ladder climb at 120 and 240 fps. g is under the shipping factor for u >= 0.5, so 60 fps and
+   slower keep it bit for bit, and slow motion at 60 (r small, the frame's ratio 0.5) keeps it too. Only while the
+   real-time step is on (frame.vsyncs not 0). A worker's site: reads s8, writes s0 */
+int hos_site_totk_climb(Ctx *c) {
+    const uint32_t bits = __atomic_load_n(&hos_frame_vsyncs_bits, __ATOMIC_RELAXED);
+    if (!bits) return 0;
+    float vsyncs, r, factor;
+    memcpy(&vsyncs, &bits, 4);
+    memcpy(&r, &c->vreg[8][0], 4);
+    memcpy(&factor, &c->vreg[0][0], 4);
+    float u = vsyncs * 0.5f;
+    if (r > u) u = r;
+    if (!(u > 0.0f && u < 16.0f)) return 0;   /* (not a ratio: the game's factor) */
+    const float over = u > 0.5f ? u - 0.5f : 0.0f;
+    float g = 0.66265f / u + 0.4982f + 0.0848f * u - 16.0f * over;
+    if (g > 8.0f) g = 8.0f;
+    {   /* (HOS_TOTK_PEEK=1: once a second while climbing, what the site saw and gave) */
+        static int peek = -1;
+        static int64_t told;
+        if (peek < 0) peek = env_on_or("HOS_TOTK_PEEK", 0);
+        const int64_t now = hos_now_ns();
+        if (peek && now - told > 1000000000LL) {
+            told = now;
+            hos_log("totk: climb factor: r %.4f, the frame's ratio %.4f, the game's factor %.4f, the fit %.4f", r,
+                    vsyncs * 0.5f, factor, g);
+        }
+    }
+    if (!(g > factor)) return 0;
+    uint32_t out;
+    memcpy(&out, &g, 4);
+    c->vreg[0][0] = out, c->vreg[0][1] = 0;   /* (a scalar write clears the rest of the register, as the fcsel did) */
     return 0;
 }

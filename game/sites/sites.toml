@@ -3924,6 +3924,96 @@ signature_offset = 0x80
 signature = "2d4127e8 2d400500"
 guards = [{ offset = 0xc4, signature = "52a880e8" }]   # (mov w8, #540.0)
 builds.6fc84352 = { fn = "f_821bcb78", offset = 0xc4 }
+# ---- fix/realtime2: the climbing speed above 60 (host/totk_frame.c) ----
+
+# Climbing slowed down above 60 (TotK Recomp's set climb, Switch 1 1.4.3 main+0x1f497f4 in the climb controller's
+# velocity step main+0x1f49754): the factor that makes up for a movement loss growing with the frame rate is flat at 2
+# from about 77 fps. The callback raises it to TotK Recomp's fit g(u) above 60 while the real-time step is on.
+[[site]]
+name = "totk.climbFactor"
+engine = "hos_site_totk_climb"
+doc = "TotK's climb velocity factor below r = 1 was clamped to [1, 2] (s0; s8 r, the 30 Hz ratio times the time scale): at least TotK Recomp's fit for the frame above 60 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["s0:f32:factor", "s8:f32:ratio"]
+# 6fc84352: the climb controller's velocity step (f_81ff8e70): r = [the frame-rate object [0x83c45728]]+0 in s8, below
+# 1.0 the factor 1.272 + 2 * 0.5945 (1 - r), then fmov s2, #2.0 and two fcsel to [1, 2].
+signature_offset = 0xa0
+signature = "1e201002 1e222020 1e21cc42 1e202020 1e224c00"   # (fmov s2, #2.0; fcmp s1, s2; fcsel s2, s2, s1, gt; fcmp s1, s0; fcsel s0, s0, s2, mi)
+guards = [{ offset = 0x70, signature = "bd400008 1e2e1000 1e202100" }]   # (ldr s8, [x0]; fmov s0, #1.0; fcmp s8, s0)
+builds.6fc84352 = { fn = "f_81ff8e70", offset = 0xb0 }
+
+# Fades that stop above 60 (TotK Recomp's set fade, 1.4.3 main+0x0a7ac4, main+0x95dd24, main+0x6155e4, main+0x615660,
+# after MacNativeGames' patch_fade_increment): the distance/LOD mesh fades and the pre-actor fades add trunc(2.1 * the
+# 30 Hz ratio) to a counter each frame: 1 at 60 fps, 0 above about 63 fps, where a fade stops and its object stays
+# translucent or unseen until a slower frame moves it on. Each increment is floored at 1 (the value totk.fadeFloor, 1
+# while the real-time step is on): at 60 and below the game's own. The Switch 2 main has three mesh fades and the
+# pre-actor fade's two paths.
+[[site]]
+name = "totk.fadeMeshA"
+doc = "TotK's a mesh fade (the counter a byte at +0x9e) increment, trunc(2.1 * the 30 Hz ratio), was made (w8): at least 1 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.fadeFloor"
+args = ["w8:u32:out"]
+signature_offset = 0x3ce4
+signature = "72a800c8 1e270101 1e210800 1e380008 39427b29 0b080128"   # (movk w8, #0x4006, lsl #16 (2.1); fmov s1, w8; fmul s0, s0, s1; fcvtzs w8, s0; ldrb w9, [x25, #0x9e]; add w8, w9, w8)
+builds.6fc84352 = { fn = "f_80089ae0", offset = 0x3cf0 }
+
+[[site]]
+name = "totk.fadeMeshB"
+doc = "TotK's a second mesh fade (+0x9e) increment, trunc(2.1 * the 30 Hz ratio), was made (w8): at least 1 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.fadeFloor"
+args = ["w8:u32:out"]
+signature_offset = 0x1c0
+signature = "bd40a100 1e200820 1e380008 3942792a 0b080148"   # (ldr s0, [x8, #0xa0] (2.1); fmul s0, s1, s0; fcvtzs w8, s0; ldrb w10, [x9, #0x9e]; add w8, w10, w8)
+builds.6fc84352 = { fn = "f_802c51a4", offset = 0x1c8 }
+
+[[site]]
+name = "totk.fadeMeshC"
+doc = "TotK's a third mesh fade (+0x9e) increment, trunc(2.1 * the 30 Hz ratio), was made (w8): at least 1 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.fadeFloor"
+args = ["w8:u32:out"]
+signature_offset = 0x170
+signature = "bd40a100 1e200900 1e380008 0b080128 39027a88"   # (ldr s0, [x8, #0xa0] (2.1); fmul s0, s8, s0; fcvtzs w8, s0; add w8, w9, w8; strb w8, [x20, #0x9e])
+builds.6fc84352 = { fn = "f_80a166b4", offset = 0x178 }
+
+[[site]]
+name = "totk.fadeActorA"
+doc = "TotK's the pre-actor fade (the counter at +0x3c, added with a cas) increment, trunc(2.1 * the 30 Hz ratio), was made (w10): at least 1 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.fadeFloor"
+args = ["w10:u32:out"]
+signature_offset = 0x6c
+signature = "b9403e69 52801fe8 b9403e6a 6a2a011f 54000000/ff00001f 9000000a/9f00001f bd40a140 1e200900 1e38000a"   # (ldr w9, [x19, #0x3c]; mov w8, #0xff; ldr w10, [x19, #0x3c]; bics wzr, w8, w10; b.eq *; adrp x10, *; ldr s0, [x10, #0xa0] (2.1); fmul s0, s8, s0; fcvtzs w10, s0)
+builds.6fc84352 = { fn = "f_8075b728", offset = 0x8c }
+
+[[site]]
+name = "totk.fadeActorB"
+doc = "TotK's the pre-actor fade's second path increment, trunc(2.1 * the 30 Hz ratio), was made (w10): at least 1 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.fadeFloor"
+args = ["w10:u32:out"]
+signature_offset = 0xf8
+signature = "52801fe8 b9403e69 b9403e6a 6a2a011f 54000000/ff00001f 9000000a/9f00001f bd40a140 1e200900 1e38000a"   # (mov w8, #0xff; ldr w9, [x19, #0x3c]; ldr w10, [x19, #0x3c]; bics wzr, w8, w10; b.eq *; adrp x10, *; ldr s0, [x10, #0xa0] (2.1); fmul s0, s8, s0; fcvtzs w10, s0)
+builds.6fc84352 = { fn = "f_8075b728", offset = 0x118 }
 
 # ---- The named locations: a function or a datum of the game's that the game side's Rust reads by its name
 # (game/crates/game-core/src/locations.rs), each with where it is in each build (docs/dev/reference/hooks.md, "Named
@@ -4279,6 +4369,11 @@ name = "totk.cooldownFloor"
 doc = "The scale of TotK's equipment-switch cooldown floor, a float's bits: 0 the game's, the least float (bits 1) makes it 0 while the real-time step is on (host/totk_frame.c)"
 type = "uint32_t"
 symbol = "hos_totk_cooldown_floor_bits"
+[[value]]
+name = "totk.fadeFloor"
+doc = "(fix/realtime2) The least increment of TotK's mesh and pre-actor fades: 1 while the real-time step is on, 0 the game's (host/totk_frame.c)"
+type = "uint32_t"
+symbol = "hos_totk_fade_floor"
 [[value]]
 name = "frame.stepObject"
 doc = "The object the step probe saw last (host/nn_vi.c)"

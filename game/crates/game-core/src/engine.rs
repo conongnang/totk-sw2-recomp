@@ -223,6 +223,8 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.mapReliefsRight", handler: Handler::C(host_sys::sites::totk_map_w8()) },
         EngineCallback { site: "totk.mapReliefsBottom", handler: Handler::C(host_sys::sites::totk_map_w8()) },
         EngineCallback { site: "totk.mapReliefsTop", handler: Handler::C(host_sys::sites::totk_map_w8()) },
+        // (fix/realtime2) the climbing speed above 60
+        EngineCallback { site: "totk.climbFactor", handler: Handler::C(host_sys::sites::totk_climb()) },
     ];
     // ---- the core fixes and the menus' mouse: each module's own list ----
     for list in [

@@ -389,6 +389,8 @@ pub enum Rule {
     ScaleF32,
     /// the value = a register: the game tells the host something, as data.
     NoteU64,
+    /// out = max(out, the value), unsigned (a W register): 0 is off.
+    FloorU32,
     /// An actor's life about to be written lower: next = hos_rules_life(table, target, life, old, next, hit).
     LifeRulesHit,
     /// An actor about to be updated: hos_actor_writes(table, actor).
@@ -429,7 +431,7 @@ pub enum Rule {
 
 impl Rule {
     /// Every rule, by name.
-    pub const ALL: [Rule; 21] = [
+    pub const ALL: [Rule; 22] = [
         Rule::ActorAnimate,
         Rule::ActorBinds,
         Rule::ActorHold,
@@ -437,6 +439,7 @@ impl Rule {
         Rule::ActorWrites,
         Rule::AnimAdvance,
         Rule::BottleRules,
+        Rule::FloorU32,
         Rule::LifeRulesHit,
         Rule::MulF32,
         Rule::NoteU64,
@@ -459,6 +462,7 @@ impl Rule {
             Rule::MulF32 => "mul_f32",
             Rule::ScaleF32 => "scale_f32",
             Rule::NoteU64 => "note_u64",
+            Rule::FloorU32 => "floor_u32",
             Rule::LifeRulesHit => "life_rules_hit",
             Rule::ActorWrites => "actor_writes",
             Rule::ActorLights => "actor_lights",
@@ -482,13 +486,13 @@ impl Rule {
 
     /// Whether it reads a table (a `[[table]]`), not a value.
     pub fn reads_table(self) -> bool {
-        !matches!(self, Rule::MulF32 | Rule::ScaleF32 | Rule::NoteU64)
+        !matches!(self, Rule::MulF32 | Rule::ScaleF32 | Rule::NoteU64 | Rule::FloorU32)
     }
 
     /// The C type of the host value it reads: `table` for a rule over a table (a `[[table]]`).
     pub fn host_type(self) -> &'static str {
         match self {
-            Rule::MulF32 | Rule::ScaleF32 => "uint32_t",
+            Rule::MulF32 | Rule::ScaleF32 | Rule::FloorU32 => "uint32_t",
             Rule::NoteU64 => "uint64_t",
             _ => TABLE_TYPE,
         }
@@ -501,6 +505,7 @@ impl Rule {
             Rule::MulF32 => &[("in", S), ("out", S)],
             Rule::ScaleF32 => &[("out", S)],
             Rule::NoteU64 => &[("what", X)],
+            Rule::FloorU32 => &[("out", W)],
             Rule::LifeRulesHit => &[("target", X), ("life", X), ("old", W), ("next", W), ("hit", W)],
             Rule::ActorWrites | Rule::ActorBinds | Rule::ActorHold | Rule::ActorAnimate => &[("actor", X)],
             Rule::AnimAdvance => &[("controller", X)],

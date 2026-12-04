@@ -90,6 +90,18 @@ fn rule(p: &Placed, rule: Rule, symbol: &str) -> Vec<Stmt> {
             ]
         }
         Rule::NoteU64 => vec![Stmt::SetGlobal(g, Expr::x(arg(p, "what", RegClass::X)))],
+        Rule::FloorU32 => {
+            // (fix/realtime2: W<out> raised to the value, unsigned, and zero-extended as a W write is; 0 is off, and a
+            // value at or under W<out> leaves it)
+            let out = arg(p, "out", RegClass::W);
+            let k = Expr::Var(0);
+            let w = Expr::x(out).trunc(Type::I32);
+            let raise = w.cmp(Pred::Ult, k.clone());
+            vec![
+                Stmt::Let(0, Expr::Global(g, Type::I32)),
+                Stmt::Set(Loc::X(out), raise.select(k.zext(Type::I64), Expr::x(out))),
+            ]
+        }
         _ => crate::rules::code(p, rule, symbol),
     }
 }

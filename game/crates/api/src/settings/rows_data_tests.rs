@@ -592,3 +592,24 @@ fn framegen_rows_wire_live_ux_and_display_hz_hints() {
         Some(t("> 90 Hz handheld: 30, 45, or 90 FPS divides evenly for smooth pacing."))
     );
 }
+
+/// (fix/realtime2) FSR 3.1 FG chosen (or the default where DLSS FG cannot run) while the renderer's own made the frames,
+/// as in a game that gives FSR no depth and motion (TotK): the row says so; Built-in chosen, it does not.
+#[test]
+fn fsr_fg_without_its_inputs_says_the_built_in_makes_the_frames() {
+    let d = declared();
+    let mut a = At::new();
+    a.s.fg_maker = BUILT_IN;
+    a.s.fg_running = 2;
+    a.settings.insert("frame_generation", 2);
+    a.s.fg_unavailable = 2;
+    for value in [0, 2] {
+        let h = a.hint(&d, "frame_generation_by", value).expect("a line");
+        assert!(h["key"].as_str().unwrap().starts_with("FSR 3.1 FG gets no depth and motion"), "{value}: {h}");
+    }
+    let built_in = a.hint(&d, "frame_generation_by", 1);
+    assert!(!built_in.is_some_and(|h| h["key"].as_str().unwrap().starts_with("FSR 3.1 FG gets no depth")));
+    a.s.fg_maker = FSR3;
+    let fsr = a.hint(&d, "frame_generation_by", 2);
+    assert!(!fsr.is_some_and(|h| h["key"].as_str().unwrap().starts_with("FSR 3.1 FG gets no depth")));
+}

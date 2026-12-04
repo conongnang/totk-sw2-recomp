@@ -5,7 +5,7 @@ must be the mean of the last five present intervals in 60 Hz vsyncs, at least 1/
 kept through a gap (a load) and 0 (the game's own step) with Game speed Per frame at the cap of 60, and nothing at all
 in a build whose tables do not place the sites. With the step on, nn_vi.c's whole_vsync_game lets the frame rate cap
 apply to TotK, at most 240; with it off, TotK stays at 60. The equipment-switch cooldown's floor (totk.cooldownFloor) is
-scaled to 0 by the least float while the step is on.
+scaled to 0 by the least float while the step is on, and the fades' least increment (totk.fadeFloor) is 1.
 
 Run with python -I -B tests/test_totk_frame_step.py [--cc clang].
 """
@@ -49,6 +49,7 @@ int game_site_placed(const char *name) {
 }
 int64_t game_movie_seen_ns(void) { return 0; }
 int hos_fast_forward(void) { return 0; }
+void totk_peek_log(void) {}
 int setting_value(const char *field, int other) {
     return !strcmp(field, "frame_rate_cap") ? chosen : !strcmp(field, "game_speed") ? !per_frame : other;
 }
@@ -66,7 +67,7 @@ int main(int argc, char **argv) {
     if (!strcmp(what, "unplaced") || !strcmp(what, "oot")) {
         placed = !strcmp(what, "oot"), totk = !placed;
         present_every(8333333, 20, 120);
-        assert(hos_frame_vsyncs_bits == 0 && !hos_totk_realtime() && hos_totk_cooldown_floor_bits == 0);
+        assert(hos_frame_vsyncs_bits == 0 && !hos_totk_realtime() && hos_totk_cooldown_floor_bits == 0 && hos_totk_fade_floor == 0);
         chosen = 2;   /* (the cap row's 120) */
         fps_refresh();
         assert(fps_max() == (totk ? 60 : 120));   /* (TotK without its step: whole vsyncs, 60) */
@@ -74,13 +75,14 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(what, "off")) {   /* (HOS_TOTK_REALTIME=0) */
         present_every(8333333, 20, 120);
-        assert(hos_frame_vsyncs_bits == 0 && !hos_totk_realtime() && hos_totk_cooldown_floor_bits == 0);
+        assert(hos_frame_vsyncs_bits == 0 && !hos_totk_realtime() && hos_totk_cooldown_floor_bits == 0 && hos_totk_fade_floor == 0);
         chosen = 2; fps_refresh(); assert(fps_max() == 60);
         return 0;
     }
     assert(hos_totk_realtime());
     /* (the cooldown's floor scaled to 0 by the least float, bits 1, with the step) */
     assert(hos_totk_cooldown_floor_bits == 1);
+    assert(hos_totk_fade_floor == 1);   /* (the fades' increment at least 1: fix/realtime2) */
     { float least, eps = 1.1920929e-7f; uint32_t one = 1; memcpy(&least, &one, 4); assert(eps * least == 0.0f); }
     /* (the cap applies, 240 at most: uncapped and HOS_FPS_MAX=1000 are 240 for TotK) */
     chosen = 2; fps_refresh(); assert(fps_max() == 120);
@@ -101,6 +103,21 @@ int main(int argc, char **argv) {
     assert(near(vsyncs(), 0.25));
     present_every(100000000, 5, 60);
     assert(near(vsyncs(), 4.0));
+    /* (fix/realtime2: frames faster than 240 a second for a while, slower after: the floor's extra time is taken back,
+       so the game time stepped stays the wall time) */
+    {
+        double game = 0, wall = 0;
+        for (int i = 0; i < 410; i++) {   /* (the first 10 fill the mean with this pattern: not counted) */
+            const int64_t ns = (i / 5) % 2 ? 6000000 : 3000000;
+            clock_ns += ns;
+            hos_totk_frame_presented(clock_ns, 240, per_frame);
+            if (i < 10) continue;
+            wall += ns * 1e-9, game += vsyncs() / 60.0;
+            assert(vsyncs() >= 0.25f - 1e-6f);
+        }
+        if (!(fabs(game - wall) / wall < 0.01)) printf("game %f wall %f\n", game, wall), fflush(stdout);
+        assert(fabs(game - wall) / wall < 0.01);
+    }
     /* (a gap of a load keeps the last step, then the mean starts again from the new frames) */
     present_every(16666667, 5, 60);
     assert(near(vsyncs(), 1.0));

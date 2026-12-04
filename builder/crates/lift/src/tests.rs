@@ -531,9 +531,9 @@ static int cb(Ctx *c) { calls++; seen = c->x[0]; return answer; }
 static int cb_set(Ctx *c) { calls++; c->x[0] = 100; return 0; }
 #define SITE(id, fn) volatile uint8_t hos_site_on_##id; int (*volatile hos_site_fn_##id)(Ctx *) = fn;
 SITE(t_skip, cb) SITE(t_may, cb) SITE(t_take, cb) SITE(t_swap, cb_set) SITE(t_jump, cb) SITE(t_ret, cb)
-volatile uint32_t hos_mul;
+volatile uint32_t hos_mul, hos_floor;
 void f_80000000(Ctx *); void f_80000008(Ctx *); void f_80000014(Ctx *); void f_80000020(Ctx *);
-void f_80000028(Ctx *); void f_80000034(Ctx *); void f_8000003c(Ctx *);
+void f_80000028(Ctx *); void f_80000034(Ctx *); void f_8000003c(Ctx *); void f_80000044(Ctx *);
 static int bad;
 #define CHECK(what, cond) do { if (!(cond)) { printf("FAIL %s\n", what); bad = 1; } } while (0)
 static uint64_t run(void (*f)(Ctx *), uint64_t x0, int on, int yes) {
@@ -573,6 +573,12 @@ int main(void) {
         memset(&c, 0, sizeof c); c.v[0][0] = 0x1234; hos_mul = 0; f_8000003c(&c);
         CHECK("mul off", c.v[0][0] == 0x1234);
     }
+    /* floor_u32 after the add: w0 = max(w0, value), unsigned, unless the value is 0 */
+    hos_floor = 3;
+    CHECK("floor raises", run(f_80000044, 0, 0, 0) == 3);
+    CHECK("floor keeps", run(f_80000044, 5, 0, 0) == 6);
+    hos_floor = 0;
+    CHECK("floor off", run(f_80000044, 0, 0, 0) == 1);
     return bad;
 }
 "#;
@@ -591,11 +597,13 @@ fn the_hooks_behave_as_the_old_c_did() {
         ADD_X0_1, ADD_X0_1, RET, // f5: jump
         ADD_X0_1, RET, // f6: return
         ADD_X0_1, RET, // f7: mul_f32
+        ADD_X0_1, RET, // f8: floor_u32
     ];
     let img = image(&words);
-    let f = [BASE, BASE + 8, BASE + 0x14, BASE + 0x20, BASE + 0x28, BASE + 0x34, BASE + 0x3c];
-    let p = plan(&[(f[0], 2), (f[1], 3), (f[2], 3), (f[3], 2), (f[4], 3), (f[5], 2), (f[6], 2)]);
+    let f = [BASE, BASE + 8, BASE + 0x14, BASE + 0x20, BASE + 0x28, BASE + 0x34, BASE + 0x3c, BASE + 0x44];
+    let p = plan(&[(f[0], 2), (f[1], 3), (f[2], 3), (f[3], 2), (f[4], 3), (f[5], 2), (f[6], 2), (f[7], 2)]);
     let mul = Hook::Rule { rule: Rule::MulF32, value: "mul".into(), symbol: "hos_mul".into() };
+    let floor = Hook::Rule { rule: Rule::FloorU32, value: "floor".into(), symbol: "hos_floor".into() };
     let e = edits_of(
         &img,
         &p,
@@ -613,6 +621,7 @@ fn the_hooks_behave_as_the_old_c_did() {
                 mul,
                 vec![arg(RegClass::S, 0, ArgType::F32, "out"), arg(RegClass::S, 1, ArgType::F32, "in")],
             ),
+            site("t.floor", f[7], Point::After { pc: f[7] }, floor, vec![arg(RegClass::W, 0, ArgType::U32, "out")]),
         ],
         &[(f[4], f[4] + 8)],
     );

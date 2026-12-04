@@ -905,5 +905,6 @@
  "More Upgrades": "Altri potenziamenti",
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Un oggetto degli Altri potenziamenti dell'inventario: le borse dei bastoni Deku e delle noci Deku. Quantità qui sotto mostra e imposta l'ultimo oggetto scelto, qui o in un'altra sezione. Carica prima un salvataggio.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Quanti ne ha Link dell'ultimo oggetto dell'inventario scelto. Per un oggetto che ha o no: 0 lo toglie, 1 o più lo dà.",
- "Applied": "Applicate"
+ "Applied": "Applicate",
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG non riceve profondità né movimento da questo gioco, quindi i fotogrammi li crea quello del renderer (solo dall'immagine)."
 }

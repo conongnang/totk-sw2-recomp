@@ -320,4 +320,10 @@ totk.mapReliefsLeft	core
 totk.mapReliefsRight	core
 totk.mapReliefsBottom	core
 totk.mapReliefsTop	core
+totk.climbFactor	core
+totk.fadeMeshA	core
+totk.fadeMeshB	core
+totk.fadeMeshC	core
+totk.fadeActorA	core
+totk.fadeActorB	core
 ui.listSetup	system/widescreen

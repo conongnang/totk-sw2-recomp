@@ -913,5 +913,6 @@
  "More Upgrades": "更多升級",
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "道具欄「更多升級」中的一項：德庫棒和德庫果的袋子。下方的「數量」會顯示並設定最後選擇的道具，無論在此處還是其他分區。請先讀取存檔。",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "林克擁有多少最後選擇的道具欄道具。對只有「有或沒有」的道具：0 收走，1 或以上給予。",
- "Applied": "已應用"
+ "Applied": "已應用",
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG 無法從本遊戲取得深度與運動資訊，因此由渲染器內建的生成（僅根據畫面）來產生影格。"
 }

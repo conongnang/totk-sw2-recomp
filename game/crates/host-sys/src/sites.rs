@@ -93,4 +93,6 @@ site_fns! {
     totk_map_w8 => hos_site_totk_map_w8;
     /// `the totk.map*Icons sites with their bound in w10: the screen's half size` (host/totk_display.c).
     totk_map_w10 => hos_site_totk_map_w10;
+    /// (fix/realtime2) `totk.climbFactor`: TotK's climb factor at its fit above 60 (host/totk_frame.c).
+    totk_climb => hos_site_totk_climb;
 }

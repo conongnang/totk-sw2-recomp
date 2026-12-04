@@ -904,5 +904,6 @@
  "More Upgrades": "Mais melhorias",
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Um item de Mais melhorias do inventário: as bolsas de gravetos Deku e de nozes Deku. Quantidade abaixo mostra e define o último item escolhido, aqui ou em outra seção. Carregue um jogo salvo antes.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Quantos Link tem do último item do inventário escolhido. Para um item que ele tem ou não: 0 o tira, 1 ou mais o dá.",
- "Applied": "Aplicadas"
+ "Applied": "Aplicadas",
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "O FSR 3.1 FG não recebe profundidade nem movimento deste jogo, então o próprio gerador do renderizador (só a partir da imagem) cria os quadros."
 }

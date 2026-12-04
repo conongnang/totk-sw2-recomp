@@ -904,5 +904,6 @@
  "More Upgrades": "Więcej ulepszeń",
  "An item of the inventory's More Upgrades: the Deku Stick and Deku Nut bags. Amount below shows and sets the item chosen last, here or in another section. Load a save first.": "Przedmiot z Więcej ulepszeń w ekwipunku: torby na Kije Deku i Orzechy Deku. Ilość poniżej pokazuje i ustawia ostatnio wybrany przedmiot, tu lub w innej sekcji. Najpierw wczytaj zapis.",
  "How many Link has of the inventory item chosen last. For an item he has or not: 0 takes it away, 1 or more gives it.": "Ile Link ma ostatnio wybranego przedmiotu z ekwipunku. Dla przedmiotu, który ma lub nie: 0 go zabiera, 1 lub więcej go daje.",
- "Applied": "Zastosowane"
+ "Applied": "Zastosowane",
+ "FSR 3.1 FG gets no depth and motion from this game, so the renderer's own (from the picture alone) makes the frames.": "FSR 3.1 FG nie dostaje z tej gry głębi ani ruchu, więc klatki tworzy własny generator renderera (tylko z obrazu)."
 }
