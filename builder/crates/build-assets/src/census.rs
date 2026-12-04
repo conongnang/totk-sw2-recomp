@@ -513,8 +513,24 @@ fn file_programs(romfs: &dyn Romfs, rel: &str, decoder: &mut Decoder) -> FileFou
     (found, skipped)
 }
 
+/// Where the game relocates a pointer into a stage's control section when it loads its archive (+0xd0, 8 bytes): an
+/// offset in the archive, an address of that run's heap in the game's memory. The renderer's key hashes it as zeros
+/// (gpu/vk/vk_shader.cpp code_key), and so does the census: the same stage named from two places is one.
+pub const CONTROL_RELOCATED: usize = 0xd0;
+
 /// The census of `romfs`, its files read by `jobs` workers (the list is the same for any number).
 pub fn census(romfs: &dyn Romfs, jobs: usize, progress: &(dyn Fn(f64) + Sync)) -> Result<Census> {
+    census_with(romfs, &[], jobs, progress)
+}
+
+/// [`census`], and the BNSH files inside each of `more` (name, bytes) after the romfs's: the game's program image,
+/// whose own shaders (the SDK's and the engine's built-in ones, two BNSH in TotK's) no archive holds.
+pub fn census_with(
+    romfs: &dyn Romfs,
+    more: &[(&str, &[u8])],
+    jobs: usize,
+    progress: &(dyn Fn(f64) + Sync),
+) -> Result<Census> {
     let dicts = Dictionaries::load(romfs)?;
     let paths = archives(romfs)?;
     let results: Vec<Mutex<Option<FileFound>>> = paths.iter().map(|_| Mutex::new(None)).collect();
@@ -534,11 +550,21 @@ pub fn census(romfs: &dyn Romfs, jobs: usize, progress: &(dyn Fn(f64) + Sync)) -
             });
         }
     });
+    let mut results: Vec<Option<FileFound>> =
+        results.into_iter().map(|m| m.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    for (name, data) in more {
+        let mut found = Found::default();
+        let skipped = match bnsh_all(data, &mut found) {
+            Ok(()) => Vec::new(),
+            Err(Short) => vec![format!("{name}: a BNSH cut short, skipped")],
+        };
+        results.push(Some((found, skipped)));
+    }
     let mut out = Census::default();
     let mut index: HashMap<u64, u32> = HashMap::new();
     let mut seen: HashSet<Vec<u32>> = HashSet::new();
     for slot in results {
-        let (found, skipped) = slot.into_inner().unwrap_or_else(|p| p.into_inner()).unwrap_or_default();
+        let (found, skipped) = slot.unwrap_or_default();
         out.skipped.extend(skipped);
         // (each of the file's stages hashed once, the first time a program names it: the list's order as before)
         let mut global: Vec<Option<u32>> = vec![None; found.stages.len()];
@@ -555,6 +581,9 @@ pub fn census(romfs: &dyn Romfs, jobs: usize, progress: &(dyn Fn(f64) + Sync)) -
                 // (what the back end reads of a stage: the 0xd8 control bytes and the code area they size)
                 let end = u32::from_le_bytes(control[0x44..0x48].try_into().expect("a control section")) as usize;
                 control.truncate(0xd8);
+                if let Some(relocated) = control.get_mut(CONTROL_RELOCATED..) {
+                    relocated.fill(0);
+                }
                 if end <= code.len() {
                     code.truncate(end);
                 }
@@ -659,6 +688,33 @@ mod tests {
         programs_in(&bnsh_of_one_stage(2000), &mut f).unwrap();
         assert_eq!(f.programs.len(), 2000);
         assert_eq!(f.stages.len(), 1, "2000 variations x 9 slots of one stage: one copy, not 18,000");
+    }
+
+    #[test]
+    fn the_program_image_s_own_shaders_are_listed_and_a_relocated_pointer_makes_no_second_stage() {
+        // (two BNSH inside the program image, as TotK's executable holds them, their one stage the same but for the
+        // pointer the game relocates at +0xd0: one stage, its pointer zeroed as the renderer hashes it)
+        let one = bnsh_of_one_stage(1);
+        let control_at = 0x100 + 64 + 80 + 32;
+        let mut other = one.clone();
+        other[control_at + CONTROL_RELOCATED] = 0x52;
+        let mut image = vec![0xAAu8; 0x40];
+        image.extend_from_slice(&one);
+        image.extend_from_slice(&[0u8; 0x30]);
+        image.extend_from_slice(&other);
+        let d = std::env::temp_dir().join(format!("build-assets-census-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("Pack")).unwrap();
+        std::fs::write(d.join("Pack/ZsDic.pack.zs"), crate::zs::compress(&crate::sarc::tests::build(&[]))).unwrap();
+        let romfs = crate::romfs::Folder::new(&d).unwrap();
+        assert!(census(&romfs, 1, &|_| {}).unwrap().stages.is_empty());
+        let c = census_with(&romfs, &[("the program image", &image)], 1, &|_| {}).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(c.stages.len(), 1, "one stage: {:?}", c.stages.iter().map(|s| s.0).collect::<Vec<_>>());
+        assert_eq!(c.programs.len(), 1);
+        assert!(c.stages[0].2[CONTROL_RELOCATED..].iter().all(|&b| b == 0), "listed with the pointer zeroed");
+        assert_eq!(&c.stages[0].3, b"code");
+        assert!(c.skipped.is_empty());
     }
 
     #[test]

@@ -303,7 +303,7 @@ pub fn wanted(cmd: &std::process::Command) -> bool {
 #[cfg(windows)]
 pub(crate) use os::dump;
 #[cfg(windows)]
-pub use os::{MessageEnd, UnconfinedPipes, message_pair, pipe_pair, pipes_unconfined, revoke_all, run};
+pub use os::{MessageEnd, UnconfinedPipes, container_folder, message_pair, pipe_pair, pipes_unconfined, revoke_all, run};
 
 /// The game's `reconnect` of a pads or files connection that dropped (the channel's op, build_driver::channel): the new
 /// end's handle value in the game.
@@ -409,6 +409,37 @@ mod os {
             return Err("the AppContainer's SID could not be had".into());
         }
         Ok(Sid(sid))
+    }
+
+    /// The container's own folder (`%LOCALAPPDATA%\Packages\longshot.game\AC` of the real profile, whatever
+    /// `LOCALAPPDATA` says), its profile made first when it is not there yet. What a library the confined game loads
+    /// keeps under "its" `%LOCALAPPDATA%` is in there: AMD's driver's shader cache, `AC\AMD\VkCache`.
+    pub fn container_folder() -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows_sys::Win32::Security::Isolation::GetAppContainerFolderPath;
+        let sid = container_sid(true).ok()?;
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: a SID userenv gave; the string made is freed below.
+        if unsafe { ConvertSidToStringSidW(sid.0, &mut text) } == 0 || text.is_null() {
+            return None;
+        }
+        let mut path: *mut u16 = std::ptr::null_mut();
+        // SAFETY: a NUL-ended SID string; the path given is freed below.
+        let hr = unsafe { GetAppContainerFolderPath(text, &mut path) };
+        // SAFETY: made by ConvertSidToStringSidW above.
+        unsafe { LocalFree(text as HLOCAL) };
+        if hr < 0 || path.is_null() {
+            return None;
+        }
+        // SAFETY: a NUL-ended string from userenv, read to its NUL, then freed as its documentation says.
+        let out = unsafe {
+            let n = (0..).take_while(|&i| *path.add(i) != 0).count();
+            let s = OsString::from_wide(std::slice::from_raw_parts(path, n));
+            windows_sys::Win32::System::Com::CoTaskMemFree(path as *const std::ffi::c_void);
+            s
+        };
+        Some(out.into())
     }
 
     fn on_acl_drive(w: &[u16]) -> bool {

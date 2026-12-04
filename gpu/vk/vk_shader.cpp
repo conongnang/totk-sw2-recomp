@@ -208,8 +208,18 @@ bool control_end(const uint8_t* ctl, uint32_t* end_out) {
     if (magic != kControlMagic || !len || end > (16u << 20) || c1o > end || len > end || st > 7) return false;
     return *end_out = end, true;
 }
+/// (longshot) The control section's last 8 bytes (+0xd0) are a pointer the game relocates when it loads its shader archive: the
+/// archive (and so the build's census, the seed) holds a small offset there, the game's memory an address in that run's heap.
+/// Nothing translates from it (the control is read up to +0x68). Hashed as it was, every stage with one had a key in play that no
+/// census could know, and that moved with the heap's layout: TotK translated about 136 programs in play in every first session
+/// after a prepared build, its state lists named them by keys the next build could not find ("with stages not in the seed"),
+/// and the program cache kept copies of them for each heap layout. Hashed as zeros, play's key is the census's
 uint64_t code_key(const uint8_t* ctl, const uint8_t* area, uint32_t end) {
-    return hash_bytes(area, end, hash_bytes(ctl, kControlSize));
+    constexpr uint32_t kControlRelocated = 0xd0;
+    uint8_t c[kControlSize];
+    std::memcpy(c, ctl, kControlSize);
+    std::memset(c + kControlRelocated, 0, kControlSize - kControlRelocated);
+    return hash_bytes(area, end, hash_bytes(c, kControlSize));
 }
 Code parse_code(const uint8_t* ctl, const std::vector<uint8_t>& area, uint64_t key);
 

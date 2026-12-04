@@ -38,8 +38,9 @@ use cache::Cache;
 use romfs::Romfs;
 use std::path::{Path, PathBuf};
 
-/// The recipe of the shader list ([`cache`]); 2: the Switch 1's archives left out (`census::SWITCH_1_SUFFIX`).
-const CENSUS_RECIPE: &str = "census 2";
+/// The recipe of the shader list ([`cache`]); 2: the Switch 1's archives left out (`census::SWITCH_1_SUFFIX`); 3: the
+/// relocated pointer zeroed (`census::CONTROL_RELOCATED`), the program image's shaders.
+const CENSUS_RECIPE: &str = "census 3";
 
 /// What the finish stage works with.
 pub struct Finish<'a> {
@@ -82,10 +83,15 @@ impl<'a> Finish<'a> {
         Ok(())
     }
 
-    /// The shader list (`longshot_shaders.bin`), made again only when the files it reads changed.
-    pub fn shader_list(&self, r: &Reporter) -> Result<()> {
+    /// The shader list (`longshot_shaders.bin`), made again only when the files it reads changed: the romfs's
+    /// archives, and the game's program image (`image`, when given: its own shaders, [`census::census_with`]).
+    pub fn shader_list(&self, image: Option<&Path>, r: &Reporter) -> Result<()> {
+        let image = image.and_then(|p| std::fs::read(p).ok());
         let mut key = Key::new();
         key.text("recipe", CENSUS_RECIPE);
+        if let Some(bytes) = &image {
+            key.part("image", build_core::key::sha1_hex(bytes).as_bytes());
+        }
         self.cache.key_romfs(&mut key, self.romfs, zs::DICTIONARY_PACK)?;
         for rel in census::archives(self.romfs)? {
             self.cache.key_romfs(&mut key, self.romfs, &rel)?;
@@ -96,7 +102,8 @@ impl<'a> Finish<'a> {
             return Ok(());
         }
         self.cache.forget("census")?;
-        let c = census::census(self.romfs, self.jobs, &|_| {})?;
+        let more: Vec<(&str, &[u8])> = image.iter().map(|b| ("the program image", b.as_slice())).collect();
+        let c = census::census_with(self.romfs, &more, self.jobs, &|_| {})?;
         for s in &c.skipped {
             r.log(format!("shader list: {s}"));
         }

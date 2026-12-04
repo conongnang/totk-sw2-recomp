@@ -253,6 +253,39 @@ fn supervised(
     }
 }
 
+/// AMD's Vulkan driver's switch for the folder of its own shader cache (its `.parc` archives, one per program).
+pub const AMD_CACHE_VAR: &str = "AMD_VK_PIPELINE_CACHE_PATH";
+
+/// Where the preparation's driver keeps what it compiles, so that it counts for the game (Windows): the confined
+/// game's AMD shader cache, `<the AppContainer's folder>\AMD\VkCache` (`container`: the container's folder).
+///
+/// AMD's driver keeps its cache under the process's own `%LOCALAPPDATA%`, which for a process in an AppContainer is
+/// the container's folder (`%LOCALAPPDATA%\Packages\longshot.game\AC`), and the preparation runs unconfined. So every
+/// pipeline the build compiled (the played list's, Compile shaders "All"'s predictions) went into
+/// `%LOCALAPPDATA%\AMD\VkCache`, which the game never reads, and was compiled again in play (the next start sampled
+/// "kept 0 of 32" of the predicted ones). AMD's own switch names the folder; its archives are named by the program,
+/// not by the process's container, so the game finds them as its own. Pointed there, the preparation fills the
+/// cache the game reads; other drivers ignore the switch.
+///
+/// `None` when the game is not confined (`HOS_SANDBOX` off: it uses the ordinary folder, as the preparation does),
+/// when the player named a folder (theirs is kept: the game gets it too), when
+/// `LONGSHOT_PREPARE_DRIVER_CACHE=0`, or when the container has no folder.
+pub fn confined_driver_cache(
+    get: impl Fn(&str) -> Option<String>,
+    container: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let off = |v: Option<String>| {
+        v.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    };
+    if off(get("HOS_SANDBOX"))
+        || off(get("LONGSHOT_PREPARE_DRIVER_CACHE"))
+        || get(AMD_CACHE_VAR).is_some_and(|v| !v.is_empty())
+    {
+        return None;
+    }
+    container().map(|ac| ac.join("AMD").join("VkCache"))
+}
+
 /// How often a run's waiter looks at the game besides its lines: whether it ended, whether the build stopped it.
 const POLL: Duration = Duration::from_millis(200);
 
@@ -286,6 +319,12 @@ fn run_once(
     cmd.env("LONGSHOT_JOBS", jobs.to_string());
     if let Some(dir) = shared {
         cmd.env(SHADER_CACHE_VAR, dir);
+    }
+    #[cfg(windows)]
+    if let Some(dir) = confined_driver_cache(crate::env, build_core::sandbox_windows::container_folder) {
+        let _ = std::fs::create_dir_all(&dir);
+        line(None, &format!("shaders: the driver's shader cache is the confined game's, {}", dir.display()));
+        cmd.env(AMD_CACHE_VAR, dir);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // (the game runs only with the builder's channel; this run asks it nothing)
@@ -1403,6 +1442,25 @@ mod tests {
             assert_eq!(shared_dir(&d.join("bin"), |_| None), want, "from an old build's bin/ too");
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_preparation_compiles_into_the_confined_game_s_driver_cache() {
+        let ac = || Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\longshot.game\AC"));
+        let with = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
+        };
+        assert_eq!(
+            confined_driver_cache(with(&[]), ac),
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\longshot.game\AC").join("AMD").join("VkCache")),
+            "the game's own folder, whatever LOCALAPPDATA says"
+        );
+        assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "0")]), ac), None, "an unconfined game: the usual one");
+        assert!(confined_driver_cache(with(&[("HOS_SANDBOX", "strict")]), ac).is_some());
+        assert_eq!(confined_driver_cache(with(&[("LONGSHOT_PREPARE_DRIVER_CACHE", "off")]), ac), None);
+        assert_eq!(confined_driver_cache(with(&[(AMD_CACHE_VAR, r"D:\mine")]), ac), None, "the player's folder kept");
+        assert!(confined_driver_cache(with(&[(AMD_CACHE_VAR, "")]), ac).is_some(), "an empty one names none");
+        assert_eq!(confined_driver_cache(with(&[]), || None), None, "no container folder: left alone");
     }
 
     #[test]

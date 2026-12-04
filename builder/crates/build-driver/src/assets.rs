@@ -103,7 +103,9 @@ impl Assets for FinishAssets {
     }
 
     fn shader_list(&self, at: &AssetPlaces<'_>, r: &Reporter) -> Result<()> {
-        with(at, |f| f.shader_list(r))
+        // (the game's program image, which the build made in its work folder before the finish: its own shaders)
+        let image = at.work.join("image").join("image.bin");
+        with(at, |f| f.shader_list(image.is_file().then_some(image.as_path()), r))
     }
 
     fn pipelines(&self, at: &AssetPlaces<'_>, r: &Reporter) -> Result<()> {
