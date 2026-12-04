@@ -286,8 +286,8 @@ touchpad.
 
 ### A and B are swapped, or a button does the wrong thing
 
-1. **Check the layout.** In the menu, open **Controls → Controls** and check **Layout preset**: the default layout has A on the
-   right face button, Xbox / PC and Swap Face put it on the bottom one.
+1. **Check the layout.** In the menu, open **Controls → Controls** and check **Layout preset**: the default layout, Xbox / PC, has A on
+   the bottom face button, as Swap Face does; Nintendo puts it on the right one, and Switch 2 Pro suits a Switch pad.
 2. **Rebind a button** on that page: choose its row and the Gamepad or Keyboard column, press <kbd>Enter</kbd>, then the
    new button. <kbd>Esc</kbd> cancels, <kbd>Delete</kbd> clears it, and **Reset to defaults** puts them all back.
 3. **Wrong icons?** **Button prompts** on the same page picks the icons the game shows. It doesn't change what a button

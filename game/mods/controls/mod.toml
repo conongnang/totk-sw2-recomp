@@ -12,7 +12,8 @@ system = { enabled = "always", required = true }
 [[settings]]
 id = "layout_preset"
 type = "choice"
-options = ["Nintendo (Def)", "Xbox / PC", "Swap Face", "Switch 2 Pro", "Custom"]
+options = ["Nintendo", "Xbox / PC (Def)", "Swap Face", "Switch 2 Pro", "Custom"]
+default = 1
 hints = [
   "The Switch's order: A on the right, B at the bottom, X at the top, Y on the left.",
   "A at the bottom (action and talk), B on the right, X on the left, Y at the top.",

@@ -135,14 +135,14 @@ int main(int argc, char **argv) {
     hos_bind(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0, HOS_PAD_RSHOULDER);
     hos_bind(HOS_BIND_PAD, HOS_SW_B, 0, HOS_PAD_RSHOULDER);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 0) == HOS_PAD_RSHOULDER
-          && hos_binding(HOS_BIND_PAD, HOS_SW_R, 0) == HOS_PAD_SOUTH   /* r gives up RSHOULDER for B's old SOUTH */
+          && hos_binding(HOS_BIND_PAD, HOS_SW_R, 0) == HOS_PAD_EAST   /* r gives up RSHOULDER for B's old SOUTH */
           && hos_binding(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0) == HOS_PAD_RSHOULDER);   /* the note row is untouched */
     /* ...and a note row can hold the same pad input as a Switch row, with no swap */
-    hos_bind(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0, HOS_PAD_EAST);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0) == HOS_PAD_EAST
+    hos_bind(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0, HOS_PAD_SOUTH);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_KEY_OC_NOTE_R, 0) == HOS_PAD_SOUTH
           && hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_GUIDE);   /* EAST's other holder: untouched */
     /* the MOVE/CAM rows take no gamepad input */
-    hos_bind(HOS_BIND_PAD, HOS_KEY_CAM_UP, 0, HOS_PAD_WEST);
+    hos_bind(HOS_BIND_PAD, HOS_KEY_CAM_UP, 0, HOS_PAD_NORTH);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_KEY_CAM_UP, 0) == -1);
     /* Reset to defaults: the note rows come back unset */
     hos_bind(HOS_BIND_KEY, -1, 0, 0);

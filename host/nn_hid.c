@@ -1,5 +1,8 @@
 /* nn::hid: one Pro Controller (FullKey style) on Npad No.1, from every XInput gamepad and the keyboard and mouse at
-   once. Buttons map by position (the Xbox bottom face button is the Switch's bottom one, B).
+   once. The face buttons go by their letters by default (the Xbox / PC layout: the bottom button is A, the right one B,
+   the left X, the top Y), as the user chose for this fork, 2026-12-04: on an Xbox pad the game's A prompt is the A
+   button, and the Insert menu confirms with it. The Controls tab's Layout preset Nintendo puts them by the Switch's
+   places instead, and Switch 2 Pro gives a Switch pad every button its own.
 
    (longshot) What presses each button, on a gamepad and on the keyboard, is the player's: the Insert menu's Controls
    page (the controls area mod, game/mods/controls) changes it, kept in the settings file, settings.toml, read
@@ -658,8 +661,9 @@ static const char *const bind_names[HOS_KEY_N] = {"a", "b", "x", "y", "ls", "rs"
                                                   "move_left", "move_right", "cam_up", "cam_down", "cam_left",
                                                   "cam_right", "note_l", "note_r", "note_a", "note_y", "note_x", "walk", "toggle_hud",
                                                   "sprint"};
+/* (A, B, X, Y: the Xbox / PC layout, gpu/vk/menu/bindings.cpp's want[1]) */
 static const signed char pad_default[HOS_SW_N] = {
-    HOS_PAD_EAST, HOS_PAD_SOUTH, HOS_PAD_NORTH, HOS_PAD_WEST, HOS_PAD_LSTICK, HOS_PAD_RSTICK, HOS_PAD_LSHOULDER,
+    HOS_PAD_SOUTH, HOS_PAD_EAST, HOS_PAD_WEST, HOS_PAD_NORTH, HOS_PAD_LSTICK, HOS_PAD_RSTICK, HOS_PAD_LSHOULDER,
     HOS_PAD_RSHOULDER, HOS_PAD_LTRIGGER, HOS_PAD_RTRIGGER, HOS_PAD_START, HOS_PAD_BACK, HOS_PAD_LEFT, HOS_PAD_UP,
     HOS_PAD_RIGHT, HOS_PAD_DOWN};
 static int is_note_row(int i) { return i >= HOS_KEY_OC_NOTE_L && i <= HOS_KEY_OC_NOTE_X; }

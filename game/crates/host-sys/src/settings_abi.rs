@@ -574,7 +574,7 @@ impl LsSettings {
             pad_speaker_headphone_volume: 0,
             volume: 0,
             mute_in_background: 0,
-            layout_preset: 0,
+            layout_preset: 1,
             button_prompts: 0,
             mouse_camera: 0,
             mouse_sensitivity: 0,

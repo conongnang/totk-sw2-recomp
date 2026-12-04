@@ -1288,7 +1288,7 @@ namespace {
 /// Reset to defaults (the grid's last row, answered yes)
 void bindings_reset_all() {
     host->bind(HOS_BIND_PAD, -1, 0, 0);
-    opts.pad_layout = 0;
+    opts.pad_layout = 1;   // (Xbox / PC, the default bindings: host/nn_hid.c pad_default)
     opts.hold_toggle = 0;
     toggle_set(HOS_KEY_SPRINT, toggle_default(HOS_KEY_SPRINT));
     // (#2434: the Toggle column is the game's binding settings: each back to its default, Sprint's on, the buttons' off)

@@ -153,13 +153,13 @@ int main(int argc, char **argv) {
     /* a key bound to a keys-only control is taken from the button that had it */
     hos_bind(HOS_BIND_KEY, HOS_KEY_CAM_UP, 0, 'E');
     CHECK(hos_binding(HOS_BIND_KEY, HOS_SW_A, 0) == 0 && hos_binding(HOS_BIND_KEY, HOS_KEY_CAM_UP, 0) == 'E');
-    hos_bind(HOS_BIND_PAD, HOS_KEY_CAM_UP, 0, HOS_PAD_SOUTH);   /* no gamepad input for it: ignored */
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 0) == HOS_PAD_SOUTH);
+    hos_bind(HOS_BIND_PAD, HOS_KEY_CAM_UP, 0, HOS_PAD_EAST);   /* no gamepad input for it: ignored */
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 0) == HOS_PAD_EAST);
     /* Enter with Alt is fullscreen, not Plus */
     release(), held[VK_RETURN] = held[VK_MENU] = 1;
     CHECK(!bound_down(HOS_SW_PLUS, 0));
-    const uint64_t face = 1ULL << HOS_PAD_EAST, paddle = 1ULL << HOS_PAD_RPADDLE1, a = 1ULL << HOS_SW_A;
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_EAST);
+    const uint64_t face = 1ULL << HOS_PAD_SOUTH, paddle = 1ULL << HOS_PAD_RPADDLE1, a = 1ULL << HOS_SW_A;
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_SOUTH);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 1) == HOS_PAD_RPADDLE1);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 1) == -1);   /* old one-value entry */
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_X, 1) == -1);   /* invalid second value */
@@ -192,8 +192,8 @@ int main(int argc, char **argv) {
     hos_bind(HOS_BIND_PAD, HOS_SW_B, 1, y0);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 1) == -1 && hos_binding(HOS_BIND_PAD, HOS_SW_Y, 0) == y0);
     /* from a button with an Input 2: taken, and that button's Input 2 moves up */
-    hos_bind(HOS_BIND_PAD, HOS_SW_B, 1, HOS_PAD_EAST);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 1) == HOS_PAD_EAST);
+    hos_bind(HOS_BIND_PAD, HOS_SW_B, 1, HOS_PAD_SOUTH);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 1) == HOS_PAD_SOUTH);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_RPADDLE1 && hos_binding(HOS_BIND_PAD, HOS_SW_A, 1) == -1);
     hos_bind(HOS_BIND_KEY, -1, 0, 0);
     CHECK(hos_binding(HOS_BIND_KEY, HOS_KEY_MOVE_UP, 0) == 'W' && hos_binding(HOS_BIND_KEY, HOS_SW_A, 0) == 'E');
@@ -214,12 +214,12 @@ int main(int argc, char **argv) {
     hud_shortcut(1, 0), hud_shortcut(1, 0);
     CHECK(hud_toggles == 1);
     release();
-    hos_bind(HOS_BIND_PAD, HOS_KEY_TOGGLE_HUD, 1, HOS_PAD_EAST);
+    hos_bind(HOS_BIND_PAD, HOS_KEY_TOGGLE_HUD, 1, HOS_PAD_SOUTH);
     hud_shortcut(1, 0);
     pad_raw_game = face;
     hud_shortcut(1, 0), hud_shortcut(1, 0);
     CHECK(hud_toggles == 2 && bound_pad_buttons(face) == 0);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_EAST);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_SOUTH);
     hos_bind(HOS_BIND_PAD, HOS_KEY_TOGGLE_HUD, 1, -1);
     CHECK(bound_pad_buttons(face) == a);
     hos_bind(HOS_BIND_KEY, HOS_KEY_TOGGLE_HUD, 0, 0);
@@ -263,16 +263,16 @@ int main(int argc, char **argv) {
     CHECK(hos_rebind_control(HOS_BIND_KEY, HOS_SW_X, 0, 'E', conflicts, &conflicts));
     CHECK(hos_binding(HOS_BIND_KEY, HOS_SW_X, 0) == 'E' && hos_binding(HOS_BIND_KEY, HOS_SW_Y, 0) == 0);
     hos_bind(HOS_BIND_PAD, HOS_SW_A, 1, HOS_PAD_RPADDLE1);
-    CHECK(!hos_rebind_control(HOS_BIND_PAD, HOS_SW_X, 0, HOS_PAD_EAST, 0, &conflicts) && conflicts == a_row);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == HOS_PAD_NORTH && hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_EAST);
-    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_SW_X, 0, HOS_PAD_EAST, conflicts, &conflicts));
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == HOS_PAD_EAST && hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_RPADDLE1);
+    CHECK(!hos_rebind_control(HOS_BIND_PAD, HOS_SW_X, 0, HOS_PAD_SOUTH, 0, &conflicts) && conflicts == a_row);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == HOS_PAD_WEST && hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_SOUTH);
+    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_SW_X, 0, HOS_PAD_SOUTH, conflicts, &conflicts));
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == HOS_PAD_SOUTH && hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_RPADDLE1);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 1) == -1);
-    CHECK(!hos_rebind_control(HOS_BIND_PAD, HOS_SW_Y, 1, HOS_PAD_EAST, 0, &conflicts));
-    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_SW_Y, 1, HOS_PAD_EAST, conflicts, &conflicts));
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_Y, 1) == HOS_PAD_EAST && hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == -1);
-    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_KEY_OC_NOTE_L, 0, HOS_PAD_EAST, 0, &conflicts) && conflicts == 0);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_Y, 1) == HOS_PAD_EAST);
+    CHECK(!hos_rebind_control(HOS_BIND_PAD, HOS_SW_Y, 1, HOS_PAD_SOUTH, 0, &conflicts));
+    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_SW_Y, 1, HOS_PAD_SOUTH, conflicts, &conflicts));
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_Y, 1) == HOS_PAD_SOUTH && hos_binding(HOS_BIND_PAD, HOS_SW_X, 0) == -1);
+    CHECK(hos_rebind_control(HOS_BIND_PAD, HOS_KEY_OC_NOTE_L, 0, HOS_PAD_SOUTH, 0, &conflicts) && conflicts == 0);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_Y, 1) == HOS_PAD_SOUTH);
     /* one control's Reset: its own slots back to its defaults (the menu's per-row Reset), the others' left as they are */
     hos_bind(HOS_BIND_PAD, -1, 0, 0);
     hos_bind(HOS_BIND_PAD, HOS_SW_ZL, 1, HOS_PAD_RPADDLE1);
@@ -314,7 +314,7 @@ class BoundKeysTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="longshot-bound-keys-") as tmp:
             tmp = Path(tmp)
             (tmp / "longshot_options.ini").write_text(
-                "key_move_up=90,0\npad_move_up=0\npad_a=1,17\npad_b=0\npad_x=3,99\n", encoding="utf-8"
+                "key_move_up=90,0\npad_move_up=1\npad_a=0,17\npad_b=1\npad_x=2,99\n", encoding="utf-8"
             )
             (tmp / "t.c").write_text(PRELUDE + code + MAIN, encoding="utf-8")
             binary = tmp / ("t.exe" if sys.platform == "win32" else "t")

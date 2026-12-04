@@ -1,11 +1,12 @@
-"""Plus is not on the key a pad's A becomes, and a pad's A is the game's B, never its pause (#1992).
+"""Plus is not on the key a pad's A becomes, and a pad's A is the game's A (the Xbox / PC layout, the default), never its
+pause (#1992).
 
 A game launched outside Steam keeps Steam Input's Desktop layout over its window: the pad's A arrives as Enter, B and
 Menu as Escape and View as Tab, on top of the pad SDL reads. host/nn_hid.c binds the keyboard's Enter to Plus (the
 game's pause) until options_version 8, so every A press opened the pause menu. The game moves an older file's Plus off
 Enter (game/crates/longshot-game options_store.rs migrate_controls: Tab+Enter becomes Tab alone, its Rust test
-migrate_controls_moves_an_older_files_controls) before the host reads the bindings. The pad itself maps by position (an Xbox
-pad's bottom button is the Switch's B) and its Start is Plus; nothing in host/pad_sdl.c or bound_pad_buttons can make A
+migrate_controls_moves_an_older_files_controls) before the host reads the bindings. The pad's face buttons go by their letters
+by default (an Xbox pad's bottom button is the Switch's A) and its Start is Plus; nothing in host/pad_sdl.c or bound_pad_buttons can make A
 Plus.
 
 host/nn_hid.c's binding table, binds_load and bound_down are compiled with fakes for the options file and the key states
@@ -109,10 +110,10 @@ int main(int argc, char **argv) {
     const int enter_chosen = argc > 2 && !strcmp(argv[2], "chosen");
     binds_load();
     /* the reporter's pad: the bottom face button is the Switch's B, Start is Plus, nothing else is Plus */
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_EAST);
-    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 0) == HOS_PAD_SOUTH);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_A, 0) == HOS_PAD_SOUTH);
+    CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_B, 0) == HOS_PAD_EAST);
     CHECK(hos_binding(HOS_BIND_PAD, HOS_SW_PLUS, 0) == HOS_PAD_START);
-    CHECK(bound_pad_buttons(1ULL << HOS_PAD_SOUTH) == (1ULL << HOS_SW_B));
+    CHECK(bound_pad_buttons(1ULL << HOS_PAD_EAST) == (1ULL << HOS_SW_B));
     CHECK(bound_pad_buttons(1ULL << HOS_PAD_START) == (1ULL << HOS_SW_PLUS));
     CHECK(bound_pad_buttons(1ULL << HOS_PAD_BACK) == (1ULL << HOS_SW_MINUS));
     /* Enter is what Steam Input's Desktop layout sends for the pad's A: it presses Plus only where the player chose it */
@@ -134,9 +135,9 @@ int main(int argc, char **argv) {
 
 # the reporter's file (from #1992), the pad and key lines that matter, as the game hands it to the host: key_plus=9,13 (Tab
 # and Enter, options_version 6) moved to Tab alone by migrate_controls, and the file's version moved on
-REPORTER = "options_version=8\npad_a=1\npad_b=0\npad_x=3\npad_y=2\npad_plus=6\nkey_a=69,0\nkey_b=16,0\nkey_plus=9,0\n"
+REPORTER = "options_version=8\npad_a=0\npad_b=1\npad_x=2\npad_y=3\npad_plus=6\nkey_a=69,0\nkey_b=16,0\nkey_plus=9,0\n"
 # a player who put Plus on Enter first in an older build: not the default pair, so it is theirs
-CHOSEN = "options_version=6\npad_a=1\npad_b=0\npad_plus=6\nkey_plus=13,9\n"
+CHOSEN = "options_version=6\npad_a=0\npad_b=1\npad_plus=6\nkey_plus=13,9\n"
 
 
 def main():
