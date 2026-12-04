@@ -27,10 +27,11 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs queue on
   the GPU lock in `scripts\totk_run.ps1` (`-Pristine` puts the test save back first), builds take one of two slots in
-  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/qa` (gameplay coverage),
-  `fix/display` (ultrawide, resolution), `fix/camera` (the direct mouse camera), `fix/realtime2` (the fixes above 60
+  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/bloodmoon` (the frequent Blood Moons),
+  `fix/display` (ultrawide, resolution), `fix/realtime2` (the fixes above 60
   not yet found, the cap row, frame generation), `fix/release` (a player's path from the dump to playing, TotK's own
-  save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord).
+  save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord), `fix/prepare2` (the
+  stutter fix/prepare left: pipelines built where the confined game's driver cache sees them, a pipeline tour).
 - **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
   frames through the sites `totk.frameStep` and `totk.globalRatio` (Findings, fix/realtime), so the frame rate cap
   applies (240 at most). `HOS_TOTK_REALTIME=0` gives the whole-vsync pacing of fix/pacing back.
@@ -123,6 +124,27 @@ finding a later agent needs.
 
 ## Findings
 
+- **Blood Moons too often (the user, 2026-12-04)**: in their play, Blood Moons come far too often, especially after
+  teleporting. Likely TotK's panic Blood Moon (a heap running out at a load: TotK Recomp's `runtime/resolution.c`
+  says so of TextureHeap; the Switch 2 Edition's world textures are up to 4x the Switch 1 ones). fix/qa reproduced
+  Blood Moons at a load without teleporting: the test save's Lookout Landing slot from the title (in-game 1 PM), and
+  System > Load of a fresh save in Kakariko. `fix/bloodmoon` is on it (its page when merged).
+- **fix/camera, merged 2026-12-04** ([branch-camera.md](branch-camera.md)): Mouse camera Native in TotK turns the
+  game's own camera angles, 0.08 degrees a count, no dead zone or acceleration (`host/totk_camera.c`, 16 `totk.*`
+  sites in their own block): the field orbit (run camera-1), the bow's aim (camera-2), the Purah Pad camera, the
+  ability camera (placed, not seen in a run); the mouse enters TotK's camera input after the stick's dead zone and
+  curve (`totk.cameraInput`, `f_808fd6c4`), so every other camera takes it as a linear stick share. Sensitivity and
+  inversion apply; the stick path with Native off (camera-4). Not ported: Ultrahand's held-object input and shake, the
+  orbit's distance fix, direct degrees for the scope, horse, lock-on, climbing, surfing and dialogue cameras,
+  `camera_speed.c` (it rewrites a RomFS pack).
+- **fix/qa, merged 2026-12-04** ([branch-qa.md](branch-qa.md)): coverage from the test save (runs qa-1 to qa-8): each
+  slot loads; abilities' views, bow, fused arrows setting grass alight, throw, melee, climbing, night, sky islands,
+  inventory, map, Compendium, a manual save with its thumbnail; 3 min of input in the shrine with no fatal, 60 fps, host
+  memory flat at 6,664 MB. Audio: only the I3DL2 reverb, Aux and the boot limiter are ever attached. Not reached:
+  Ultrahand on a real target, enemies, bomb flowers, ice and shock, the paraglider, swimming, rain, cooking. The host
+  answers `nn::swkbd::ShowKeyboard` (`host/nn_swkbd.c`: `HOS_SWKBD_ANSWER`, else the game's initial text, else
+  "Horse"; a horse's name, not reached). Its Blood Moon hang was the movie decoder fix/movies fixed (its branch
+  predates that merge).
 - **The first parallel round, merged 2026-12-04** (each branch's page has the addresses, runs and leads):
   - **fix/prepare** ([branch-prepare.md](branch-prepare.md)): a prepared build was wasted: the builder's `game` command
     set no `LONGSHOT_SHADER_STORE`, so the game opened another store than the one the preparation wrote and translated
