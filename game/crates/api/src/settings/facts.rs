@@ -118,6 +118,18 @@ pub fn inputs(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The main build ids of the games a row may be shown for (`game.oot`, `game.totk`): Ocarina of Time's (Longshot's), whose
+/// rows (its cheats, its ocarina's notes and microphone, its controller speaker's sounds) mean nothing in another game, and
+/// TotK's, this fork's (host/hos_main.c hos_game_is_oot / hos_game_is_totk).
+const OOT_BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+const TOTK_BUILD: &str = "6fc84352f8ff29908d3e708f11be183a9593c8e6";
+
+/// Whether the running game's main build is `build` (read once).
+fn game_is(build: &str) -> bool {
+    static RUNNING: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUNNING.get_or_init(|| host_sys::info::build_id().to_ascii_lowercase()) == build
+}
+
 /// Whether `name` is a fact this table knows (else it is read as a setting's key).
 #[must_use]
 pub fn known(name: &str) -> bool {
@@ -128,6 +140,8 @@ pub fn known(name: &str) -> bool {
         || name == "start.laptopApplied"
         || name == "start.dynamicResolution"
         || name == "start.known"
+        || name == "game.oot"
+        || name == "game.totk"
         || name.strip_prefix("status.").is_some_and(|f| STATUS.contains(&f))
         || name.strip_prefix("caps.").is_some_and(|c| host_sys::settings_link::CAP_NAMES.contains(&c))
         || name.strip_prefix("env.").is_some_and(|e| !e.is_empty())
@@ -284,6 +298,8 @@ impl Names for Ctx<'_> {
             "start.laptopApplied" => Some(Val::Int(i64::from(self.laptop))),
             "start.dynamicResolution" => self.dynamic_resolution.map(|d| Val::Int(i64::from(d))),
             "start.known" => Some(Val::Int(i64::from(self.dynamic_resolution.is_some()))),
+            "game.oot" => Some(Val::Int(i64::from(game_is(OOT_BUILD)))),
+            "game.totk" => Some(Val::Int(i64::from(game_is(TOTK_BUILD)))),
             "gyro" => Some(Val::Int(i64::from(self.gyro))),
             "missing" => Some(Val::Int(i64::from(self.missing))),
             n if COMPUTED.iter().any(|(c, _)| *c == n) => self.computed(n),

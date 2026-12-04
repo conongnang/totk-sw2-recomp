@@ -12,5 +12,6 @@ permissions = ["state.read", "state.write", "romfs.read"]
 multiplayer = "all"
 system = { enabled = "always" }
 
+# Ocarina of Time's alone (its maps, events, hearts or sounds): left out in another game, its rows with it
 [game]
-builds = ["*"]
+builds = ["e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"]

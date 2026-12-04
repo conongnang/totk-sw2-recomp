@@ -50,6 +50,7 @@ place = { tab = "audio" }
 
 [[settings]]
 id = "microphone"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina hears it; TotK uses no microphone)
 hintWhen = [
   { when = "missing", text = "Not plugged in: Default stands in until it is back." },
   { when = "value >= 2", text = "This microphone, by its name. A change applies at once." },

@@ -9,6 +9,10 @@ api = "0.1"
 permissions = ["gfx.constants"]
 system = { enabled = "always" }
 
+# Ocarina of Time's alone (its maps, events, hearts or sounds): left out in another game, its rows with it
+[game]
+builds = ["e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"]
+
 [[settings]]
 id = "grass_distance"
 type = "choice"

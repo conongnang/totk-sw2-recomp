@@ -617,6 +617,7 @@ place = { tab = "controls_page", section = "bindings", order = 260 }
 
 [[settings]]
 id = "bind_note_l"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina)
 type = "binding"
 label = "Ocarina note (L)"
 pad = true
@@ -626,6 +627,7 @@ place = { tab = "controls_page", section = "bindings", order = 270 }
 
 [[settings]]
 id = "bind_note_r"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina)
 type = "binding"
 label = "Ocarina note (R)"
 pad = true
@@ -635,6 +637,7 @@ place = { tab = "controls_page", section = "bindings", order = 280 }
 
 [[settings]]
 id = "bind_note_a"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina)
 type = "binding"
 label = "Ocarina note (A)"
 pad = true
@@ -644,6 +647,7 @@ place = { tab = "controls_page", section = "bindings", order = 290 }
 
 [[settings]]
 id = "bind_note_y"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina)
 type = "binding"
 label = "Ocarina note (Y)"
 pad = true
@@ -653,6 +657,7 @@ place = { tab = "controls_page", section = "bindings", order = 300 }
 
 [[settings]]
 id = "bind_note_x"
+hideWhen = "!game.oot"   # (Ocarina of Time's ocarina)
 type = "binding"
 label = "Ocarina note (X)"
 pad = true

@@ -11,6 +11,7 @@ system = { enabled = "always" }
 
 [[settings]]
 id = "debug_tools"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Enable cheats"
 confirm = "Cheats can change your progress. Use a backup save. Turning cheats on turns off autosave; you can turn it back on in the Debug tab."
