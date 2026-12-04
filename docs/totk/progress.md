@@ -27,8 +27,7 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
   through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
-  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/prepare2` (the stutter fix/prepare
-  left: pipelines built where the confined game's driver cache sees them, a pipeline tour), `fix/rename` (Longshot to
+  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/rename` (Longshot to
   TotK NS2E in everything a player sees, the generated "S2" logo, the README, no reports to Longshot's server),
   `fix/shadows` (TotK draws no shadows: its R32F shadow map sampled with a depth comparison, which Vulkan on AMD
   refuses on R32F, so `gpu/vk/vk_draw.cpp` `guard_depth_comparison` drops the binding).
@@ -148,6 +147,19 @@ finding a later agent needs.
   (three loads), bm-5 (120 fps): none. The game clock is right (one in-game minute a second at 60 and 120 fps). The
   user's play log had four `MSF R` lines, each before the Blood Moon movie. If one comes at a load again, a letter other
   than R after `game: MSF` is another cause. The resource memory runs nearly full by design (1,068 of about 1,077 MB).
+- **fix/prepare2, merged 2026-12-04** ([branch-prepare2.md](branch-prepare2.md)): the preparation compiles into the
+  confined game's AMD driver cache (`AMD_VK_PIPELINE_CACHE_PATH` at the AppContainer's folder, from
+  `GetAppContainerFolderPath`; off with `HOS_SANDBOX=0` or `LONGSHOT_PREPARE_DRIVER_CACHE=0`): the start's sample went
+  from "kept 0 of 32" to 32 of 32, 3,016 listed and 1,570 compute pipelines in 0.5 s. A stage's code key hashes its
+  control section's +0xd0 as zeros (an archive offset the game relocates into a heap address at load: 184 of 506 stages
+  differed only there): programs translated in play a first session 136 to 19, worst frame 1,532 to 269 ms on the
+  Continue stretch. The census reads the two BNSH files in the program image (492 of 506 stages found). The pipeline
+  tour, `scripts\totk_pipeline_tour.ps1` (seven capped legs through main's run script, about 25 min): after it, draws
+  left out 4,440 to 292 in Hyrule Field, 1,173 to 195 in the Depths. Compile shaders All stays off (its predictions
+  reach play now, but the opening met none). The title's 210-270 ms hitch is the texture path (373 MB of uploads, 179
+  textures made, 138 ms creating textures at first bind), left for texture work. Untested on NVIDIA
+  (`__GL_SHADER_DISK_CACHE_PATH`); state lists recorded before the key fix keep old keys; `HOS_PROFILE=1` makes no
+  profile under the sandbox in an organized game folder (`host/profiling.c`).
 - **fix/quicksave, merged 2026-12-04** ([branch-quicksave.md](branch-quicksave.md)): F6 quick saves through TotK's
   own AutoSaveMgr (`host/totk_quicksave.c`, called with `game_call`, each function checked word by word first: the
   request `0x820401a4`, the "would it autosave" check `0x80275e84`, the component getter `0x803d815c`, the type
