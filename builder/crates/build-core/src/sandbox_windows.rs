@@ -411,7 +411,7 @@ mod os {
         Ok(Sid(sid))
     }
 
-    /// The container's own folder (`%LOCALAPPDATA%\Packages\longshot.game\AC` of the real profile, whatever
+    /// The container's own folder (`%LOCALAPPDATA%\Packages\totkns2e.game\AC` of the real profile, whatever
     /// `LOCALAPPDATA` says), its profile made first when it is not there yet. What a library the confined game loads
     /// keeps under "its" `%LOCALAPPDATA%` is in there: AMD's driver's shader cache, `AC\AMD\VkCache`.
     pub fn container_folder() -> Option<std::path::PathBuf> {

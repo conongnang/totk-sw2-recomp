@@ -260,7 +260,7 @@ pub const AMD_CACHE_VAR: &str = "AMD_VK_PIPELINE_CACHE_PATH";
 /// game's AMD shader cache, `<the AppContainer's folder>\AMD\VkCache` (`container`: the container's folder).
 ///
 /// AMD's driver keeps its cache under the process's own `%LOCALAPPDATA%`, which for a process in an AppContainer is
-/// the container's folder (`%LOCALAPPDATA%\Packages\longshot.game\AC`), and the preparation runs unconfined. So every
+/// the container's folder (`%LOCALAPPDATA%\Packages\totkns2e.game\AC`), and the preparation runs unconfined. So every
 /// pipeline the build compiled (the played list's, Compile shaders "All"'s predictions) went into
 /// `%LOCALAPPDATA%\AMD\VkCache`, which the game never reads, and was compiled again in play (the next start sampled
 /// "kept 0 of 32" of the predicted ones). AMD's own switch names the folder; its archives are named by the program,
@@ -1446,13 +1446,13 @@ mod tests {
 
     #[test]
     fn the_preparation_compiles_into_the_confined_game_s_driver_cache() {
-        let ac = || Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\longshot.game\AC"));
+        let ac = || Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC"));
         let with = |pairs: &'static [(&'static str, &'static str)]| {
             move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
         };
         assert_eq!(
             confined_driver_cache(with(&[]), ac),
-            Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\longshot.game\AC").join("AMD").join("VkCache")),
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC").join("AMD").join("VkCache")),
             "the game's own folder, whatever LOCALAPPDATA says"
         );
         assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "0")]), ac), None, "an unconfined game: the usual one");
