@@ -34,9 +34,7 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
   through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
-  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/rename` (Longshot to
-  TotK NS2E in everything a player sees, the generated "S2" logo, the README, no reports to Longshot's server),
-  `fix/shadows` (TotK draws no shadows: its R32F shadow map sampled with a depth comparison, which Vulkan on AMD
+  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/shadows` (TotK draws no shadows: its R32F shadow map sampled with a depth comparison, which Vulkan on AMD
   refuses on R32F, so `gpu/vk/vk_draw.cpp` `guard_depth_comparison` drops the binding).
 - **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
   frames through the sites `totk.frameStep` and `totk.globalRatio` (Findings, fix/realtime), so the frame rate cap
