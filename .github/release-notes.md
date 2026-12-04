@@ -37,6 +37,22 @@ $setup_ps
 
 (`check`: is this dump the supported one; `build`: build without playing; no arguments: play.)
 
+## What's new
+
+(Rewritten for each release.) In 0.1.1:
+
+- **No more crash at 4K**: with an Output resolution above 2560x1440, opening the inventory or pause menu crashed every
+  time (this was also the "Alt+Tab crash"). The game's texture memory now grows with the picture.
+- **Sound stays on** at frame rate caps above 200 fps: the game used to switch its sound off for good after a minute.
+- **Smoother motion** when the frame rate cap is above your display's refresh rate: V-Sync Auto now waits for the
+  display where the driver has no mailbox mode (AMD on Windows), instead of tearing.
+- **Alt+Tab out of fullscreen** no longer pulls the window back every second.
+- **The mouse stays inside a window** while it turns the camera.
+- **The Insert (F1) menu** no longer shows Ocarina of Time's rows (cheats, ocarina notes, microphone and others).
+- **The FPS counter** shows the game's real render resolution; **Render resolution** says it takes a restart.
+
+Known: the game's own anti-aliasing is missing at high resolutions (its dynamic resolution skips its FXAA); not fixed yet.
+
 The project is early and experimental: what works and what does not is in
 [docs/totk/progress.md](https://github.com/$repository/blob/$commit/docs/totk/progress.md).
 

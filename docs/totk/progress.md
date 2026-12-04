@@ -52,6 +52,17 @@ finding a later agent needs.
     1600.0's twelve `movz` uses have no 0.9 / 0.8 near them). A 4K windowed run (`HOS_WINDOW_SIZE=3840x2160`) gives
     full-size shots to compare edges before and after.
   - The test save's Continue is now Lookout Landing (b9c5d2a6, AGENTS.md).
+  - **The "Alt+Tab crash": the inventory at a picture over 2560x1440, fixed** (8b742e08). The crash (an access at
+    guest 0xa0 on a ModuleSystemWorker, `f_804d40a0+0xa80`: a render target looked up by size, none found, the path that
+    makes one skipped, then `ldrb w27, [x21, #0xa0]` with x21 null) came from opening the pause menu or inventory, not
+    from Alt+Tab: run audio60 hit it with no Alt+Tab (PLUS as the world appeared), and 3200x1800 and 3840x2160 crashed
+    every time at any Render resolution, early or 20 s after a load (crash-r1, -100, -auto, -1800, -late), where 1920x1080,
+    2560x1440 and 4K with `HOS_TOTK_DISPLAY=0` ran on. The Switch 2 HeapDef's DynamicTextureAllocatorMem is 208 MiB for
+    the game's 2560x1440; `host/totk_heap.c` grows it and Graphics by TotK Recomp's formula over the Switch 2's sizes
+    (4K: 728 MiB at Auto, 1092 MiB at 100 %), served through `hos_ultrawide_redirect`; runs heap-auto and heap-100 ran
+    on with the pause menu open. `HOS_TOTK_HEAP=0` off. Test: `tests/test_totk_heap.py`. Alt+Tab itself did show one
+    fault, fixed (16553d1e): while minimized the window was made fullscreen again every second (run alttab-1), now not
+    (alttab-2).
 - **The name, 2026-12-04 (fix/rename, [branch-rename.md](branch-rename.md))**: what a player sees says TotK NS2E (the
   window `<game> (TotK NS2E)`, message boxes, the builder's windows in the logo's teal, the crash window, the Insert
   menu with About crediting Longshot and TotK Recomp); the program is `TotK-NS2E.exe` (`Longshot.exe` still plays); the
