@@ -1179,6 +1179,22 @@ int swapchain_framegen() { const int framegen = framegen_now(); return framegen 
 /// at that + 1 while DLSS-G makes the frames. swapchain_framegen stops at 4, for the images)
 bool swapchain_dlssg() { return swapchain_framegen() >= 2 && dlss_fg_runs(framegen_now() - 1); }
 
+/// Whether V-Sync Auto keeps FIFO on Windows where the driver has no mailbox (AMD's): when the game's frames may come faster
+/// than the display refreshes (the frame rate cap over the refresh rate, or Uncapped). Immediate then only tears and shows
+/// the extra frames' slivers unevenly: TotK at its cap of 240 ran 166 to 207 fps on a 144 Hz screen and its motion
+/// stuttered where TotK Recomp's FIFO kept it smooth. Under the refresh rate Auto keeps immediate (FIFO held anything under
+/// 60 fps at 30 on a 60 Hz screen). Not with frame generation (its own rules, below), nor with the refresh rate unknown.
+/// present_image makes the swapchain again when this changes (vk_replay.cpp vsync_now)
+bool swapchain_auto_fifo() {
+#ifdef _WIN32
+    if (menu_vsync() != 0 || swapchain_framegen() >= 2) return false;
+    const int hz = (display_refresh_mhz() + 500) / 1000, cap = menu_fps_cap();
+    return hz >= 30 && (cap <= 0 || cap > hz + 1);
+#else
+    return false;   // (elsewhere Auto never takes immediate by itself)
+#endif
+}
+
 void retire_swapchain() {
     if (!dev.swapchain) return;
     device_wait_idle_locked();
@@ -1355,7 +1371,9 @@ bool create_swapchain(uint32_t width, uint32_t height) {
         //  monitor and other programs tear: Auto leaves it to V-Sync Off, which asks for it.)
         const bool want_immediate = vsync == 2;
 #ifdef _WIN32
-        if (want_immediate || (mode == VK_PRESENT_MODE_FIFO_KHR && !fg_fifo))
+        const bool auto_fifo = mode == VK_PRESENT_MODE_FIFO_KHR && swapchain_auto_fifo();
+        if (auto_fifo) logf("vk: V-Sync Auto with a frame rate cap over the display's %d Hz and no mailbox: FIFO", (display_refresh_mhz() + 500) / 1000);
+        if (want_immediate || (mode == VK_PRESENT_MODE_FIFO_KHR && !fg_fifo && !auto_fifo))
 #else
         if (want_immediate)
 #endif

@@ -648,6 +648,7 @@ int swapchain_framegen();   // (vk_main.cpp: frame generation's fixed multiplier
 constexpr int kPresentSlotsMax = 8;
 int present_slots_for(int framegen, bool two_sets);   // (vk_replay.cpp: the slots present_image uses; create_swapchain's)
 bool swapchain_dlssg();     // (vk_main.cpp: and DLSS-G makes its sets: V-Sync Auto's FIFO)
+bool swapchain_auto_fifo(); // (vk_main.cpp: V-Sync Auto's FIFO on Windows without mailbox, the cap over the refresh rate)
 void retire_swapchain();   // (dev.present_mu held)
 bool invalidate_lost_surface(VkResult result);   // (dev.present_mu held)
 bool replay_start();                          // vk_replay.cpp

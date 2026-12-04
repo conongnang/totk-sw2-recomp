@@ -7016,7 +7016,7 @@ void present_image_with_trial(VkImage src, uint32_t sw, uint32_t sh, const int c
     // saved value past it)
     const int framegen = framegen_now();
     const int vsync_now = menu_vsync() * 16 + swapchain_framegen() * 2 + (swapchain_dlssg() ? 1 : 0) +
-                          (framegen > 4 ? framegen * 256 : 0);
+                          (framegen > 4 ? framegen * 256 : 0) + (swapchain_auto_fifo() ? 8192 : 0);
     const bool vsync_changed = vsync_was >= 0 && vsync_was != vsync_now;
     if (vsync_was < 0) vsync_was = vsync_now;
     if (presenter_surface_lost.exchange(false, std::memory_order_acquire)) {   // (the presenter's present found the surface lost)
