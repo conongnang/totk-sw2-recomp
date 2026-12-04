@@ -89,6 +89,7 @@ struct Texture {   // (the fields the code cut out uses, as gpu/vk/vk_texture.h 
     bool released = false;
     uint32_t release_gen = 0;
     uint64_t last_written = 0, first_written = 0, bytes = 0;
+    uint64_t write_seq = 0;   // (TotK NS2E: the writes its depth twin is copied by)
     uint32_t id = 0;
     uint64_t first_seen = 0, pool_key = 0, last_value = 0;
     PackImage* pack = nullptr;

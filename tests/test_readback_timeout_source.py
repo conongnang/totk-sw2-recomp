@@ -101,6 +101,7 @@ struct Texture {
     struct BlockAttachment { VkImage image; VmaAllocation allocation; int format; uint32_t level; };
     std::vector<BlockAttachment> block_attachments;
 };
+static void depth_twin_retire(Texture&) {}   // (vk_texture.cpp: a texture's depth twin goes with it; none here)
 static uint64_t rec_value = 0, destroy_gen = 1, total_bytes = 1 << 20;
 static void logf(const char*, ...) {}
 static void full_barrier(VkCommandBuffer, const char* = nullptr) {}

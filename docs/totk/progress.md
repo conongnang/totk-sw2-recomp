@@ -34,8 +34,11 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
   through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
-  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/shadows` (TotK draws no shadows: its R32F shadow map sampled with a depth comparison, which Vulkan on AMD
-  refuses on R32F, so `gpu/vk/vk_draw.cpp` `guard_depth_comparison` drops the binding).
+  one of two slots in `scripts\totk_build.ps1`. No line of work is open after 2026-12-04's merges.
+- **Shadows** (fix/shadows, [branch-shadows.md](branch-shadows.md)): the sun shadows are drawn. Their compares,
+  `TEX.LL.DC.ARRAY_2D` with five values, keep the coordinates in Ra and the LOD and reference in Rb; the lowering read
+  the LOD as the reference and every compare passed. An R32_SFLOAT or R16_UNORM texture under a compare sampler on a
+  device that compares depth formats alone (AMD) is read through a D32 / D16 depth twin (`RX_VK_DEPTH_TWIN=0`: off).
 - **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
   frames through the sites `totk.frameStep` and `totk.globalRatio` (Findings, fix/realtime), so the frame rate cap
   applies (240 at most). `HOS_TOTK_REALTIME=0` gives the whole-vsync pacing of fix/pacing back.
@@ -61,7 +64,7 @@ finding a later agent needs.
   title's green brush strokes should be that bright needs a console picture; `GetSaveDataSize` is reached only by game
   flow node `0xe3ff6789`, which no run reached; the game side's Rust BNTX swizzler (`game/crates/content/src/assets/
   bntx.rs`) writes the Switch 2 GOB (matters for TotK texture packs made with it); the Depths map's black "C" shape
-  (fix/world) wants a console picture; water and daylight shadows not looked at closely.
+  (fix/world) wants a console picture; water not looked at closely.
 - **Checks on this PC, 2026-12-04** (`run_all --changed 044b02c5`, 8 at once): 829 passed, 7 failed, 52 skipped.
   `test_amd_subgroup_profiles` was this round's (fixed, 46495a87); the other six fail here for reasons older than it:
   `test_parity_gates` (temporary folder on C:, checkout on D:), `test_i18n_complete` (the OoT colour presets' names

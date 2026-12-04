@@ -82,6 +82,7 @@
 #include "vk_jobs.h"
 #include "vk_shader.h"
 #include "vk_texture.h"
+#include "depth_twin.h"
 #include "movie_upscale_policy.h"
 #include "skip_code.h"
 #include "driver_faults.h"
@@ -5219,12 +5220,14 @@ struct DescWriter {
     std::vector<VkBufferView> views;
     std::vector<uint8_t> tpl_data;
     std::vector<DepthSample> depth_samples;   // (all sampled depth/stencil textures and their imgs[] slot)
+    std::vector<Texture*> twin_samples;   // (TotK NS2E: colour textures sampled through their depth twin, copied before the work)
     std::vector<UboEntry> ubo_entries;
     const Program* prog = nullptr;   // (the program they were built for: a dispatch builds its own over a draw's)
     uint64_t build_id = 0;
     bool ubo_delta_safe = false;
     void reset() {
         writes.clear(), bufs.clear(), imgs.clear(), views.clear(), depth_samples.clear();
+        twin_samples.clear();
         ubo_entries.clear();
         prog = nullptr;
         build_id = 0;
@@ -5524,6 +5527,29 @@ bool program_ubo_delta_safe(const Program& p) {
         if (!info.image_descriptors.empty()) return false;
     }
     return true;
+}
+
+/// (TotK NS2E) A depth-compare sampler over the view texture_view_of gave: where this device cannot compare its format
+/// (VUID-vkCmdDraw-None-06479), an R32_SFLOAT or R16_UNORM view reads the texture's depth twin instead (depth_twin.h: TotK's
+/// "no shadow" stand-in map, on AMD): true then, the view the twin's, which the caller copies before the draw or dispatch
+/// (texture_depth_twin_sync). Another format, or no twin made: guard_depth_comparison binds nothing there, as before
+bool bind_depth_compare(VkImageView& view, Texture*& texture, VkFormat format, bool comparison, bool table, uint64_t program,
+                        uint32_t element, uint32_t handle, VkImageViewType vt) {
+    if (!comparison || !view) return false;
+    const bool compares = (depth_compare_features(format) & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT) != 0;
+    static const bool twins_on = [] { const char* e = getenv("RX_VK_DEPTH_TWIN"); return !(e && env_value_off(e)); }();
+    if (twins_on && depth_twin::wanted((uint32_t)format, comparison, compares)) {
+        Texture* twin_tex = nullptr;
+        const VkImageView twin_view =
+            texture_view_of(handle, vt, ViewUse::Sample, texture_depth_twin_format(format), &twin_tex, nullptr);
+        if (twin_view && twin_tex == texture) {
+            view = twin_view;
+            last_view_format = format;   // (the colour view's, for the logs after)
+            return true;
+        }
+    }
+    guard_depth_comparison(view, texture, format, comparison, table, program, element);
+    return false;
 }
 
 void build_descriptors(const NvnState& s, const Program& p) {
@@ -6056,7 +6082,9 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     VkImageView raw_view = handle ? texture_view_of(handle, vt, ViewUse::Sample, VK_FORMAT_UNDEFINED, &tex)
                                                   : VK_NULL_HANDLE;
                     upload_defer_ok = false;
-                    guard_depth_comparison(raw_view, tex, last_view_format, d.is_depth, false, p.key, k);
+                    const bool twinned = bind_depth_compare(raw_view, tex, last_view_format, d.is_depth, false, p.key, k,
+                                                            handle, vt);
+                    if (twinned) out.twin_samples.push_back(tex);
                     const bool depth_img = raw_view && is_depth_texture(tex);
                     if (raw_view && tex && tex->gpu_written) tm_sampled->push_back(tex);
                     if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
@@ -6072,7 +6100,8 @@ void build_descriptors(const NvnState& s, const Program& p) {
                         tm_reg = r_now, tm_sgen = s_now;
                         tex_desc_memo::sync_generations(*tm_st, tm_reg, tm_sgen, texture_slot_version, desc_span_fast_on());
                     }
-                    if (handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
+                    // (a twin's binding is not kept: each build notes it, so its copy is made)
+                    if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
                         texture_slot_version((int)(handle & 0xFFFFF)) == pre_slot_ver) {
                         tex_desc_memo::store(*tm_st, handle, vt, d.is_depth, tm_defer, samp, raw_view, tex, depth_img,
                                              tm_dgen, pre_slot_ver, tm_epoch);
@@ -6130,13 +6159,15 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 desc_fp_note(handle);   // (Descriptor reuse)
                 Texture* tex = nullptr;
                 VkImageView view = VK_NULL_HANDLE;
+                bool twinned = false;
                 if (is_table && have_prev && handle == prev_handle) {   // (a table repeats entries: unused ones are 0)
                     view = prev_view, tex = prev_tex;
                 } else {
                     upload_defer_ok = st.vk_stage != VK_SHADER_STAGE_COMPUTE_BIT;   // (a draw's: its new ASTC textures may wait a frame)
                     view = handle ? texture_view_of(handle, vt, ViewUse::Sample, VK_FORMAT_UNDEFINED, &tex) : VK_NULL_HANDLE;
                     upload_defer_ok = false;
-                    guard_depth_comparison(view, tex, last_view_format, d.is_depth, is_table, p.key, k);
+                    twinned = bind_depth_compare(view, tex, last_view_format, d.is_depth, is_table, p.key, k, handle, vt);
+                    if (twinned) out.twin_samples.push_back(tex);
                     if (is_table) prev_handle = handle, prev_view = view, prev_tex = tex, have_prev = true;
                 }
                 // (the shader clamps its index to the last element: a table that names a texture there may run past the
@@ -6219,7 +6250,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     }
                     if (handle == 0 && samp != VK_NULL_HANDLE) {
                         tm_st->zero_sampler[d.is_depth ? 1 : 0] = samp;
-                    } else if (handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
+                    } else if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
                                texture_slot_version((int)(handle & 0xFFFFF)) == pre_slot_ver) {
                         tex_desc_memo::store(*tm_st, handle, vt, d.is_depth, tm_defer, samp, raw_view, tex, depth_img,
                                              tm_dgen, pre_slot_ver, tm_epoch);
@@ -11119,13 +11150,15 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     const bool may_depth_fb = depth_w && at.depth &&
                               std::find(gfx_depth_sampled().begin(), gfx_depth_sampled().end(), at.depth) !=
                                   gfx_depth_sampled().end();
-    const bool same_desc = !no_reuse && !early_rebind && !prev_depth_fb && !may_depth_fb &&
+    // (TotK NS2E: a program that samples a depth twin builds its descriptors at each draw, which notes the twins to copy)
+    const bool twin_rebuild = p.samples_twin.load(std::memory_order_relaxed);
+    const bool same_desc = !no_reuse && !early_rebind && !prev_depth_fb && !may_depth_fb && !twin_rebuild &&
                            cb.desc.valid && cb.desc.prog == &p &&
                            (cb.desc.bind == s.bind_gen || (desc_delta_on() && desc_stages_match(cb.desc, s, p, false))) &&
                            cb.desc.ub == ub_gen && cb.desc.dgen == dgen && cb.desc.pgen == pgen &&
                            (slotgen ? cb.desc.fp_on && desc_slots_kept(cb.desc, reg_gen) : cb.desc.reg == reg_gen) &&
                            (!p.fallback || dw().prog == &p);
-    const bool ubo_delta = !same_desc && desc_delta_on() && !no_reuse && !early_rebind &&
+    const bool ubo_delta = !same_desc && desc_delta_on() && !no_reuse && !early_rebind && !twin_rebuild &&
                            !prev_depth_fb && !may_depth_fb && cb.desc.valid && cb.desc.prog == &p &&
                            cb.desc.dgen == dgen && cb.desc.pgen == pgen &&
                            (slotgen ? cb.desc.fp_on && desc_slots_kept(cb.desc, reg_gen) : cb.desc.reg == reg_gen) &&
@@ -11165,6 +11198,16 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                                    (int)at.color_format[i]);
             if (last_logged != head + dump_inputs())
                 last_logged = head + dump_inputs(), logf("vk: dump-in %03d draw %s", dump_seq(), last_logged.c_str());
+        }
+        // (TotK NS2E) the depth twins its compare samplers read, copied from their colour images when written since: outside
+        // the pass, which the next draw begins again
+        if (!dw().twin_samples.empty()) {
+            p.samples_twin.store(true, std::memory_order_relaxed);
+            bool ended = false;
+            for (Texture* t : dw().twin_samples) {
+                if (!ended) end_pass(cmd), ended = true;
+                texture_depth_twin_sync(cmd, t);
+            }
         }
     }
     if (dump_on()) log_dump_draw(s, p, d);
@@ -14581,6 +14624,8 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
     ub_prog_key = 0;
     for (const auto& ds : dw().depth_samples)
         texture_transition_layout(cmd, ds.tex, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    for (Texture* t : dw().twin_samples)   // (TotK NS2E: the depth twins its compare samplers read, copied when written since)
+        texture_depth_twin_sync(cmd, t);
     grid_patch_want = false;
     dclock.t_desc = slow_dispatch_timing() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (dump_on())

@@ -90,10 +90,17 @@ static VkImageView texture_view_of(uint32_t, VkImageViewType, ViewUse, VkFormat,
 }
 static bool is_depth_texture(const Texture* tex) { return tex && tex->depth; }
 static VkSampler sampler_for(int, bool, bool) { return (VkSampler)0x704; }
+// (vk_draw.cpp bind_depth_compare with its depth twins off, RX_VK_DEPTH_TWIN=0: the guard alone, which this checks)
+static bool bind_depth_compare(VkImageView& view, Texture*& tex, VkFormat format, bool comparison, bool table, uint64_t program,
+                               uint32_t element, uint32_t, VkImageViewType) {
+    guard_depth_comparison(view, tex, format, comparison, table, program, element);
+    return false;
+}
 struct Output {
     struct DepthSample { Texture* texture; size_t descriptor; };
     std::vector<VkDescriptorImageInfo> imgs;
     std::vector<DepthSample> depth_samples;
+    std::vector<Texture*> twin_samples;
 };
 static std::vector<Texture*>& draw_sampled() {
     static std::vector<Texture*> textures;

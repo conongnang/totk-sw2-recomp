@@ -59,6 +59,9 @@ void logf(const char*, ...) {}
 VkImageView pack_view(Texture*, VkImageViewType, VkFormat, const unsigned*, uint32_t, uint32_t, uint32_t, uint32_t, VkFormat*) {
     return VK_NULL_HANDLE;   // (texture packs, vk_texture.cpp: never reached, no texture has one here)
 }
+VkImageView depth_twin_view(Texture*, VkImageViewType, VkFormat, VkFormat, uint32_t, uint32_t, uint32_t, uint32_t, VkFormat*) {
+    return VK_NULL_HANDLE;   // (depth twins, vk_texture.cpp: never reached, no view here asks for a depth format over a colour one)
+}
 // Diagnostic toggles are outside this allocation/cache fixture; do not inherit the runner's environment.
 const char* getenv(const char*) { return nullptr; }
 bool env_on(const char* name) { const char* v = getenv(name); return v && !env_value_off(v); }   // (the switches through the stand-in)

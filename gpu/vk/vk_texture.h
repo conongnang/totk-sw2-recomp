@@ -108,6 +108,11 @@ struct Texture {
         uint32_t level;
     };
     std::vector<BlockAttachment> block_attachments;
+    // (TotK NS2E) A colour image a depth-compare sampler reads where the device compares only depth formats: its depth twin
+    // (depth_twin.h; made and copied by texture_depth_twin_sync, destroyed with the texture) and the count of writes into
+    // the colour image (the GPU's, an upload's) the twin is copied by
+    struct DepthTwin* twin = nullptr;
+    uint64_t write_seq = 0;
 };
 
 /// Makes texels [x, x + w) x [y, y + h) of level `level`, layers [first, first + count), of a sparse texture resident
@@ -196,6 +201,13 @@ struct TextureAttachment {
     VkImage blocks = VK_NULL_HANDLE;   // A separate attachment holding the encoded blocks of a 3D BC mip
 };
 TextureAttachment texture_attachment(Texture* tex, const nvn_tex* t, const nvn_view* v);
+/// (TotK NS2E) The depth twin of a colour texture for a depth-compare sampler (depth_twin.h): texture_view with use Sample and
+/// force_format that depth format (D32_SFLOAT over R32_SFLOAT, D16_UNORM over R16_UNORM) gives a view of the twin with the
+/// colour view's levels and layers, made with the twin. This copies the colour image into it when the colour image was written
+/// since the last copy (outside a render pass: a copy cannot go inside one); true when the twin is there to sample
+bool texture_depth_twin_sync(VkCommandBuffer cmd, Texture* tex);
+/// The depth format a colour view format is compared as through a twin, or VK_FORMAT_UNDEFINED
+VkFormat texture_depth_twin_format(VkFormat colour);
 void copy_block_attachment(VkCommandBuffer cmd, const Texture& tex, VkImage blocks, uint32_t level, uint32_t slice,
                            bool to_attachment);
 VkImageView texture_view(Texture* tex, const nvn_tex* t, const nvn_view* v, VkImageViewType view_type, ViewUse use,

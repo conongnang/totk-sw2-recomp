@@ -42,6 +42,7 @@
 #include "setting_text.h"   // (target_reuse_memory and target_pool_idle_presents as their old switches' text, for target_pool's rules)
 #include "vk_new.h"
 #include "cube_compat.h"
+#include "depth_twin.h"
 #ifdef TRACY_ENABLE
 #include "../../host/hos_tracy.h"   // (LONGSHOT_TRACY: the profiler's zones; nothing in any other build)
 #endif
@@ -175,6 +176,23 @@ VkFormat storage_view_format(VkFormat f) {
     }
 }
 }  // namespace
+/// (TotK NS2E) A colour texture's depth twin (depth_twin.h): an image of the same size, levels and layers in the depth format of
+/// the same bits, the buffer it is copied through (Vulkan copies between a colour and a depth image only through memory), and its
+/// views, which go with it (not in the texture's view map: those go to the target pool with a render target's image)
+struct DepthTwin {
+    VkImage image = VK_NULL_HANDLE;
+    VmaAllocation allocation = nullptr;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VmaAllocation buffer_alloc = nullptr;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    uint32_t bpp = 0;
+    bool fresh = true;      // (its layout still UNDEFINED: GENERAL at its first copy)
+    bool copied = false;    // (copied at least once, at the colour image's write count copied_seq)
+    uint64_t copied_seq = 0;
+    std::unordered_map<uint64_t, VkImageView> views;
+};
+std::mutex twin_mu;   // (the twins and their copies: recording threads share the textures)
+std::atomic<uint64_t> st_twin_copies{0}, st_twin_bytes{0};
 /// (longshot) The format of the image made for a texture of this Vulkan format (vk_format's, widened): depth as it is, decoded ASTC as
 /// RGBA8, the rest as their UNORM twin. create's choice, and the pipeline state list's (attachment_format): one rule for both
 VkFormat image_format_of(VkFormat vf, bool astc_decoded) {
@@ -3713,6 +3731,19 @@ void gone_note(uint32_t id) {
     destroy_gen++;
 }
 
+/// (TotK NS2E) A texture's depth twin goes with it: its image, views and buffer after the last submission that used the texture
+void depth_twin_retire(Texture& tex) {
+    if (!tex.twin) return;
+    std::lock_guard lk(twin_mu);
+    Dead t{tex.last_value, tex.twin->image, tex.twin->allocation, {}, {}};
+    for (auto& kv : tex.twin->views)
+        if (kv.second) t.views.push_back(kv.second);
+    t.buffer = tex.twin->buffer, t.buffer_alloc = tex.twin->buffer_alloc;
+    dead.push_back(std::move(t));
+    delete tex.twin;
+    tex.twin = nullptr;
+}
+
 /// (`completed`: the newest submission the GPU has finished. A render target's image it is done with goes to the pool now, not
 /// at the next present: the next frame is recorded between the two, and its target of the same shape made a new image while
 /// this one waited, to be destroyed unused 120 presents later (first seen in Hookshot-old's 7bba12ad). One the GPU may still
@@ -3732,6 +3763,7 @@ void destroy_later(Texture& tex, uint64_t completed) {
     else dead_pooled_n.fetch_add(d.pool_key ? 1 : 0, std::memory_order_relaxed), dead.push_back(std::move(d));
     for (const auto& attachment : tex.block_attachments)
         dead.push_back(Dead{tex.last_value, attachment.image, attachment.allocation, {}, {}});
+    depth_twin_retire(tex);
     total_bytes -= std::min(total_bytes, tex.bytes + tex.pad);
 }
 
@@ -5118,6 +5150,7 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
         tex->gpu_written = false;
         tex->released = false;
         tex->retry_frame = 0;
+        tex->write_seq++;   // (TotK NS2E: its depth twin is copied again)
     } else if (upload_never(*tex)) {
         tex->uploaded = true;   // (nothing to try again)
         tex->upload_gen = gen;
@@ -5147,6 +5180,128 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
     return tex;
 }
 #undef gpu_owned_since
+
+VkFormat texture_depth_twin_format(VkFormat colour) {
+    return (VkFormat)depth_twin::format_for((uint32_t)colour);
+}
+
+namespace {
+/// The texture's depth twin, made the first time (twin_mu held): its image (sampled, copied into), and the buffer it is copied
+/// through, the size of all its levels and layers
+DepthTwin* depth_twin_make(Texture* tex, VkFormat format) {
+    if (tex->twin) return tex->twin->format == format ? tex->twin : nullptr;
+    const uint32_t bpp = format == VK_FORMAT_D16_UNORM ? 2 : 4;
+    uint64_t size = 0;
+    for (uint32_t l = 0; l < tex->levels; l++)
+        size += ((uint64_t)std::max(1u, tex->width >> l) * std::max(1u, tex->height >> l) * tex->layers * bpp + 3) & ~3ull;
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.flags = tex->cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    ci.imageType = tex->type;
+    ci.format = format;
+    ci.extent = {tex->width, tex->height, 1};
+    ci.mipLevels = tex->levels;
+    ci.arrayLayers = tex->layers;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    auto twin = std::make_unique<DepthTwin>();
+    twin->format = format, twin->bpp = bpp;
+    if (!create_image(ci, twin->image, twin->allocation)) return nullptr;
+    if (!create_device_buffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, twin->buffer,
+                              twin->buffer_alloc) &&
+        !create_buffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, twin->buffer,
+                       twin->buffer_alloc, nullptr)) {
+        destroy_image(twin->image, twin->allocation);
+        return nullptr;
+    }
+    const uint64_t bytes = allocation_size(twin->allocation) + size;
+    tex->pad += bytes;   // (counted with the texture, and given back with it: destroy_later)
+    total_bytes += bytes;
+    static std::atomic<int> told{0};
+    if (told++ < 8)
+        logf("vk: depth twin of texture #%u %#llx %ux%u x%u levels %u (vk %d) made as vk %d: a depth-compare sampler reads "
+             "it, as this device compares no colour format", tex->id, (unsigned long long)tex->gpu, tex->width, tex->height,
+             tex->layers, tex->levels, (int)tex->format, (int)format);
+    tex->twin = twin.release();
+    return tex->twin;
+}
+/// (TotK NS2E) The view of a colour texture's depth twin in the depth format of the same bits (force_format), with the colour
+/// view's type, levels and layers (depth_twin.h): texture_view's, for a depth-compare sampler this device cannot run on the colour
+/// format f
+VkImageView depth_twin_view(Texture* tex, VkImageViewType type, VkFormat f, VkFormat force_format, uint32_t level0,
+                            uint32_t nlevels, uint32_t layer0, uint32_t nlayers, VkFormat* format_out) {
+    if (texture_depth_twin_format(f) != force_format || tex->type == VK_IMAGE_TYPE_3D || tex->samples != VK_SAMPLE_COUNT_1_BIT)
+        return VK_NULL_HANDLE;
+    std::lock_guard lk(twin_mu);
+    DepthTwin* twin = depth_twin_make(tex, force_format);
+    if (!twin) return VK_NULL_HANDLE;
+    uint64_t key = mix(0x7417, (uint64_t)type);
+    key = mix(key, (uint64_t)level0 << 48 | (uint64_t)nlevels << 32 | (uint64_t)layer0 << 16 | nlayers);
+    if (auto it = twin->views.find(key); it != twin->views.end()) {
+        if (format_out) *format_out = force_format;
+        return it->second;
+    }
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = twin->image;
+    vi.viewType = type;
+    vi.format = force_format;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, level0, nlevels, layer0, nlayers};
+    VkImageView view = VK_NULL_HANDLE;
+    if (vkCreateImageView(dev.device, &vi, nullptr, &view) != VK_SUCCESS) return VK_NULL_HANDLE;
+    twin->views.emplace(key, view);
+    if (format_out) *format_out = force_format;
+    return view;
+}
+}  // namespace
+
+bool texture_depth_twin_sync(VkCommandBuffer cmd, Texture* tex) {
+    if (!tex || !tex->twin) return false;
+    std::lock_guard lk(twin_mu);
+    DepthTwin& twin = *tex->twin;
+    if (!depth_twin::stale(twin.copied, twin.copied_seq, tex->write_seq) && !twin.fresh) return true;
+    full_barrier(cmd, "barrier (depth twin)");   // (what wrote the colour image, and what last read the twin)
+    if (twin.fresh) {
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = twin.image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        VkDependencyInfo d{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        d.imageMemoryBarrierCount = 1;
+        d.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &d);
+        twin.fresh = false;
+    }
+    static thread_local std::vector<VkBufferImageCopy> from, to;
+    from.clear(), to.clear();
+    uint64_t at = 0;
+    for (uint32_t l = 0; l < tex->levels; l++) {
+        const uint32_t w = std::max(1u, tex->width >> l), h = std::max(1u, tex->height >> l);
+        VkBufferImageCopy r{};
+        r.bufferOffset = at;
+        r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, tex->layers};
+        r.imageExtent = {w, h, 1};
+        from.push_back(r);
+        r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        to.push_back(r);
+        at += ((uint64_t)w * h * tex->layers * twin.bpp + 3) & ~3ull;   // (a depth copy's offset is a multiple of 4)
+    }
+    vkCmdCopyImageToBuffer(cmd, tex->image, VK_IMAGE_LAYOUT_GENERAL, twin.buffer, (uint32_t)from.size(), from.data());
+    full_barrier(cmd, "barrier (depth twin)");
+    vkCmdCopyBufferToImage(cmd, twin.buffer, twin.image, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)to.size(), to.data());
+    full_barrier(cmd, "barrier (depth twin)");   // (the draw or dispatch after samples it)
+    twin.copied = true, twin.copied_seq = tex->write_seq;
+    const uint64_t n = ++st_twin_copies;
+    st_twin_bytes += at;
+    if (n <= 4 || n % 3600 == 0)
+        logf("vk: depth twin of texture #%u copied from its colour image (%llu copies, %llu MB in all)", tex->id,
+             (unsigned long long)n, (unsigned long long)(st_twin_bytes.load() >> 20));
+    return true;
+}
 
 VkImageView texture_view(Texture* tex, const nvn_tex* t, const nvn_view* v, VkImageViewType type, ViewUse use,
                          VkFormat* format_out, VkFormat force_format) {
@@ -5220,6 +5375,9 @@ VkImageView texture_view(Texture* tex, const nvn_tex* t, const nvn_view* v, VkIm
     default: break;
     }
     if (tex->type == VK_IMAGE_TYPE_3D && use == ViewUse::Attachment) type = VK_IMAGE_VIEW_TYPE_2D;
+    // (TotK NS2E) a depth-compare sampler over a colour view this device cannot compare: the view of the texture's depth twin
+    if (use == ViewUse::Sample && force_format != VK_FORMAT_UNDEFINED && !depth)
+        return depth_twin_view(tex, type, f, force_format, level0, nlevels, layer0, nlayers, format_out);
     VkComponentMapping cm{};
     if (use == ViewUse::Sample) {
         const nvn_texdesc& d = t->d;
@@ -6048,6 +6206,7 @@ void texture_written(Texture* tex, const char* why) {
         texture_dirty(*tex, 0, mapped);
     }
     tex->last_written = frame_no;
+    tex->write_seq++;   // (TotK NS2E: its depth twin is copied again)
     if (tex->pack) pack_detach(*tex, why ? why : "the GPU wrote it");   // (longshot: the GPU's texels are its content now)
     tex->gpu_written = true;
     tex->gpu_gen = memory_generation();
