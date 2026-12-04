@@ -67,6 +67,7 @@ static int video_log(void) {   /* HOS_VIDEO_LOG=1: submissions and acquisitions 
 void hos_system_event_init(uint64_t key, int autoclear);   /* nn_os_sync.c */
 void hos_system_event_signal(uint64_t key);
 void hos_system_event_clear(uint64_t key);
+void hos_sync_trace_key(uint64_t key);   /* nn_os_sync.c (HOS_VIDEO_LOG) */
 
 /* an image pool: its pictures, w x h, as RGBA and as NV12 (both kept: the reader asks for either) */
 typedef struct {
@@ -153,6 +154,7 @@ typedef struct {
     int stopped;                     /* (longshot) Stop or Flush since the last submission: no picture is coming (dec_acquire) */
     Pending *phead, *ptail;          /* submissions not decoded yet, oldest first */
     int64_t submits, acquires;
+    int64_t sub_pts, sub_step;       /* (HOS_VIDEO_LOG) the last submission's pts and the first step between two */
     int clock_set;                   /* (longshot) the movie's clock: the picture at clock_pts was due at clock_ns */
     int64_t clock_ns, clock_pts;
     int64_t last_pts;                /* the pts of the last picture handed out */
@@ -161,6 +163,9 @@ typedef struct {
     int64_t refused;                 /* submissions refused while the decoder was full, logged when the movie stops */
     uint64_t ready;                  /* its submission-ready event (0: not asked for); ready_clear: clear now, the decoder full */
     int ready_clear;
+    int credit_mode;                 /* (an SDK 20 decoder: the ready event is one credit a submission, input_room) */
+    int started, credit_given;       /* (credit mode: Start called and no Stop since; the event signalled, no submission since) */
+    int input_ended;                 /* (credit mode: the stream's last submission is in: no credit until a Flush or Stop) */
     int64_t out_ns, gap_worst_ns;    /* when the last picture was handed out; the longest time between two, for the report */
     int64_t gaps[2][4];              /* (HOS_VIDEO_LOG) those times, the movie's first 5 s and after: under 20 ms, 20-50, 50-90, over */
     SRWLOCK lock;
@@ -408,9 +413,23 @@ static int input_limit(void) {
 static int input_full(int pending, int queued, int limit) { return limit > 0 && pending + queued >= limit; }
 /* the decoder's submission-ready event follows the rule: clear while it is full, signalled once there is room (an
    Acquire took a picture or decoded on, a Flush or Stop emptied it). Holding d->lock */
+/* An SDK 20 decoder's event (credit_mode, TotK's movie shim) is one credit for one submission instead: the shim clears it
+   itself, the shim's decoder adapter thread (subsdk0 DecoderAdapterImpl<VideoDecoder>::ExecuteDecoderAdapterThreadBody)
+   after each wake, which adds one to its count of input buffers the player may take, and movie::VideoDecoder::DecodeAsync
+   before each submission. So it is signalled once the decoder is started and again after each submission, while there
+   is room: one signal, one more buffer for the player. Signalled at creation and only when room came back, the event's
+   one wake came before Start (the adapter counts it but tells the player only once started) and the shim's clear was
+   never followed by another: the player never got an input buffer and the movie stayed on its loading screen */
+static int credit_due(int started, int credit_given, int full) { return started && !credit_given && !full; }
+/* (and none once the stream's end is in: the shim's reader, given one, submits the end again, every time: run movies-9
+   submitted it 3,229 times in the movie's last seconds, each one a flush of the decoder) */
 static void input_room(Dec *d) {
     if (!d->ready) return;
     const int full = input_full(d->npending + d->worker_busy + d->noverflow, d->qn, input_limit());
+    if (d->credit_mode) {
+        if (credit_due(d->started && !d->input_ended, d->credit_given, full)) d->credit_given = 1, hos_system_event_signal(d->ready);
+        return;
+    }
     if (full && !d->ready_clear) d->ready_clear = 1, hos_system_event_clear(d->ready);
     else if (!full && d->ready_clear) d->ready_clear = 0, hos_system_event_signal(d->ready);
 }
@@ -573,11 +592,26 @@ static void mf_picture(void *user, const uint8_t *y, const uint8_t *uv, int w, i
     f.linesize[0] = f.linesize[1] = stride;
     queue_frame((Dec *)user, &f);
 }
+/* (HOS_VIDEO_LOG) a decoder's refusals and errors: a packet libavcodec did not take is a picture the next ones miss as
+   their reference (blocks of an older picture until the next key frame) */
+static void decode_error(const char *what, int err, const AVPacket *pkt) {
+    static volatile LONG n;
+    if (video_log() && InterlockedIncrement(&n) <= 32)
+    {
+        char head[64] = "", tail[64] = "";
+        for (int i = 0; pkt && i < 12 && i < pkt->size; i++) snprintf(head + 3 * i, 4, " %02x", pkt->data[i]);
+        for (int i = 0; pkt && i < 12 && i < pkt->size; i++) snprintf(tail + 3 * i, 4, " %02x", pkt->data[pkt->size - 12 + i < 0 ? i : pkt->size - 12 + i]);
+        hos_log("video: %s: error %d (%s)%s pts %lld, %d bytes; head%s, tail%s", what, err, av_err2str(err), pkt ? "" : " (no packet)",
+                pkt ? (long long)pkt->pts : 0ll, pkt ? pkt->size : 0, head, tail);
+    }
+}
 static void drain(Dec *d) {
-    while (avcodec_receive_frame(d->ctx, d->frame) == 0) {
+    int r;
+    while ((r = avcodec_receive_frame(d->ctx, d->frame)) == 0) {
         queue_frame(d, d->frame);
         av_frame_unref(d->frame);
     }
+    if (r != AVERROR(EAGAIN) && r != AVERROR_EOF) decode_error("receive", r, NULL);
 }
 /* the oldest submissions decoded until a picture comes out (or none are left). The stream's end is taken as soon as
    it is next, pictures queued or not: the last picture decoded must carry the last flag, as the hardware's does. Media
@@ -611,10 +645,12 @@ static void decode_next(Dec *d) {
                 d->av1->decode(d->mf, NULL, 0, 0, mf_picture, d);
             }
         } else if (n->pkt) {
-            if (avcodec_send_packet(d->ctx, n->pkt) == AVERROR(EAGAIN)) {
+            int r = avcodec_send_packet(d->ctx, n->pkt);
+            if (r == AVERROR(EAGAIN)) {
                 drain(d);
-                avcodec_send_packet(d->ctx, n->pkt);
+                r = avcodec_send_packet(d->ctx, n->pkt);
             }
+            if (r < 0) decode_error("send", r, n->pkt);
             drain(d);
             av_packet_free(&n->pkt);
         } else {
@@ -825,9 +861,20 @@ static uint64_t submitted(void) {   /* a submission: every handle given out befo
    takes the pictures (the game's does) goes on to its Acquire, which makes the room */
 static int submit_refused(Dec *d, int last) {
     AcquireSRWLockExclusive(&d->lock);
-    const int full = !last && input_full(d->npending + d->worker_busy + d->noverflow, d->qn, input_limit());
+    /* (credit mode: never. TotK's shim reads a sample and submits it (MediaDecoderImpl::ProcessVideoInputBufferEvent,
+       subsdk0 0x83c7bb08) and drops it when the submission fails: one lost picture, and the pictures after it until the
+       next key frame decode as blocks of older ones (run movies-4: a pts gap, then libavcodec's "invalid data"). Its
+       credits (input_room) are what keeps it from running ahead) */
+    const int full = !last && !d->credit_mode && input_full(d->npending + d->worker_busy + d->noverflow, d->qn, input_limit());
     if (full) {
         d->refused++;
+        {   /* (HOS_VIDEO_LOG) the first refusals, with what waited */
+            static volatile LONG n;
+            if (video_log() && InterlockedIncrement(&n) <= 16)
+                hos_log("video: submission refused: %d waiting, %d decoded not taken%s", d->npending + d->worker_busy + d->noverflow,
+                        d->qn, d->credit_mode ? (d->credit_given ? " (credit mode, a credit out)" : " (credit mode, no credit out)") : "");
+        }
+        d->credit_given = 0;   /* (the shim spent its credit on it: the next comes with the room) */
         input_room(d);
     }
     ReleaseSRWLockExclusive(&d->lock);
@@ -856,8 +903,21 @@ static void dec_submit(Ctx *c) {
         }
     }
     d->submits++;
+    {   /* (HOS_VIDEO_LOG) a submission out of the stream's order or after a gap: a picture the decoder never got */
+        static volatile LONG n;
+        if (video_log() && d->submits > 1 && data && ((int64_t)ARG(4) <= d->sub_pts || (d->sub_step > 0 && (int64_t)ARG(4) - d->sub_pts > d->sub_step * 3 / 2)) &&
+            InterlockedIncrement(&n) <= 32)
+            hos_log("video: submit %lld: pts %lld after %lld (step %lld)", (long long)d->submits, (long long)ARG(4),
+                    (long long)d->sub_pts, (long long)d->sub_step);
+        if (data) {
+            if (d->submits > 1 && (int64_t)ARG(4) > d->sub_pts && !d->sub_step) d->sub_step = (int64_t)ARG(4) - d->sub_pts;
+            d->sub_pts = (int64_t)ARG(4);
+        }
+    }
     d->stopped = 0;   /* (longshot: pictures are coming again: dec_acquire waits for one as before) */
     if (ARG(5) & 1) pending_push(d, NULL);
+    d->credit_given = 0;   /* (credit mode: this submission spent the shim's credit; input_room below gives the next) */
+    if (ARG(5) & 1) d->input_ended = 1;
     const int logged_one = d->log_submits > 0;
     if (logged_one) d->log_submits--;
     if (video_log() && (d->submits <= 8 || (ARG(5) & 1) || logged_one))
@@ -891,6 +951,9 @@ static void dec_flush(Ctx *c, const char *what) {
         d->stopped = 1;   /* (longshot: until the next submission, dec_acquire has nothing to wait for) */
         d->worker_stopping = 0;   /* (the backend and queue are clear: a later submission may start a new worker) */
         for (int i = 0; i < MAX_SLOTS; i++) d->slot_last[i] = 0;
+        d->credit_given = 0;   /* (credit mode: a Flush's player starts over: one credit again; a Stop's after its Start) */
+        d->input_ended = 0;
+        if (!strcmp(what, "Stop")) d->started = 0;
         input_room(d);   /* (emptied: there is room again) */
         ReleaseSRWLockExclusive(&d->lock);
     }
@@ -971,8 +1034,12 @@ static void dec_acquire(Ctx *c) {
            pictures' (recent_ns), not the movie's mean, which the slow first decode held high: a decoder that keeps up
            now decodes ahead again, and a picture late for another reason is made up. At most one picture's time of
            decoding ahead in an acquire, so the frame that takes it waits no longer. HOS_VIDEO_NO_CATCHUP=1: nothing skipped */
-        static int off = -1;
-        if (off < 0) off = env_on("HOS_VIDEO_NO_CATCHUP");
+        static int no_catchup = -1;
+        if (no_catchup < 0) no_catchup = env_on("HOS_VIDEO_NO_CATCHUP");
+        /* (not for an SDK 20 decoder (credit mode): TotK's shim takes pictures as its own queue has room, ahead of
+           their time, and shows each at its pts against the movie's sound itself; skipped here, they were pictures it
+           would have shown on time) */
+        const int off = no_catchup || d->credit_mode;
         const int64_t now = movie_now(), late = 25000000;   /* (a frame and a half at 60 fps) */
         Picture *h = &d->queue[d->qhead];
         if (!d->clock_set || h->pts < d->clock_pts) d->clock_set = 1, d->clock_ns = now, d->clock_pts = h->pts;   /* (a start, a loop) */
@@ -1004,7 +1071,9 @@ static void dec_acquire(Ctx *c) {
            and 0.73 s at its end, while its sound kept the clock (heard as the sound coming late). A picture more than
            `late` ahead waits in the queue, and the buffer handed out shows the last picture again: copied into it from
            the buffer that has it, both read through ReadDecoderOutputImage* (the game's). Not a movie's first picture, nor its
-           last (the end is the game's to see). HOS_VIDEO_NO_HOLD=1: every picture handed out when asked */
+           last (the end is the game's to see). HOS_VIDEO_NO_HOLD=1: every picture handed out when asked. Never for an
+           SDK 20 decoder (credit mode): TotK's shim takes its pictures up to eight ahead of their time on purpose, and
+           held, it was given the last picture again with its old pts (seconds of a frozen picture, run movies-2) */
         static int no_hold = -1;
         if (no_hold < 0) no_hold = env_on("HOS_VIDEO_NO_HOLD");
         const int64_t early = 25000000;   /* (the late side's frame and a half) */
@@ -1013,7 +1082,7 @@ static void dec_acquire(Ctx *c) {
         const int from_slot = d->shown_slot - 1;
         const Pool *from = from_slot >= 0 && from_slot < MAX_SLOTS && d->slot_pts[from_slot] == d->last_pts
                                ? (const Pool *)host_of(d->slots[from_slot], POOL_MAGIC) : NULL;
-        if (!no_hold && d->clock_set && d->out_ns && !h->last && h->pts - d->clock_pts > movie_now() - d->clock_ns + early &&
+        if (!no_hold && !d->credit_mode && d->clock_set && d->out_ns && !h->last && h->pts - d->clock_pts > movie_now() - d->clock_ns + early &&
             to && from && to->read_by_api && from->read_by_api && to->w == from->w && to->h == from->h && to->nv12 && from->nv12) {
             if (to != from) {
                 memcpy(to->nv12, from->nv12, (size_t)to->w * to->h * 3 / 2);
@@ -1153,6 +1222,7 @@ static uint64_t ready_event_new(void) {
         hos_system_event_init(event, 0);
     }
     hos_system_event_signal(event);
+    if (video_log()) hos_sync_trace_key(event);   /* (nn_os_sync.c: the WaitAnys over it and its clears logged) */
     return event;
 }
 static uint64_t ready_event_for(uint64_t obj) {
@@ -1166,6 +1236,7 @@ static uint64_t ready_event_for(uint64_t obj) {
     if (!d->ready) {
         d->ready = ready_event_new();
         d->ready_clear = 0;
+        if (d->credit_mode) hos_system_event_clear(d->ready), d->credit_given = 0;   /* (its first credit comes at Start) */
         input_room(d);
     }
     const uint64_t event = d->ready;
@@ -1174,13 +1245,26 @@ static uint64_t ready_event_for(uint64_t obj) {
 }
 static uint64_t ready_event(Ctx *c) { return ready_event_for(ARG(0)); }
 
+/* StartXDecoder(decoder): a decoder in credit mode gives its first credit (input_room) */
+static void dec_start(Ctx *c) {
+    Dec *d = (Dec *)host_of(ARG(0), DEC_MAGIC);
+    if (d) {
+        AcquireSRWLockExclusive(&d->lock);
+        d->started = 1;
+        input_room(d);
+        if (video_log()) hos_log("video: decoder %#llx started%s", (unsigned long long)ARG(0), d->credit_mode ? " (ready event: a credit a submission)" : "");
+        ReleaseSRWLockExclusive(&d->lock);
+    }
+    RET(0);
+}
+
 /* VP9 */
 HLE(_ZN2nn5codec36InitializeVp9DecoderByTransferMemoryEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE) { dec_init(c, AV_CODEC_ID_VP9, "VP9"); }
 HLE(_ZN2nn5codec34InitializeVp9DecoderByRemoteMemoryEPNS0_14Vp9DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeE) { dec_init(c, AV_CODEC_ID_VP9, "VP9"); }
 HLE(_ZN2nn5codec18FinalizeVp9DecoderEPNS0_14Vp9DecoderTypeE) { dec_finalize(c); }
 HLE(_ZN2nn5codec24RegisterVp9DecoderBufferEPNS0_14Vp9DecoderTypeEjPNS0_25VideoDecoderImagePoolTypeEj) { dec_register(c); }
 HLE(_ZN2nn5codec26UnregisterVp9DecoderBufferEPNS0_14Vp9DecoderTypeEj) { dec_unregister(c); }
-HLE(_ZN2nn5codec15StartVp9DecoderEPNS0_14Vp9DecoderTypeE) { RET(0); }
+HLE(_ZN2nn5codec15StartVp9DecoderEPNS0_14Vp9DecoderTypeE) { dec_start(c); }
 HLE(_ZN2nn5codec14StopVp9DecoderEPNS0_14Vp9DecoderTypeE) { dec_flush(c, "Stop"); }
 HLE(_ZN2nn5codec15FlushVp9DecoderEPNS0_14Vp9DecoderTypeE) { dec_flush(c, "Flush"); }
 HLE(_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPNS0_14Vp9DecoderTypeE) { RET(ready_event(c)); }
@@ -1206,7 +1290,7 @@ HLE(_ZN2nn5codec34InitializeAv1DecoderByRemoteMemoryEPNS0_14Av1DecoderTypeEmttjN
 }
 HLE(_ZN2nn5codec18FinalizeAv1DecoderEPNS0_14Av1DecoderTypeE) { dec_finalize(c); }
 HLE(_ZN2nn5codec24RegisterAv1DecoderBufferEPNS0_14Av1DecoderTypeEjPNS0_25VideoDecoderImagePoolTypeEj) { dec_register(c); }
-HLE(_ZN2nn5codec15StartAv1DecoderEPNS0_14Av1DecoderTypeE) { RET(0); }
+HLE(_ZN2nn5codec15StartAv1DecoderEPNS0_14Av1DecoderTypeE) { dec_start(c); }
 HLE(_ZN2nn5codec14StopAv1DecoderEPNS0_14Av1DecoderTypeE) { dec_flush(c, "Stop"); }
 HLE(_ZN2nn5codec15FlushAv1DecoderEPNS0_14Av1DecoderTypeE) { dec_flush(c, "Flush"); }
 HLE(_ZN2nn5codec33GetAv1DecoderSubmissionReadyEventEPNS0_14Av1DecoderTypeE) { RET(ready_event(c)); }
@@ -1221,7 +1305,7 @@ HLE(_ZN2nn5codec34InitializeVp8DecoderByRemoteMemoryEPNS0_14Vp8DecoderTypeEmttjN
 HLE(_ZN2nn5codec18FinalizeVp8DecoderEPNS0_14Vp8DecoderTypeE) { dec_finalize(c); }
 HLE(_ZN2nn5codec24RegisterVp8DecoderBufferEPNS0_14Vp8DecoderTypeEjPNS0_25VideoDecoderImagePoolTypeEj) { dec_register(c); }
 HLE(_ZN2nn5codec26UnregisterVp8DecoderBufferEPNS0_14Vp8DecoderTypeEj) { dec_unregister(c); }
-HLE(_ZN2nn5codec15StartVp8DecoderEPNS0_14Vp8DecoderTypeE) { RET(0); }
+HLE(_ZN2nn5codec15StartVp8DecoderEPNS0_14Vp8DecoderTypeE) { dec_start(c); }
 HLE(_ZN2nn5codec14StopVp8DecoderEPNS0_14Vp8DecoderTypeE) { dec_flush(c, "Stop"); }
 HLE(_ZN2nn5codec15FlushVp8DecoderEPNS0_14Vp8DecoderTypeE) { dec_flush(c, "Flush"); }
 HLE(_ZN2nn5codec33GetVp8DecoderSubmissionReadyEventEPNS0_14Vp8DecoderTypeE) { RET(ready_event(c)); }
@@ -1256,6 +1340,12 @@ static void sdk20_work_buffer(Ctx *c, const char *what) {
                              (unsigned)(uint16_t)ARG(4), SDK20_WORK_BUFFER);
     RET(0);
 }
+static void sdk20_init(Ctx *c, enum AVCodecID id, const char *what, int w, int h) {   /* (and its ready event in credit mode) */
+    const uint64_t obj = ARG(0);   /* (before dec_init_sized's RET writes x0) */
+    dec_init_sized(c, id, what, w, h);
+    Dec *d = (Dec *)host_of(obj, DEC_MAGIC);
+    if (d) d->credit_mode = 1;
+}
 static void sdk20_ready_event(Ctx *c) {
     const uint64_t event = ready_event_for(ARG(1));
     if (ARG(0)) G64(ARG(0)) = event;
@@ -1285,25 +1375,25 @@ HLE(_ZN2nn5codec36GetDecoderImagePoolNativeImageHandleEPKNS0_25VideoDecoderImage
 }
 HLE(_ZN2nn5codec29CalculateVp9DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Vp9"); }
 HLE(_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+    sdk20_init(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
 }
 HLE(_ZN2nn5codec20InitializeVp9DecoderEPNS0_14Vp9DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+    sdk20_init(c, AV_CODEC_ID_VP9, "VP9", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
 }
 HLE(_ZN2nn5codec33GetVp9DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Vp9DecoderTypeE) { sdk20_ready_event(c); }
 HLE(_ZN2nn5codec29CalculateVp8DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Vp8"); }
 HLE(_ZN2nn5codec20InitializeVp8DecoderEPNS0_14Vp8DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+    sdk20_init(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
 }
 HLE(_ZN2nn5codec20InitializeVp8DecoderEPNS0_14Vp8DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+    sdk20_init(c, AV_CODEC_ID_VP8, "VP8", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
 }
 HLE(_ZN2nn5codec33GetVp8DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Vp8DecoderTypeE) { sdk20_ready_event(c); }
 HLE(_ZN2nn5codec29CalculateAv1DecoderWorkBufferEPmS1_mtt) { sdk20_work_buffer(c, "Av1"); }
 HLE(_ZN2nn5codec20InitializeAv1DecoderEPNS0_14Av1DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
+    sdk20_init(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(4), (int)(uint16_t)ARG(5));
 }
 HLE(_ZN2nn5codec20InitializeAv1DecoderEPNS0_14Av1DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatE) {
-    dec_init_sized(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
+    sdk20_init(c, AV_CODEC_ID_AV1, "AV1", (int)(uint16_t)ARG(2), (int)(uint16_t)ARG(3));
 }
 HLE(_ZN2nn5codec33GetAv1DecoderSubmissionReadyEventEPPNS_2os15SystemEventTypeEPNS0_14Av1DecoderTypeE) { sdk20_ready_event(c); }

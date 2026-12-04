@@ -99,6 +99,7 @@ static void hos_sleep_ns(int64_t ns) { clock_ns += ns; }
 static std::atomic<int> sleep_cleanups{0};
 static void hos_sleep_thread_cleanup(void) { sleep_cleanups.fetch_add(1); }
 static void hos_system_event_clear(uint64_t e) { (void)e; }
+static void decode_error(const char *what, int err, const AVPacket *pkt) { (void)what, (void)err, (void)pkt; }   /* (nn_video.c's HOS_VIDEO_LOG line) */
 static void hos_system_event_signal(uint64_t e) { (void)e; }
 static void av_packet_free(AVPacket **p) { if (p && *p) { free(*p); *p = NULL; } }
 static int avcodec_send_packet(AVCodecContext *c, AVPacket *p) { (void)c; (void)p; return 0; }
@@ -417,6 +418,7 @@ def main():
                        through(src, "typedef struct {\n    AVCodecContext *ctx;", "} Dec;")))
     code = "\n".join((block(src, "static int input_limit(void) {"),
                       block(src, "static int input_full(int pending, int queued, int limit) {"),
+                      block(src, "static int credit_due(int started, int credit_given, int full) {"),
                       block(src, "static void input_room(Dec *d) {"),
                       block(src, "static void picture_free(Picture *p) {"),
                       block(src, "static void overflow_clear(Dec *d) {"),

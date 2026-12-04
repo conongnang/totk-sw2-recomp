@@ -70,6 +70,8 @@ typedef struct AVPacket { uint8_t *data; int size; int64_t pts; } AVPacket;
 typedef struct AVFrame AVFrame;
 struct SwsContext;
 typedef long long LONG64;
+typedef long LONG;
+static LONG InterlockedIncrement(volatile LONG *p) { return ++*p; }
 typedef struct { int locked; } SRWLOCK;
 #define SRWLOCK_INIT {0}
 typedef struct { uint64_t x[32]; } Ctx;
@@ -104,6 +106,8 @@ static uint64_t hos_sys_alloc(uint64_t size, uint64_t align) { (void)size, (void
 static void hos_system_event_init(uint64_t key, int autoclear) { (void)autoclear; event_state[key] = 0; }
 static void hos_system_event_signal(uint64_t key) { event_state[key] = 1, signals++; }
 static void hos_system_event_clear(uint64_t key) { event_state[key] = 0, clears++; }
+static void hos_sync_trace_key(uint64_t key) { (void)key; }   /* (nn_os_sync.c's HOS_VIDEO_LOG trace) */
+static void decode_error(const char *what, int err, const AVPacket *pkt) { (void)what, (void)err, (void)pkt; }   /* (nn_video.c's HOS_VIDEO_LOG line) */
 static uint64_t ids;
 static uint64_t submitted(void) { submissions++; return ++ids; }
 
@@ -334,6 +338,7 @@ def main():
                        through(src, "typedef struct {\n    AVCodecContext *ctx;", "} Dec;")))
     code = "\n".join((block(src, "static int input_limit(void) {"),
                       block(src, "static int input_full(int pending, int queued, int limit) {"),
+                      block(src, "static int credit_due(int started, int credit_given, int full) {"),
                       block(src, "static void input_room(Dec *d) {"),
                       block(src, "static void overflow_clear(Dec *d) {"),
                       block(src, "static void overflow_fill(Dec *d) {"),

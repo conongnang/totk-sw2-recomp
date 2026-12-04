@@ -1447,12 +1447,18 @@ HLE(_ZN2nn2os19TimedWaitLightEventEPNS0_14LightEventTypeENS_8TimeSpanE) {
     RET(event_wait(obj(ARG(0), K_EVENT), (int64_t)ARG(1) > 0 ? (int64_t)ARG(1) : 1, (int64_t)ARG(1) <= 0));
 }
 
+static volatile LONG traced_logs;   /* (the multi-wait trace, below: ClearSystemEvent logs the followed events' clears) */
+static int traced(uint64_t key);
 /* System events are created by other HLE APIs (vsync, audio device changes ...) with hos_system_event_init. */
 void hos_system_event_init(uint64_t key, int autoclear) { event_init(key, 0, autoclear); }
 void hos_system_event_signal(uint64_t key) { event_signal(obj(key, K_EVENT)); }
 void hos_system_event_clear(uint64_t key) { event_clear(obj(key, K_EVENT)); }   /* (nn_video.c: a decoder that is full) */
 HLE(_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE) { drop(ARG(0)); }
-HLE(_ZN2nn2os16ClearSystemEventEPNS0_15SystemEventTypeE) { event_clear(obj(ARG(0), K_EVENT)); }
+HLE(_ZN2nn2os16ClearSystemEventEPNS0_15SystemEventTypeE) {
+    if (traced(ARG(0)) && InterlockedIncrement(&traced_logs) <= 400)
+        hos_log("sync: ClearSystemEvent(%#llx) lr %#llx", (unsigned long long)ARG(0), (unsigned long long)c->x[30]);
+    event_clear(obj(ARG(0), K_EVENT));
+}
 HLE(_ZN2nn2os15WaitSystemEventEPNS0_15SystemEventTypeE) { logged_wait(c, obj(ARG(0), K_EVENT), 0, 0, "system"); }
 HLE(_ZN2nn2os18TryWaitSystemEventEPNS0_15SystemEventTypeE) { RET(event_wait(obj(ARG(0), K_EVENT), 0, 1)); }
 
@@ -1800,6 +1806,40 @@ HLE(_ZN2nn2os21UnlinkMultiWaitHolderEPNS0_19MultiWaitHolderTypeE) {
     h->mw = NULL;
     ReleaseSRWLockExclusive(&mw_lock);
 }
+/* (diagnostic) Events another file asks to follow (nn_video.c: a decoder's submission-ready event, with HOS_VIDEO_LOG): a
+   WaitAny over a multi-wait that links one logs its holders and which one ended it, and the event's clears are logged */
+static volatile uint64_t traced_keys[8];
+static volatile LONG ntraced, traced_logs;
+void hos_sync_trace_key(uint64_t key) {
+    for (LONG i = 0; i < ntraced; i++)
+        if (traced_keys[i] == key) return;
+    const LONG i = InterlockedIncrement(&ntraced) - 1;
+    if (i < 8) traced_keys[i] = key;
+}
+static int traced(uint64_t key) {
+    for (LONG i = 0; key && i < ntraced && i < 8; i++)
+        if (traced_keys[i] == key) return 1;
+    return 0;
+}
+static void trace_wait_any(uint64_t multiwait, uint64_t found, uint64_t lr) {   /* (after the WaitAny, outside its region) */
+    Obj *mw = obj(multiwait, K_MULTIWAIT);
+    AcquireSRWLockShared(&mw_lock);
+    int any = 0;
+    for (int i = 0; i < mw->nlinks && !any; i++) any = traced(holder_watch(mw->links[i]));
+    if (!any || InterlockedIncrement(&traced_logs) > 400) { ReleaseSRWLockShared(&mw_lock); return; }
+    char buf[512];
+    int n = 0;
+    for (int i = 0; i < mw->nlinks && n < (int)sizeof buf - 64; i++) {
+        const Obj *h = mw->links[i];
+        const Obj *e = h->sem_max == H_EVENT ? find_unlocked(h->event, K_EVENT) : NULL;
+        n += snprintf(buf + n, sizeof buf - n, " [%#llx kind %d on %#llx%s%s]", (unsigned long long)h->key, (int)h->sem_max,
+                      (unsigned long long)h->event, traced(h->event) ? " (traced)" : "",
+                      e ? (__atomic_load_n(&e->signaled, __ATOMIC_RELAXED) ? " set" : " clear") : "");
+    }
+    ReleaseSRWLockShared(&mw_lock);
+    hos_log("sync: WaitAny(%#llx) lr %#llx thread %s -> %#llx; holders%s", (unsigned long long)mw->key, (unsigned long long)lr,
+            hos_thread_name(hos_self()), (unsigned long long)found, buf);
+}
 /* WaitAny / TimedWaitAny / TryWaitAny -> the first ready holder, or 0. timeout_ns: < 0 forever, 0 try.
    Events signaled through event_signal poke mw_cv; everything else is re-checked every 5 ms. */
 static uint64_t wait_any(uint64_t multiwait, int64_t timeout_ns) {
@@ -1834,9 +1874,14 @@ static uint64_t wait_any(uint64_t multiwait, int64_t timeout_ns) {
     if (chain) hos_chain_note(HOS_CHAIN_WOKE, found_watch ? found_watch : multiwait, 0);   /* (the object that ended it) */
     return found;
 }
-HLE(_ZN2nn2os7WaitAnyEPNS0_13MultiWaitTypeE) { RET(wait_any(ARG(0), -1)); }
-HLE(_ZN2nn2os12TimedWaitAnyEPNS0_13MultiWaitTypeENS_8TimeSpanE) { RET(wait_any(ARG(0), (int64_t)ARG(1) > 0 ? (int64_t)ARG(1) : 0)); }
-HLE(_ZN2nn2os10TryWaitAnyEPNS0_13MultiWaitTypeE) { RET(wait_any(ARG(0), 0)); }
+static uint64_t wait_any_traced(uint64_t multiwait, int64_t timeout_ns, uint64_t lr) {
+    const uint64_t found = wait_any(multiwait, timeout_ns);
+    if (__atomic_load_n(&ntraced, __ATOMIC_RELAXED)) trace_wait_any(multiwait, found, lr);
+    return found;
+}
+HLE(_ZN2nn2os7WaitAnyEPNS0_13MultiWaitTypeE) { RET(wait_any_traced(ARG(0), -1, c->x[30])); }
+HLE(_ZN2nn2os12TimedWaitAnyEPNS0_13MultiWaitTypeENS_8TimeSpanE) { RET(wait_any_traced(ARG(0), (int64_t)ARG(1) > 0 ? (int64_t)ARG(1) : 0, c->x[30])); }
+HLE(_ZN2nn2os10TryWaitAnyEPNS0_13MultiWaitTypeE) { RET(wait_any_traced(ARG(0), 0, c->x[30])); }
 HLE(_ZN2nn2os24UnlinkAllMultiWaitHolderEPNS0_13MultiWaitTypeE) {
     Obj *mw = obj(ARG(0), K_MULTIWAIT);
     AcquireSRWLockExclusive(&mw_lock);
