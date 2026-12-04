@@ -1,5 +1,9 @@
 # DLSS 5
 
+> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
+> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
+> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
+
 DLSS 5 is NVIDIA's neural rendering model. It adds detail to faces, skin and surfaces after the upscaler, before the HUD.
 It costs a lot of GPU time: about 8.9 ms a frame at 3416x1440 on an RTX 5090.
 
@@ -8,28 +12,28 @@ NVIDIA's own file holds its FP8 model, which runs on RTX 50 GPUs only. On Window
 
 ## Put NVIDIA's file in place
 
-Longshot does not include or download the model. Put NVIDIA's `nvngx_dlssnr.dll` in one of these folders:
+TotK NS2E does not include or download the model. Put NVIDIA's `nvngx_dlssnr.dll` in one of these folders:
 
 - the game's `ngx` folder, beside `nvngx_dlss.dll`;
-- `%LOCALAPPDATA%\Longshot\ngx`, which a Launcher update does not touch;
+- `%LOCALAPPDATA%\TotK NS2E\ngx`, which a Launcher update does not touch;
 - the folder `RX_VK_DLSS_DIR` names.
 
-Start the game. Longshot looks for the file once at each start. NVIDIA's runtime loads only a file that NVIDIA signed: a
+Start the game. TotK NS2E looks for the file once at each start. NVIDIA's runtime loads only a file that NVIDIA signed: a
 changed or converted file does not start there. NVIDIA's FP8 model runs on RTX 50 GPUs.
 
 ## RTX 20, 30 and 40: the FP16 file
 
-On Windows, Longshot also runs the community FP16 conversion of `nvngx_dlssnr.dll` (a modified NVIDIA file: it runs on
-RTX 20, 30, 40 and 50 GPUs). Longshot does not include or download it either. Put it, named `nvngx_dlssnr.dll`, in an
-`fp16` folder inside one of the folders above, for example `%LOCALAPPDATA%\Longshot\ngx\fp16\nvngx_dlssnr.dll`.
+On Windows, TotK NS2E also runs the community FP16 conversion of `nvngx_dlssnr.dll` (a modified NVIDIA file: it runs on
+RTX 20, 30, 40 and 50 GPUs). TotK NS2E does not include or download it either. Put it, named `nvngx_dlssnr.dll`, in an
+`fp16` folder inside one of the folders above, for example `%LOCALAPPDATA%\TotK NS2E\ngx\fp16\nvngx_dlssnr.dll`.
 
-- Longshot uses only the known file: its SHA-256 must be
+- TotK NS2E uses only the known file: its SHA-256 must be
   `CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED` (276,162,560 bytes, the file the Bloodborne PC port
-  checks for). Any other file there is not loaded (one of another size is not even read); the log says so. Longshot
+  checks for). Any other file there is not loaded (one of another size is not even read); the log says so. TotK NS2E
   checks the file once at each start, on a thread of its own (about 0.6 s on a Ryzen 7 9800X3D; until then the DLSS 5
   row's line says it waits), and no program can change, move or delete it while the game runs: the file loaded is the
   file checked.
-- NVIDIA's runtime refuses a modified file, so Longshot loads this one itself and calls it through
+- NVIDIA's runtime refuses a modified file, so TotK NS2E loads this one itself and calls it through
   `longshot_nvngx.dll_nr.dll`, beside `longshot_vk.dll` (a build with NVIDIA DLSS makes it). It does not turn off any
   check of NVIDIA's and changes no setting of Windows.
 - Linux: no. The FP16 file is a Windows file.
@@ -84,7 +88,7 @@ Detail strength, colour strength and the highlight guard change at once. The oth
 takes a moment; the sliders among them change when you let go.
 
 With the FPS counter at its Dev level, **NR time** under GPU time is the model's own GPU time a frame (not the
-composition after it), and **NR VRAM** under the VRAM line is the memory of the images Longshot makes for it (NVIDIA's
+composition after it), and **NR VRAM** under the VRAM line is the memory of the images TotK NS2E makes for it (NVIDIA's
 runtime allocates more of its own).
 
 ## Switches
@@ -98,11 +102,11 @@ nvidia or fp16>` chooses the file on an RTX 50 GPU with both, for one run. On Li
 ## How it works
 
 DLSS 5 is NGX feature 18, made and evaluated through NGX's own API (`gpu/vk/vk_dlss.cpp`, `dlss_nr_chain`), with the
-NVIDIA-signed file NGX finds in the folders above. For that file Longshot loads nothing itself and changes nothing in
+NVIDIA-signed file NGX finds in the folders above. For that file TotK NS2E loads nothing itself and changes nothing in
 NVIDIA's files.
 
 The FP16 file takes a second path (`NrDirect` in `gpu/vk/vk_dlss.cpp`, Windows only), as the Bloodborne PC port's DLSS
-bridge runs it (PMWork fork; after the OptiScaler DLSS-NR fork by Dagherbou): Longshot loads the file, starts it with
+bridge runs it (PMWork fork; after the OptiScaler DLSS-NR fork by Dagherbou): TotK NS2E loads the file, starts it with
 its own `NVSDK_NGX_VULKAN_Init_Ext`, and makes, evaluates and lets go of its feature with its own exports, with the same
 `DLSSNR.*` parameters in a block NGX allocates. The model refuses a caller whose module name lacks `nvngx.dll`, so each
 call goes through `longshot_nvngx.dll_nr.dll` (`gpu/vk/dlss_nr_forwarder.c`), which only makes the call. Everything
@@ -116,7 +120,7 @@ upscaler the picture has no jitter, so the model keeps its history from frame to
 a change of size.
 
 Feature 18 and the `DLSSNR.*` parameter names are not in NVIDIA's public NGX SDK. They come from HypeZ85's Hookshot
-[pull request 1590](https://github.com/NotRexed/Hookshot/pull/1590) (commit `a1f730de`), which TheDevil brought to Longshot
+[pull request 1590](https://github.com/NotRexed/Hookshot/pull/1590) (commit `a1f730de`), which TheDevil brought to TotK NS2E
 (#173, #619, #620); the public [OptiScaler DLSS-NR fork](https://github.com/Dagherbou/OptiScaler_DLSSNR) (Dagherbou,
 GPL-3.0) drives the model the same way. The composition follows the Bloodborne PC port's, which follows that fork's; its
 blend between the picture's own colour and the model's follows RenoDX's DLSS 5 addon (clshortfuse). NVIDIA

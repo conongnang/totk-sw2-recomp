@@ -1,5 +1,5 @@
 //! The game's sandbox on Windows (docs/dev/reference/sandbox.md#windows): the builder starts the game in the
-//! `Longshot.Game` AppContainer itself and serves it what the container keeps it from. There is no broker process.
+//! `TotKNS2E.Game` AppContainer itself and serves it what the container keeps it from. There is no broker process.
 //! host/sandbox_windows.c is the game's side.
 //!
 //! - **The plan first**: worked out by the builder from the game's command, its environment and its file of
@@ -32,7 +32,7 @@ pub mod plan;
 use crate::files_rules::Access;
 
 /// The AppContainer's name (its profile is made once, its SID derived from the name after).
-pub const CONTAINER: &str = "Longshot.Game";
+pub const CONTAINER: &str = "TotKNS2E.Game";
 
 /// The record's first line (host/sandbox_win_plan.h `SBXW_RECORD_HEAD`).
 const RECORD_HEAD: &str = "# longshot sandbox grants 2\n";
@@ -384,7 +384,7 @@ mod os {
         let name = wide(CONTAINER);
         let mut sid: PSID = std::ptr::null_mut();
         if make {
-            let (display, about) = (wide("Longshot"), wide("Longshot's game, confined"));
+            let (display, about) = (wide("TotK NS2E"), wide("TotK NS2E's game, confined"));
             // SAFETY: NUL-ended names living across the call; no capability; the SID is owned below.
             let hr = unsafe {
                 CreateAppContainerProfile(

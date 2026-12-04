@@ -286,7 +286,7 @@ def run_game(plan, quiet):
         time.sleep(2)
         info = session.info()
     if info.get("log") and os.path.isfile(info["log"]):
-        shutil.copyfile(info["log"], os.path.join(plan["folder"], "longshot_log.txt"))
+        shutil.copyfile(info["log"], os.path.join(plan["folder"], "totk_ns2e_log.txt"))
     results, why = read_reports(out, info.get("exit_code"))
     if why:
         say("%s: its log is %s" % (why, info.get("log")), err=True)

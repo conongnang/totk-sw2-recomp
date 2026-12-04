@@ -3,7 +3,7 @@
 //! - `cache/`: the shader and pipeline caches and the button prompts made from the player's controls
 //!   (`cache/prompts`). Made for this build and this GPU, several GB: its name says it can be deleted, and the next
 //!   start makes it again.
-//! - `logs/`: `longshot_log.txt`, the runs before it, and the other logs a run writes. An organized build's (its
+//! - `logs/`: `totk_ns2e_log.txt`, the runs before it, and the other logs a run writes. An organized build's (its
 //!   image in `data/`, #2708) is `diagnostics/logs/`, as the host's `hos_organized_build` says.
 //!
 //! Both are made at the start, before anything writes there. What a build from before left loose beside the game is

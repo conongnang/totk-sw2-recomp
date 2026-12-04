@@ -65,6 +65,11 @@ pub fn error_of(e: FetchError) -> Error {
     }
 }
 
+/// Why `fetch` installs nothing in TotK NS2E: its releases are Longshot's, on Longshot's forge, and do not build TotK.
+/// `LONGSHOT_FETCH_FORGE=1` asks that forge all the same (a developer's).
+const NO_FORGE: &str = "TotK NS2E's updates come from its GitHub releases ({releases}): download the newest setup file \
+                        there. fetch installs Longshot's own releases, which do not build TotK.";
+
 /// A person's view that shows nothing (a background self-update).
 struct Quiet;
 
@@ -77,6 +82,11 @@ impl crate::progress::UserUi for Quiet {
 /// Fetches `a`, said to `r` (and, with `show`, a person's progress under `--output user`), its intermediate files in
 /// `a.out`'s staging.
 pub fn fetch(a: &FetchArgs, r: &Reporter, cancel: &Cancel, show: bool) -> Result<Fetched, Error> {
+    // (TotK NS2E: this fork's updates are its GitHub releases' setup files, docs/totk/branch-rename.md; no server is
+    // asked)
+    if build_driver::env("LONGSHOT_FETCH_FORGE").and_then(|v| build_core::switch(&v)) != Some(true) {
+        return Err(Error::player("fetch_failed", NO_FORGE.replace("{releases}", build_core::project::RELEASES)));
+    }
     let curl = release::curl::Curl::new(cancel.clone()).map_err(|t| Error::player("release_unreachable", t))?;
     let get = |k: &str| build_driver::env(k);
     let say = |s: String| r.log(s);
@@ -93,10 +103,10 @@ pub fn fetch(a: &FetchArgs, r: &Reporter, cancel: &Cancel, show: bool) -> Result
     let mut progress = |p: install::Progress| {
         r.send(Event::FetchProgress { step: p.step, hop: p.hop, hops: p.hops, bytes: p.bytes, total: p.total });
         let text = match p.step {
-            "delta" | "patch" | "check" if p.hops > 1 => format!("Updating Longshot (step {} of {})", p.hop, p.hops),
-            "delta" | "patch" | "check" => "Updating Longshot".to_string(),
-            "full" => "Downloading Longshot".to_string(),
-            _ => "Checking for Longshot's release".to_string(),
+            "delta" | "patch" | "check" if p.hops > 1 => format!("Updating TotK NS2E (step {} of {})", p.hop, p.hops),
+            "delta" | "patch" | "check" => "Updating TotK NS2E".to_string(),
+            "full" => "Downloading TotK NS2E".to_string(),
+            _ => "Checking for TotK NS2E's release".to_string(),
         };
         let f = if p.total > 0 { p.bytes as f64 / p.total as f64 } else { 0.0 };
         if text != said || p.total > 0 {

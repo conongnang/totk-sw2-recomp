@@ -17,7 +17,7 @@ pub struct Paths {
     pub game: PathBuf,
     /// The records' folder, `bug-reports/` (the game's: in its game folder).
     pub reports: PathBuf,
-    /// The run's log (`logs/longshot_log.txt`), None when it logged to no file.
+    /// The run's log (`logs/totk_ns2e_log.txt`), None when it logged to no file.
     pub log: Option<PathBuf>,
     /// The run's settings file (a profile's `settings/settings.toml`), None for the game folder's.
     pub options: Option<PathBuf>,
@@ -29,13 +29,13 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The game's own places in `game`: `bug-reports/`, `logs/longshot_log.txt`, `longshot_crash.ini`, the options file
+    /// The game's own places in `game`: `bug-reports/`, `logs/totk_ns2e_log.txt`, `longshot_crash.ini`, the options file
     /// the game folder's.
     pub fn of_game(game: &Path) -> Paths {
         Paths {
             game: game.to_path_buf(),
             reports: build_core::game_layout::diagnostics(game).join("bug-reports"),
-            log: Some(build_core::game_layout::diagnostics(game).join("logs").join("longshot_log.txt")),
+            log: Some(build_core::game_layout::diagnostics(game).join("logs").join("totk_ns2e_log.txt")),
             options: None,
             crash_ini: build_core::game_layout::config(game).join("longshot_crash.ini"),
             extra: Vec::new(),
@@ -43,7 +43,7 @@ impl Paths {
     }
 
     /// The diagnostics bundle: the run's log (`found`, else the one given) and the four before it
-    /// (`longshot_log.<n>.txt`), then [`Paths::extra`].
+    /// (`totk_ns2e_log.<n>.txt`), then [`Paths::extra`].
     pub fn diagnostics(&self, found: Option<&Path>) -> crate::diag::Bundle {
         let mut b = crate::diag::Bundle::default();
         if let Some(log) = found.or(self.log.as_deref()) {
@@ -427,7 +427,7 @@ fn run_at(path: &Path, run_id: &str) -> Option<u64> {
 }
 
 impl RunLog {
-    /// The log of run `run_id`: at `log`, else its first rotated name (`longshot_log.1.txt`: a start since moved it).
+    /// The log of run `run_id`: at `log`, else its first rotated name (`totk_ns2e_log.1.txt`: a start since moved it).
     /// Without a run id, the log at `log` as it is.
     pub fn find(log: Option<&Path>, run_id: Option<&str>, who: &Who) -> RunLog {
         let Some(log) = log else { return RunLog::default() };

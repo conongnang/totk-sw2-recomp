@@ -57,7 +57,7 @@ const GLYPH_PNG: &str = "assets/longshot.png";
 /// The face the start-up screen sets its fallback word in (`gpu/vk/vk_menu.cpp`), from `third_party/`.
 const WORD_FONT: &str = "third_party/fonts/libertinus/LibertinusSerif-Semibold.ttf";
 /// The word under the glyph.
-const WORD: &str = "LONGSHOT";
+const WORD: &str = "TOTK NS2E";
 /// `ui::kBannerInk`'s heading colour on the start-up screen, opaque (`paste_colour` takes a value a channel).
 const CREAM: [u8; 4] = [246, 232, 204, 255];
 /// `ui::spaced`'s gap as a share of the letter size.
@@ -411,7 +411,7 @@ pub fn make(romfs: &dyn Romfs, game: &Path, root: &Path, r: &Reporter) -> Result
     }
     fsx::write_if_changed(&dst, &png)?;
     r.log(format!(
-        "the banner: {HERO_FILE}, from {movie}'s frame {frame}, with Longshot's mark drawn from the repository's own glyph and face"
+        "the banner: {HERO_FILE}, from {movie}'s frame {frame}, with TotK NS2E's mark drawn from the repository's own glyph and face"
     ));
     Ok(true)
 }

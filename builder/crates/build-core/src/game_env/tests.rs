@@ -26,6 +26,19 @@ HOS_T_NOTE=0  # mute\nHOS_T_TAB=off\t# a tab before it\nHOS_T_HASH=a#b\nHOS_T_ON
 /// A player's file sets the game's switches only: not the system's variables, `HOS_ENV_FILE`, the sandbox's own, the
 /// control pipe's other account, nor any path; a note after a value is not part of it, a `#` inside one is.
 #[test]
+fn the_new_env_file_goes_before_longshots() {
+    let d = std::env::temp_dir().join(format!("game-env-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("longshot_env.txt"), "HOS_T=old\n").unwrap();
+    let none = |_: &str| None;
+    assert_eq!(file_of(&none, &d, Some(&d)).unwrap().0, d.join("longshot_env.txt"), "the old name alone: read");
+    std::fs::write(d.join("totk_ns2e_env.txt"), "HOS_T=new\n").unwrap();
+    assert_eq!(file_of(&none, &d, Some(&d)).unwrap().0, d.join("totk_ns2e_env.txt"), "the new name first");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn a_player_s_file_sets_the_game_s_switches_alone() {
     let e = resolve_text(&|_| None, Some((PLAYER, false)), None);
     let got = |k| e.get(k);
@@ -253,7 +266,7 @@ fn apply_sets_the_command_s_environment_and_says_its_notes() {
     assert_eq!(env("HOS_T_APPLIED"), Some(Some("1".into())));
     assert_eq!(env("HOS_START_SLOT"), Some(None), "taken away");
     assert_eq!(env("HOS_SANDBOX"), Some(None), "a file's HOS_SANDBOX does not take effect");
-    assert!(said.iter().any(|l| l.starts_with("env: longshot_env.txt: HOS_SANDBOX left out")), "{said:?}");
+    assert!(said.iter().any(|l| l.starts_with("env: the env file: HOS_SANDBOX left out")), "{said:?}");
     assert!(said.iter().any(|l| l.contains("HOS_T_NO_SUCH is set, and is not a switch")), "{said:?}");
     let _ = std::fs::remove_dir_all(&d);
 }

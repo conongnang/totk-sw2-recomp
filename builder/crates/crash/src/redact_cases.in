@@ -1,5 +1,5 @@
 [
-    ("/home/alice/Games/Longshot/logs/longshot_log.txt", "/home/alice", "alice", false, "~/Games/Longshot/logs/longshot_log.txt"),
+    ("/home/alice/Games/Longshot/logs/totk_ns2e_log.txt", "/home/alice", "alice", false, "~/Games/Longshot/logs/totk_ns2e_log.txt"),
     ("[hos host] vk: pipeline cache /home/alice/x.bin (1 KB)", "/home/alice", "alice", false, "[hos host] vk: pipeline cache ~/x.bin (1 KB)"),
     ("/run/media/alice/Disk/Longshot", "/home/alice", "alice", false, "/run/media/<user>/Disk/Longshot"),
     ("/home/alice2/other", "/home/alice", "alice", false, "/home/alice2/other"),

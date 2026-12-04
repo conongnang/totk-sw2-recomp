@@ -521,7 +521,7 @@ void disk_init() {
             const bool taken = held >= 0 && flock(held, LOCK_EX | LOCK_NB) != 0;
 #endif
             if (taken) {
-                logf("vk: program cache %s: another Longshot is using it: this one runs without it", path.c_str());
+                logf("vk: program cache %s: another TotK NS2E is using it: this one runs without it", path.c_str());
                 return false;
             }
             return true;

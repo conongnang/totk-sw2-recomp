@@ -15,8 +15,10 @@
 use crate::clean::json;
 use std::fmt::Write as _;
 
-/// Where reports go (the launcher's BuildReports.Address).
-pub const ADDRESS: &str = "https://data-services.magicbean.dev/telemetry/build";
+/// Where reports go (the launcher's BuildReports.Address): none in TotK NS2E. Longshot's server
+/// (`data-services.magicbean.dev/telemetry/build`) is not this fork's, so nothing is posted ([`send`] keeps the report
+/// on disk and says where, [`keep`]).
+pub const ADDRESS: &str = "";
 /// Who sent it.
 pub const CLIENT: &str = "longshot-builder";
 /// The user agent it is posted with.
@@ -415,6 +417,9 @@ impl Build {
 /// Posts a build report: sent, what the page says, whether trying again could help ([`crate::names::answer`]'s
 /// words, the build's server).
 pub fn send(json_text: &str, payload: &std::path::Path, address: &str) -> (bool, String, bool) {
+    if address.is_empty() {
+        return (false, keep(json_text, payload), false);
+    }
     if std::fs::write(payload, json_text).is_err() {
         return (false, "Not sent: the report could not be saved for sending.".into(), false);
     }
@@ -424,9 +429,32 @@ pub fn send(json_text: &str, payload: &std::path::Path, address: &str) -> (bool,
     (sent, text.replace("the crash server", "the report server"), again)
 }
 
+/// The report saved at `path` for the player to attach to an issue (nothing sent): what to tell them.
+pub fn keep(json_text: &str, path: &std::path::Path) -> String {
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new(".")));
+    match std::fs::write(path, json_text) {
+        Ok(()) => format!(
+            "The report is saved as {}. Nothing was sent: attach it to an issue at {}.",
+            path.display(),
+            build_core::project::ISSUES
+        ),
+        Err(e) => format!("The report could not be saved as {} ({e}). Nothing was sent.", path.display()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_is_kept_never_sent() {
+        let d = std::env::temp_dir().join(format!("crash-keep-{}", std::process::id()));
+        let path = d.join("logs").join("build-report.json");
+        let (sent, said, again) = send("{}", &path, ADDRESS);
+        assert!(!sent && !again && said.contains("Nothing was sent") && said.contains("github.com"), "{said}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn scrub_takes_the_users_name_out_of_paths() {

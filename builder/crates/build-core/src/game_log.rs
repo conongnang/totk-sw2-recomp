@@ -1,6 +1,6 @@
 //! The game's log file, made by the builder (docs/dev/reference/sandbox.md, "Files the builder hands the game"): at
 //! every start of the game but a `--prepare-shaders` run, the builder turns the logs of the runs before over
-//! (`longshot_log.txt` to `.1.txt` ... `.4.txt`), makes a fresh `longshot_log.txt`, and copies everything the game
+//! (`totk_ns2e_log.txt` to `.1.txt` ... `.4.txt`), makes a fresh `totk_ns2e_log.txt`, and copies everything the game
 //! writes to its standard error into it, a line at a time without the player's home folder and name ([`StderrTee`]:
 //! the game logs raw, and a line is redacted whole even when it came in two writes), and to the
 //! standard error the builder was given (a terminal, the launcher's file, a pipe a player chose), unless that is nowhere
@@ -13,9 +13,12 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The log's name.
-pub const NAME: &str = "longshot_log.txt";
-/// The most of a run's log kept: its first [`HEAD`] bytes in `longshot_log.txt` as they come, then its most recent
+/// The log's name (TotK NS2E's; Longshot's [`OLD_NAME`] before the rename).
+pub const NAME: &str = "totk_ns2e_log.txt";
+/// The log's name before the rename: a logs folder that still has the runs before under it has them renamed to
+/// [`NAME`]'s at the next start ([`open`]), so a player's earlier logs are not lost.
+pub const OLD_NAME: &str = "longshot_log.txt";
+/// The most of a run's log kept: its first [`HEAD`] bytes in `totk_ns2e_log.txt` as they come, then its most recent
 /// bytes in two halves of [`HALF`] on disk (`longshot_log.tail.txt`, which when full replaces `longshot_log.tail.old.txt`
 /// and starts again) in a folder of the builder's own (the profile's `builder/logs`, which nothing grants the game: the
 /// halves were once in the game-writable logs folder, so a game could have its own text spliced in under the builder's
@@ -186,7 +189,14 @@ fn append_plain(path: &Path) -> std::io::Result<File> {
 pub fn open(dir: &Path, tails: &Path) -> Option<(PathBuf, File)> {
     std::fs::create_dir_all(dir).ok()?;
     let _ = std::fs::create_dir_all(tails);
-    let at = |k: u32| if k == 0 { dir.join(NAME) } else { dir.join(format!("longshot_log.{k}.txt")) };
+    let at = |k: u32| if k == 0 { dir.join(NAME) } else { dir.join(format!("totk_ns2e_log.{k}.txt")) };
+    // (the runs before under Longshot's names: each renamed to its new name when that is free)
+    for k in 0..=4 {
+        let old = if k == 0 { dir.join(OLD_NAME) } else { dir.join(format!("longshot_log.{k}.txt")) };
+        if old.is_file() && !at(k).exists() {
+            let _ = std::fs::rename(&old, at(k));
+        }
+    }
     // (a run that did not end cleanly left its tail in the builder's folder: joined first; never one in `dir`)
     if let Ok(mut last) = append_plain(&at(0)) {
         join_tail(&mut last, tails, None);
@@ -493,16 +503,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(NAME), "home /home/ann\n").unwrap();
-        std::fs::write(d.join("longshot_log.1.txt"), "older").unwrap();
+        std::fs::write(d.join("totk_ns2e_log.1.txt"), "older").unwrap();
         let (p, _f) = open(&d, &d.join("state")).unwrap();
         assert_eq!(p, d.join(NAME));
         assert_eq!(
-            std::fs::read_to_string(d.join("longshot_log.1.txt")).unwrap(),
+            std::fs::read_to_string(d.join("totk_ns2e_log.1.txt")).unwrap(),
             "home /home/ann\n",
             "as it was written"
         );
-        assert_eq!(std::fs::read_to_string(d.join("longshot_log.2.txt")).unwrap(), "older");
+        assert_eq!(std::fs::read_to_string(d.join("totk_ns2e_log.2.txt")).unwrap(), "older");
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_runs_before_under_longshots_names_are_kept() {
+        let d = std::env::temp_dir().join(format!("build-core-game-log-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(OLD_NAME), "last").unwrap();
+        std::fs::write(d.join("longshot_log.1.txt"), "before").unwrap();
+        let (p, _f) = open(&d, &d.join("state")).unwrap();
+        assert_eq!(p, d.join(NAME));
+        assert_eq!(std::fs::read_to_string(d.join("totk_ns2e_log.1.txt")).unwrap(), "last");
+        assert_eq!(std::fs::read_to_string(d.join("totk_ns2e_log.2.txt")).unwrap(), "before");
+        assert!(!d.join(OLD_NAME).exists() && !d.join("longshot_log.1.txt").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -549,7 +574,7 @@ mod tests {
             // (the builder killed: the next start joins the tail onto that run's log, now .1)
             drop(c);
             open(&d, &t).unwrap();
-            return (std::fs::read_to_string(d.join("longshot_log.1.txt")).unwrap(), d);
+            return (std::fs::read_to_string(d.join("totk_ns2e_log.1.txt")).unwrap(), d);
         }
         assert!(tail_paths(&t).iter().all(|p| !p.exists()));
         (std::fs::read_to_string(d.join(NAME)).unwrap(), d)
@@ -592,7 +617,7 @@ mod tests {
         std::fs::write(d.join(NAME), "run\n").unwrap();
         std::fs::write(d.join("longshot_log.tail.txt"), "FAKE builder line").unwrap();
         open(&d, &d.join("state")).unwrap();
-        assert_eq!(std::fs::read_to_string(d.join("longshot_log.1.txt")).unwrap(), "run\n");
+        assert_eq!(std::fs::read_to_string(d.join("totk_ns2e_log.1.txt")).unwrap(), "run\n");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -670,7 +695,7 @@ mod tests {
         let (p, _f) = open(&d, &d.join("state")).unwrap();
         assert!(!std::fs::symlink_metadata(&p).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched");
-        assert!(open_plain(&d.join("longshot_log.1.txt")).is_err(), "a link is not opened to be read");
+        assert!(open_plain(&d.join("totk_ns2e_log.1.txt")).is_err(), "a link is not opened to be read");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

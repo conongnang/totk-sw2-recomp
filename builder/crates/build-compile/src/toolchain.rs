@@ -190,7 +190,7 @@ fn cpu_too_old(missing: &[&str]) -> Error {
     Error::player(
         "cpu_too_old",
         format!(
-            "this PC's CPU lacks {}: this version of Longshot is prebuilt for x86-64-v3 CPUs ({}; Intel Haswell (4th \
+            "this PC's CPU lacks {}: this version of TotK NS2E is prebuilt for x86-64-v3 CPUs ({}; Intel Haswell (4th \
              generation Core, 2013) or AMD Excavator or Ryzen, and newer). The Longshot Launcher's build-from-source \
              versions (main, or a pull request) are built for this CPU and work on it: choose one there (the first \
              build takes longer, and they are not tested releases). To check a CPU: on Linux `lscpu | grep avx2` \

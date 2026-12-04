@@ -170,7 +170,7 @@ binding is a line of `Choice`s, `Keybind`s, a `Toggle` and a Reset button. A row
 dialogs' titles and buttons are the mod's (`view.ts` `DIALOG_WORDS`, `SWAP_WORDS`). The Mods tab's body is a `Slot`
 named `mods`.
 
-Its tests (`Longshot.exe mod test game/mods/menu`, run by `cargo test -p modtool` too) hold each page's layout to
+Its tests (`TotK-NS2E.exe mod test game/mods/menu`, run by `cargo test -p modtool` too) hold each page's layout to
 `PLACED`, check every system mod's setting is a row once (or on `NOT_ROWS` with why), and cover the texts, the
 question, the bindings and the menu's CPU cost (`menu cost:` in the log).
 

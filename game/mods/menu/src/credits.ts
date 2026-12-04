@@ -1,4 +1,4 @@
-// The About page's credits: the third-party parts Longshot ships, one a folder of third_party/ (each folder's
+// The About page's credits: the projects TotK NS2E is a fork of (UPSTREAM), then the third-party parts it ships, one a folder of third_party/ (each folder's
 // PROVENANCE.md says where it comes from and its licence; tests/test_menu_credits.py keeps the two the same). Tracy is
 // left out: only developer builds have it.
 import type { SettingsHostUpscaler } from "longshot/settings-host";
@@ -33,6 +33,19 @@ export const CREDITS: readonly Credit[] = [
   { folder: "xess", name: "Intel XeSS SR API headers", licence: "MIT", url: "https://github.com/intel/xess" },
   { folder: "zbic", name: "zbic", licence: "GPL-2.0", url: "https://github.com/kinnay/zbic" },
   { folder: "zstd", name: "zstd", licence: "BSD-3-Clause", url: "https://github.com/facebook/zstd" },
+];
+
+/** The projects TotK NS2E is a fork of: Longshot (its host, renderer, builder and game side), and TotK Recomp (what it
+ *  knows of TotK itself; the files taken from it are listed in host/PROVENANCE.md and NOTICE.md). */
+export interface Upstream {
+  readonly name: string;
+  readonly licence: string;
+  readonly url: string;
+}
+
+export const UPSTREAM: readonly Upstream[] = [
+  { name: "Longshot, by Team MagicBean (a static recompilation of a Switch 2 game)", licence: "GPL-3.0-or-later", url: "https://git.magicbean.dev/MagicBeanDev/Longshot" },
+  { name: "TotK Recomp (the Switch 1 port of TotK)", licence: "MIT", url: "https://github.com/valentderah/totk-pc-recomp" },
 ];
 
 /** The vendors' marks the About page shows, each while its upscaler is the one in use (`settingsHost.state().upscaler`). */

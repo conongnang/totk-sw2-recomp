@@ -17,7 +17,7 @@ pub const LAYOUT: [&str; 3] = ["romfs", "exefs", "cheats"];
 /// How deep below the mods folder a mod in the emulators' layout is looked for (the old loader's limit).
 pub const DEPTH: usize = 4;
 /// The command that converts one, for the player.
-pub const IMPORT: &str = "Longshot.exe mod import";
+pub const IMPORT: &str = "TotK-NS2E.exe mod import";
 
 /// The mods in the emulators' layout under `mods` (a profile's `mods/`), as their folders from it (`/` between; `.`
 /// for `mods` itself, bare `romfs/` or `exefs/` there), by name. A manifest mod (a folder with [`MANIFEST`]) is not one,
@@ -62,8 +62,8 @@ pub fn import_text(mods: &Path, found: &[String]) -> String {
     let more =
         if found.len() > shown.len() { format!(" and {} more", found.len() - shown.len()) } else { String::new() };
     format!(
-        "{} mod(s) in {} are in an emulator's layout (romfs, exefs or cheats folders with no {MANIFEST}), which Longshot \
-         no longer loads or builds in: {}{more}. Import each once with `{IMPORT} <folder>`, which makes it a Longshot \
+        "{} mod(s) in {} are in an emulator's layout (romfs, exefs or cheats folders with no {MANIFEST}), which TotK NS2E \
+         no longer loads or builds in: {}{more}. Import each once with `{IMPORT} <folder>`, which makes it a TotK NS2E \
          mod; until then it is left out.",
         found.len(),
         mods.display(),

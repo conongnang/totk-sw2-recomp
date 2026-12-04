@@ -154,18 +154,27 @@ impl Env {
     }
 }
 
+/// The player's file of switches: TotK NS2E's name, and Longshot's before the rename (still read where the new one is
+/// missing, so a player's file keeps working).
+pub const FILES: [&str; 2] = ["totk_ns2e_env.txt", "longshot_env.txt"];
+
 /// The file of switches the game is started with: `HOS_ENV_FILE`'s (any name but the sandbox's own: `true`; relative,
-/// to `cwd`), else the profile's `longshot_env.txt`, else the game folder's `config/longshot_env.txt` or its own (the
-/// game's switches alone: `false`). `None` when there is none.
+/// to `cwd`), else the profile's `totk_ns2e_env.txt` (or `longshot_env.txt`, [`FILES`]), else the game folder's
+/// `config/` one or its own (the game's switches alone: `false`). `None` when there is none.
 #[must_use]
 pub fn file_of(get: &dyn Fn(&str) -> Option<OsString>, cwd: &Path, game: Option<&Path>) -> Option<(PathBuf, bool)> {
     let get = |k: &str| get(k).filter(|v| !v.is_empty());
     if let Some(f) = get("HOS_ENV_FILE") {
         return Some((cwd.join(f), true));
     }
-    let in_profile = get(launcher_profile::SWITCH).map(|p| PathBuf::from(p).join("longshot_env.txt"));
-    let in_game = game.into_iter().flat_map(|g| [g.join("config/longshot_env.txt"), g.join("longshot_env.txt")]);
-    in_profile.into_iter().chain(in_game).find(|p| p.is_file()).map(|p| (p, false))
+    let in_profile = get(launcher_profile::SWITCH).map(PathBuf::from);
+    let in_game = game.into_iter().flat_map(|g| [g.join("config"), g.to_path_buf()]);
+    in_profile
+        .into_iter()
+        .chain(in_game)
+        .flat_map(|dir| FILES.map(|f| dir.join(f)))
+        .find(|p| p.is_file())
+        .map(|p| (p, false))
 }
 
 /// The file's `name=value` lines, as the game took them: a byte order mark, spaces around and empty lines passed over,
@@ -220,7 +229,7 @@ fn refused_on(name: &str, value: &str, any: bool, case_blind: bool) -> Option<&'
 pub fn resolve_text(get: &dyn Fn(&str) -> Option<OsString>, text: Option<(&str, bool)>, profile: Option<&Path>) -> Env {
     let mut env = Env::default();
     if let Some((text, any)) = text {
-        let what = if any { "HOS_ENV_FILE" } else { "longshot_env.txt" };
+        let what = if any { "HOS_ENV_FILE" } else { "the env file" };
         for (name, value) in lines(text) {
             if let Some(why) = refused(name, value, any) {
                 env.notes.push(format!("env: {what}: {name} left out ({why})"));

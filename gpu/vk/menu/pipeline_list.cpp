@@ -67,7 +67,7 @@ std::string share_saved_line(const std::string& name, long long n, const std::st
 /// The rest of it, once the worker has answered (share_result: 1 copied, 2 the issue opened)
 std::string share_done_line(int r) {
     return fmt_text("%s%s%s", (r & 1) ? "The report is copied. " : "The report is in the zip. ",
-                       (r & 2) ? "Issue 14 is open in your browser: attach" : "Open git.magicbean.dev/MagicBeanDev/Longshot/issues/14 and attach",
+                       (r & 2) ? "The issues page is open in your browser: attach" : "Open github.com/conongnang/totk-sw2-recomp/issues and attach",
                        " the zip to a comment, then paste the report and say where you played.");
 }
 /// The help box's line when the zip could not be written in that folder (share_folder_name)

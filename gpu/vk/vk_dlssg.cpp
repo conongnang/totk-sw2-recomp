@@ -33,7 +33,7 @@
 // those licenses), and scripts/fetch.py streamline --game copies them there from the SDK's bin/x64 (sl.interposer.dll,
 // sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll, nvngx_dlssg.dll, NvLowLatencyVk.dll); sl.interposer.dll is
 // loaded only on a PC with an NVIDIA GPU and with NVIDIA's valid signature.
-// Streamline's own log goes to sl.log in the game folder's logs\ (sl_logs_dir), its warnings and errors to longshot_log.txt too.
+// Streamline's own log goes to sl.log in the game folder's logs\ (sl_logs_dir), its warnings and errors to totk_ns2e_log.txt too.
 #ifdef LONGSHOT_SL   // (sl_security.h's signature check needs Windows 8's WinTrust declarations: before the first windows.h)
 #undef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00

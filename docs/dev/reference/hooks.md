@@ -9,7 +9,7 @@ wrote its line. What is done another way, and why, is [below](#what-is-done-anot
 | What | Where |
 |---|---|
 | The sites, a row each: what each is, its form and its callback's arguments, and where it is in each supported game build (its `builds.<id>` entry) | `game/sites/sites.toml` (the core's, with its named locations), and each built-in mod's own in `game/mods/<name>/sites.toml` |
-| The reader: one, for the core and every mod (built-in or player) | `game/crates/site-table`, used by the lift, by `game-sites`' `build.rs` and by `Longshot.exe mod` |
+| The reader: one, for the core and every mod (built-in or player) | `game/crates/site-table`, used by the lift, by `game-sites`' `build.rs` and by `TotK-NS2E.exe mod` |
 | The resolver and the placement | `builder/crates/sites`, called by the lift (`lift::whole`) after discovery |
 | Each form as mid IR, over the host's ABI | `builder/crates/edits/src/site.rs`, written in by the function builder (`builder/crates/lift`) |
 | Each site's flag byte and callback slot, and what runs there | made from the site's row (every row that is not a rule; the values and tables from the core's `[[value]]` and `[[table]]`), the Rust runtime `game/crates/game-sites` (its `build.rs` makes the symbols the lifted code names; `chain` runs a site; [game/DESIGN.md](../../../game/DESIGN.md#site-chains)) |
@@ -536,7 +536,7 @@ the ones below it (`api::manifest::permission::HOOK_TIERS`; a grant of `hooks.un
 a row of `sites.toml` naming one of the game's sites (`site = "items.pouchAdd"`) needs `hooks.observe` for an event and
 `hooks.change` for a filter, a site of the mod's own `hooks.unsafe`. The build takes a `sites.toml` whose rows all name
 the game's sites from a mod holding `hooks.observe` or above, one with a site of its own only with `hooks.unsafe`
-(`sites::modsites::table_tier`); `Longshot.exe mod check` says the same (`sites.permission`). A mod's `sites.toml` is
+(`sites::modsites::table_tier`); `TotK-NS2E.exe mod check` says the same (`sites.permission`). A mod's `sites.toml` is
 its code, hashed and accepted in the Mods tab before a build takes it, except an observe-only mod's: its `sites.toml`
 is its only code and it asks for `hooks.observe` and no higher tier (nor `exefs`), so it can only hear the game's sites'
 events and their arguments (`mods_stamp::observe_only`, which the builder's `game_files::code_mods`, `modsites::collect`
@@ -607,7 +607,7 @@ two pointers deep; a tagged pointer read in brackets may have its tag cleared (`
 Each rule needs the tier of what it reaches (`program::Tier`): a capture of a core site's arguments `hooks.observe`;
 a change of one or an answer `hooks.change`; a field, a pointer argument changed, a string, or a site of the mod's
 own (a built-in mod's sites are its own; a mod uses the game's sites and its own, never another mod's)
-`hooks.unsafe`. An outcome site takes no rule. `Longshot.exe mod check` runs the same checks (`rules`,
+`hooks.unsafe`. An outcome site takes no rule. `TotK-NS2E.exe mod check` runs the same checks (`rules`,
 `rules.permission`).
 
 One program a site holds every running mod's rules there in load order (`program::Program`, at most 64 rules and 16
@@ -881,7 +881,7 @@ A point by an anchor, or a function by a fingerprint alone, is found only in the
 - Code after a call as a form of its own (today `before` the instruction after the call, when nothing else jumps there).
 - An operand swapped for one instruction as a form of its own (today a `replace` site whose callback does the
   instruction's work with the host's operand: `anim.loop*`, `steer.rate*`).
-- The core's own entries for a new build by a tool: `Longshot.exe mod sites port` writes a mod's (signatures first,
+- The core's own entries for a new build by a tool: `TotK-NS2E.exe mod sites port` writes a mod's (signatures first,
   then the last build's code grown into a longer signature); the core's anchored and fingerprinted sites still need a
   person, and the fingerprints' tests are what such a tool would match.
 

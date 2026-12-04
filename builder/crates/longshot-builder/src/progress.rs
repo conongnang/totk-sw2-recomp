@@ -43,7 +43,7 @@ impl Stderr {
             return None;
         }
         self.last = Some(now);
-        Some(format!("longshot: {text} ({pct} %)"))
+        Some(format!("totk-ns2e: {text} ({pct} %)"))
     }
 }
 
@@ -90,9 +90,9 @@ mod tests {
     #[test]
     fn stderr_says_each_change_once() {
         let mut s = Stderr::default();
-        assert_eq!(s.line("Compiling the game", 0.561).as_deref(), Some("longshot: Compiling the game (56 %)"));
+        assert_eq!(s.line("Compiling the game", 0.561).as_deref(), Some("totk-ns2e: Compiling the game (56 %)"));
         assert_eq!(s.line("Compiling the game", 0.569), None, "the same percent");
-        assert_eq!(s.line("Compiling the game", 0.575).as_deref(), Some("longshot: Compiling the game (57 %)"));
-        assert_eq!(s.line("Preparing the shaders", 0.575).as_deref(), Some("longshot: Preparing the shaders (57 %)"));
+        assert_eq!(s.line("Compiling the game", 0.575).as_deref(), Some("totk-ns2e: Compiling the game (57 %)"));
+        assert_eq!(s.line("Preparing the shaders", 0.575).as_deref(), Some("totk-ns2e: Preparing the shaders (57 %)"));
     }
 }

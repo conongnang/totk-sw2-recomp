@@ -326,7 +326,7 @@ class Update(unittest.TestCase):
         self.assertEqual([(r["pr"], r["subject"]) for r in d["commits"]], [(41, "feat(x): a (#41)")])
 
     def test_logs(self):
-        for rel, text in (("logs/longshot_log.txt", "line"), ("logs/longshot_frames.csv", "f"),
+        for rel, text in (("logs/totk_ns2e_log.txt", "line"), ("logs/longshot_frames.csv", "f"),
                           ("logs/profile-1/all.txt", "big"), ("bug-reports/pending/crash-1.txt", "crash"),
                           ("bug-reports/local-only/x.dmp", "private")):
             os.makedirs(os.path.dirname(os.path.join(self.game, rel)), exist_ok=True)
@@ -336,7 +336,7 @@ class Update(unittest.TestCase):
         with zipfile.ZipFile(z) as zf:
             names = [n.replace("\\", "/") for n in zf.namelist()]
             summary = zf.read("summary.txt").decode()
-        for want in ("game/logs/longshot_log.txt", "game/logs/longshot_frames.csv", "game/bug-reports/pending/crash-1.txt",
+        for want in ("game/logs/totk_ns2e_log.txt", "game/logs/longshot_frames.csv", "game/bug-reports/pending/crash-1.txt",
                      "game/longshot_env.txt", "summary.txt"):
             self.assertIn(want, names)
         self.assertFalse([n for n in names if "local-only" in n or "profile-" in n], names)
@@ -345,7 +345,7 @@ class Update(unittest.TestCase):
     def test_logs_organized(self):
         # (a folder longshot-builder organized, data/image.bin: the game writes its logs and crash records in diagnostics/,
         # game/crates/longshot-game/src/layout.rs and host/mkw_glue.c)
-        for rel, text in (("data/image.bin", "image"), ("diagnostics/logs/longshot_log.txt", "line"),
+        for rel, text in (("data/image.bin", "image"), ("diagnostics/logs/totk_ns2e_log.txt", "line"),
                           ("diagnostics/logs/longshot_frames.csv", "f"), ("diagnostics/logs/profile-1/all.txt", "big"),
                           ("diagnostics/bug-reports/pending/crash-1.txt", "crash"),
                           ("diagnostics/bug-reports/local-only/x.dmp", "private")):
@@ -355,7 +355,7 @@ class Update(unittest.TestCase):
         import zipfile
         with zipfile.ZipFile(z) as zf:
             names = [n.replace("\\", "/") for n in zf.namelist()]
-        for want in ("game/diagnostics/logs/longshot_log.txt", "game/diagnostics/logs/longshot_frames.csv",
+        for want in ("game/diagnostics/logs/totk_ns2e_log.txt", "game/diagnostics/logs/longshot_frames.csv",
                      "game/diagnostics/bug-reports/pending/crash-1.txt"):
             self.assertIn(want, names)
         self.assertFalse([n for n in names if "local-only" in n or "profile-" in n or "image.bin" in n], names)
@@ -363,17 +363,17 @@ class Update(unittest.TestCase):
     def test_logs_both_layouts(self):
         # (a folder built flat, then organized by a later build: its old logs and crash records stay in logs/ and
         # bug-reports/ beside the new ones in diagnostics/, and both are what --logs took before)
-        for rel, text in (("data/image.bin", "image"), ("logs/longshot_log.1.txt", "older"),
+        for rel, text in (("data/image.bin", "image"), ("logs/totk_ns2e_log.1.txt", "older"),
                           ("bug-reports/pending/crash-old.txt", "old crash"), ("bug-reports/local-only/old.dmp", "private"),
-                          ("diagnostics/logs/longshot_log.txt", "line"), ("diagnostics/bug-reports/pending/crash-1.txt", "crash")):
+                          ("diagnostics/logs/totk_ns2e_log.txt", "line"), ("diagnostics/bug-reports/pending/crash-1.txt", "crash")):
             os.makedirs(os.path.dirname(os.path.join(self.game, rel)), exist_ok=True)
             self.write(rel, text)
         z = update.gather_logs(self.game)
         import zipfile
         with zipfile.ZipFile(z) as zf:
             names = [n.replace("\\", "/") for n in zf.namelist()]
-        for want in ("game/logs/longshot_log.1.txt", "game/bug-reports/pending/crash-old.txt",
-                     "game/diagnostics/logs/longshot_log.txt", "game/diagnostics/bug-reports/pending/crash-1.txt"):
+        for want in ("game/logs/totk_ns2e_log.1.txt", "game/bug-reports/pending/crash-old.txt",
+                     "game/diagnostics/logs/totk_ns2e_log.txt", "game/diagnostics/bug-reports/pending/crash-1.txt"):
             self.assertIn(want, names)
         self.assertFalse([n for n in names if "local-only" in n], names)
 

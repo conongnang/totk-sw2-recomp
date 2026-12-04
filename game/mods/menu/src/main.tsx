@@ -109,7 +109,7 @@ function SettingsPageOf({ page, tab, label, shown, open, go, end }: { page: stri
       )}
       {page === "debug" ? (
         <Link label={t("About")} focusKey={ABOUT}
-          help={t("The third-party parts Longshot is built with, and their licences.")}
+          help={t("The projects TotK NS2E is based on, the third-party parts it is built with, and their licences.")}
           onPress={() => go({ kind: "open", id: ABOUT, label: t("About") })} />
       ) : null}
       {end}

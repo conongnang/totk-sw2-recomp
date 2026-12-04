@@ -102,7 +102,7 @@ fn folder(name: &str, summaries: usize) -> PathBuf {
     std::fs::write(f.join(VERSION_FILE), "version=v3.1.0\nsource=abcd1234\nperf_reports=https://relay.example/perf\n")
         .unwrap();
     std::fs::create_dir_all(f.join("logs")).unwrap();
-    std::fs::write(f.join("logs/longshot_log.txt"), "[0.0] longshot v3.1.0 (source abcd1234) starting\n").unwrap();
+    std::fs::write(f.join("logs/totk_ns2e_log.txt"), "[0.0] longshot v3.1.0 (source abcd1234) starting\n").unwrap();
     for n in 0..summaries {
         std::fs::write(
             f.join(PENDING).join(format!("{}-{n}.json", 1_700_000_000 + n)),
@@ -149,7 +149,7 @@ fn the_tick_and_what_off_deletes() {
 fn the_folder_facts() {
     let f = folder("facts", 0);
     assert_eq!(build_facts(&f), ("v3.1.0".into(), true, "https://relay.example/perf".into()));
-    std::fs::write(f.join("logs/longshot_log.txt"), "longshot v3.1.0 (source ffff0000)\n").unwrap();
+    std::fs::write(f.join("logs/totk_ns2e_log.txt"), "longshot v3.1.0 (source ffff0000)\n").unwrap();
     assert!(!build_facts(&f).1, "built from other sources: not a release");
     std::fs::write(f.join(VERSION_FILE), "version=v3.1.0-4-gabc\nsource=ffff0000\nperf_reports=http://x/\n").unwrap();
     let (v, release, relay) = build_facts(&f);

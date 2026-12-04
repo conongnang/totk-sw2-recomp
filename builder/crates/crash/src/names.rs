@@ -2,11 +2,11 @@
 //! where reports go and whether they are offered, the server's answer, the issue form's link, the box after Report.
 //! Ported from host/hos_crash_dialog.h.
 
-/// The game-problem form, as the Insert menu's Bug report links it (gpu/vk/vk_bug_report.cpp kForm).
-pub const ISSUE_FORM: &str =
-    "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new?template=.forgejo/ISSUE_TEMPLATE/1-game-problem.yml";
-/// The issue chooser.
-pub const ISSUES: &str = "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new/choose";
+/// A new issue on TotK NS2E's tracker, as the Insert menu's Bug report links it (gpu/vk/vk_bug_report.cpp kForm):
+/// GitHub's form, which takes `title` and `body`.
+pub const ISSUE_FORM: &str = build_core::project::NEW_ISSUE;
+/// The issues page.
+pub const ISSUES: &str = build_core::project::ISSUES;
 /// The longest link the sign-in page's redirect keeps.
 pub const LINK_MAX: usize = 2000;
 
@@ -88,12 +88,22 @@ pub fn show_at_start(name: &str, shown: &str, now: i64, oom: bool) -> bool {
 }
 
 /// A key's https:// address in longshot_version.txt (`crash_reports=`, which longshot-builder writes from
-/// assets/addresses.ini); None when the stamp has none, or it is not one https:// address on one line.
+/// assets/addresses.ini); None when the stamp has none, or it is not one https:// address on one line. Never one on
+/// Longshot's servers ([`upstream_server`]): a game folder an older build stamped with them sends nothing.
 pub fn stamp_address(stamp: &str, key: &str) -> Option<String> {
     let line = stamp.split('\n').find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix('=')))?;
     let v = line.trim_end_matches('\r');
     let v = &v[..v.find('\r').unwrap_or(v.len())];
-    (v.len() >= 9 && v.starts_with("https://") && v.len() < 512 && !v.contains(' ')).then(|| v.to_string())
+    (v.len() >= 9 && v.starts_with("https://") && v.len() < 512 && !v.contains(' ') && !upstream_server(v))
+        .then(|| v.to_string())
+}
+
+/// Whether `address` is on Longshot's own servers (`magicbean.dev` and its subdomains): TotK NS2E never posts a report
+/// there; its crashes and statistics are not MagicBeanDev's (docs/totk/branch-rename.md).
+pub fn upstream_server(address: &str) -> bool {
+    let host = address.strip_prefix("https://").unwrap_or(address);
+    let host = host.split(['/', '?', '#']).next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
+    host == "magicbean.dev" || host.ends_with(".magicbean.dev")
 }
 
 /// Whether Report automatically is offered: a crash record, an address to send it to, and not sent already.
@@ -115,7 +125,7 @@ pub fn auto_send(ini: &str) -> bool {
 /// what the page says, and whether trying again could help.
 pub fn answer(status: u16, body: &str) -> (bool, String, bool) {
     match status {
-        200..=299 => (true, "Sent. Thank you: the Longshot team has it. Only the team can read it.".into(), false),
+        200..=299 => (true, "Sent. Thank you: the report server has it.".into(), false),
         429 => (false, "Not sent: the crash server is busy. Nothing was sent: try again in a minute.".into(), true),
         400..=499 => {
             let said = json_field(body, "error").unwrap_or_default();
@@ -199,29 +209,40 @@ pub struct IssueFields<'a> {
     pub settings: &'a str,
 }
 
-/// The game-problem form with its fields filled in, each only while the whole link stays within [`LINK_MAX`]. Never
-/// the report itself: the player pastes that.
+/// A new issue with its title and its fields in the body, each only while the whole link stays within [`LINK_MAX`].
+/// Never the report itself: the player pastes that.
 pub fn issue_url(f: &IssueFields) -> String {
     let parts = [
-        ("&field:version=", f.version),
-        ("&field:track=", f.track),
-        ("&field:kind=", "Crash, freeze or black screen"),
-        ("&field:gpu=", f.gpu),
-        ("&field:system=", f.system),
-        ("&title=", f.title),
-        ("&field:where=", f.where_),
-        ("&field:what=", f.what),
-        ("&field:settings=", f.settings),
+        ("Version", f.version),
+        ("Channel", f.track),
+        ("Kind", "Crash, freeze or black screen"),
+        ("Graphics card", f.gpu),
+        ("System", f.system),
+        ("Where in the game", f.where_),
+        ("What happened", f.what),
+        ("Settings changed", f.settings),
     ];
     let mut out = ISSUE_FORM.to_string();
+    let mut sep = '?';
+    if !f.title.is_empty() {
+        let part = format!("?title={}", url_part(f.title));
+        if out.len() + part.len() <= LINK_MAX {
+            out.push_str(&part);
+            sep = '&';
+        }
+    }
+    let mut body = String::new();
     for (key, value) in parts {
         if value.is_empty() {
             continue;
         }
-        let part = format!("{key}{}", url_part(value));
-        if out.len() + part.len() <= LINK_MAX {
-            out.push_str(&part);
+        let line = format!("**{key}:** {value}\n\n");
+        if out.len() + 6 + url_part(&format!("{body}{line}")).len() <= LINK_MAX {
+            body.push_str(&line);
         }
+    }
+    if !body.is_empty() {
+        out.push_str(&format!("{sep}body={}", url_part(&body)));
     }
     out
 }
@@ -248,9 +269,9 @@ pub fn ready_text(copied: Copied, opened: bool, saved: Option<&str>) -> String {
         (Copied::No, None) => "The report could not be put on the clipboard, nor saved. ",
     });
     if opened {
-        s.push_str("In the issue form that opened in your browser, paste it into the longshot_log.txt box, say what you were doing, and fill in the rest.");
+        s.push_str("In the new issue that opened in your browser, paste it below what is filled in, say what you were doing, and send it.");
     } else {
-        s.push_str(&format!("Open {ISSUES}, choose Game problem, and paste it into the longshot_log.txt box."));
+        s.push_str(&format!("Open {ISSUES}, start a new issue, and paste it there."));
     }
     if let Some(path) = saved {
         s.push_str(&format!("\n\nIt is saved as {path}."));

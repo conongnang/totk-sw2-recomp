@@ -303,7 +303,7 @@ fn build(f: &FrameIn) -> Built {
     t.text(
         left,
         &format!("\"fontSize\":{:.1},\"fontWeight\":\"bold\",\"color\":\"$ink\"", size(24.0 * m.unit)),
-        "Longshot",
+        "TotK NS2E",
     );
     let right = t.node(
         banner,
@@ -595,7 +595,7 @@ impl MenuFrame {
             changes.push(Change::Mount(over, Surface::ScreenOverHost));
         }
         if !changes.is_empty() {
-            send(Msg::Batch { mod_serial: SERIAL, id: Arc::from(ID), name: Arc::from("Longshot"), changes });
+            send(Msg::Batch { mod_serial: SERIAL, id: Arc::from(ID), name: Arc::from("TotK NS2E"), changes });
         }
         if !self.logo_sent {
             self.logo_sent = true;
@@ -618,7 +618,7 @@ impl MenuFrame {
                 match self.line.commit(&batch, Grants::default(), &|_| Ok(())) {
                     Ok(mut changes) => {
                         changes.push(Change::Mount(root, Surface::Screen));
-                        let (id, name) = (Arc::from(LINE_ID), Arc::from("Longshot"));
+                        let (id, name) = (Arc::from(LINE_ID), Arc::from("TotK NS2E"));
                         send(Msg::Batch { mod_serial: LINE_SERIAL, id, name, changes });
                     }
                     Err(e) => host_sys::log::warn(&format!("mods: UI: the menu's line was refused: {e}")),

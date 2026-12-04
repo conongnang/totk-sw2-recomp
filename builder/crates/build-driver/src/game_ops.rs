@@ -43,8 +43,8 @@ use std::time::{Duration, Instant};
 
 /// The longest link or path `open` takes.
 pub const URL_MAX: usize = 4096;
-/// Longshot's own pages: a link under them is always allowed.
-pub const LONGSHOT_PAGES: &str = "https://git.magicbean.dev/MagicBeanDev/Longshot/";
+/// The project's own pages (TotK NS2E's repository: its issues, releases and docs): a link under them is always allowed.
+pub const LONGSHOT_PAGES: &str = "https://github.com/conongnang/totk-sw2-recomp/";
 /// The largest file `open` copies.
 const COPY_MAX: u64 = 64 << 20;
 /// How many copies are kept at once (the oldest removed first: time enough for the viewer to read it).
@@ -330,7 +330,7 @@ impl GameOps {
             let mut prefixes = vec![LONGSHOT_PAGES];
             prefixes.extend(issue.as_deref());
             if !url_allowed(what, &prefixes) {
-                return refused("that link is not one of Longshot's pages");
+                return refused("that link is not one of TotK NS2E's pages");
             }
             what.to_owned()
         } else {
@@ -478,7 +478,7 @@ impl GameOps {
             return Err(OpError::new("bad_args", "save_download takes name, show (and on Windows handle) alone"));
         }
         if !download_name_ok(name) {
-            return refused("not a name of Longshot's (longshot-<...>.zip)");
+            return refused("not a name of TotK NS2E's (longshot-<...>.zip)");
         }
         #[cfg(windows)]
         let file = args.get("handle").and_then(Value::as_u64).and_then(|h| handle_of_game(passed, h));
@@ -945,30 +945,30 @@ mod tests {
 
     #[test]
     fn a_link_is_opened_only_under_longshots_pages_or_the_issue() {
-        let issue = "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new";
+        let issue = "https://github.com/conongnang/totk-sw2-recomp/issues/new";
         let p = [LONGSHOT_PAGES, issue];
-        assert!(url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/wiki/Mods", &p));
-        assert!(url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new?title=x", &p));
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/../Other", &p), "a .. out");
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/%2E%2e/Other", &p), "an encoded .. out");
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/a%2fb", &p), "an encoded /");
+        assert!(url_allowed("https://github.com/conongnang/totk-sw2-recomp/wiki/Mods", &p));
+        assert!(url_allowed("https://github.com/conongnang/totk-sw2-recomp/issues/new?title=x", &p));
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp/../Other", &p), "a .. out");
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp/%2E%2e/Other", &p), "an encoded .. out");
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp/a%2fb", &p), "an encoded /");
         assert!(
-            url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new?body=%2e", &p),
+            url_allowed("https://github.com/conongnang/totk-sw2-recomp/issues/new?body=%2e", &p),
             "the query's own"
         );
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot2", &p), "a sibling's prefix");
-        assert!(!url_allowed("http://git.magicbean.dev/MagicBeanDev/Longshot/", &p), "not https");
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp2", &p), "a sibling's prefix");
+        assert!(!url_allowed("http://github.com/conongnang/totk-sw2-recomp/", &p), "not https");
         assert!(!url_allowed("https://example.org/", &p));
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/a b", &p), "a space");
-        assert!(!url_allowed("https://git.magicbean.dev/MagicBeanDev/Longshot/\"x", &p), "a quote");
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp/a b", &p), "a space");
+        assert!(!url_allowed("https://github.com/conongnang/totk-sw2-recomp/\"x", &p), "a quote");
         assert!(!url_allowed(&format!("{LONGSHOT_PAGES}{}", "a".repeat(URL_MAX)), &p), "too long");
         assert!(url_allowed(
-            "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new#x",
-            &["https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new"]
+            "https://github.com/conongnang/totk-sw2-recomp/issues/new#x",
+            &["https://github.com/conongnang/totk-sw2-recomp/issues/new"]
         ));
         assert!(!url_allowed(
-            "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/newer",
-            &["https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new"]
+            "https://github.com/conongnang/totk-sw2-recomp/issues/newer",
+            &["https://github.com/conongnang/totk-sw2-recomp/issues/new"]
         ));
     }
 

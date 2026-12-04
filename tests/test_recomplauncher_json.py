@@ -1,5 +1,5 @@
 """Game-free checks of recomplauncher.json, RecompLauncher's profile of Longshot: it parses, every settings key is a row of
-the in-game menu, and its steps are longshot-builder's: the release's one program, Longshot.exe or Longshot, builds the
+the in-game menu, and its steps are longshot-builder's: the release's one program, TotK-NS2E.exe or TotK-NS2E, builds the
 version folder's game folder builds/default for the profile {config}/TotK NS2E (build --game ... --profile ...
 --output recomplauncher, RecompLauncher's progress and error lines: the profile's profile.json, then the build) and is what
 players start (play.rs, with the same --profile: the fast check, the folder updated when needed, then the game), the game
@@ -101,7 +101,7 @@ class RecompLauncherJsonTests(unittest.TestCase):
             self.assertIn(const, crate)
         # (Play starts the release's program for the same profile, which updates that folder and starts the game it
         # holds: play.rs)
-        self.assertEqual(manifest["start"]["program"], ["Longshot.exe", "Longshot"])
+        self.assertEqual(manifest["start"]["program"], ["TotK-NS2E.exe", "TotK-NS2E"])
         self.assertEqual(manifest["start"]["args"], ["--profile", "{config}/TotK NS2E"])
         self.assertEqual(manifest["folders"]["game"][0]["path"], out)
         self.assertIn(profile + "/saves/save", manifest["saves"])
@@ -153,7 +153,7 @@ class RecompLauncherJsonTests(unittest.TestCase):
         # progress and error lines on stdout (--output recomplauncher). A build of a folder it built before keeps what did not change, as an update)
         manifest = json.loads((ROOT / "recomplauncher.json").read_text(encoding="utf-8"))
         prepare = manifest["prepare"]
-        self.assertEqual(prepare["program"], ["Longshot.exe", "Longshot"])
+        self.assertEqual(prepare["program"], ["TotK-NS2E.exe", "TotK-NS2E"])
         self.assertEqual(prepare["args"][0], "build")
         self.assertEqual(prepare["args"][prepare["args"].index("--profile") + 1], "{config}/TotK NS2E")
         self.assertEqual(prepare["args"][prepare["args"].index("--output") + 1], "recomplauncher")
@@ -209,8 +209,8 @@ class RecompLauncherJsonTests(unittest.TestCase):
         self.assertIn("pub const IN_USE: i32 = 123;", single)
         self.assertEqual(set(codes), {"120", "121", "123"})
         self.assertIn("already running", codes["123"])
-        self.assertIn('pub const LOG: &str = "logs/longshot_update.log";', play)
-        self.assertIn("builds/default/logs/longshot_update.log", codes["121"])
+        self.assertIn('pub const LOG: &str = "logs/totk_ns2e_update.log";', play)
+        self.assertIn("builds/default/logs/totk_ns2e_update.log", codes["121"])
         self.assertEqual(manifest["folders"]["logs"], [{"path": "{install}/builds/default/logs"}])
 
     def test_the_game_reads_the_copy_where_it_is(self):

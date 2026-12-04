@@ -1254,7 +1254,7 @@ pub fn compile_only(
                 return Err(Error::player(
                     "tools_incomplete",
                     format!(
-                        "Longshot's tools are incomplete: {} files the compile reads are missing, {} among them.",
+                        "TotK NS2E's tools are incomplete: {} files the compile reads are missing, {} among them.",
                         missing.len(),
                         first.display()
                     ),

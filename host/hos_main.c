@@ -335,7 +335,7 @@ static int memory_notice_text(unsigned long long ram_mb, unsigned long long swap
 #if defined(__linux__) && !defined(_WIN32)
     if (ram_mb < HOS_MEMORY_NEEDED_MB) {
         snprintf(out, cap,
-                 "This PC has %.1f GiB of RAM and %.1f GiB of swap. Longshot recommends 16 GB of RAM or more; "
+                 "This PC has %.1f GiB of RAM and %.1f GiB of swap. TotK NS2E recommends 16 GB of RAM or more; "
                  "the game alone can use more than 13 GiB.\n\n"
                  "Swap can prevent an out-of-memory exit, but heavy swapping can make the game and desktop unresponsive. "
                  "Close other programs before playing. More swap is not a replacement for RAM. The game starts anyway.",
@@ -382,7 +382,7 @@ static void memory_notice(void) {
     int hos_sdl_load(void);
     hos_sdl_load();   /* (host/posix MessageBoxA shows it through the SDL already loaded) */
 #endif
-    MessageBoxA(NULL, text, "Longshot", MB_OK | MB_ICONWARNING);
+    MessageBoxA(NULL, text, "TotK NS2E", MB_OK | MB_ICONWARNING);
 }
 #endif
 /* (longshot, linux) What driver_env_choose did with the driver's environment, said again in the game's own log once it is open
@@ -420,13 +420,13 @@ static int narrow_paths_ok(int argc, char **argv) {
     if (!quiet) {
         wchar_t text[HOS_PATH_CAP + 640];
         _snwprintf(text, sizeof text / sizeof text[0],
-                   L"Longshot can't open its files in this folder:\n\n%ls\n\n"
-                   L"%ls\n\nMove the game folder somewhere with a shorter name of plain letters and digits (for example C:\\Games\\Longshot), "
+                   L"TotK NS2E can't open its files in this folder:\n\n%ls\n\n"
+                   L"%ls\n\nMove the game folder somewhere with a shorter name of plain letters and digits (for example C:\\Games\\TotK-NS2E), "
                    L"or update Windows.",
                    w, GetACP() == CP_UTF8 ? L"The path is too long."
                                           : L"Its name has characters this Windows can only give the game from Windows 10 version 1903 on.");
         text[sizeof text / sizeof text[0] - 1] = 0;
-        MessageBoxW(NULL, text, L"Longshot", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+        MessageBoxW(NULL, text, L"TotK NS2E", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     }
     return 0;
 }
@@ -448,16 +448,16 @@ static int started_by_builder(void) {
     }
 #ifdef _WIN32
     MessageBoxW(NULL,
-                L"This is a part of Longshot that can't be started by itself.\n\n"
-                L"Start Longshot with Longshot.exe, or from the Longshot Launcher.",
-                L"Longshot", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                L"This is a part of TotK NS2E that can't be started by itself.\n\n"
+                L"Start TotK NS2E with TotK-NS2E.exe in its folder.",
+                L"TotK NS2E", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 #else
     {   /* (host/posix's MessageBoxA: stderr, and SDL's box when not headless) */
         const char *headless = getenv("HOS_HEADLESS");
-        const char *text = "This is a part of Longshot that can't be started by itself.\n\n"
-                           "Start Longshot with the Longshot program in its folder, or from the Longshot Launcher.";
-        if (headless && headless[0] && strcmp(headless, "0")) fprintf(stderr, "Longshot: %s\n", text);
-        else MessageBoxA(NULL, text, "Longshot", MB_OK);
+        const char *text = "This is a part of TotK NS2E that can't be started by itself.\n\n"
+                           "Start TotK NS2E with the TotK-NS2E program in its folder.";
+        if (headless && headless[0] && strcmp(headless, "0")) fprintf(stderr, "TotK NS2E: %s\n", text);
+        else MessageBoxA(NULL, text, "TotK NS2E", MB_OK);
     }
 #endif
     return 0;
@@ -562,7 +562,7 @@ static int game_main(int argc, char **argv) {
         if (set && !env_on("HOS_DPI_UNAWARE")) set((void *)(intptr_t)-4);
     }
 #endif
-    /* (the game's log is the builder's: it turned the runs before over, made longshot_log.txt and copies everything this
+    /* (the game's log is the builder's: it turned the runs before over, made totk_ns2e_log.txt and copies everything this
        process writes to its stderr into it, redacted, and to the stderr the builder was given (build_core::game_log), so
        the game opens, moves and names no file of its logs folder. Its crash record is the builder's too: the block it
        handed the game, host/hos_crash_record.h; none in a --prepare-shaders run) */
@@ -950,7 +950,7 @@ static void driver_env_choose(void) {
     } else {
         snprintf(driver_env_said, sizeof driver_env_said,
                  "vk: RADV_FORCE_VRS_CONFIG_FILE=%.300s dropped: with it RADV gives every graphics pipeline another key than the "
-                 "preparation's and compiles them all again; Steam's Half Rate Shading has no effect on Longshot "
+                 "preparation's and compiles them all again; Steam's Half Rate Shading has no effect on TotK NS2E "
                  "(RX_VK_HALF_RATE_SHADING=1 keeps it)", file);
         unsetenv("RADV_FORCE_VRS_CONFIG_FILE");
         setenv("LONGSHOT_DRIVER_ENV_SET", "RADV_FORCE_VRS_CONFIG_FILE", 1);

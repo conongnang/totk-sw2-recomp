@@ -7,7 +7,7 @@ into longshot.exe is build-compile's own test, src/exe_resources_tests.rs), that
 and that host/ and gpu/vk convert no text with the ANSI code page (CP_ACP and the like: UTF-8 is the one code page of the game's
 char strings). With a compiler for Windows: tests/utf8_paths_test.c (host/hos_main.c's narrow_paths_ok pasted in) built with the
 manifest, and once without it. On Windows both run from a folder named "ゲーム Zélda 🎮": with the manifest the A functions,
-fopen, argv, getenv and the log (stderr freopen'd, as longshot_log.txt) are UTF-8 and the paths round-trip; without it the
+fopen, argv, getenv and the log (stderr freopen'd, as totk_ns2e_log.txt) are UTF-8 and the paths round-trip; without it the
 start-up check refuses the folder (as the game used to fail).
 Elsewhere the build is checked to carry the manifest resource (LONGSHOT_MINGW=<llvm-mingw> on Linux).
 

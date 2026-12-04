@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 /// cache), the settings (`settings.toml` and an older `longshot_options.ini`, `longshot_env.txt`, the
 /// mouse's), the caches and logs the game makes (`cache/`, `logs/`, its bug reports), the performance statistics; in
 /// an organized folder, `config/` and `diagnostics/` (all of them under those).
-pub const USER_DATA: [&str; 18] = [
+pub const USER_DATA: [&str; 19] = [
     "config",
     "diagnostics",
     "user",
@@ -37,6 +37,7 @@ pub const USER_DATA: [&str; 18] = [
     "settings.toml",
     "settings.toml.part",
     "settings.toml.unreadable",
+    "totk_ns2e_env.txt",
     "longshot_env.txt",
     "mouse_sens.txt",
     "saves-moved.txt",
@@ -267,7 +268,7 @@ mod tests {
             ("user/save/slot0.bin", &b"save"[..]),
             ("longshot_options.ini", b"[video]"),
             ("cache/longshot_programs.bin", b"programs"),
-            ("logs/longshot_log.txt", b"log"),
+            ("logs/totk_ns2e_log.txt", b"log"),
             ("mods/a/mod.toml", b""),
         ] {
             std::fs::create_dir_all(out.join(rel).parent().unwrap()).unwrap();
@@ -281,7 +282,7 @@ mod tests {
     }
 
     fn user_files(out: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
-        ["user/save/slot0.bin", "longshot_options.ini", "cache/longshot_programs.bin", "logs/longshot_log.txt"]
+        ["user/save/slot0.bin", "longshot_options.ini", "cache/longshot_programs.bin", "logs/totk_ns2e_log.txt"]
             .iter()
             .map(|r| {
                 let p = out.join(r);

@@ -30,7 +30,7 @@ fn log(game: &Path, extra: &[&str]) {
         "[hos Main] map: Kokiri Forest".into(),
     ];
     lines.extend(extra.iter().map(|s| s.to_string()));
-    std::fs::write(game.join("logs/longshot_log.txt"), lines.join("\n") + "\n").unwrap();
+    std::fs::write(game.join("logs/totk_ns2e_log.txt"), lines.join("\n") + "\n").unwrap();
 }
 
 fn crash_record(game: &Path, pid: u32, started: i64) -> String {
@@ -151,7 +151,7 @@ fn a_crash_is_shown_reported_and_sent_once() {
     assert!(posted.borrow()[0].starts_with("https://d.example/telemetry/crash\n{"));
     assert!(store::sent_already(&paths, &name), "its answer kept");
     assert!(
-        seen.borrow()[3].starts_with("Longshot closed unexpectedly|Report manually"),
+        seen.borrow()[3].starts_with("TotK NS2E closed unexpectedly|Report manually"),
         "not offered again: {:?}",
         seen.borrow()
     );
@@ -177,7 +177,7 @@ fn send_1_sends_with_no_window() {
     assert!(ui.seen.borrow().is_empty(), "no window");
     assert!(game.join("bug-reports/sent").join(name.replace(".txt", ".json")).is_file(), "a copy of what went");
     assert!(
-        std::fs::read_to_string(game.join("logs/longshot_log.txt"))
+        std::fs::read_to_string(game.join("logs/totk_ns2e_log.txt"))
             .unwrap()
             .contains("sent on its own (longshot_crash.ini): Sent.")
     );
@@ -249,7 +249,7 @@ fn a_normal_exit_says_nothing() {
     assert!(store::run_record(&paths, 12, started).is_none(), "and no record of it");
     // (a start that failed and ended cleanly: no record, its log says why)
     std::fs::write(
-        game.join("logs/longshot_log.txt"),
+        game.join("logs/totk_ns2e_log.txt"),
         format!("[hos host] longshot v3.1.0\n[hos host] run_id: {RUN}\ncannot open /g/image.bin\n"),
     )
     .unwrap();
@@ -304,7 +304,7 @@ fn report_manually_saves_and_says_so() {
             && !text.contains("key_a")
             && !text.contains("My Mic")
     );
-    assert!(seen.borrow()[1].starts_with("Longshot: report ready|Open the report,Done"));
+    assert!(seen.borrow()[1].starts_with("TotK NS2E: report ready|Open the report,Done"));
     let diag = Rc::new(RefCell::new(Vec::new()));
     let mut ui = Script { press: vec![Some("Save diagnostics"), Some("Done"), None], seen: diag };
     flow::show(&s, &mut ui, &mut desk(Rc::new(RefCell::new(Vec::new())), 0));

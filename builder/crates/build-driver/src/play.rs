@@ -32,8 +32,12 @@ use build_core::{Error, Result};
 use std::path::{Path, PathBuf};
 
 /// The names longshot-builder plays by with any arguments (RecompLauncher's zip, longshot-packager's `release
-/// recomplauncher`; recomplauncher.json's `start.program`), and has in a version folder.
-pub const NAMES: [&str; 2] = ["Longshot.exe", "Longshot"];
+/// recomplauncher`; recomplauncher.json's `start.program`), and has in a version folder: TotK NS2E's program
+/// (build_core::project::PROGRAM; no space, so no quotes are needed where it is named).
+pub const NAMES: [&str; 2] = ["TotK-NS2E.exe", "TotK-NS2E"];
+/// The names it had before the rename (Longshot's): still played by, so a shortcut or a launcher entry an older
+/// version folder made still starts the game.
+pub const OLD_NAMES: [&str; 2] = ["Longshot.exe", "Longshot"];
 
 /// The profile's file in a profile folder.
 pub const PROFILE_FILE: &str = launcher_profile::FILE;
@@ -171,8 +175,8 @@ impl Profile {
             Error::player(
                 "profile_unreadable",
                 format!(
-                    "{} is not a profile Longshot can read ({why}). Set the game up again from your launcher, or \
-                     delete that file and start Longshot again to choose your game files.",
+                    "{} is not a profile TotK NS2E can read ({why}). Set the game up again from your launcher, or \
+                     delete that file and start TotK NS2E again to choose your game files.",
                     path.display()
                 ),
             )
@@ -183,7 +187,7 @@ impl Profile {
             Err(launcher_profile::Error::Io(e)) => return Err(Error::io(&path, std::io::Error::other(e))),
             // (a newer one may have keys of another meaning: never written over)
             Err(launcher_profile::Error::Newer(n)) => {
-                return Err(bad(format!("format {n}, from a newer Longshot: update Longshot")));
+                return Err(bad(format!("format {n}, from a newer TotK NS2E: update TotK NS2E")));
             }
             Err(e) => return Err(bad(e.to_string())),
         };
@@ -193,7 +197,7 @@ impl Profile {
         };
         let upscalers = file
             .upscalers()
-            .map_err(|name| bad(format!("its upscalers name {name:?}, which this Longshot does not know")))?
+            .map_err(|name| bad(format!("its upscalers name {name:?}, which this TotK NS2E does not know")))?
             .into_iter()
             .map(upscaler_of)
             .collect();
@@ -854,7 +858,7 @@ fn options_for(profile: &Path, p: &Profile, stamp: Stamp, folder: PathBuf) -> Re
 pub trait Host {
     /// A notice from the profile check, on the same stream as the host's other logs.
     fn log(&mut self, text: &str) {
-        eprintln!("longshot: {text}");
+        eprintln!("totk-ns2e: {text}");
     }
 
     /// The update with options `o`, for reason `why`: the error's text when it stopped.
@@ -890,7 +894,7 @@ pub fn prepare_profile(profile: &Path) -> std::result::Result<(), String> {
         });
         if let Err(e) = tried {
             return Err(format!(
-                "Longshot can't write in {} ({e}): the profile keeps its saves, settings and mods there. Fix the folder's \
+                "TotK NS2E can't write in {} ({e}): the profile keeps its saves, settings and mods there. Fix the folder's \
                  permissions or choose another profile folder.",
                 d.display()
             ));

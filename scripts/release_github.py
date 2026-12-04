@@ -175,7 +175,10 @@ def cmd_build(a):
         env.pop(k, None)
     run([builder, "from-source", "--archive", archive, "--commit", commit, "--out", version_dir, "--name", version,
          "--output", "text"] + (["--jobs", str(a.jobs)] if a.jobs else []), env=env, cwd=work)
-    made = os.path.join(version_dir, "Longshot.exe")
+    # (the version folder's program: TotK-NS2E.exe, build_driver::play::NAMES; Longshot.exe from a builder before the
+    # rename given with --builder)
+    names = [os.path.join(version_dir, n) for n in ("TotK-NS2E.exe", "Longshot.exe")]
+    made = next((m for m in names if os.path.isfile(m)), names[0])
     if not os.path.isfile(made):
         fail("from-source made no %s" % made)
 

@@ -83,7 +83,7 @@ fn tell(s: &crash::Shown) -> bool {
         Output::User => match ui().crash_window(s) {
             Ok(_) => true,
             Err(e) => {
-                eprintln!("longshot: {}\nlongshot: ({e}: it is shown at the next start)", s.text());
+                eprintln!("totk-ns2e: {}\ntotk-ns2e: ({e}: it is shown at the next start)", s.text());
                 false
             }
         },
@@ -98,7 +98,7 @@ fn tell(s: &crash::Shown) -> bool {
             true
         }
         Output::Text | Output::RecompLauncher => {
-            eprintln!("longshot: {}", s.text());
+            eprintln!("totk-ns2e: {}", s.text());
             true
         }
     }
@@ -302,7 +302,8 @@ pub fn build_ended(result: &Result<(), String>, release: Option<&str>, builder: 
         Err(w) => (br::FAILED, w.as_str()),
     };
     let who = crash::redact::Who::here();
-    if STATISTICS.load(std::sync::atomic::Ordering::SeqCst) {
+    // (TotK NS2E posts no statistics: br::ADDRESS is empty, Longshot's server not this fork's)
+    if STATISTICS.load(std::sync::atomic::Ordering::SeqCst) && !br::ADDRESS.is_empty() {
         let json = report(outcome, why, release, builder, true).json(&who.home, &[who.user.as_str()]);
         let payload = build_core::game_layout::diagnostics(&seen().lock().unwrap_or_else(|e| e.into_inner()).out)
             .join("logs")
@@ -335,8 +336,8 @@ pub fn set_builder(release: Option<&str>, builder: &str) {
     *WHO_BUILT.lock().unwrap_or_else(|e| e.into_inner()) = Some((release.map(String::from), builder.into()));
 }
 
-/// The error window (`--output user`): the error, and Send report (a failed build's: its report shown in full
-/// first), Open the log folder, Save diagnostics, Close. Whether a window showed it.
+/// The error window (`--output user`): the error, and Save report (a failed build's report, saved in the game folder's
+/// diagnostics for an issue: nothing is sent), Open the log folder, Save diagnostics, Close. Whether a window showed it.
 pub fn error_window(text: &str) -> bool {
     if !output().windows() {
         return false;
@@ -348,37 +349,23 @@ pub fn error_window(text: &str) -> bool {
     };
     let built = !out.as_os_str().is_empty();
     let buttons: &[&str] =
-        if built { &["Send report", "Open the log folder", "Save diagnostics", "Close"] } else { &["Close"] };
+        if built { &["Save report", "Open the log folder", "Save diagnostics", "Close"] } else { &["Close"] };
     let who = crash::redact::Who::here();
     loop {
-        let hit = ui.page(&Page { title: "Longshot: the game could not be built", text, block: None, buttons });
+        let hit = ui.page(&Page { title: "TotK NS2E: the game could not be built", text, block: None, buttons });
         let Ok(hit) = hit else { return false };
         match hit.map(|h| buttons[h]) {
-            Some("Send report") => {
+            Some("Save report") => {
                 let (release, builder) =
                     WHO_BUILT.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
                 let json =
                     report(br::FAILED, text, release.as_deref(), &builder, false).json(&who.home, &[who.user.as_str()]);
-                let sent = ui.page(&Page {
-                    title: "Longshot: send the report",
-                    text: "This is what goes to the Longshot team, and nothing else: the build's settings, how far it got, \
-                           your PC's system and the end of its log, with your home folder and user name taken out.",
-                    block: Some(&json),
-                    buttons: &["Send", "Cancel"],
-                });
-                if sent == Ok(Some(0)) {
-                    let (_, said, _) = br::send(
-                        &json,
-                        &build_core::game_layout::diagnostics(&out).join("logs").join("build-report.json"),
-                        br::ADDRESS,
-                    );
-                    let _ = ui.page(&Page {
-                        title: "Longshot: send the report",
-                        text: &said,
-                        block: None,
-                        buttons: &["Done"],
-                    });
+                let path = build_core::game_layout::diagnostics(&out).join("logs").join("build-report.json");
+                let said = br::keep(&json, &path);
+                if path.is_file() {
+                    crash::desk::open(&path.parent().unwrap_or(&out).display().to_string());
                 }
+                let _ = ui.page(&Page { title: "TotK NS2E: the report", text: &said, block: None, buttons: &["Done"] });
             }
             Some("Open the log folder") => {
                 crash::desk::open(&log.as_deref().and_then(Path::parent).unwrap_or(&out).display().to_string());
@@ -401,7 +388,7 @@ pub fn error_window(text: &str) -> bool {
                     }
                     Err(e) => format!("The diagnostics could not be saved: {e}."),
                 };
-                let _ = ui.page(&Page { title: "Longshot: diagnostics", text: &said, block: None, buttons: &["Done"] });
+                let _ = ui.page(&Page { title: "TotK NS2E: diagnostics", text: &said, block: None, buttons: &["Done"] });
             }
             _ => return true,
         }

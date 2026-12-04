@@ -1452,15 +1452,15 @@ DWORD GetWindowThreadProcessId(HWND w, DWORD *pid) {
 int game_builder_message_box(const char *title, const char *text) __attribute__((weak));
 int MessageBoxA(HWND w, LPCSTR text, LPCSTR caption, UINT type) {
     (void)w, (void)type;
-    fprintf(stderr, "%s: %s\n", caption ? caption : "Longshot", text ? text : "");
+    fprintf(stderr, "%s: %s\n", caption ? caption : "TotK NS2E", text ? text : "");
     /* (the builder's, when one serves the game: the sandboxed game runs no program, and SDL's box on Wayland is zenity's) */
-    if (game_builder_message_box && game_builder_message_box(caption ? caption : "Longshot", text ? text : "") >= 0)
+    if (game_builder_message_box && game_builder_message_box(caption ? caption : "TotK NS2E", text ? text : "") >= 0)
         return 1;
     typedef int (*ShowFn)(uint32_t, const char *, const char *, void *);   /* (SDL3's and SDL2's alike; its result unread) */
     void *sdl = dlopen("libSDL3.so.0", RTLD_NOW | RTLD_NOLOAD);
     if (!sdl) sdl = dlopen("libSDL2-2.0.so.0", RTLD_NOW | RTLD_NOLOAD);
     ShowFn show = sdl ? (ShowFn)dlsym(sdl, "SDL_ShowSimpleMessageBox") : NULL;
-    if (show) show(0x10, caption ? caption : "Longshot", text ? text : "", NULL);
+    if (show) show(0x10, caption ? caption : "TotK NS2E", text ? text : "", NULL);
     return 1;
 }
 

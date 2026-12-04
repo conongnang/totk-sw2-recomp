@@ -48,7 +48,7 @@ pub fn check_modules(exefs: &Path) -> Result<()> {
                 "not_a_module",
                 format!(
                     "The file {name} in this dump is not a game module (it starts {}). Try another dump of the game, or send \
-                     this message to the Longshot developers.",
+                     this message to the TotK NS2E developers.",
                     build_core::key::to_hex(&head[..n])
                 ),
             ));
@@ -277,7 +277,7 @@ pub fn check_writable(game: &Path) -> Result<()> {
     } else {
         ""
     };
-    let example = if cfg!(windows) { r"C:\Games\Longshot" } else { "~/Games/Longshot" };
+    let example = if cfg!(windows) { r"C:\Games\TotK-NS2E" } else { "~/Games/TotK-NS2E" };
     Err(Error::player(
         "game_folder_not_writable",
         format!(

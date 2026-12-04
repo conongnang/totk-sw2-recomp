@@ -25,7 +25,7 @@ mods embedded in the program load either way.
 
 ## Who starts the game, and how long it lives
 
-The builder is Longshot (`Longshot.exe`, `Longshot`): it is the program a player starts, and the only one that
+The builder is Longshot (`TotK-NS2E.exe`, `Longshot`): it is the program a player starts, and the only one that
 starts the game process (`builds/<build>/longshot-game[.exe]`). Started any other way, the game process says so
 and ends before anything of it runs ([build](build.md#only-the-builder-starts-the-game)). The game ends with the
 builder: `PR_SET_PDEATHSIG` on Linux, the builder's kill-on-close job on Windows, and the channel's end closing.
@@ -456,7 +456,7 @@ Each entry is bound to the copy of the mod the player said yes to by its `"from"
 `code_mods::from_source`, `code_mods::from_content`): a mod from the mod store by its store record's source and its
 id; a folder or package added by hand by its content, a hash of its `mod.toml`, its scripts (`src/`, and its `entry`)
 and its `sites.toml` (not the whole folder: its art and RomFS are not part of it). Every writer computes it from its own
-reading of the mod: the loader, `Longshot.exe mod allow`, and the builder, whose `trust` op and network confirmation
+reading of the mod: the loader, `TotK-NS2E.exe mod allow`, and the builder, whose `trust` op and network confirmation
 bind to the copy it finds in the profile itself (`modtool::trust_from`, `modtool::loading_mods`), never one the game
 names (no copy: `refused`). An entry whose `"from"` is not the loaded copy's, or that has none, counts for nothing,
 and a yes for the new copy starts the entry again: a mod removed and another installed with its id, one from another

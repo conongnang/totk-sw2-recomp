@@ -113,7 +113,7 @@ fn report_automatically_addresses_offers_and_answers() {
     {
         assert_eq!(
             names::answer(201, body),
-            (true, "Sent. Thank you: the Longshot team has it. Only the team can read it.".into(), false)
+            (true, "Sent. Thank you: the report server has it.".into(), false)
         );
     }
     assert!(names::answer(429, "{}").1.starts_with("Not sent: the crash server is busy") && names::answer(429, "").2);
@@ -376,17 +376,17 @@ fn crash_unclean_quit_clean_and_failed_starts() {
     );
     assert_eq!(v(&crash, &plain, None), (Verdict::Crash, Cause::Unknown));
     let m = message(Verdict::Crash, Stage::Start, Cause::Unknown, false);
-    assert!(m.starts_with("Longshot closed unexpectedly during the start.") && m.contains("An unexpected error."));
-    assert!(m.contains("Report manually copies") && m.contains("Longshot itself sends nothing"));
+    assert!(m.starts_with("TotK NS2E closed unexpectedly during the start.") && m.contains("An unexpected error."));
+    assert!(m.contains("Report manually saves a report on your PC") && m.contains("TotK NS2E itself sends nothing"));
     let m = message(Verdict::Crash, Stage::Start, Cause::Unknown, true);
     assert!(
         m.contains("Report automatically shows you what would go") && m.contains("sends it only when you press Send")
     );
-    assert!(m.contains("Report manually itself sends nothing") && !m.contains("Longshot itself sends nothing"));
+    assert!(m.contains("Report manually itself sends nothing") && !m.contains("TotK NS2E itself sends nothing"));
     assert!(message(Verdict::Crash, Stage::Play, Cause::Unknown, false).contains("while you were playing"));
     assert!(message(Verdict::Crash, Stage::Preparing, Cause::Unknown, false).contains("while it prepared the shaders"));
     assert!(
-        message(Verdict::Crash, Stage::Unknown, Cause::Unknown, false).starts_with("Longshot closed unexpectedly.\n"),
+        message(Verdict::Crash, Stage::Unknown, Cause::Unknown, false).starts_with("TotK NS2E closed unexpectedly.\n"),
         "no log: nothing about when"
     );
     assert_eq!(v(&crash, &plain, Some(0)).0, Verdict::Crash, "a crash record shows whatever the exit code");
@@ -416,11 +416,11 @@ fn crash_unclean_quit_clean_and_failed_starts() {
     let no_vulkan =
         facts(&["[hos host] rx: RX_BACKEND=vulkan, but /g/bin/longshot_vk.so did not load (x): nothing is drawn"]);
     assert_eq!(v(&none, &no_vulkan, None), (Verdict::Start, Cause::Vulkan));
-    assert_eq!(title(Verdict::Start), "Longshot couldn't start");
+    assert_eq!(title(Verdict::Start), "TotK NS2E couldn't start");
     assert!(Cause::Vulkan.text().contains("Vulkan 1.3"));
     assert_eq!(v(&quit, &no_vulkan, None).0, Verdict::Start, "a black window closed: still a start that failed");
     assert_eq!(v(&none, &facts(&["cannot open /g/image.bin"]), None), (Verdict::Start, Cause::Files));
-    assert!(Cause::Files.text().contains("Build the game again"));
+    assert!(Cause::Files.text().contains("builds the game again"));
     assert_eq!(v(&none, &facts(&["[hos host] display: no SDL: no window"]), None), (Verdict::Start, Cause::Window));
     assert_eq!(v(&none, &facts(&["cannot reserve the guest window"]), None), (Verdict::Start, Cause::Memory));
     assert_eq!(v(&crash, &no_vulkan, None), (Verdict::Crash, Cause::Vulkan));
@@ -478,16 +478,17 @@ fn the_issue_link_fits() {
         what: "Longshot closed unexpectedly during the start. An unexpected error.",
         ..IssueFields::default()
     });
-    assert!(url.starts_with(&format!("{}&", names::ISSUE_FORM)) && url.len() <= 2000);
+    assert!(url.starts_with(&format!("{}?title=", names::ISSUE_FORM)) && url.len() <= 2000, "{url}");
+    assert!(url.starts_with("https://github.com/conongnang/totk-sw2-recomp/issues/new?"), "{url}");
     assert!(
-        url.contains("&field:version=v3.1.0%20%28source%201234abcd%29")
-            && url.contains("&field:kind=Crash%2C%20freeze")
+        url.contains("&body=") && url.contains("v3.1.0%20%28source%201234abcd%29") && url.contains("Crash%2C%20freeze"),
+        "{url}"
     );
-    assert!(!url.contains("field:track") && !url.contains("field:where"));
+    assert!(!url.contains("Channel") && !url.contains("Where%20in"));
     let long = names::issue_url(&IssueFields { version: "v1", what: &"w".repeat(3000), ..IssueFields::default() });
     assert!(
-        long.len() <= 2000 && !long.contains("field:what") && long.contains("field:version=v1"),
-        "what does not fit is left out"
+        long.len() <= 2000 && !long.contains("www") && long.contains("Version%3A%2A%2A%20v1"),
+        "what does not fit is left out: {long}"
     );
 }
 

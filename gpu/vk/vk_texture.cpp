@@ -2867,7 +2867,7 @@ void pack_reupload(Texture& tex, uint64_t total) {
 /// (RX_VK_LOG_TEX_HASH, spike S5) a first whole upload's L.size, full hash and signature, for nx2/texture_index.py --check-log;
 /// with a pack on, also over each replaced size the slack lets it be looked up at ("size <n> of <L.size>"). The lines are
 /// hashes of the game's data, so they go to logs/longshot_texture_hashes.txt (tex_hash_file), never to the log: a crash
-/// report's log tail, the manual report and the Insert menu's Bug report carry longshot_log.txt off the PC
+/// report's log tail, the manual report and the Insert menu's Bug report carry totk_ns2e_log.txt off the PC
 FILE* tex_hash_file() {
     static FILE* const f = [] {   // (made anew by the run's first line; the log says where it is, once)
         const std::string path = log_path("longshot_texture_hashes.txt");

@@ -8,7 +8,7 @@ which file wins, and what the loader does not do.
 A Longshot mod is a **manifest mod**: a folder with `mod.toml` in a profile's `mods/` (the Mod API's; the
 [profile](profiles.md) the game plays). A mod made for emulators, in their layout (bare `romfs/`, `exefs/` and
 `cheats/` folders, `local/<name>/`, `contents/<title id>/<name>/`, IPS files in `exefs/`), is converted **once, at
-import**, into a manifest mod in `<profile>/mods/`: `Longshot.exe mod import <folder>` (the Mod API's modtool `import`).
+import**, into a manifest mod in `<profile>/mods/`: `TotK-NS2E.exe mod import <folder>` (the Mod API's modtool `import`).
 Nothing else reads that layout from a profile:
 
 - **The builder** builds in the ExeFS patches of the profile's manifest mods alone (the Mod API's layer gives them to
@@ -16,7 +16,7 @@ Nothing else reads that layout from a profile:
   in `<profile>/mods/`, up to four deep, with no `mod.toml` (`game_files::mod_layout::needing_import`) is never read:
   a build or an update of the profile says it with the warning `mod_needs_import`, and so does play at each start
   (an event with `--output json`, a line on stderr, a message that does not wait with `--output user`), naming the
-  folders and `Longshot.exe mod import` ([events](build-events.md#codes)).
+  folders and `TotK-NS2E.exe mod import` ([events](build-events.md#codes)).
 - **The game's loader** below (`api::loader`) also takes a folder of the emulators' layout (`romfs`, `exefs`, `cheats`)
   for its RomFS files and cheats; such a mod's ExeFS patches are not built in, and the Mods tab says they are not in
   the game.
@@ -61,7 +61,7 @@ type, and no host code runs from a mod.
 - **Root.** The profile's `mods/` (`LONGSHOT_PROFILE`: [profiles](profiles.md)), the folder that holds its manual
   mods. A run without a profile has no player's mods: the system mods alone, and nothing is written (the log says
   `mods: no profile (LONGSHOT_PROFILE): ...`). `LONGSHOT_DEV_MODS` (mod folders joined by the OS's path separator; set
-  by `longshot-builder mod run` (`Longshot.exe mod run` in a version folder) and the game's test mode) adds development mods: loaded beside the
+  by `longshot-builder mod run` (`TotK-NS2E.exe mod run` in a version folder) and the game's test mode) adds development mods: loaded beside the
   profile's, on, never written into its list. The game folder's `mods/` is not read by the loader.
 - **Depth.** A mod sits one to four levels below the root, e.g. `mods/<name>/romfs` or
   `mods/contents/<title id>/<name>/romfs`. The search does not go below a folder it took as a mod.

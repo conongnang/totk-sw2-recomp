@@ -119,7 +119,7 @@ def run(plan):
             info = session.info()
     log = info.get("log")
     if log and os.path.isfile(log):
-        shutil.copyfile(log, os.path.join(plan["folder"], "longshot_log.txt"))
+        shutil.copyfile(log, os.path.join(plan["folder"], "totk_ns2e_log.txt"))
     fails = verdict(in_play, play, menu, bad_lines(log) if log else [], frames=frames, shot=shot)
     for f in fails:
         say("FAIL: " + f, err=True)

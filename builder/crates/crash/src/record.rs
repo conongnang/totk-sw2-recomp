@@ -406,7 +406,7 @@ mod tests {
     fn a_crash_record_from_a_canned_block_and_maps() {
         let text = crash(
             &canned(),
-            &RunFacts { pid: 42, started: 1_000_000, log: "longshot_log.txt".into() },
+            &RunFacts { pid: 42, started: 1_000_000, log: "totk_ns2e_log.txt".into() },
             &who(),
             "private-host",
         );

@@ -95,7 +95,7 @@ static inline int hos_organized_build(void) {
     return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
 }
 
-/* (longshot) The window's title: the game's own name followed by " (Longshot)", the first line of
+/* (longshot) The window's title: the game's own name followed by " (TotK NS2E)", the first line of
    longshot_title.txt in the game folder (UTF-8), which the builder writes from the game's .nup (builder/crates/game-files/src/title.rs); fallback
    when the folder has none (a build from an unpacked dump, a development build). Read once */
 #include <stdio.h>

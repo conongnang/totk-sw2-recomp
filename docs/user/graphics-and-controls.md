@@ -1,6 +1,10 @@
 # Settings
 
-Everything you can change while you play is in Longshot's in-game menu: graphics, sound, gameplay and controls. Pick a
+> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
+> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
+> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
+
+Everything you can change while you play is in TotK NS2E's in-game menu: graphics, sound, gameplay and controls. Pick a
 starting point below, then look up any single setting in the list.
 
 ## Open the menu
@@ -15,7 +19,7 @@ starting point below, then look up any single setting in the list.
 list; without <kbd>Esc</kbd>, it only lets the mouse go. A and B are the buttons your **Layout preset** puts the Switch's
 A and B on. Beside the rows, the help says what the row does and what the chosen value does.
 
-Your choices are saved as you go, in `longshot_options.ini`: in `%APPDATA%\Longshot` when the launcher starts the game
+Your choices are saved as you go, in `longshot_options.ini`: in `%APPDATA%\TotK NS2E` when the launcher starts the game
 on Windows, so every version shares them, otherwise in the game folder ([where the files go](updates-and-saves.md#where-the-files-go)).
 A setting marked **After a restart** applies the next time the game starts: when you close the menu it asks whether to
 restart. **Later** keeps the change for next time; **Restart now** starts the game again, and you lose any progress
@@ -85,13 +89,13 @@ elements retain their usual placement, including the width limit on very wide sc
 | | Dynamic resolution minimum | 33%, 42%, 50% (default): lowest 3D render scale Dynamic resolution may step down to in heavy scenes (shown while Dynamic resolution is On; hidden on Game's own, which stays 50% to 100%; 42% is skipped on NVIDIA DLSS) | 50% (default) |
 | | Render resolution | Stepped slider of fixed render scales (shown while Dynamic resolution is Off), listed Auto first, then lowest to highest, each share with the size the 3D is drawn at for the Output resolution now (50% (1920x1080) at a 3840x2160 output; the size follows the Output resolution, the Aspect ratio, handheld and the Upscaler). Game's own: 50%, 67%, 75%, 100% (each with its size). With DLSS or FSR 4: Ultra Performance (33%), Performance (50%), Balanced (58%), Quality (67%), 75%, 83%, 92%, 100% (DLAA or FSR 4 Native AA: the 3D at full size). With Intel XeSS the same stops, named by the XeSS mode each runs under: Ultra Performance (33%), Balanced (50%, 58%), Ultra Quality (67%, 75%), Ultra Quality Plus (83%, 92%), 100% (XeSS Native AA). With FSR 3.1: 33% to 92%, 100% (its native AA). With Off: 33%, 50%, 67%, 75%, 100% | Quality (67%) when Dynamic resolution is turned Off; a quality preset sets it |
 | | Sharpness | 0 to 100%, in steps of 10 | 0%; a quality preset sets it |
-| | DLSS 5 | Off, On: NVIDIA's DLSS 5 model adds detail to faces, skin and surfaces after the upscaler, before the HUD (it costs a lot of GPU time). Shown only with NVIDIA's `nvngx_dlssnr.dll` in the game's `ngx` folder (or `%LOCALAPPDATA%\Longshot\ngx`; on Windows also the community FP16 one in that folder's `fp16` folder, which RTX 20, 30 and 40 cards run), on an NVIDIA GPU, with NVIDIA DLSS, DLAA or AMD FSR as the Upscaler; Longshot does not include or download either file ([DLSS 5](dlss5.md)). The DLSS 5 settings row shows while it is On | Off |
+| | DLSS 5 | Off, On: NVIDIA's DLSS 5 model adds detail to faces, skin and surfaces after the upscaler, before the HUD (it costs a lot of GPU time). Shown only with NVIDIA's `nvngx_dlssnr.dll` in the game's `ngx` folder (or `%LOCALAPPDATA%\TotK NS2E\ngx`; on Windows also the community FP16 one in that folder's `fp16` folder, which RTX 20, 30 and 40 cards run), on an NVIDIA GPU, with NVIDIA DLSS, DLAA or AMD FSR as the Upscaler; TotK NS2E does not include or download either file ([DLSS 5](dlss5.md)). The DLSS 5 settings row shows while it is On | Off |
 | | DLSS 5 settings | Opens the DLSS 5 page (shown while DLSS 5 is On; [DLSS 5](dlss5.md) has every row): DLSS 5 preset (Default: our values for the rows below, tuned in the game; Custom: the values you last set there, kept while you try Default), Model resolution (25% to 100% of the picture), Detail strength and Colour strength (0 to 2), Style (Standard, Natural, Cinematic), Model strengths (As in OptiScaler, Model defaults, Applied: whether the next four reach the model), Intensity, Local structure, Local tone (0 to 2), Skin structure (Follows local structure, 0 to 2), Automatic skin mask (Off, On), Highlight guard (1.0x to 8.0x), and DLSS 5 model (Auto, NVIDIA, FP16: which file runs DLSS 5; only on an RTX 50 card with both DLSS 5 files, Windows; `LONGSHOT_SET=system/graphics:dlss5_model=<auto, nvidia or fp16>` sets it for a run; a change to it waits for the game to start again) | Default: Default, 65%, 1.64, 1.26, Cinematic, Applied, 1.62, 1.22, 1.14, 0.74, On, 1.7x, Auto |
 | | Frame generation | Off, Auto (it shows who makes its frames: DLSS FG, FSR 3.1 FG or Built-in FG), Fixed. At DLSS FG (Frame generation by), Auto runs NVIDIA DLSS Frame Generation at a fixed multiplier, the highest the display shows at the game's frame rate cap (frames × cap at most the refresh rate, or the Visual FPS target where that is lower: 2x at 60 fps from 120 Hz, 3x from 180 Hz and 4x from 240 Hz on an RTX 50; Uncapped, 2x from 120 Hz), chosen again once a change of refresh or cap has held for 2 seconds; where 2x does not fit, Auto makes a frame for each refresh as with the other makers, and Frame generation by says why (not with a Visual FPS target set). `RX_VK_FG_AUTO_DLSS=0` keeps Auto as before for a run. Changes at once; with Game queue priority (Debug tab) at Low and NVIDIA's driver on Windows, turning it on or off (from Off or Auto to Fixed, or back) waits for the next start, except while NVIDIA Streamline makes DLSS FG's frames (Frame generation by): Fixed to Off then changes at once | Off |
 | | Frame generation multiplier | Stepped slider from 2x to 8x (shown while Frame generation is Fixed); with DLSS FG up to what NVIDIA's runtime makes on the GPU (6x on an RTX 50, 2x on an RTX 40). One multiplier to another changes at once | 2x |
 | | Visual FPS target | Display Hz, 60, 72, 90, 120 (shown while Frame generation is Auto; caps the frame rate Auto aims for, never above the display's refresh; changes at once) | Display Hz |
 | | Frame generation by | Shown while Frame generation is on. DLSS FG (NVIDIA DLSS Frame Generation: RTX 40 and newer, with a temporal Upscaler), FSR 3.1 FG (AMD FSR 3.1's frame interpolation, from the scene's depth and motion: any GPU), Built-in FG. DLSS FG is offered only where it runs; elsewhere the row has FSR 3.1 FG and Built-in FG, and its line at FSR 3.1 FG says why not DLSS FG (the log has NVIDIA's answer). At DLSS FG, FSR 3.1 makes the frames DLSS FG does not (Frame generation's Auto where DLSS FG's 2x does not fit the display at the game's frame rate cap). At DLSS FG, the game's own menus, movies and loading screens show only the game's own frames (they have no Upscaler picture to make frames from): the row's line and the FPS counter say DLSS FG paused. With an Upscaler that is not temporal, the built-in one makes the frames and the line says why. `RX_VK_DLSS_FG=1` fixes the row at DLSS FG for a run. Changes at once; in a game built with NVIDIA Streamline (Windows, [advanced](advanced.md#optional-upscalers)), a change that starts or stops DLSS FG's frames (this row, Frame generation from Fixed to Auto or from Off or Auto to Fixed, the Upscaler between NVIDIA DLSS or DLAA and the others; Fixed to Off takes none) applies when the game next starts, named Frame generation (Streamline), which the menu asks for when it closes. While Streamline makes the frames, the choice reads DLSS FG (Streamline) and the row's line says so; the FPS counter reads DLSS FG, short enough to leave the help's title clear at Large. With another Upscaler (FSR 3.1, FSR 4, XeSS), the frames are made as in a game without Streamline: by NVIDIA's NGX where that Upscaler runs, else by the built-in one, and without Streamline's even pacing; the row's line then says that NVIDIA DLSS or DLAA brings Streamline in | DLSS FG where it runs, else FSR 3.1 FG (an options file's Auto from before is this default) |
-| | DLSS FG through | Streamline, NGX: who runs NVIDIA DLSS Frame Generation's frames. Shown only with both NVIDIA Streamline's files (beside `longshot-game.exe`, with NVIDIA's signature) and NGX's DLSS FG runtime (`nvngx_dlssg.dll` in the game folder's `ngx` folder or your own, [advanced](advanced.md#optional-upscalers)), on an NVIDIA GPU that runs DLSS FG, and shown while Frame generation is on by DLSS FG with a temporal Upscaler. Streamline shows the frames at even times, with its own NVIDIA Reflex; NGX makes them as in a game without Streamline. A change applies when the game next starts (named DLSS FG through), which the menu asks for when it closes; until then, the one the game started with makes them, and the row's line says so. Locked, its line saying why, at Frame generation's Auto (Streamline makes a Fixed multiplier's frames only), with an Upscaler other than NVIDIA DLSS or DLAA (NGX makes the frames then), and with `RX_VK_DLSSG=0` in `longshot_env.txt` (NGX for that run, whatever the row) | Streamline |
+| | DLSS FG through | Streamline, NGX: who runs NVIDIA DLSS Frame Generation's frames. Shown only with both NVIDIA Streamline's files (beside `longshot-game.exe`, with NVIDIA's signature) and NGX's DLSS FG runtime (`nvngx_dlssg.dll` in the game folder's `ngx` folder or your own, [advanced](advanced.md#optional-upscalers)), on an NVIDIA GPU that runs DLSS FG, and shown while Frame generation is on by DLSS FG with a temporal Upscaler. Streamline shows the frames at even times, with its own NVIDIA Reflex; NGX makes them as in a game without Streamline. A change applies when the game next starts (named DLSS FG through), which the menu asks for when it closes; until then, the one the game started with makes them, and the row's line says so. Locked, its line saying why, at Frame generation's Auto (Streamline makes a Fixed multiplier's frames only), with an Upscaler other than NVIDIA DLSS or DLAA (NGX makes the frames then), and with `RX_VK_DLSSG=0` in `totk_ns2e_env.txt` (NGX for that run, whatever the row) | Streamline |
 | | Game frame rate cap | 30, 40, 45, 48, 50, 60 (the console's), 72, 80, 90, 100, 120, 144, 165, 180, 240, Uncapped, Custom (changes at once) | 60 |
 | | Custom frame rate cap | 30 to 240 FPS, in steps of 1 (shown while Game frame rate cap is Custom; changes at once) | 45 FPS |
 | | NVIDIA Reflex | Off, On, On + Boost (shown only on NVIDIA GPUs with `VK_NV_low_latency2`). While NVIDIA Streamline runs, whether or not it makes DLSS FG's frames, Reflex runs at least at On (Off is On then), at On + Boost with the GPU's clocks kept up, with its frame limit under V-Sync On or Auto while frames are made (at Off too), and with the Insert menu closed: the menu turns DLSS FG's frames off while it is open; the row's line says so | Off |
@@ -132,7 +136,7 @@ elements retain their usual placement, including the width limit on very wide sc
 | | Tree shadow smoothing bound | 0 to 4: keeps the smoothed tree shadows within a (2r+1) x (2r+1) square of this frame's; 0 not bounded (for this run only) | 0 |
 | | Character shadow bias | A depth bias `<units>,<slope>` on the characters' own shadow maps, so Link and the ferns do not shadow themselves black in the shade; units 0 or less: the game's own (for this run only) | `250000,0` |
 | | Sun shadow bias | A depth bias `<units>,<slope>` on the sun's shadow cascades; empty: 3,4 past 4096 texels, none below; `0,0`: the game's own (for this run only) | Empty |
-| | Simulated turf | Game's uses the original simulated turf. Select Longshot to show its presets and live controls. Renderer changes apply live. | Game's |
+| | Simulated turf | Game's uses the original simulated turf. Select TotK NS2E to show its presets and live controls. Renderer changes apply live. | Game's |
 | | GPU device | Auto, or each graphics card by name (after a restart) | Auto |
 | | Headset | Off, On: the game on a screen in an OpenXR headset (after a restart; [what it needs](advanced.md#headset)) | Off |
 | Audio | Volume | 0 to 100%, in steps of 5 | 100% |
@@ -227,7 +231,7 @@ menu**; the menu stays so the next time you play. A section's title shuts and op
 On the keyboard, Page Up and Page Down go to the previous and the next section, Home and End to the previous and the
 next tab.
 
-The **Debug** tab is for testing. Its first line opens the **Cheats** page. There, **Enable cheats** (or `LONGSHOT_SET=system/cheats:debug_tools=1` in `longshot_env.txt`) shows the cheats:
+The **Debug** tab is for testing. Its first line opens the **Cheats** page. There, **Enable cheats** (or `LONGSHOT_SET=system/cheats:debug_tools=1` in `totk_ns2e_env.txt`) shows the cheats:
 flight, a free camera, teleport, the inventory and the others. The cheats that mods bring are on their pages of the
 Mods tab, whatever this row says. Its **Developer** rows are workarounds to try when a
 helper asks you to. Each ammunition's amount fits in its bag, as in the game: adding ammunition Link has no bag for
@@ -246,11 +250,11 @@ empty bottles Link carries, and Left takes one away; a bottle with something in 
   with DLSS, FSR 3.1 or FSR 4, the preset's resolution becomes their nearest mode. Changing most other rows yourself
   sets it to Custom.
 - **Simulated turf** defaults to the **Game's** renderer, which uses the original turf shaders and buffers.
-  Select **Longshot** to show the **Turf preset**, **Density**, **Reach**, and **Fade start** controls. Both renderers can
+  Select **TotK NS2E** to show the **Turf preset**, **Density**, **Reach**, and **Fade start** controls. Both renderers can
   be selected during play. The first switch may pause briefly as the turf shaders are prepared.
   **Density** sets how many blades a full-size patch can hold. Low uses Density 30, Reach 20, and Fade start 0%.
   Default uses 55, 41, and 0%. High uses 150, 50, and 20%. Max uses 150, 100, and 43%. Off sets Density to 0 and keeps
-  Reach and Fade start. Selecting Game's keeps your Longshot settings for later.
+  Reach and Fade start. Selecting Game's keeps your TotK NS2E settings for later.
   **Reach** sets how far from Link the turf extends. **Fade start** sets where turf begins to thin, from 0% to 43% of Reach.
   The taper reaches zero at Reach.
   The renderer steepens the fade by itself when the busiest turf mesh pool would pass the GPU's workgroup limit; the
@@ -262,7 +266,7 @@ empty bottles Link carries, and Left takes one away; a bottle with something in 
   integrated GPU, a Steam Deck or a card without mesh shaders), DLSS on an NVIDIA RTX card or FSR 4 on an AMD RDNA 4 card (RX 9000)
   where the build has them. In the first minute of play it lowers the Render resolution a step while frames are missed
   with the GPU busy, or raises it while the cap holds with the GPU under half busy: at most two steps. It chooses again
-  when the card or the screen changes; `longshot_log.txt`'s `Auto (this PC)` lines say what it chose and why.
+  when the card or the screen changes; `totk_ns2e_log.txt`'s `Auto (this PC)` lines say what it chose and why.
 - **The scaling rows**, in the picture's order: **Output resolution** is the size of the whole frame, HUD included. The
   **Upscaler** fills it from the 3D, whose share is the **Render resolution**. **Off** is no upscaler at all, not even
   the game's own: the fastest choice, with jagged edges. The **Window scaling filter** then scales the frame to your
@@ -291,7 +295,7 @@ empty bottles Link carries, and Left takes one away; a bottle with something in 
   held: the game renders more frames, and the picture can tear. **Frame pacing** (Debug tab) shows those frames at an even interval: less
   stutter, up to a frame of delay. **Present queue** (Debug tab) can make them more even with V-Sync Off on some cards,
   but lost the GPU on others: if the game then crashes before you reach the menu, put
-  `LONGSHOT_SET=system/developer:present_queue=false` in `longshot_env.txt`, turn the row off and remove the line. **Game queue priority** (Debug tab) at **Low** can make them
+  `LONGSHOT_SET=system/developer:present_queue=false` in `totk_ns2e_env.txt`, turn the row off and remove the line. **Game queue priority** (Debug tab) at **Low** can make them
   more even too, with NVIDIA's driver on Windows, but the game then slows down a lot while another program (a video, a
   stream, another game) uses the GPU; with it at Low, turning Frame generation on or off waits for the next start, except
   while NVIDIA Streamline makes DLSS FG's frames, where Fixed to Off changes at once.
@@ -300,7 +304,7 @@ empty bottles Link carries, and Left takes one away; a bottle with something in 
   both in place, with Frame generation by at DLSS FG. A change applies after a restart (named **DLSS FG through**): until
   then, the one the game started with makes the frames, and the row's line says which makes them after it. At Frame
   generation's Auto, or with an Upscaler other than NVIDIA DLSS or DLAA, Streamline does not run, so the row is locked
-  and its line says why. `RX_VK_DLSSG=0` in `longshot_env.txt` still keeps Streamline out for a run, whatever the row
+  and its line says why. `RX_VK_DLSSG=0` in `totk_ns2e_env.txt` still keeps Streamline out for a run, whatever the row
   says. The log says which one runs: `vk: Streamline started for DLSS Frame Generation`, or `vk: Streamline: not
   started: the DLSS FG through setting chooses NVIDIA's NGX`. A game folder without NGX's `nvngx_dlssg.dll` uses Streamline
   even with NGX saved; and where NGX was chosen but does not make the frames, the row stays, so you can choose
@@ -417,7 +421,7 @@ empty bottles Link carries, and Left takes one away; a bottle with something in 
 
 ### Discord status
 
-**Discord status** shows "Playing Longshot" with where Link is, his age, hearts, Gold Skulltula tokens and pieces of
+**Discord status** shows "Playing TotK NS2E" with where Link is, his age, hearts, Gold Skulltula tokens and pieces of
 heart, and the time played, while the Discord app runs on this PC. It is a built-in mod: its switch is its row on
 the Mods tab (on unless you turn it off), and its settings are on the Gameplay tab's Discord status page (and its page on the Mods tab). The `discord_*` lines `longshot_options.ini`
 held before are not read, but for one: `discord_status=0` (the status turned off) keeps the mod off until you turn it on
@@ -427,8 +431,8 @@ on the Mods tab. Its settings, and the old lines they replace:
 |---|---|---|
 | `discord_text=` | the status's two lines | `{location\|{location} - {age}{break}{hearts\|❤️ {hearts}/{max_hearts} · }{skulltulas\|🕷️ {skulltulas} · }{heart_pieces\|💗 {heart_pieces}}}{!location\|{version} {build}{!version\| {commit}}}` |
 | `discord_image=` | the large picture: an art asset's name in the Discord application (1 to 32 letters, digits, `_` and `-`). A link (`https://...`), which older builds sent, is no longer sent: Discord would fetch it from outside the PC. The log says so once, and `longshot` shows | `longshot` |
-| `discord_image_text=` | the picture's text, shown on hover | `Longshot {version} {build}{!version\| {commit}}` |
-| `discord_app_id=` | the Discord application: the bold name and its art | Longshot's |
+| `discord_image_text=` | the picture's text, shown on hover | `TotK NS2E {version} {build}{!version\| {commit}}` |
+| `discord_app_id=` | the Discord application: the bold name and its art | TotK NS2E's |
 
 The fields: `{location}`, `{age}`, `{map}` (the game's own name for it), `{hearts}`, `{max_hearts}`, `{rupees}`,
 `{skulltulas}`, `{heart_pieces}`, `{version}` (v3.0.0), `{build}` (RC7, N486, nothing on a release), `{commit}` and
@@ -483,7 +487,7 @@ notch at a time, and moving the mouse leaves the choice where it is.
 
 **Rumble:** a Switch Pro Controller plays the game's HD rumble as the console does (on Linux it needs Steam's
 udev rules, the `steam-devices` package on most distributions). A third-party pad in Switch mode that turns it into
-weak rumble or none gets the plain motor rumble with `HOS_HD_RUMBLE=0` in `longshot_env.txt`.
+weak rumble or none gets the plain motor rumble with `HOS_HD_RUMBLE=0` in `totk_ns2e_env.txt`.
 
 **DualSense haptics:** a DualSense on a USB cable plays the game's own fine vibration on its voice coils, through
 RenHDrum, which the build puts beside the game. Without it, the pad gets its motors. With **DualSense HD
@@ -494,8 +498,8 @@ rumble. Choose its own Layout preset for its buttons and icons; its Home button 
 button**). Close Steam and any bridge program first: only one program can have the controller. Not over Bluetooth.
 
 **NFC tags:** where the game asks for a figure's tag, the menu's **NFC** tab gives it one. The tags are dumps of tags you
-own (`.bin`, or a Flipper Zero's `.nfc`) in `%LOCALAPPDATA%\Longshot\nfc` on Windows or `~/.local/share/longshot/nfc` on
-Linux; the Longshot Launcher's NFC page adds and removes them. Choose one in **NFC tag** and press **Tap tag**. A real
+own (`.bin`, or a Flipper Zero's `.nfc`) in `%LOCALAPPDATA%\TotK NS2E\nfc` on Windows or `~/.local/share/longshot/nfc` on
+Linux; the launcher's NFC page adds and removes them. Choose one in **NFC tag** and press **Tap tag**. A real
 tag held on that Pro Controller over USB is read too, and **Scan tag on controller** saves one. No tag is ever
 written.
 

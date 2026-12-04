@@ -1,9 +1,10 @@
 // The builder's windows (builder/crates/ui): a build's progress, a page (an error, the crash window and its pages),
-// and the first run's picker of the game's .nup. Plain and small, in the Longshot Launcher's brand look (LongshotLauncher's
-// App/App.axaml: its dark palette and MagicBean's brand colours, Inter, Noto Sans Black headings, cards with 14 px
-// corners, 40 px buttons with 8 px corners, Go-green for the button that starts the build, the four brand stripes across
-// the window's top, the build page's bar), with a few shared parts every window uses: Card, PrimaryButton, GoButton,
-// SecondaryButton, ProgressBar, Title, Stripes.
+// and the first run's picker of the game's .nup. Plain and small, in the Longshot Launcher's layout (LongshotLauncher's
+// App/App.axaml: its dark palette, Inter, Noto Sans Black headings, cards with 14 px corners, 40 px buttons with 8 px
+// corners, Go-green for the button that starts the build, the build page's bar) in TotK NS2E's colours: the logo's
+// teal (assets/longshot.png, the "S2" on a dark rounded square) for the primary buttons, the bar and the line across
+// the window's top. A few shared parts every window uses: Card, PrimaryButton, GoButton, SecondaryButton, ProgressBar,
+// Title, Stripes.
 import "../fonts/Inter-Regular.ttf";
 import "../fonts/Inter-SemiBold.ttf";
 import "../fonts/NotoSans-Black.ttf";
@@ -20,9 +21,11 @@ global Theme {
     out property <color> quiet-fill: #FFFFFF08;
     out property <color> quiet-line: #FFFFFF1F;
     out property <color> quiet-pressed: #FFFFFF05;
-    out property <color> brand: #3D63E6;
-    out property <color> brand-hover: #4B70F0;
-    out property <color> brand-pressed: #3357D0;
+    // TotK NS2E's teal (the logo's ring is #5CC4AA; these are darker, for white letters on them)
+    out property <color> brand: #2A8F7A;
+    out property <color> brand-hover: #33A38B;
+    out property <color> brand-pressed: #237A68;
+    out property <color> teal: #5CC4AA;
     out property <color> primary-line: #FFFFFF33;
     out property <color> bar-track: #FFFFFF12;
     out property <color> well: #00000033;
@@ -42,7 +45,7 @@ global Theme {
     out property <color> warn-line: #F3C24F55;
     out property <color> bad-fill: #EC7A5F33;
     out property <color> bad-line: #EC7A5F55;
-    // MagicBean's brand (MagicBeanDev/Brand), by its names there
+    // MagicBean's brand colours (MagicBeanDev/Brand), by its names there: the launcher's look, a few still used (gold, leaf)
     out property <color> night: #21140D;
     out property <color> night2: #2E1D13;
     out property <color> rust: #A8472B;
@@ -60,17 +63,12 @@ global Theme {
     out property <color> orange: #D9783A;
 }
 
-// The brand's four stripes across a window's top edge: rust, orange, gold, leaf, 3 px, each a quarter of the width.
+// The line across a window's top edge: the logo's teal, 3 px.
 component Stripes inherits Rectangle {
     x: 0;
     y: 0;
     height: 3px;
-    HorizontalLayout {
-        Rectangle { background: Theme.rust; }
-        Rectangle { background: Theme.orange; }
-        Rectangle { background: Theme.gold; }
-        Rectangle { background: Theme.leaf; }
-    }
+    background: Theme.teal;
 }
 
 // A heading (the launcher's .heading: Noto Sans Black, 28, letters 0.9 closer) and its line below (.sub).
@@ -198,7 +196,7 @@ export component ProgressWindow inherits Window {
     in property <string> step;
     in property <float> fraction;
     callback cancel();
-    title: "Longshot";
+    title: "TotK NS2E";
     width: 560px;
     height: layout.preferred-height;
     background: Theme.page;
@@ -210,7 +208,7 @@ export component ProgressWindow inherits Window {
             spacing: 24px;
             Title {
                 text: "Getting the game ready";
-                sub: "Longshot starts the game by itself when it's done.";
+                sub: "TotK NS2E starts the game by itself when it's done.";
             }
             Text {
                 text: floor(root.fraction * 100) + " %";
@@ -243,7 +241,7 @@ export component ProgressWindow inherits Window {
 // A page: what happened, a block shown as it is (a report), and its buttons, the first (primary) Enter's and the
 // last Escape's. What a button does is the caller's: pressed(index); key(0 Enter, 1 Escape, repeat).
 export component PageWindow inherits Window {
-    in property <string> window-title: "Longshot";
+    in property <string> window-title: "TotK NS2E";
     in property <string> heading;
     in property <string> text;
     in property <string> block;
@@ -334,7 +332,7 @@ export component PickWindow inherits Window {
     in property <string> note;
     callback browse();
     callback done(bool);
-    title: "Longshot";
+    title: "TotK NS2E";
     width: 640px;
     height: layout.preferred-height;
     background: Theme.page;
@@ -351,7 +349,7 @@ export component PickWindow inherits Window {
                 spacing: 14px;
                 Title {
                     text: "Pick your game dump (.nup)";
-                    sub: "Longshot builds the game from your own dump of it for Nintendo Switch 2: one .nup file of the Nintendo Switch 2 Edition, version 1.4.3 (program 0400F2C0115B6001, build 6fc84352), with its upgrade pack. Nothing of it leaves this PC.";
+                    sub: "TotK NS2E builds the game from your own dump of it for Nintendo Switch 2: one .nup file of the Nintendo Switch 2 Edition, version 1.4.3 (program 0400F2C0115B6001, build 6fc84352), with its upgrade pack. Nothing of it leaves this PC.";
                 }
                 HorizontalLayout {
                     spacing: 10px;

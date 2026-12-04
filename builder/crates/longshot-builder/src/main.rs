@@ -60,7 +60,7 @@ const USAGE: &str =
     "usage: longshot-builder [play] [--profile <id | dir>] [--builds-dir <dir>] [--output ..] [--safe-start]
                             [--set <mod id>:<key>=<value> ...] [--] [game arguments]
                             (the profile's game folder built when it must be (build's routine, its events the
-                            same), then the game started; by the name Longshot.exe or Longshot, or with no
+                            same), then the game started; by the name TotK-NS2E.exe or TotK-NS2E, or with no
                             arguments in a version folder, it plays)
        longshot-builder build --profile <id | dir> [--builds-dir <dir>] [--game <file.nup | dump folder>] [--upscaler dlss,fsr4,xess|none]
                             [--language <code>] [--accept-licenses nvidia,amd,intel] [--prepare-shaders on|off]
@@ -74,7 +74,7 @@ const USAGE: &str =
        longshot-builder steam-art --game <game folder>
                             (make the Steam banner from the game folder's romfs, unless it already exists)
        longshot-builder doctor [--profile <id | dir>]
-                            (what on this PC could stop Longshot building or running, each with its fix)
+                            (what on this PC could stop TotK NS2E building or running, each with its fix)
        longshot-builder extract-romfs --game <file.nup | dump folder> --out <folder>
        longshot-builder perf-report <game folder> [--send | --tick on|off [--keep-sent on|off]]
        longshot-builder sandbox-revoke
@@ -480,7 +480,7 @@ fn drive_error(e: Error) -> Error {
     Error::player(
         "drive_error",
         format!(
-            "Your drive could not read {}: {reason}. This is a fault of the drive or its file system, not of Longshot or \
+            "Your drive could not read {}: {reason}. This is a fault of the drive or its file system, not of TotK NS2E or \
              your game files. To repair it, {fix}, then build again. If it keeps happening the drive may be failing: \
              build on another drive.",
             path.display()
@@ -494,8 +494,9 @@ fn say_error(r: &Reporter, e: Error, log: Option<&Path>) -> String {
     let text = match (&e, log) {
         (Error::Player { .. }, _) => e.to_string(),
         (_, Some(log)) => format!(
-            "The builder stopped on an error: {e}. Please send the build log ({}) to the Longshot issues page.",
-            log.display()
+            "The builder stopped on an error: {e}. Please send the build log ({}) to TotK NS2E's issues page, {}.",
+            log.display(),
+            build_core::project::ISSUES
         ),
         (_, None) => format!("The builder stopped on an error: {e}."),
     };
@@ -575,7 +576,7 @@ fn build_cmd(a: &Args, exe: &Path, release: Option<&str>, builder: &str) -> Exit
         let done = match dev_build_options(a) {
             Ok(o) => {
                 after::build_began(&o, crash::build_report::FIRST_BUILD);
-                let done = play::shown_build(&o, run_build, format(a), Some("Longshot is building the game"), false);
+                let done = play::shown_build(&o, run_build, format(a), Some("TotK NS2E is building the game"), false);
                 after::build_ended(&done, release, builder);
                 after::wait_sent();
                 done
@@ -605,7 +606,7 @@ fn build_cmd(a: &Args, exe: &Path, release: Option<&str>, builder: &str) -> Exit
         let kind =
             if why == RebuildReason::NotBuilt { crash::build_report::FIRST_BUILD } else { crash::build_report::UPDATE };
         after::build_began(&o, kind);
-        let done = play::shown_build(&o, run_build, format(a), Some("Longshot is building the game"), false);
+        let done = play::shown_build(&o, run_build, format(a), Some("TotK NS2E is building the game"), false);
         after::build_ended(&done, release, builder);
         done
     };
@@ -1081,9 +1082,10 @@ fn on_panic(format: Format, logs: Vec<PathBuf>) {
                 .unwrap_or_default();
             let place = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
             let text = format!(
-                "The builder stopped on an internal error ({what}{place}). Please send the build log{} to the \
-                 Longshot issues page.",
-                logs.first().map(|l| format!(" ({})", l.display())).unwrap_or_default()
+                "The builder stopped on an internal error ({what}{place}). Please send the build log{} to \
+                 TotK NS2E's issues page, {}.",
+                logs.first().map(|l| format!(" ({})", l.display())).unwrap_or_default(),
+                build_core::project::ISSUES
             );
             let who = crash::redact::Who::here();
             let ended = build_core::report::ended();
@@ -1402,7 +1404,7 @@ fn main() -> ExitCode {
             None => {
                 return usage_error(
                     format!(
-                        "the folder {} is not named in Unicode: move Longshot to a folder that is",
+                        "the folder {} is not named in Unicode: move TotK NS2E to a folder that is",
                         cache.display()
                     ),
                     json,
@@ -2185,7 +2187,7 @@ mod tests {
             line.extend(fill(&o["args"]));
         }
         let a = parse(&line, false).ok().unwrap_or_else(|| panic!("{line:?} is not taken"));
-        assert_eq!((a.command.as_str(), a.profile.as_deref()), ("build", Some("/c/Longshot")));
+        assert_eq!((a.command.as_str(), a.profile.as_deref()), ("build", Some("/c/TotK NS2E")));
         assert_eq!(format(&a), Format::Lines);
         let options = m["prepare"]["options"].as_array().unwrap();
         let upscalers = options.iter().filter(|o| o["args"][0] == "--upscaler").count();
@@ -2204,7 +2206,7 @@ mod tests {
         assert_eq!(start, programs, "the one program players start, and the one that builds");
         // (its arguments: the same profile as prepare's)
         let start_args = fill(&m["start"]["args"]);
-        assert_eq!(start_args, ["--profile", "/c/Longshot"]);
+        assert_eq!(start_args, ["--profile", "/c/TotK NS2E"]);
         assert_eq!(play::wanted(name, &start_args), Some(start_args.clone()));
         assert!(play::wanted(name, &[]).is_some());
         assert_eq!(m["exit_codes"][play::NOT_BUILT.to_string()].as_str().map(|t| t.contains("Easy Setup")), Some(true));
@@ -2216,7 +2218,7 @@ mod tests {
         let game = build_driver::play::game_folder(Path::new("{install}"), None);
         assert_eq!(m["folders"]["game"][0]["path"], slashed(&game));
         assert_eq!(m["prepare"]["done"][0], slashed(&game.join(build_driver::folder::RECORD_FILE)));
-        let saves = build_driver::play::saves(Path::new("{config}/Longshot"));
+        let saves = build_driver::play::saves(Path::new("{config}/TotK NS2E"));
         assert_eq!(m["saves"][0], slashed(&saves.join("save")));
     }
 }

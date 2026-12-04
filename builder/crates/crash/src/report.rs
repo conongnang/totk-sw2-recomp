@@ -265,7 +265,7 @@ impl Shown {
         // it opens)
         let or = |s: &str| if s.is_empty() { "not known".to_string() } else { s.to_string() };
         let mut shown = format!(
-            "Client: Longshot\nVersion: {version}\nRelease build: {}\nOperating system: {os}\nRenderer: {}\nGraphics card: {}\n\
+            "Client: TotK NS2E\nVersion: {version}\nRelease build: {}\nOperating system: {os}\nRenderer: {}\nGraphics card: {}\n\
              CPU and RAM: {}\nMap: {place}\nSettings: {} ({} changed from the defaults)\n\nThe crash:\n",
             if card.release { "Yes" } else { "No (a local or modified build)" },
             or(&f.renderer),
@@ -289,8 +289,8 @@ impl Shown {
     pub fn manual_text(&self, card: &Card, now: i64) -> String {
         let f = &self.log.facts;
         let mut b = format!(
-            "Longshot crash report, made by the window Longshot shows after a crash ({} UTC). Longshot sent nothing: paste \
-             this into the issue form, and attach the game folder's logs/longshot_log.txt if you can.\n\n### What happened\n\n",
+            "TotK NS2E crash report, made by the window TotK NS2E shows after a crash ({} UTC). TotK NS2E sent nothing: paste \
+             this into the issue form, and attach the game folder's logs/totk_ns2e_log.txt if you can.\n\n### What happened\n\n",
             names::utc(now)
         );
         let message = facts::message(self.verdict, self.stage, self.cause, false);
@@ -334,7 +334,7 @@ impl Shown {
         ));
         b.push_str(&format!("Log: {}\n\n", if self.log.found() { "its end, below" } else { "not found" }));
         b.push_str(&format!(
-            "### Longshot version\n\n{}\nChannel (from the version): {}\n\n",
+            "### TotK NS2E version\n\n{}\nChannel (from the version): {}\n\n",
             card.version,
             channel_of(&card.version)
         ));
@@ -371,7 +371,7 @@ impl Shown {
         }
         if self.log.found() {
             b.push_str(&format!(
-                "### The end of longshot_log.txt\n\nIts last {} lines (the home folder written {}, the user's name <user>):\n\n```\n",
+                "### The end of totk_ns2e_log.txt\n\nIts last {} lines (the home folder written {}, the user's name <user>):\n\n```\n",
                 self.log.lines.len(),
                 if self.who.windows { "%USERPROFILE%" } else { "~" }
             ));
@@ -382,7 +382,7 @@ impl Shown {
             b.push_str("```\n\n");
         } else {
             b.push_str(
-                "### longshot_log.txt\n\nNot found: the game logged to no file (started from a terminal or by a program that \
+                "### totk_ns2e_log.txt\n\nNot found: the game logged to no file (started from a terminal or by a program that \
                  reads its output), or its log was moved since.\n\n",
             );
         }

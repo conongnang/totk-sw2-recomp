@@ -22,7 +22,7 @@
 //! status is this program's. A build or an update that fails, or a game that cannot start, is said on stderr and, with
 //! `--output user` (output.rs), in a message box (Windows; zenity or kdialog on Linux, when there), exit status
 //! [`FAILED`]:
-//! recomplauncher.json's `exit_codes` explain both, and the update's log is `logs/longshot_update.log` in the game
+//! recomplauncher.json's `exit_codes` explain both, and the update's log is `logs/totk_ns2e_update.log` in the game
 //! folder.
 
 use build_core::report::Format;
@@ -43,9 +43,9 @@ pub const NOT_BUILT: i32 = 120;
 /// Exit status: the build or the update failed, or the game could not start.
 pub const FAILED: i32 = 121;
 /// The update's log, in the game folder's `logs/` beside the game's own.
-pub const LOG: &str = "logs/longshot_update.log";
+pub const LOG: &str = "logs/totk_ns2e_update.log";
 /// The messages' title.
-const TITLE: &str = "Longshot";
+const TITLE: &str = "TotK NS2E";
 
 /// The builder's commands: under a play name, a first word that is none of these starts the game with it. Every
 /// command main.rs takes is here (main.rs's `every_command_it_takes_is_one_play_leaves_alone` checks it).
@@ -88,6 +88,7 @@ pub fn wanted(exe: &Path, args: &[String]) -> Option<Vec<String>> {
     let name = exe.file_name()?.to_string_lossy();
     let named = NAMES
         .iter()
+        .chain(&build_driver::play::OLD_NAMES)
         .chain(&[OLD_LINUX_NAME])
         .any(|n| *n == name || (n.ends_with(".exe") && n.eq_ignore_ascii_case(&name)));
     (named && !args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))).then(|| args.to_vec())
@@ -232,10 +233,10 @@ pub fn say(text: &str, error: bool, wait: bool) {
     }
     // (--output user: the builder's own error window, its Send report and Save diagnostics)
     if error && wait && crate::after::error_window(text) {
-        eprintln!("longshot: {text}");
+        eprintln!("totk-ns2e: {text}");
         return;
     }
-    eprintln!("longshot: {text}");
+    eprintln!("totk-ns2e: {text}");
     if !crate::output::chosen().windows() {
         return;
     }
@@ -309,7 +310,7 @@ pub fn profile_for(dir: &Path, set: &Settings, pick: &dyn Fn() -> Option<PathBuf
             (
                 NOT_BUILT,
                 format!(
-                    "Longshot isn't set up yet: the profile {} names no game files. Set it up with your launcher \
+                    "TotK NS2E isn't set up yet: the profile {} names no game files. Set it up with your launcher \
                      (RecompLauncher's Easy Setup), which builds it from your copy of the game, or build it once with \
                      longshot-builder build --profile <this profile> --game <your .nup file or dump folder>.",
                     dir.display()
@@ -400,25 +401,25 @@ pub fn shown_build(
 fn update_text(why: RebuildReason, new_release: bool) -> Option<&'static str> {
     match why {
         RebuildReason::NotBuilt | RebuildReason::Game | RebuildReason::Profile => Some(
-            "Longshot is building the game (10 to 20 minutes the first time, less after). It starts by itself \
+            "TotK NS2E is building the game (10 to 20 minutes the first time, less after). It starts by itself \
              when it's done.",
         ),
         _ if new_release => Some(
-            "Longshot is building the game for this release (10 to 20 minutes the first time, less after). It \
+            "TotK NS2E is building the game for this release (10 to 20 minutes the first time, less after). It \
              starts by itself when it's done.",
         ),
         RebuildReason::GameRequested | RebuildReason::Mods => Some(
-            "Longshot is building the game again for your changes (a few minutes). It starts by itself when it's \
+            "TotK NS2E is building the game again for your changes (a few minutes). It starts by itself when it's \
              done.",
         ),
         // (NVIDIA Streamline's runtime tried again after a build that left it out: its download, said)
         RebuildReason::Streamline => Some(
-            "Longshot is getting NVIDIA's files for DLSS Frame Generation (a few minutes). The game starts by \
+            "TotK NS2E is getting NVIDIA's files for DLSS Frame Generation (a few minutes). The game starts by \
              itself when it's done.",
         ),
         // (an update that only prepares the shaders again: a driver update, another GPU. Minutes, said)
         RebuildReason::Shaders => Some(
-            "Longshot is preparing the shaders for your graphics driver (a few minutes). The game starts by \
+            "TotK NS2E is preparing the shaders for your graphics driver (a few minutes). The game starts by \
              itself when it's done.",
         ),
         RebuildReason::NoStamp | RebuildReason::Builder | RebuildReason::Repair => None,
@@ -465,7 +466,7 @@ impl Host for Player<'_> {
     }
 
     fn play_anyway(&mut self, text: &str) -> bool {
-        say(&format!("{text}\n\nThe game wasn't updated: Longshot starts the version you had."), true, true);
+        say(&format!("{text}\n\nThe game wasn't updated: TotK NS2E starts the version you had."), true, true);
         true
     }
 
@@ -598,8 +599,8 @@ impl Host for Player<'_> {
     fn too_many_restarts(&mut self) {
         say(
             &format!(
-                "The game asked to be built again {} times in a row. Longshot doesn't start it again: check your \
-                 mods, then start Longshot again.",
+                "The game asked to be built again {} times in a row. TotK NS2E doesn't start it again: check your \
+                 mods, then start TotK NS2E again.",
                 play::MAX_RESTARTS + 1
             ),
             true,
@@ -931,7 +932,7 @@ pub fn run_with(
             FAILED
         }
         Played::StartFailed(why) => {
-            say(&format!("Longshot could not start the game {why}."), true, true);
+            say(&format!("TotK NS2E could not start the game {why}."), true, true);
             FAILED
         }
     };

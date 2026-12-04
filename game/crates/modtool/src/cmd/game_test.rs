@@ -192,7 +192,7 @@ pub(crate) fn run_game(dir: &Path, a: &Args, cx: &BuilderCx<'_>, out: &mut Out) 
     match read_reports(&reports, code) {
         Ok(results) => finish(results, out),
         Err(why) => {
-            let log = cx.version_dir.as_ref().map(|v| v.join("logs").join("longshot_log.txt"));
+            let log = cx.version_dir.as_ref().map(|v| v.join("logs").join("totk_ns2e_log.txt"));
             out.result(json!({ "reports": reports.display().to_string() }));
             Err(Error::Failed(match log {
                 Some(l) => format!("{why}: the game's log is {}", l.display()),

@@ -782,7 +782,7 @@ fn text_line(event: &Event, shown_percent: &mut i64, shown_eta: &mut u64) -> Opt
                     text += &format!("          fix: {}\n", c.fix);
                 }
             }
-            text + if *ok { "Nothing stops Longshot here." } else { "Something above stops Longshot: see its fix." }
+            text + if *ok { "Nothing stops TotK NS2E here." } else { "Something above stops TotK NS2E: see its fix." }
         }
         Event::Crash { record, text, .. } => match record {
             Some(r) => format!("crash: {text}\ncrash record: {r}"),

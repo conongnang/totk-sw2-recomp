@@ -98,7 +98,7 @@ static DWORD WINAPI stop_messages(void *unused) {
     wc.hInstance = GetModuleHandleW(NULL);
     wc.lpszClassName = L"LongshotHeadlessStop";
     if (!RegisterClassW(&wc) || !CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName,
-            L"Longshot windowless stop", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL)) {
+            L"TotK NS2E windowless stop", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL)) {
         hos_log("stop: hidden window unavailable (error %lu); use the control bridge", (unsigned long)GetLastError());
     }
     /* CREATE_NEW_PROCESS_GROUP can leave Ctrl+C ignored by inheritance. Opt this process back in. */

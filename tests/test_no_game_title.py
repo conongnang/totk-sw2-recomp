@@ -23,8 +23,6 @@ TITLE = re.compile(
 # Whole files that name it, and why.
 ALLOWED_FILES = {
     "README.md": "the trademark notice names the game's owner's marks",
-    "website/src/lib/public-copy.ts": "the website's scrubber: it finds the title in forge text to replace it",
-    "website/tests/public-copy.test.ts": "the scrubber's tests feed it the title",
     "builder/crates/game-files/src/title.rs": "the game's own name by title id, for the window's title (a .nup's name "
                                               "drops the colon the game shows)",
     "game/mods/cheats/mod.toml": "the cheats' item and song names, as the game shows them to the player",

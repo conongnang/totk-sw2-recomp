@@ -1,28 +1,42 @@
 # Notices
 
-TotK Switch 2 Recomp is free software under the [GNU General Public License, version 3 or later](LICENSE)
-(GPL-3.0-or-later). It combines code under several licences; every part keeps its own notice, and the GPL covers the
-whole.
+TotK NS2E is free software under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). It
+combines code under several licences; every part keeps its own notice, and the GPL covers the whole.
 
-    TotK Switch 2 Recomp: Copyright (C) 2026 the TotK Switch 2 Recomp contributors
-    Longshot:             Copyright (C) 2026 the Longshot contributors
-    Hookshot:             Copyright (C) 2026 NotRexed and the Hookshot contributors
-    TotK Recomp:          Copyright (c) 2026 Valiantsin Dzerakh (MIT, LICENSE-MIT)
+    TotK NS2E:    Copyright (C) 2026 the TotK NS2E contributors
+    Longshot:     Copyright (C) 2026 the Longshot contributors
+    Hookshot:     Copyright (C) 2026 NotRexed and the Hookshot contributors
+    TotK Recomp:  Copyright (c) 2026 Valiantsin Dzerakh (MIT, LICENSE-MIT)
 
 ## Where the code comes from
 
 | Origin | Licence | What | Notice |
 |---|---|---|---|
-| [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot) at `b4d56f52644993466a894bd75e60d69ed0f0bf73` (a continuation of Hookshot; its lineage is mkw-recomp and TOTKPort's a64-kit) | GPL-3.0-or-later | Everything this repository does not list otherwise: the builder (`builder/`), the host (`host/`), the renderer (`gpu/`), the game side (`game/`), the scripts and the docs under `docs/dev`, `docs/user`, `docs/modding` | [LICENSE](LICENSE); Longshot's README in [docs/upstream/longshot-README.md](docs/upstream/longshot-README.md); [host/NOTICE.TOTKPort.md](host/NOTICE.TOTKPort.md) |
-| Third-party code Longshot carries (Eden and suyu's shader recompiler, Sirit, the Vulkan Memory Allocator, SDL, Opus, stb_truetype, zstd, shaderc with glslang and SPIRV-Tools, fonts, Kenney's input prompts and others) | each its own (GPL-compatible) | `third_party/`, `gpu/vk/eden`, `gpu/vk/sirit` and the folders the provenance files name | `host/PROVENANCE.md`, `gpu/PROVENANCE.md`, `third_party/*/PROVENANCE.md` and the licence texts beside each part |
-| [TotK Recomp](https://github.com/valentderah/totk-pc-recomp), the Switch 1 port of the same game | MIT | Findings about the game carried into `docs/totk/findings.md`; code ported from it says so in its header and gets a row here | [LICENSE-MIT](LICENSE-MIT) |
-| This project | GPL-3.0-or-later | The TotK port: `docs/totk/`, `host/totk_*.c`, the TotK changes throughout the tree (the git history says which) | [LICENSE](LICENSE) |
+| [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot) at `b4d56f52644993466a894bd75e60d69ed0f0bf73` (a continuation of Hookshot; its lineage is mkw-recomp and TOTKPort's a64-kit) | GPL-3.0-or-later | Everything this repository does not list otherwise: the builder (`builder/`), the host (`host/`), the renderer (`gpu/`), the game side (`game/`), the scripts and the docs under `docs/dev`, `docs/modding` | [LICENSE](LICENSE); Longshot's README in [docs/upstream/longshot-README.md](docs/upstream/longshot-README.md); [host/NOTICE.TOTKPort.md](host/NOTICE.TOTKPort.md) |
+| Third-party code Longshot carries (Eden and suyu's shader recompiler, Sirit, the Vulkan Memory Allocator, SDL, Opus, stb_truetype, zstd, shaderc with glslang and SPIRV-Tools, fonts, Kenney's input prompts and others) | each its own (GPL-compatible) | `third_party/`, `gpu/vk/eden`, `gpu/vk/sirit`, `gpu/vk/texdecode` and the folders the provenance files name | `host/PROVENANCE.md`, `gpu/PROVENANCE.md`, `gpu/vk/texdecode/PROVENANCE.md`, `third_party/*/PROVENANCE.md` and the licence texts beside each part |
+| [TotK Recomp](https://github.com/valentderah/totk-pc-recomp), the Switch 1 port of the same game | MIT | Findings about the game, and the files listed below | [LICENSE-MIT](LICENSE-MIT); each file keeps its copyright line |
+| This project | GPL-3.0-or-later | The TotK port: `docs/totk/`, `docs/user/`, `host/totk_*.c`, the TotK changes throughout the tree (the git history says which), the logo (`assets/longshot*.png`, `assets/longshot*.ico`: the teal "S2") | [LICENSE](LICENSE) |
 
-Files ported from TotK Recomp, with the file they come from:
+Files ported from or written after TotK Recomp (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026
+Valiantsin Dzerakh), with what they come from. Where TotK Recomp's file was itself adapted from MacNativeGames (MIT,
+Copyright (c) 2026 MacNativeGames contributors) or Ryujinx (MIT), the file here says so too. `host/PROVENANCE.md` has
+the details and what changed.
 
-| File here | From TotK Recomp |
-|---|---|
-| `docs/totk/findings.md` | `docs/switch2-edition.md` |
+| File here | From TotK Recomp | How |
+|---|---|---|
+| `docs/totk/findings.md` | `docs/switch2-edition.md` | findings carried over |
+| `host/audio_effects.c`, `host/audio_effects.h` | `runtime/audio_effects.c`, the limiter, biquad and buffer mixer of `runtime/audio_mixer.c` | ported; the MIT text in `audio_effects.c` |
+| `host/totk_frame.c` | `runtime/frame_rate.c`, patch sets `realtime` and `bounce` | its method, written anew |
+| `host/playtime.c`, `host/playtime.h` | `runtime/playtime.c` | after it; the MIT text in `playtime.c` |
+| `host/swkbd_answer.h` | `runtime/swkbd.c` | ported; the MIT text in the header |
+| `host/totk_camera.c` | `runtime/mouse_direct.c`, patch set `mouse_direct` | adapted; the copyright line in its header |
+| `host/totk_display.c` | `runtime/resolution.c`, patch sets `output`, `scene`, `aspect`, `fov`, `mapview` | its method, written anew |
+| `host/totk_layout.c` | `tools/ultrawide_layout.py` | a C port |
+| `host/restbl.c`, `host/restbl.h` | `runtime/restbl.c` | after it; the notice in `restbl.h` |
+| `game/mods/cheats/src/lib.rs` | `runtime/cheats.c` | the VM, the opcodes' lengths and the file's parse |
+| `game/crates/content/src/restbl.rs` | `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`) | the size table's estimates |
+| `builder/crates/game-files/src/patches.rs` | `tools/exefs_patches.py` | the ExeFS patches' parse |
+| `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `fade`, `aspect`, `fov`, `mapview`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
 
 ## What this repository does not contain
 
@@ -32,13 +46,12 @@ obtained copy, on their own PC, and what the build makes stays there. `.gitignor
 `build/`, `gen/`, `image/`) out of git. The documentation holds facts about the game's code and files (names, counts,
 offsets, sizes) needed to make it run, and nothing of the game itself.
 
-Longshot's Ocarina of Time test saves, the pipeline state lists recorded from players' runs of that game, the MagicBeanDev
-and Longshot artwork, Longshot's website and launcher screenshots, and the one file in a Nintendo format among its mod
-examples (an animation built from the example's own glTF) were left out of this repository when it was forked.
+The MagicBeanDev and Longshot artwork (`assets/branding/`) is not in this repository: the logo files are the project's
+own.
 
 ## Trademarks
 
 This is an unofficial fan project, not affiliated with or endorsed by Nintendo, MagicBeanDev or the TotK Recomp
 project. The Legend of Zelda, Tears of the Kingdom, Ocarina of Time and Nintendo Switch are trademarks of Nintendo.
 Longshot is the name of MagicBeanDev's project; this fork keeps some of its internal names (`longshot-builder`,
-`longshot-game`) so that its code still merges, and is not Longshot.
+`longshot-game`, the `LONGSHOT_*` switches) so that its code still merges, and is not Longshot.

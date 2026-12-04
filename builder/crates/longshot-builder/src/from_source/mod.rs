@@ -50,7 +50,8 @@ pub struct Asked {
 
 /// The program players start in a version folder, on this system (play.rs's NAMES).
 pub fn program_name() -> &'static str {
-    if cfg!(windows) { "Longshot.exe" } else { "Longshot" }
+    let [windows, linux] = build_driver::play::NAMES;
+    if cfg!(windows) { windows } else { linux }
 }
 
 /// The version folder's note of where its program came from.

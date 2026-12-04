@@ -454,10 +454,10 @@ static inline void sbx_private_why(const SbxPrivate *p, int abi, char *out, size
     else if (p->status == SBX_PRIVATE_PLAN)
         snprintf(what, sizeof what, "too many folders and sockets to bind back into them, or a path too long");
     else if (refused && p->flatpak)
-        snprintf(what, sizeof what, "user namespaces are refused inside a Flatpak (its own sandbox): run Longshot outside it");
+        snprintf(what, sizeof what, "user namespaces are refused inside a Flatpak (its own sandbox): run TotK NS2E outside it");
     else if (refused && p->apparmor_restrict == 1)
         snprintf(what, sizeof what, "user namespaces are refused by Ubuntu's AppArmor restriction "
-                 "(kernel.apparmor_restrict_unprivileged_userns=1). To let Longshot make one, give %s an AppArmor profile "
+                 "(kernel.apparmor_restrict_unprivileged_userns=1). To let TotK NS2E make one, give %s an AppArmor profile "
                  "with \"userns,\" (docs/dev/reference/sandbox.md#the-private-folders), or turn the restriction off: "
                  "sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0", p->exe && *p->exe ? p->exe : "the game's executable");
     else if (refused && p->userns_clone == 0)

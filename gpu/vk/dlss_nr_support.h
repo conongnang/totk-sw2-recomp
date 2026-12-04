@@ -40,7 +40,7 @@ inline const char* message(Issue issue) {
     switch (issue) {
     case Issue::missing_runtime:
         return "DLSS 5 is off: NVIDIA's nvngx_dlssnr.dll is not in the game's ngx folder (or LOCALAPPDATA's TotK NS2E/ngx). "
-               "Longshot does not include or download it.";
+               "TotK NS2E does not include or download it.";
     case Issue::unsupported_gpu:
 #ifdef _WIN32
         return "DLSS 5 is off: NVIDIA says this GPU and driver do not run its neural rendering (DLSS itself is not enough). "
@@ -49,7 +49,7 @@ inline const char* message(Issue issue) {
         return "DLSS 5 is off: NVIDIA says this GPU and driver do not run its neural rendering (DLSS itself is not enough).";
 #endif
     case Issue::checking_files:
-        return "DLSS 5 waits a moment: Longshot is still checking the FP16 file (once at each start).";
+        return "DLSS 5 waits a moment: TotK NS2E is still checking the FP16 file (once at each start).";
     case Issue::needs_upscaler:
         return "DLSS 5 is off: choose NVIDIA DLSS, DLAA or AMD FSR as the Upscaler. The game's own upscaler cannot run it.";
     case Issue::needs_driver:

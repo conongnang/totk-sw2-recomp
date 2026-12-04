@@ -65,7 +65,7 @@ def source_contract():
     # (every start maps the builder's block, else records nothing: the game opens no log or record of its own)
     assert "hos_crash_record_start(LONGSHOT_VERSION);" in main
     assert "LONGSHOT_LOG_PATH" not in main and "hos_crash_record_log_notes" not in main
-    assert 'freopen(path, "w", stderr)' not in main and "longshot_log.txt\", 17" not in main
+    assert 'freopen(path, "w", stderr)' not in main and "totk_ns2e_log.txt\", 17" not in main
     banner = main[main.index('    hos_log("longshot %s", LONGSHOT_VERSION);'):main.index("    void hos_control_start(const char *version);")]
     assert re.findall(r'hos_log\("([^"]+)"', banner)[:2] == ["longshot %s", "run_id: %s"]
     assert banner.index('hos_log("run_id: %s",') < banner.index("hos_game_layout_log();")

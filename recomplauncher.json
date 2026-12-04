@@ -1,7 +1,7 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "TotK Switch 2 Recomp",
+  "name": "TotK NS2E",
   "inputs": [
     {
       "id": "game",
@@ -22,8 +22,8 @@
   ],
   "start": {
     "program": [
-      "Longshot.exe",
-      "Longshot"
+      "TotK-NS2E.exe",
+      "TotK-NS2E"
     ],
     "args": [
       "--profile",
@@ -32,8 +32,8 @@
   },
   "prepare": {
     "program": [
-      "Longshot.exe",
-      "Longshot"
+      "TotK-NS2E.exe",
+      "TotK-NS2E"
     ],
     "args": [
       "build",
@@ -102,9 +102,9 @@
     ]
   },
   "exit_codes": {
-    "120": "Longshot isn't built yet. Set it up with Easy Setup on the game's page, which builds it from your copy of the game.",
-    "121": "Longshot couldn't build or update the game, or start it. The reason is in builds/default/logs/longshot_update.log in the game's folder.",
-    "123": "Longshot is already running for this profile. Close the game, or wait for its build to end, then start it again."
+    "120": "TotK NS2E isn't built yet. Set it up with Easy Setup on the game's page, which builds it from your copy of the game.",
+    "121": "TotK NS2E couldn't build or update the game, or start it. The reason is in builds/default/logs/totk_ns2e_update.log in the game's folder.",
+    "123": "TotK NS2E is already running for this profile. Close the game, or wait for its build to end, then start it again."
   },
   "config": [
     {

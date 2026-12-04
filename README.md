@@ -1,4 +1,8 @@
-# TotK Switch 2 Recomp
+<p align="center">
+  <img src="assets/longshot.png" alt="TotK NS2E" width="160">
+</p>
+
+# TotK NS2E
 
 A static recompilation of *The Legend of Zelda: Tears of the Kingdom*, **Nintendo Switch 2 Edition**, into a native
 Windows x86-64 program with a Vulkan renderer. The game's AArch64 code is translated ahead of time from your own dump
@@ -6,8 +10,8 @@ and compiled into a Windows program; the console's system software and its NVN 2
 emulation runs while the game plays.
 
 > [!IMPORTANT]
-> This repository contains **no game files, no keys and no executable**, and it does not explain how to get them. You
-> need your own copy of the game. Everything a build makes from it stays on your PC; never share it.
+> This repository contains **no game files, no keys and no executable of the game**, and it does not explain how to
+> get them. You need your own copy of the game. Everything a build makes from it stays on your PC; never share it.
 
 It is a fork of [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot), a static recompilation of a Switch 2
 game, whose builder, Horizon OS host and NVN 2 renderer it reuses, with knowledge and code from
@@ -15,19 +19,40 @@ game, whose builder, Horizon OS host and NVN 2 renderer it reuses, with knowledg
 
 ## Status
 
-Early and experimental: not playable yet. What works and what is next is in
-[docs/totk/progress.md](docs/totk/progress.md).
+Playable. What works, what is ruled out and what is next is in [docs/totk/progress.md](docs/totk/progress.md).
 
-| Milestone | State |
+| | State |
 |---|---|
-| The builder reads the dump, lifts and compiles the game | done |
-| The game boots and mounts its files | done |
-| The title screen and the opening are drawn, at 60 fps | done; textures loaded from the game files are drawn scrambled |
-| A save loads and the world renders | in progress |
-| Input, audio, saves: playable | in progress |
-| The PC's settings: frame rate, resolution, upscalers | later |
+| The builder reads the dump, lifts and compiles the game | done: about 3 minutes on a 32-thread PC |
+| The game boots: the title screen, the opening, its first gameplay | done |
+| A save loads and the open world renders: the surface, the sky, the Depths, the maps | done; every shader program translates |
+| Keyboard and mouse, audio, saving | done: the mouse turns the game's own camera one to one; a controller's buttons go by their letters (not yet checked in a run) |
+| The memory movies, with their sound | done |
+| 60 fps and higher | done: the game runs at real speed at the frame rate cap (up to 240), with the fixes for higher frame rates (climbing, fades, trampolines, the equipment cooldown) |
+| Ultrawide and other screen shapes, the output resolution, HDR10 | done: the HUD and menus laid out for the screen's shape |
+| The Blood Moon at every load | fixed |
+| Mods | the game's RomFS mods (and HD texture packs), ExeFS patches for this build |
+| A temporal upscaler (DLSS, FSR) for TotK, Zelda Notes | not yet |
 
-## Building
+## For players
+
+1. Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from this project's
+   [releases](https://github.com/conongnang/totk-sw2-recomp/releases) (check it against the release's `SHA256SUMS`
+   if you like).
+2. Put it in a folder of its own, with some 30 GB free, and run it.
+3. Pick your own dump of the game when it asks: one `.nup` file of the Nintendo Switch 2 Edition, version 1.4.3, with
+   its upgrade pack. It builds the game (a few minutes; longer on fewer cores), prepares the shaders once, and starts
+   it. Later starts play at once.
+
+You need Windows 10 or later, a GPU with Vulkan 1.3 and mesh shaders (NVIDIA GeForce RTX 20 or newer, AMD Radeon RX
+6000 or newer, Intel Arc) and 16 GB of RAM. Saves and settings are kept in the `profile` folder beside the program; a
+save from TotK Recomp, an emulator or a console comes over with `scripts\totk_saves.py`. More:
+[docs/user/](docs/user/getting-started.md).
+
+The Insert key opens the menu: graphics, controls, mods and About. After a crash a window offers Report, which saves a
+report on your PC for an [issue](https://github.com/conongnang/totk-sw2-recomp/issues): nothing is ever sent anywhere.
+
+## For developers
 
 Windows 10 or later, a GPU with Vulkan 1.3, Rust 1.99.1 (rustup, with the `x86_64-pc-windows-gnullvm` target) and
 Python 3. The build tools (llvm-mingw, the Vulkan headers, FFmpeg, SDL) come pinned from `tools.lock`.
@@ -41,7 +66,9 @@ target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <
 The dump is a NUP container holding the Switch 2 Edition's program (`0400F2C0115B6001`) and its upgrade pack. How the
 build works: [docs/dev/reference/build.md](docs/dev/reference/build.md) and
 [builder.md](docs/dev/reference/builder.md); how this port differs from Longshot: [AGENTS.md](AGENTS.md) and
-[docs/totk/](docs/totk/).
+[docs/totk/](docs/totk/). The release is made by `scripts/release_github.py` and `.github/workflows/release.yml`. Many
+internal names are still Longshot's (`longshot-builder`, `longshot-game.exe`, the `LONGSHOT_*` switches) so that
+Longshot's fixes still merge: [docs/totk/branch-rename.md](docs/totk/branch-rename.md).
 
 ## License
 

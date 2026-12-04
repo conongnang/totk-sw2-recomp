@@ -224,7 +224,7 @@ fn supervised(
     let cache_unavailable = std::cell::Cell::new(false);
     let report = |stream, message: &str| {
         if message.contains("vk: program cache ")
-            && (message.contains("another Longshot is using it: this one runs without it")
+            && (message.contains("another TotK NS2E is using it: this one runs without it")
                 || message.contains("did not open: this run without the cache"))
         {
             cache_unavailable.set(true);

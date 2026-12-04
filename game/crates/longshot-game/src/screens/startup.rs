@@ -255,7 +255,7 @@ pub fn build(s: &Shown) -> (String, u32) {
     let root = t.boxed(0, ROOT);
     t.node(root, "Image", LOGO, &format!(",\"src\":{},\"fit\":\"contain\"", js(LOGO_SRC)));
     for (place, style, line) in [
-        (WORDMARK_SLOT, WORDMARK, "LONGSHOT"),
+        (WORDMARK_SLOT, WORDMARK, "TOTK NS2E"),
         (VERSION_SLOT, VERSION, version),
         (RUN_SLOT, RUN_NAME, run_name),
         (STEP_SLOT, STEP, said(step)),
@@ -342,7 +342,7 @@ impl Startup {
             }
         };
         changes.push(Change::Mount(root, Surface::Screen));
-        send(Msg::Batch { mod_serial: SERIAL, id: Arc::from(ID), name: Arc::from("Longshot"), changes });
+        send(Msg::Batch { mod_serial: SERIAL, id: Arc::from(ID), name: Arc::from("TotK NS2E"), changes });
         if !self.logo_sent {
             self.logo_sent = true;
             match content::assets::png::decode_rgba(LOGO_PNG, 1024) {

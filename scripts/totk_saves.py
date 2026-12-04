@@ -6,7 +6,7 @@ game writes, and TotK Recomp (the Switch 1 port) and the emulators keep those sa
     python -I scripts/totk_saves.py export --profile DIR --to DIR   [--dry-run] [--force]
 
 --profile is this port's profile folder: the one with profile.json and saves/ (a standalone play's is the `profile`
-folder beside Longshot.exe; a RecompLauncher install passes its own with --profile). The port's save is
+folder beside TotK-NS2E.exe; a RecompLauncher install passes its own with --profile). The port's save is
 <profile>/saves/save/<USER_ID>/ (host/nn_applet.c's one user, host/nn_fs.c names the folder after it): option.sav,
 slot_00 .. slot_05 (progress.sav, caption.sav), album, picturebook and the rest the game writes.
 
@@ -21,7 +21,7 @@ When more than one save is found (two emulator users, two programs) the script l
 Import replaces the port's save whole, never merges: the port's save is first moved to
 <profile>/save-backups/import-<YYYYmmdd-HHMMSS>/ and stays there. Export copies the port's save into --to (an empty
 folder, or the save folder of the other program, which is backed up the same way into <--to>.backup-<stamp>). Close the
-game first: the script refuses while longshot-game.exe or Longshot.exe runs (--force skips that check), and while the
+game first: the script refuses while longshot-game.exe or TotK-NS2E.exe (or an older Longshot.exe) runs (--force skips that check), and while the
 port's save-work/ holds a save the game had not finished writing (start the game once and quit it; that finishes it).
 Standard library only.
 """
@@ -40,7 +40,7 @@ MARKERS = ("option.sav", "slot_00")
 MAX_SAVE_BYTES = 256 << 20
 # How deep below --from a save folder is looked for (an emulator's nand/user/save/<0>/<user>/<title>/ is 6 down)
 MAX_DEPTH = 8
-GAME_PROCESSES = ("longshot-game.exe", "longshot.exe")
+GAME_PROCESSES = ("longshot-game.exe", "totk-ns2e.exe", "longshot.exe")
 
 
 class Fail(Exception):

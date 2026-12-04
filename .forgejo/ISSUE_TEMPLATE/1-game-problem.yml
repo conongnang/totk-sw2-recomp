@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Longshot version
-      description: The first line of `longshot_log.txt` (after `longshot`), or the version the launcher shows.
+      label: TotK NS2E version
+      description: The first line of `totk_ns2e_log.txt` (after `longshot`), or the version the launcher shows.
       placeholder: v3.0.0
     validations:
       required: true
@@ -88,8 +88,8 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: longshot_log.txt
-      description: Drag the file here. It is in the `logs` folder of your game folder and holds the last run; `longshot_log.1.txt` is the run before. If you started the game again after the problem, attach that one too. Logs hold no game files.
+      label: totk_ns2e_log.txt
+      description: Drag the file here. It is in the `logs` folder of your game folder and holds the last run; `totk_ns2e_log.1.txt` is the run before. If you started the game again after the problem, attach that one too. Logs hold no game files.
     validations:
       required: true
   - type: textarea

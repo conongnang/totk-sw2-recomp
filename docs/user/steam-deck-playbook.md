@@ -1,6 +1,10 @@
 # Playing on the Steam Deck
 
-Longshot runs natively on the Steam Deck LCD and OLED (both use the same RDNA2 graphics; the OLED's memory is faster).
+> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
+> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
+> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
+
+TotK NS2E runs natively on the Steam Deck LCD and OLED (both use the same RDNA2 graphics; the OLED's memory is faster).
 This page is the Deck's own install guide: where to build, how to put the game in your Steam library and play it from
 Game Mode, what the game already sets up for the Deck by itself, and what to expect. The general install guide for
 any PC is [getting started](getting-started.md).
@@ -93,8 +97,8 @@ Steam in Desktop mode and start it from Game Mode:
 
 3. Return to Game Mode. The entry sits in your library with your other games; start it there.
 
-A Longshot set up without the launcher (RecompLauncher's, or a release's `Longshot` in a folder of your own) is
-added the same way: in step 1, browse to its `Longshot` instead of the launcher, and in step 2 leave the launch
+A TotK NS2E set up without the launcher (RecompLauncher's, or a release's `TotK NS2E` in a folder of your own) is
+added the same way: in step 1, browse to its `TotK NS2E` instead of the launcher, and in step 2 leave the launch
 options blank (or put `--profile "<folder>"` there to play another profile).
 
 Starting through Steam is how the Deck expects a game to run: Steam gives the game its controller settings, and the
@@ -118,13 +122,13 @@ more in busy outdoor views). Leave these alone:
 - **Threaded rendering on Auto:** on the Deck it measured the same or worse; it helps at high frame rates on desktop
   GPUs.
 
-You don't need any of the `longshot_env.txt` switches to play well. If a page or a report ever asks you for one line,
+You don't need any of the `totk_ns2e_env.txt` switches to play well. If a page or a report ever asks you for one line,
 it names the line exactly ([common problems](common-issues.md)).
 
 One thing a player can still raise, per game, is Steam's own GPU clock: Steam's per-game performance settings can take
 the clock past what the game's own hold keeps, and measured about 10% more in steady play at Steam's 1600 MHz ceiling.
 It keeps the fan up and costs battery, so don't leave it on in a bag or for a child, and put it back when you're done.
-Longshot reads the clock setting when it starts and leaves a clock you've chosen to you.
+TotK NS2E reads the clock setting when it starts and leaves a clock you've chosen to you.
 
 ## What to expect
 

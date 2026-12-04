@@ -42,6 +42,7 @@ pub mod message_box;
 pub mod pads;
 #[cfg(target_os = "linux")]
 pub mod private_folders;
+pub mod project;
 pub mod report;
 pub mod res;
 #[cfg(target_os = "linux")]

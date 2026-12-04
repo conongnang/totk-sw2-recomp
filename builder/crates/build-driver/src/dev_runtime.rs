@@ -528,7 +528,8 @@ fn left_alone(rel: &str) -> bool {
 
 /// The files the game (or its player) writes in its folder at the top: its switches, its language, its performance
 /// choice and the settings of a flat folder.
-const THE_GAMES: [&str; 5] = ["longshot_env.txt", "language.txt", crate::perf::CHOICE, "settings.ini", "settings.toml"];
+const THE_GAMES: [&str; 6] =
+    ["totk_ns2e_env.txt", "longshot_env.txt", "language.txt", crate::perf::CHOICE, "settings.ini", "settings.toml"];
 
 /// Whether `rel` is a file the game writes in its folder, so a runtime's own is never replaced or removed by a copy:
 /// what is in `config/` (the organized folder's) or `settings/` (a flat one's), and [`THE_GAMES`]; but not the build's

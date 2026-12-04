@@ -125,11 +125,11 @@ pub fn platform() -> &'static str {
 /// this goes once the launcher installs by `Longshot`.
 pub const OLD_LINUX_NAME: &str = "Longshot.x86_64";
 
-/// The program's name in a version folder for a platform: `Longshot.exe` (windowed) or `Longshot` (play.rs's
-/// names).
+/// The program's name in a version folder for a platform: `TotK-NS2E.exe` (windowed) or `TotK-NS2E` (play.rs's
+/// names, build_driver::play::NAMES).
 #[must_use]
 pub fn program_name(platform: &str) -> &'static str {
-    if platform == "windows-x64" { "Longshot.exe" } else { "Longshot" }
+    if platform == "windows-x64" { "TotK-NS2E.exe" } else { "TotK-NS2E" }
 }
 
 #[cfg(test)]

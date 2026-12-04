@@ -764,7 +764,7 @@ mod tests {
             assert_eq!(std::fs::read(&out).unwrap(), first, "the same files make the same zip");
             let files = read_zip(&first);
             let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
-            let name = if exe.is_empty() { "Longshot" } else { "Longshot.exe" };
+            let name = if exe.is_empty() { "TotK-NS2E" } else { "TotK-NS2E.exe" };
             assert_eq!(names, [name, "recomplauncher.json"], "the program players start, not a builder");
             assert_eq!(files[0].1, if exe.is_empty() { program } else { fake_pe(2) }, "Windows': a windowed program");
             assert_eq!(files[1].1, std::fs::read(&manifest).unwrap());

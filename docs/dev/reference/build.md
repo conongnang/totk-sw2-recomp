@@ -275,7 +275,7 @@ folder of the player's), given a **profile** (the player's folder: their copy of
 later their mods: [profiles](profiles.md)).
 
 ```text
-<version>/Longshot.exe | Longshot   the builder (a release's longshot-builder): the program players start
+<version>/TotK-NS2E.exe | Longshot   the builder (a release's longshot-builder): the program players start
 <version>/builds/default/                  the game folder it builds (its record, longshot_build.json, inside)
 <version>/builds/<stamp>/                  (the Mod API) the game folder of a profile's code mods, by their stamp
 <version>/profile/                         the existing portable profile, or the default on Windows
@@ -310,7 +310,7 @@ launcher, and the mods are the profile's (a build or an update without one takes
 ### Play
 
 Started with no arguments in a version folder (a `builds/` or `profile/` beside the program, by any name), as
-`longshot-builder play`, with `--profile <id | dir>` first, or as `Longshot.exe` or `Longshot` with no builder
+`longshot-builder play`, with `--profile <id | dir>` first, or as `TotK-NS2E.exe` or `Longshot` with no builder
 command first, the builder plays:
 
 1. The builder reads `profile.json` from `--profile` when supplied (an id resolved through
@@ -435,7 +435,7 @@ On this PC (Ryzen 9 7900X, RTX 3090, Linux) every check is `ok` with a profile n
 
 `longshot-builder fetch <tag | stable | nightly> --out <version folder> [--from <version folder> ...] [--platform
 linux-x64|windows-x64] [--output json|text|user]` installs a release's `longshot-builder` into a version folder, as
-`<out>/Longshot` (Linux) or `<out>/Longshot.exe` (Windows, made a windowed program: play's names), with
+`<out>/Longshot` (Linux) or `<out>/TotK-NS2E.exe` (Windows, made a windowed program: play's names), with
 `longshot_release.json` beside it (the release, its channel and platform, the full file's name, size and SHA-256, the
 manifest's stamps). The launcher calls it for every version it installs; the steps and the delta rules are
 [releases](releases.md#deltas-applied)'s:
@@ -492,7 +492,7 @@ answer, a refusal) leaves the game to exit. There is no exit code for it.
 
 ### The mod command
 
-`longshot-builder mod <anything...>` (and `Longshot.exe mod ...`, a play name's own command) is the one dispatch point
+`longshot-builder mod <anything...>` (and `TotK-NS2E.exe mod ...`, a play name's own command) is the one dispatch point
 of the mod tools: `build_driver::modhook::run(args, &BuilderCx) -> ExitCode`, the same kind of extension point as
 `build_driver::play::mods_stamp`. The Mod API's `modtool` crate fills it; **in this release it only says so**: `mod tooling
 not built in to this builder` (an `error` event with `--output json`, code `mod_tooling_missing`) and exit status **125**.
@@ -630,10 +630,10 @@ is dead (Linux) or older than 30 s (everywhere) is stale and taken by the next e
 
 ### Only the builder starts the game
 
-The builder is Longshot: the program a player starts is the builder (`Longshot.exe`, `Longshot`), and the game
+The builder is Longshot: the program a player starts is the builder (`TotK-NS2E.exe`, `Longshot`), and the game
 process it builds is `builds/<build>/longshot-game` (`longshot-game.exe`), a name nobody takes for the
 game (`build_core::game_layout::program_name`). The game process runs only as the builder's child: started without the
-builder's channel (`LONGSHOT_BUILDER_CHANNEL`, below), it says "Start Longshot with Longshot.exe" (a message box on
+builder's channel (`LONGSHOT_BUILDER_CHANNEL`, below), it says "Start Longshot with TotK-NS2E.exe" (a message box on
 Windows; SDL's on Linux, stderr only with `HOS_HEADLESS`) and ends with 1, before anything of the game runs
 (`host/hos_main.c`'s `started_by_builder`, `tests/test_game_start.py`). `--version`, `--help` and `longshot mod` still
 answer. On Windows the builder works the sandbox's plan out itself before it starts the game ([sandbox](sandbox.md#windows)):
@@ -690,7 +690,7 @@ longshot-builder from-source --self --archive <file.tar.gz> ...                 
 | `--url <base>` | The repository, as Forgejo's API names it (https only). Default `https://git.magicbean.dev/api/v1/repos/MagicBeanDev/Longshot` (the web page's own `/archive/` is not served for a commit) |
 | `--archive <file>` | The commit's archive (git archive's `.tar.gz`, the commit in its pax header), given instead |
 | `--self` | This program is that commit's own builder, just compiled (by the launcher, or by a `from-source` without it): the version is made of it, and nothing compiles it again. Refused by a builder that carries a pack already |
-| `--out <folder>` | The version folder: its `Longshot` (Linux) or `Longshot.exe` (Windows, a windowed program) and `source.json`; anything else in it (`builds/`, `profile/`, `cache/`) is kept |
+| `--out <folder>` | The version folder: its `Longshot` (Linux) or `TotK-NS2E.exe` (Windows, a windowed program) and `source.json`; anything else in it (`builds/`, `profile/`, `cache/`) is kept |
 | `--name <version>` | The version's name the program carries (`--version`, the game's version line, the fast check's stamp): 1 to 64 of `[A-Za-z0-9._-]`. Default `source-<commit's first 8>`; the launcher passes its own (`pr-<number>-<commit's first 8>`) |
 | `--jobs N`, `--output` | As for a build. The cache (`LONGSHOT_CACHE`) holds everything it keeps ([below](#what-it-keeps)) |
 
@@ -725,7 +725,7 @@ It goes as the release's builds do (MagicBeanAdmin/Release's `longshot.yml`,
    the builder carries beside the pack. The pack writer (`sources::write`) puts these with the source's files, `VERSION`
    and the carried tools; each member is compressed quickly (by a zstd program when there is one, else the builder).
 6. **The version folder** (`builder`): the program with the pack appended (`sources::attach`, as a release's). Its
-   `--version` must name the pack (`pack_failed` otherwise). Then `<out>/Longshot` (`Longshot.exe`) through a `.new` file,
+   `--version` must name the pack (`pack_failed` otherwise). Then `<out>/Longshot` (`TotK-NS2E.exe`) through a `.new` file,
    and `source.json`.
 
 Cargo and every compiler run at a low priority (nice 10; Windows' below-normal class), with as many cargo jobs as the

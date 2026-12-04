@@ -43,7 +43,7 @@ fn not_writable(game: &Path) -> String {
     let e = check_writable(game).expect_err("written");
     assert_eq!(e.code(), "game_folder_not_writable");
     let text = e.to_string();
-    let example = if cfg!(windows) { r"C:\Games\Longshot" } else { "~/Games/Longshot" };
+    let example = if cfg!(windows) { r"C:\Games\TotK-NS2E" } else { "~/Games/TotK-NS2E" };
     assert!(text.starts_with(&format!("The game folder {} can't be written to (", game.display())), "{text}");
     assert!(
         text.ends_with(&format!("Choose a game folder of your own, for example {example}, and build again.")),

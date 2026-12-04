@@ -40,7 +40,7 @@ fn a_drive_fault_is_the_drive_s_with_its_repair() {
             e.to_string(),
             format!(
                 "Your drive could not read {path}: {reason}. This is a fault of the drive or its file system, not of \
-                 Longshot or your game files. To repair it, {fix}, then build again. If it keeps happening the drive \
+                 TotK NS2E or your game files. To repair it, {fix}, then build again. If it keeps happening the drive \
                  may be failing: build on another drive."
             )
         );

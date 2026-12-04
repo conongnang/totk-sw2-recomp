@@ -1047,7 +1047,7 @@ static void fps_texts(int64_t now, int level, LsFrameStats& out) {
 /// (the render size, the upscaler and its anti-aliasing as the last frame drew them) while asked
 static void stats_footer(bool render, LsFrameStats& out) {
     if (!out.version[0]) {
-        stats_put(out.version, sizeof out.version, std::string("Longshot ") + version_text(LONGSHOT_VERSION));
+        stats_put(out.version, sizeof out.version, std::string("TotK NS2E ") + version_text(LONGSHOT_VERSION));
         stats_put(out.cpu, sizeof out.cpu, hardware_cpu_name(bug_report::cpu_name()));
         stats_put(out.gpu, sizeof out.gpu, hardware_gpu_name(device_name_text()));
         stats_put(out.driver, sizeof out.driver, driver_text());

@@ -1,66 +1,46 @@
 # Getting started
 
-Longshot is built on your PC, from your own copy of the game, by the Longshot Launcher. It takes three steps.
-**We do not host, store, or distribute game files, ROMs, game dumps, or decryption keys.**
+TotK NS2E is built on your PC, from your own copy of *The Legend of Zelda: Tears of the Kingdom*, Nintendo Switch 2
+Edition. It takes three steps.
 
-## 1. Check your PC
+## 1. Your copy of the game
 
-Your copy of the game must be the supported version, and your PC needs a Vulkan 1.3 graphics card with 4 GB of video
-memory (12 GB and mesh shaders recommended), 16 GB of system memory (32 GB recommended) and about 5 GB free for the
-build ([system requirements](requirements.md)).
+One `.nup` file of the Nintendo Switch 2 Edition, version 1.4.3 (program `0400F2C0115B6001`, build `6fc84352`), with
+its upgrade pack in the same file. An unpacked dump (`exefs` and `romfs` folders) works too. The game reads its files
+from it where it is for good: keep it there. Moved or deleted, the program asks for it again. Other versions are not
+supported: the program says which version it wants. [System requirements](requirements.md) has the PC it needs.
 
-## 2. Download the launcher
+## 2. The program
 
-- [Download for Windows](https://longshot.magicbean.dev/download/launcher/windows)
-- [Download for Linux](https://longshot.magicbean.dev/download/launcher/linux)
-- [Windows, portable zip](https://longshot.magicbean.dev/download/launcher/windows-portable)
+Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from the project's
+[releases](https://github.com/conongnang/totk-sw2-recomp/releases), with its `SHA256SUMS` if you want to check it
+(`Get-FileHash <file>` in PowerShell gives the same SHA-256). Put it in a folder of its own, with about 30 GB free (not
+under Program Files). The file is not signed, so Windows may ask before it runs it the first time.
 
-**Windows:** run the download. It asks once: **Install** (for you, no administrator rights, with a Start menu shortcut)
-or **Run portable**, which keeps the launcher's data beside it, so it can live on an external SSD. The nightly launcher
-has only this one download. The 1.x launcher also has a portable zip: unzip it and run `LongshotLauncher.exe`; it keeps
-its data in `LongshotLauncher-data` beside it. Windows may flag the launcher, which isn't code-signed yet: see
-[antivirus warnings](https://longshot.magicbean.dev/help/antivirus/).
+## 3. The first start
 
-**Linux and SteamOS:** before opening the `.AppImage`, open its **Properties** in your file manager and enable
-**Allow executing file as program** (the wording differs between desktops), or run
-`chmod +x LongshotLauncher-*-x86_64.AppImage`. **On a Steam Deck,** read [Playing on the Steam Deck](steam-deck-playbook.md)
-before your first build.
+Run it. It asks for your copy of the game ("Pick your game dump (.nup)"), then builds the game in its folder: it reads
+the dump, translates the game's code and compiles it, then prepares the shaders for your graphics card. That takes a
+few minutes on a fast PC (about 3 minutes of compiling on 32 threads, then the shaders), longer on fewer cores. The
+game starts by itself when it is done.
 
-Download the launcher, not the builder: the files on Longshot's releases page are what the launcher installs for you.
+What the folder holds afterwards:
 
-## 3. Build and play
+| Folder | What |
+|---|---|
+| `builds\default\` | The game built from your copy (never share it: it is made from the game's files) |
+| `profile\` | Your saves (`profile\saves\save\`), settings, mods |
+| `builds\default\diagnostics\logs\` | `totk_ns2e_log.txt`, the last run's log, and the runs before it |
 
-Press **Build** on the launcher's welcome screen and choose the **Stable** channel.
+Later starts play at once: start the same program again (or a shortcut to it). It builds again only when the program
+or your copy changed.
 
-<a href="images/guide/launcher-home.png">
+## Playing
 
-![Longshot Launcher welcome screen with the Build button and selected build version.](images/guide/launcher-home.png)
+- **Insert** opens the menu: graphics, sound, controls, mods, and About (the version, the projects TotK NS2E is based
+  on, and the third-party parts with their licences). [Settings](graphics-and-controls.md) has the rows.
+- Keyboard and mouse work out of the box: the mouse turns the game's own camera. A controller's buttons go by their
+  letters (A at the bottom, as on an Xbox pad); Nintendo's layout is a choice in Controls.
+- Saving is the game's own: its autosaves and manual saves go into `profile\saves\save\`.
 
-</a>
-
-*Launcher nightly-52-b1d9f7a9 on Linux, UI-only example. The selected game build is illustrative; your version may differ.*
-
-On **Game files**, choose your game from the list: the launcher finds `.nup` files in your Downloads, Desktop and
-Documents folders. If yours isn't listed, use **Browse…** to point at the file, or at the `romfs` and `exefs` folders.
-The game reads its files from your `.nup` where it is: keep it there after the build (moved or deleted, the game asks
-you to build again). Choose **Next** once the launcher has checked your selection; if it reports a different game build, compare its
-message with the [supported version](requirements.md).
-
-<a href="images/guide/launcher-game-files.png">
-
-![Launcher Game files step with an empty file list, Browse and romfs and exefs folders choices, and Next disabled.](images/guide/launcher-game-files.png)
-
-</a>
-
-*Same Launcher example, with illustrative requirements and tools-ready results. Your PC is checked when you use the launcher.*
-
-Choose where the game goes (`Games\Longshot` in your user folder on Windows, `~/Games/Longshot` on Linux, by
-default), its language and the options ([build options](advanced.md#build-options)). The launcher downloads this
-version's builder (one file, with everything it builds with inside), checks it against the release's signed
-checksums, and builds the game: about 3 minutes
-on a 12-core desktop, then a few more to prepare the shaders, longer on a slower PC. Then press **Play**. The first start prepares the game's shaders, so it's
-slower than the next ones. The launcher can also add desktop and Start menu shortcuts (on Linux, an applications menu
-entry).
-
-Next: the [settings](graphics-and-controls.md), and [updates and saves](updates-and-saves.md). If something goes
-wrong, see [common problems](common-issues.md).
+Bringing a save from TotK Recomp, an emulator or a console: [Saves](saves.md). Something wrong: [Help](common-issues.md).

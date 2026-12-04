@@ -347,7 +347,7 @@ pub fn tree_root(given: Option<&Path>, get: impl Fn(&str) -> Option<String>) -> 
         return Err(Error::player(
             "tools_incomplete",
             format!(
-                "{} is not Longshot's tools (no host/, game/, gpu/vk/, third_party/ and assets/ in it).",
+                "{} is not TotK NS2E's tools (no host/, game/, gpu/vk/, third_party/ and assets/ in it).",
                 dir.display()
             ),
         ));
@@ -363,7 +363,7 @@ pub fn tree_root(given: Option<&Path>, get: impl Fn(&str) -> Option<String>) -> 
     }
     Err(Error::player(
         "tools_incomplete",
-        "This longshot-builder carries no sources (a developer's build): name a checkout of Longshot with --root or \
+        "This longshot-builder carries no sources (a developer's build): name a checkout of TotK NS2E with --root or \
          LONGSHOT_ROOT, or get a release's longshot-builder.",
     ))
 }

@@ -1,18 +1,22 @@
 # Mods
 
-Longshot plays mods of two kinds: mods made for Longshot (a folder or a file with a `mod.toml`), which can add to the
+> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
+> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
+> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
+
+TotK NS2E plays mods of two kinds: mods made for TotK NS2E (a folder or a file with a `mod.toml`), which can add to the
 game with scripts, and mods made for emulators, which replace or add the game's files: textures, models, texts,
 sounds and other data. Mods that change the game's code with patch files work too, once the game has been built again
 with them ([below](#mods-that-change-the-games-code)).
 
-You can get mods two ways: **from a source**, which Longshot installs and keeps up to date for you, or **as a file or a
+You can get mods two ways: **from a source**, which TotK NS2E installs and keeps up to date for you, or **as a file or a
 folder** you put in your profile yourself. This page covers both, turning mods off, their order and checking that
 they loaded.
 
 ## Before you start
 
 - **Back up your saves.** A mod can change what gets saved, and removing it later doesn't undo progress made with it.
-  See [where Longshot keeps them](saves.md#where-longshot-keeps-them).
+  See [where TotK NS2E keeps them](saves.md#where-longshot-keeps-them).
 - **Stop the game.** Mods are found once, when the game starts: add, remove, rename or edit them with the game
   closed, then start it again.
 - **Each profile has its own mods.** The game plays a profile (the launcher's, or the builder's default `profile/`)
@@ -30,19 +34,19 @@ you want. A source is one of:
 **In the launcher**, open **Mods**, add the source's URL under **Repositories**, then find its mods in **Discover** and
 install them.
 
-**From the command line**, the same with `Longshot.exe mod` (add `--profile DIR` to pick the profile):
+**From the command line**, the same with `TotK-NS2E.exe mod` (add `--profile DIR` to pick the profile):
 
 ```text
-Longshot.exe mod source add https://git.example.org/mooki/heart-tracker
-Longshot.exe mod source add https://git.example.org/mooki/heart-tracker --yes
-Longshot.exe mod search heart
-Longshot.exe mod install mooki/heart-tracker
+TotK-NS2E.exe mod source add https://git.example.org/mooki/heart-tracker
+TotK-NS2E.exe mod source add https://git.example.org/mooki/heart-tracker --yes
+TotK-NS2E.exe mod search heart
+TotK-NS2E.exe mod install mooki/heart-tracker
 ```
 
 - `source add` shows what the URL is (a single mod or a repo, its name, its key and its mods) and adds nothing:
   check it, then run it again with `--yes` to add it, as above. A mod in a sub-folder of a repository is added with
   `--path DIR`.
-- Adding a repo accepts its key: from then on, Longshot takes that repo's list only when it is signed with that key.
+- Adding a repo accepts its key: from then on, TotK NS2E takes that repo's list only when it is signed with that key.
   If the key changes, the repo is refused until you accept the new one: check with its author first, then run
   `source add <url> --accept-key KEY --yes` again.
 - `install <id>` (the id `search` shows, from the mod's `mod.toml`) brings the newest version, with any other mods
@@ -52,11 +56,11 @@ Longshot.exe mod install mooki/heart-tracker
 - `remove <id>` takes a mod out of the profile. `source list`, `source remove <url>` and `source order` manage your
   sources: when two sources offer the same mod, the first one in your order is used.
 
-Installed mods are kept in Longshot's own store (in the builder's cache), not in your profile's `mods` folder, so
+Installed mods are kept in TotK NS2E's own store (in the builder's cache), not in your profile's `mods` folder, so
 profiles share them. `mod gc` clears the versions no profile uses any more.
 
 Only add sources you trust. A mod's details (`mod details <id>`, or its page in the launcher) list its versions, its
-licences and the code it carries, and Longshot asks you before a mod's code goes into the game or reaches the network
+licences and the code it carries, and TotK NS2E asks you before a mod's code goes into the game or reaches the network
 ([below](#turn-a-mod-off)).
 
 ## Add a mod of your own
@@ -65,7 +69,7 @@ Open your profile's folder, then its `mods` folder beside its `profile.json` (ma
 hold:
 
 - **an `.lsmod` file**, or a `.zip` with `mod.toml` at its root: put it in `mods` as it is;
-- **a Longshot mod's folder**, the one with `mod.toml` in it;
+- **a TotK NS2E mod's folder**, the one with `mod.toml` in it;
 - **an emulator mod**: a folder of its own with the mod's `romfs` folder in it (and its `exefs` and `cheats` folders,
   when it has them):
 
@@ -83,32 +87,32 @@ hold:
   work too, such as `mods/contents/<title id>/<name>/romfs`. One with an `exefs` folder is imported first
   ([below](#mods-that-change-the-games-code)).
 
-Or let Longshot copy it in: the launcher's **Add mods** (a file, a folder, or an import from an emulator), or
-`Longshot.exe mod add <file.lsmod | folder>` for a Longshot mod and `Longshot.exe mod import <folder | file.zip>` for
-an emulator mod. `Longshot.exe mod emulators` lists the emulators on this PC and their mods for this game.
+Or let TotK NS2E copy it in: the launcher's **Add mods** (a file, a folder, or an import from an emulator), or
+`TotK-NS2E.exe mod add <file.lsmod | folder>` for a TotK NS2E mod and `TotK-NS2E.exe mod import <folder | file.zip>` for
+an emulator mod. `TotK-NS2E.exe mod emulators` lists the emulators on this PC and their mods for this game.
 
 An update of the game keeps your profile and its `mods` folder. A mod made for an older version of the game files may
 need an update of its own.
 
 ## Turn a mod off
 
-Open Longshot's menu in the game (<kbd>F1</kbd>) and go to the **Mods** tab (it is there when you have mods). It
+Open TotK NS2E's menu in the game (<kbd>F1</kbd>) and go to the **Mods** tab (it is there when you have mods). It
 lists your mods first, each with its state at the end of its line (On, Off, or what it needs: Needs your OK, Waits for
-permissions, Stopped, Failed, Not loaded, Cannot run, On, unsafe), and Longshot's own mods under **Built-in**, shut until
+permissions, Stopped, Failed, Not loaded, Cannot run, On, unsafe), and TotK NS2E's own mods under **Built-in**, shut until
 you open it (its title says how many of them need you). Enter on a mod opens its page, whose first row switches it. The
 change applies at the next start: the list's first lines then include **Restart now**, and closing the menu offers the
 restart too. A mod's **Permissions** page lists what it may do in plain words, the ones it needs first, then the ones
 it may ask for (a checkbox each, which you can switch), the risky ones marked; the help card says more about each.
 
-**Safe start** starts the game once with none of your mods (only Longshot's own): for a mod that keeps the game from
-playing. Ask for it from your launcher (its Safe start) or with `Longshot.exe play --safe-start`; the Mods tab's last line
+**Safe start** starts the game once with none of your mods (only TotK NS2E's own): for a mod that keeps the game from
+playing. Ask for it from your launcher (its Safe start) or with `TotK-NS2E.exe play --safe-start`; the Mods tab's last line
 then says "Started without mods (safe start)". Your list is kept as it is, and a normal start has your mods again.
 
 With the game closed you can also rename a mod's folder so that it starts with `_` or `-`, for example
 `_02-new-music`. Everything inside it is then left out, and the mod is not on the tab. Remove the `_` to bring it
-back. Delete the folder (or `Longshot.exe mod remove mods/<folder>`) to remove the mod for good.
+back. Delete the folder (or `TotK-NS2E.exe mod remove mods/<folder>`) to remove the mod for good.
 
-When you switch on a mod that talks to the internet or to your home network, Longshot asks you first in a window of
+When you switch on a mod that talks to the internet or to your home network, TotK NS2E asks you first in a window of
 its own (not the game's menu): "A mod asks for the network", naming the mod and what it wants to reach. Say yes only
 for a mod you trust. A mod switched on in the launcher is asked about the first time it reaches for the network. Until
 you say yes it has no network, even after a restart. If you say no, you are not asked again until the next start.
@@ -117,7 +121,7 @@ same id, comes from another source, or its files are changed, you are asked agai
 
 The tab's switches and order are kept in your profile's `profile.json`, in the profile's folder with its `mods/` and
 its saves, so an update of the game keeps them. A game started without a profile loads none of your mods (only
-Longshot's own).
+TotK NS2E's own).
 
 `mods.json` and `longshot_mods.txt`, where older builds kept the list, are no longer read: their order and switches
 are not carried over. Set them again on the Mods tab once.
@@ -137,14 +141,14 @@ The game sets aside a fixed amount of memory for each of its files, in a resourc
 textures, ships that table with its entries grown. Without it the game leaves the mod's file out, or a loading screen
 waits forever.
 
-You don't have to combine tables yourself. At each start Longshot makes one table from the game's and every enabled
+You don't have to combine tables yourself. At each start TotK NS2E makes one table from the game's and every enabled
 mod's (the larger entry wins), and raises the entry of any mod file that is bigger than its entry says, so mods that
 each make files bigger load together. The button prompts' sizes are in it too, so your controller's icons keep
 working. The first start after you add large mods can take a few seconds longer while their files are measured.
 
 ## Check that a mod loaded
 
-Open `longshot_log.txt` in the game folder's `logs` folder after a start:
+Open `totk_ns2e_log.txt` in the game folder's `logs` folder after a start:
 
 | The log says | It means |
 |---|---|
@@ -164,16 +168,16 @@ Open `longshot_log.txt` in the game folder's `logs` folder after a start:
 ## Mods that change the game's code
 
 Some mods have an `exefs` folder with patch files (`.ips`, `.pchtxt`): a new menu page, a gameplay change, a frame
-rate patch. Longshot builds the game's code ahead of time, so such a patch is not read at a start: it goes in when the
-game is built, and only from a Longshot mod (a folder with `mod.toml` in your profile's `mods` folder). A mod made for
-emulators is imported once, which makes it a Longshot mod:
+rate patch. TotK NS2E builds the game's code ahead of time, so such a patch is not read at a start: it goes in when the
+game is built, and only from a TotK NS2E mod (a folder with `mod.toml` in your profile's `mods` folder). A mod made for
+emulators is imported once, which makes it a TotK NS2E mod:
 
 ```text
-Longshot.exe mod import <the mod's folder>
+TotK-NS2E.exe mod import <the mod's folder>
 ```
 
 1. **Import the mod.** A mod left in an emulator's layout in your profile's `mods` folder (`romfs`, `exefs` or
-   `cheats` folders and no `mod.toml`) is left out: Longshot says so at each start, naming it, until it is imported.
+   `cheats` folders and no `mod.toml`) is left out: TotK NS2E says so at each start, naming it, until it is imported.
 2. **Start Longshot.** It builds the patches of the mods that are on into the game. Only the game code the patches
    change is rebuilt, so this takes seconds to a minute or two.
 3. The Mods tab says for each mod whether its patches are built into the game.
@@ -194,7 +198,7 @@ Up to eight mods that change code are built this way, the first in your list. Th
 mod past those eight, one that brings a code module (`exefs/subsdk*`), and one that changes a byte such a mod changes
 too.
 
-A mod made for Longshot (a folder with `mod.toml`) may bring an `exefs` folder too. Its patches are its own code: they
+A mod made for TotK NS2E (a folder with `mod.toml`) may bring an `exefs` folder too. Its patches are its own code: they
 go in only when its `mod.toml` asks for the `exefs` permission and you accepted its warning in the Mods tab, and again
 after its patches change.
 
@@ -208,11 +212,11 @@ listed as such.
 
 - **Code modules that hook the game at their start.** A mod whose `exefs` folder holds a `subsdk` file brings its own
   program code. It is built into the game with the mod's patches (build the game again after adding it), unless it
-  writes into the game's code when it starts (exlaunch and similar): Longshot cannot run that start-up yet, so that kind
+  writes into the game's code when it starts (exlaunch and similar): TotK NS2E cannot run that start-up yet, so that kind
   is left out, and the mod's page in the Mods tab says so for each module on its **Code modules** line ("built in",
   "waits for a build" or "left out: ... not supported yet").
 
-Longshot rewords one of the game's texts for a PC (a hint that names the console's built-in microphone). A mod that
+TotK NS2E rewords one of the game's texts for a PC (a hint that names the console's built-in microphone). A mod that
 has its own copy of that text file wins over the rewording.
 
 ## For mod authors
@@ -225,5 +229,5 @@ disabling and what the loader does not provide, with an example checked without 
   Bytes a patch writes into a word the game's loader relocates are left out, and that file says how many.
 - **Cheats** run as Atmosphere runs them, every frame (opcodes 0 to A and C0 to C3), from
   `mods/<name>/cheats/E0F3CCFAF50065AE.txt`. `{Master}` codes are always on.
-- **The size table** Longshot makes at each start is written to `modcache/rsizetable.zs` in the game folder.
+- **The size table** TotK NS2E makes at each start is written to `modcache/rsizetable.zs` in the game folder.
 - **Elsewhere:** no switch names another mods folder: the mods are the profile's. `HOS_TEXTS=0` shows the game's own texts instead of the ones reworded for a PC.

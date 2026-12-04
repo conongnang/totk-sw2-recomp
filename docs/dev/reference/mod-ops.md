@@ -12,8 +12,8 @@ implementation. This page is the contract between them: every operation, its arg
 | Front end | Transport | Who it is |
 |---|---|---|
 | The game | The builder's channel: an inherited pipe named in `LONGSHOT_BUILDER_CHANNEL` | Untrusted ([the game's limits](#what-the-game-may-not-do)) |
-| The launcher | `Longshot.exe mod serve`: the same JSON lines over stdin and stdout, one long-lived process | The player's |
-| A person, a script | `Longshot.exe mod <command> ... [--output json]`: one operation per run | The player's |
+| The launcher | `TotK-NS2E.exe mod serve`: the same JSON lines over stdin and stdout, one long-lived process | The player's |
+| A person, a script | `TotK-NS2E.exe mod <command> ... [--output json]`: one operation per run | The player's |
 
 All three reach the same dispatcher (`modtool::modhook::perform`). A command line is parsed into the same operation;
 with `--output json` it prints one document, `{"ok": true, "command": ..., "result": ..., "notes": [...]}` or

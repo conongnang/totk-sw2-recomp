@@ -108,7 +108,7 @@ pub fn send_quietly(s: &Shown, desk: &mut Desk) -> bool {
 
 /// Report automatically's page: the report as it goes, Show all of it, Send; the answer. Whether it was sent.
 fn send_report(s: &Shown, ui: &mut dyn Pages, desk: &mut Desk) -> bool {
-    const TITLE: &str = "Longshot: send to the team";
+    const TITLE: &str = "TotK NS2E: send to the team";
     let made = match (payload_path(s), s.build_report()) {
         (Some(p), Ok((json, shown))) if std::fs::write(&p, &json).is_ok() => Ok((p, shown)),
         (_, Err(why)) => Err(why),
@@ -126,7 +126,7 @@ fn send_report(s: &Shown, ui: &mut dyn Pages, desk: &mut Desk) -> bool {
     loop {
         let hit = ui.page(&Page {
             title: TITLE,
-            text: "This is what goes to the Longshot team, and nothing else; only the team can read it. Show all of it opens \
+            text: "This is what goes to the TotK NS2E team, and nothing else; only the team can read it. Show all of it opens \
                    the report as it is sent, every line of it.",
             block: Some(&shown),
             buttons: &["Send", "Show all of it", "Cancel"],
@@ -146,11 +146,11 @@ fn send_report(s: &Shown, ui: &mut dyn Pages, desk: &mut Desk) -> bool {
             if let Some(r) = s.record_name.as_deref() {
                 store::keep_answer(&s.paths, r, status, None);
             }
-            ui.page(&Page { title: "Longshot: sent", text: &result, block: None, buttons: &["Done"] });
+            ui.page(&Page { title: "TotK NS2E: sent", text: &result, block: None, buttons: &["Done"] });
             break;
         }
         let buttons: &[&str] = if again { &["Try again", "Close"] } else { &["Close"] };
-        if ui.page(&Page { title: "Longshot: not sent", text: &result, block: None, buttons }) != Some(0) || !again {
+        if ui.page(&Page { title: "TotK NS2E: not sent", text: &result, block: None, buttons }) != Some(0) || !again {
             break;
         }
     }
@@ -175,7 +175,7 @@ fn report(s: &Shown, ui: &mut dyn Pages, desk: &mut Desk) {
     let m = names::ready_text(copied, opened, saved.then_some(local.as_str()));
     let buttons: &[&str] = if saved { &["Open the report", "Done"] } else { &["Done"] };
     for shown in 0.. {
-        let hit = ui.page(&Page { title: "Longshot: report ready", text: &m, block: None, buttons });
+        let hit = ui.page(&Page { title: "TotK NS2E: report ready", text: &m, block: None, buttons });
         if hit.is_none() && shown == 0 && saved {
             (desk.open)(&local);
         }
@@ -200,7 +200,7 @@ fn save_diagnostics(s: &Shown, ui: &mut dyn Pages, desk: &mut Desk) {
         }
         Err(e) => format!("The diagnostics could not be saved: {e}."),
     };
-    ui.page(&Page { title: "Longshot: diagnostics", text: &text, block: None, buttons: &["Done"] });
+    ui.page(&Page { title: "TotK NS2E: diagnostics", text: &text, block: None, buttons: &["Done"] });
 }
 
 /// The crash window, page after page, until it is closed: how it ended. `send=1` sends with no window first; a report

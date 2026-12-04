@@ -90,7 +90,9 @@ int hos_game_is_mkw(void);
    Switch 2 Edition 6fc84352 (this fork's game): game-specific host behaviour is gated on these, never on an address alone */
 int hos_game_is_oot(void);
 int hos_game_is_totk(void);
-#define HOS_GAME_TITLE "Longshot"
+/* (totk-ns2e) The project's name, as players see it (docs/totk/branch-rename.md): the window's title without the game's
+   own, and the message boxes, which write it out (the checks compile those pieces without this header) */
+#define HOS_GAME_TITLE "TotK NS2E"
 uint64_t hos_used_memory(uint64_t base);   /* (hos_mem.c) base + heap + the game's mapped pages: the used memory it is told */
 int hos_commit(uint64_t addr, uint64_t size);          /* (mkw_glue.c) guest pages made usable by host APIs: 1, or 0 if refused */
 /* (mkw_glue.c) host memory the game cannot go on without: never NULL (but for 0 bytes). At the commit limit a failed

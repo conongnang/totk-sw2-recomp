@@ -163,8 +163,8 @@ def wiring():
     check(listed == allowed, "the report lists switches by %s, longshot_env.txt takes %s" % (listed, allowed))
     form = (ROOT / ".forgejo" / "ISSUE_TEMPLATE" / "1-game-problem.yml").read_text(encoding="utf-8")
     check(not (ROOT / ".github" / "ISSUE_TEMPLATE").exists(), "the GitHub issue forms are back beside Forgejo's")
-    for label in ("Longshot version", "Where in the game", "Graphics card and driver version", "CPU, RAM and operating system",
-                  "Changes from the defaults", "longshot_log.txt", "Screenshots or video"):
+    for label in ("TotK NS2E version", "Where in the game", "Graphics card and driver version", "CPU, RAM and operating system",
+                  "Changes from the defaults", "totk_ns2e_log.txt", "Screenshots or video"):
         check("label: " + label + "\n" in form, "the issue form has no field " + label)
     # (every field the link fills is one of the form's, by the name Forgejo reads: field:<id>)
     filled = re.findall(r'&field:([a-z]+)=', report)
@@ -172,7 +172,7 @@ def wiring():
     check(not re.search(r'[{}"]&(?!field:)[a-z]+=', report), "the link has a part Forgejo does not fill a field from")
     for field in filled:
         check("id: " + field + "\n" in form, "the issue form has no field id " + field)
-    check('"https://git.magicbean.dev/MagicBeanDev/Longshot/issues/new?template=.forgejo/ISSUE_TEMPLATE/1-game-problem.yml"'
+    check('"https://github.com/conongnang/totk-sw2-recomp/issues/new?title=Game%20problem"'
           in report, "the link does not open the game problem form")
     game = (ROOT / "gpu" / "vk" / "vk_bug_report.cpp").read_text(encoding="utf-8")
     for gone in ("copy_log", "fill_here", "bug-reports", "longshot_redact", "environ"):
@@ -199,7 +199,7 @@ def main():
         check(out.returncode == 0, "the driver failed:\n" + out.stdout + out.stderr)
         check("LOG menu: bug report written to bug-reports/2026-11-29_22-41-05, with its picture" in out.stdout,
               "the written report's line: " + out.stdout)
-        check("LOG menu: bug report not written: the game was not started by Longshot" in out.stdout, "no builder's line")
+        check("LOG menu: bug report not written: the game was not started by TotK NS2E" in out.stdout, "no builder's line")
         check(not list(tmp.glob("longshot-bug-report-*")), "a picture left in the temp folder")
         check(re.search(r"SYSTEM .+\(\d+ threads\)", out.stdout) is not None, "the system text: " + out.stdout)
     print("PASS: the game sends its version, GPU, settings changed and picture; the builder writes the report")

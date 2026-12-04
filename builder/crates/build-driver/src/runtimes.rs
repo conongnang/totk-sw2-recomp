@@ -118,7 +118,7 @@ impl Vendor {
             }
         };
         format!(
-            "{what}: {}. The files are the vendor's, not Longshot's; they stay on this PC, in the builder's cache and the \
+            "{what}: {}. The files are the vendor's, not TotK NS2E's; they stay on this PC, in the builder's cache and the \
              game folder. Never share a game folder built with them.",
             self.license_url()
         )

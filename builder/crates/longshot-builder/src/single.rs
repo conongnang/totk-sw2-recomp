@@ -32,7 +32,7 @@ pub fn second(output: crate::output::Output) -> Second {
 /// The sentence for a second start of profile `profile`.
 pub fn in_use_text(profile: &Path) -> String {
     format!(
-        "Longshot is already running for the profile {}: close the game (or wait for its build to end) before starting \
+        "TotK NS2E is already running for the profile {}: close the game (or wait for its build to end) before starting \
          it again.",
         profile.display()
     )
@@ -61,7 +61,7 @@ fn said(profile: &Path, output: crate::output::Output) -> i32 {
             // game not yet up): a box says why nothing else happens)
             let raised = ProfileLock::holder(profile).is_some_and(build_core::raise_window_of_child);
             if raised {
-                eprintln!("longshot: {text} Its window is brought to the front.");
+                eprintln!("totk-ns2e: {text} Its window is brought to the front.");
             } else {
                 crate::play::say(&text, false, true);
             }
@@ -69,7 +69,7 @@ fn said(profile: &Path, output: crate::output::Output) -> i32 {
         }
         Second::Refuse => {
             if output != crate::output::Output::Json {
-                eprintln!("longshot: {text}");
+                eprintln!("totk-ns2e: {text}");
             }
             if output.format() != build_core::report::Format::Text {
                 Reporter::stdout(output.format()).send(Event::Error { code: "profile_in_use", text });

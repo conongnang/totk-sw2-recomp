@@ -17,14 +17,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The issue the zip goes to.
-pub const ISSUE_URL: &str = "https://git.magicbean.dev/MagicBeanDev/Longshot/issues/14";
+pub const ISSUE_URL: &str = "https://github.com/conongnang/totk-sw2-recomp/issues";
 /// The list, in the shader cache folder (the game folder's `cache/`, or the shared one: gpu/vk/vk_paths.h cache_path).
 pub const LIST: &str = "longshot_pipeline_states.bin";
 /// The report, in the zip.
 pub const REPORT: &str = "longshot_pipeline_report.txt";
 /// The issue's template, its lines in its order (`gpu/vk/pipeline_share.h` writes the same).
 pub const FIELDS: [&str; 8] = [
-    "Longshot version",
+    "TotK NS2E version",
     "OS, GPU and driver",
     "Output resolution",
     "Upscaler + render resolution",
@@ -279,7 +279,7 @@ pub fn find_mods(folder: &Path) -> Vec<String> {
 
 fn log_lines(folder: &Path) -> Vec<String> {
     for d in [build_core::game_layout::diagnostics(folder).join("logs"), folder.to_path_buf(), folder.join("bin")] {
-        if let Ok(mut f) = std::fs::File::open(d.join("longshot_log.txt")) {
+        if let Ok(mut f) = std::fs::File::open(d.join("totk_ns2e_log.txt")) {
             let mut buf = Vec::new();
             let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut f, 4 << 20), &mut buf);
             return String::from_utf8_lossy(&buf).lines().map(str::to_string).collect();
@@ -591,7 +591,7 @@ mod tests {
         .collect();
         assert_eq!(version_text(Path::new("/nowhere"), &log), "v3.1.0 (source 1a2b3c)");
         assert_eq!(gpu_text(&log), "NVIDIA GeForce RTX 3090, driver 620.40.0");
-        assert_eq!(template(&["a".into(), String::new()]), "- Longshot version: a\n- OS, GPU and driver:\n");
+        assert_eq!(template(&["a".into(), String::new()]), "- TotK NS2E version: a\n- OS, GPU and driver:\n");
     }
 
     #[test]

@@ -78,7 +78,7 @@ pub mod start {
     }
 }
 
-/// The game's log (`longshot_log.txt`).
+/// The game's log (`totk_ns2e_log.txt`).
 pub mod log;
 
 mod os_clock;

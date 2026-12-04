@@ -489,7 +489,7 @@ fn locked(dst: &Path, e: &std::io::Error) -> Error {
     Error::player(
         "game_running",
         format!(
-            "Could not replace or remove {} ({e}). Close any running copy of Longshot from this folder, then build \
+            "Could not replace or remove {} ({e}). Close any running copy of TotK NS2E from this folder, then build \
              again. The game folder is as it was before this build.",
             dst.display()
         ),

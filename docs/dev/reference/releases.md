@@ -24,7 +24,7 @@ One Forgejo release of MagicBeanDev/Longshot: a tag, a page with the notes, and 
 | `longshot-builder-<v>-linux-x64`, `longshot-builder-<v>-windows-x64.exe` | the builder, one self-contained program per platform (about 162 MB and 99 MB): the sources it builds the game from (`host/`, `gpu/`, the `third_party/` and assets the build reads, `VERSION`), the prebuilt third-party objects and the build tools, in one pack appended to the program after it is linked ([what it carries](builder.md#what-a-release-carries)) |
 | `longshot-builder-<from>-to-<v>-<platform>.zst-patch` | a delta to it from each of the channel's last 5 releases, and a nightly's from the latest stable with the platform's file too (a player on a stable who switches to nightlies): `zstd --patch-from=<that release's file> --long=30`, about 760 KB for a one-file change |
 | `longshot-builder-<v>-<platform>.json` | the manifest: the full file's name, size and SHA-256, and each delta's, with the file it applies to |
-| `longshot-builder-<v>-<platform>-recomplauncher.zip` | for [RecompLauncher](#recomplauncher): the same program, as `Longshot.exe` (made a windowed program) or `Longshot`, and `recomplauncher.json`, stored |
+| `longshot-builder-<v>-<platform>-recomplauncher.zip` | for [RecompLauncher](#recomplauncher): the same program, as `TotK-NS2E.exe` (made a windowed program) or `Longshot`, and `recomplauncher.json`, stored |
 | `SHA256SUMS`, `SHA256SUMS.sig` | each file's SHA-256 (`sha256sum` format), and its signature by the release key |
 
 A release carries no game and no Vulkan back end: the player's own build compiles the back end from the sources for
@@ -513,14 +513,14 @@ player adds the zip to it by hand.
 RecompLauncher's [Recomp Standards](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#recomp-standards)
 ask for one program, the one players start, that builds the game when it must and then runs it, and that is not named
 a builder: with Easy Setup off, and from a shortcut or a Steam entry, RecompLauncher starts the release's program with
-its `start` arguments. So the zip holds longshot-builder once, as `Longshot.exe` on Windows and `Longshot` on
+its `start` arguments. So the zip holds longshot-builder once, as `TotK-NS2E.exe` on Windows and `Longshot` on
 Linux, and `start` and `prepare` both run it. The install folder is a version folder
 ([play](build.md#play-the-version-folder-and-the-profile)), and the player's profile is `{config}/Longshot`
 (`%APPDATA%\Longshot` on Windows, where the game kept its saves before; `~/.config/Longshot` on Linux):
 
 | Where | What it is |
 |---|---|
-| `{install}/Longshot.exe` / `Longshot` | longshot-builder: the program players start, and the build step (an install from before names the Linux one `Longshot.x86_64`: found and played by that name too, `play::OLD_LINUX_NAME`) |
+| `{install}/TotK-NS2E.exe` / `Longshot` | longshot-builder: the program players start, and the build step (an install from before names the Linux one `Longshot.x86_64`: found and played by that name too, `play::OLD_LINUX_NAME`) |
 | `{install}/recomplauncher.json` | this profile of RecompLauncher's |
 | `{install}/builds/default/` | the game folder the build makes: the game (`longshot-game`, `longshot-game.exe`), its record, `logs/` |
 | `{install}/cache/` | the builder's cache (tools, work folders, stores), the version folder's own |
@@ -529,7 +529,7 @@ Linux, and `start` and `prepare` both run it. The install folder is a version fo
 | `{config}/Longshot/settings/launcher.ini` | RecompLauncher's `config`: its settings rows' lines, which the game reads over `settings.toml` ([below](#recomplauncher-settings)) |
 | `{config}/Longshot/saves/` | the game's saves (from `LONGSHOT_PROFILE`): `save/`, `save-work/` |
 
-- **Play** (`start`: `Longshot.exe --profile {config}/Longshot`): longshot-builder plays (`src/play.rs`,
+- **Play** (`start`: `TotK-NS2E.exe --profile {config}/Longshot`): longshot-builder plays (`src/play.rs`,
   `build_driver::play`): the fast check, a rebuild only when it says so (the log in
   `builds/default/logs/longshot_update.log`), then `builds/default/longshot-game` with every other argument and
   `LONGSHOT_PROFILE` in its environment (the game's saves are the profile's `saves/`, its settings its `settings/settings.toml`). It waits for the game and its exit status is the game's; a game that asked to be built again over its channel and exited 0 is a rebuild and a new start. A profile with no copy and none chosen exits 120; a build or a
@@ -540,7 +540,7 @@ Linux, and `start` and `prepare` both run it. The install folder is a version fo
   [output](build.md#output)), and `exit_codes` explain them; `folders.logs` is the game folder's `logs/`.
   RecompLauncher's placeholders are taken in `start.args` as in `prepare.args`; should a
   RecompLauncher take none there, `start` with no arguments still plays, with `profile/` beside the program.
-- **No console on Windows**: the zip's `Longshot.exe` is the full file with its PE subsystem made a windowed one's (2,
+- **No console on Windows**: the zip's `TotK-NS2E.exe` is the full file with its PE subsystem made a windowed one's (2,
   not 3: `windowed` in the release crate's `swap.rs`), so nothing opens a console when it starts, and it gives what it starts (the
   compilers, the shader preparation) a hidden console of its own (build-core's `hidden_console`). Started from a
   console (a developer's terminal), it joins that one instead (`AttachConsole(ATTACH_PARENT_PROCESS)`), so what it says
@@ -548,11 +548,11 @@ Linux, and `start` and `prepare` both run it. The install folder is a version fo
   game, given none, writes its log file. That one field is all that differs from the full file. The release's main
   file (`longshot-builder-<v>-windows-x64.exe`) stays a console program: developers, CI and a launcher reading `--output json`
   run it as one, and a console program's start waits in a terminal while a windowed one's returns at once. A launcher
-  that makes a version folder players start puts the windowed `Longshot.exe` there: the RecompLauncher zip's, or the
+  that makes a version folder players start puts the windowed `TotK-NS2E.exe` there: the RecompLauncher zip's, or the
   main file with that one field (2 bytes at the PE header's offset + 92) set to 2.
 - **The game files** are its input `game`: the .nup (or a dump's folder), checked by its build ID. The game reads the
   .nup where it is, so it must stay there; nothing of it is copied, and there is no `keeps_copy`.
-- **The build** (`prepare`) is `Longshot.exe build --game <copy> --profile {config}/Longshot --output recomplauncher` (a builder
+- **The build** (`prepare`) is `TotK-NS2E.exe build --game <copy> --profile {config}/Longshot --output recomplauncher` (a builder
   command, so by that name too it builds): the profile's `profile.json` written (its copy and upscalers), then
   `{install}/builds/default` made current (built, built again, or nothing) with the stamp the fast check compares.
   RecompLauncher reads `progress <0..1> <the step>` and `error <text>` lines on stdout (`--output recomplauncher`, build-core's

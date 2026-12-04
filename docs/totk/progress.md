@@ -17,6 +17,13 @@ finding a later agent needs.
 
 ## Now
 
+- **The name, 2026-12-04 (fix/rename, [branch-rename.md](branch-rename.md))**: what a player sees says TotK NS2E (the
+  window `<game> (TotK NS2E)`, message boxes, the builder's windows in the logo's teal, the crash window, the Insert
+  menu with About crediting Longshot and TotK Recomp); the program is `TotK-NS2E.exe` (`Longshot.exe` still plays); the
+  log `totk_ns2e_log.txt`, the switch file `totk_ns2e_env.txt` (the old names still read); the AppContainer
+  `TotKNS2E.Game`; the logo is the teal "S2". **Nothing is uploaded** (no crash, build or perf address; links go to
+  `github.com/conongnang/totk-sw2-recomp`). Internal names (`longshot-builder`, `longshot-game.exe`, `LONGSHOT_*`,
+  the mod API) stay Longshot's.
 - **State, 2026-12-04**: `main` has, since the four merges of 2026-12-03, `fix/pacing` and the branches of the
   first parallel round merged: `fix/dlss`, `fix/shaders`, `fix/world`, `fix/input`, `fix/realtime`, then
   `fix/movies`, `fix/hostfeat` and `fix/prepare` (their pages: `branch-<name>.md`, Findings below). The build says `the host's functions: 668 HLE, 22 NVN functions routed, 53
