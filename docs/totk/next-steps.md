@@ -16,15 +16,16 @@ The open world, the Depths and the maps draw right; every shader program transla
 mouse camera), controller layout by letters; audio effects; movies with their sound; saves, quick save and quick load,
 play time; the real-time frame step (up to 240 fps at real speed) with the fixes above 60 (climbing, fades, equipment
 cooldown, trampolines); ultrawide, 32:9, the output resolution and Render resolution, the HUD and menus laid out for
-the screen; HDR10's path; the panic Blood Moon at every load (host memory accounting); RomFS mods with the Switch 2
+the screen; sun shadows; HDR10's path; the panic Blood Moon at every load (host memory accounting); RomFS mods with the Switch 2
 size table, ExeFS patches; shader and pipeline preparation (the confined game's driver cache, the pipeline tour);
 TotK NS2E's own folders, names and logo, nothing sent to Longshot's servers; a GitHub release workflow for
 `TotK-NS2E-Setup-<version>-windows-x64.exe`. The user decided: no launcher (the setup program is enough).
 
 ## 1. Picture
 
-1. **Shadows** (fix/shadows when it lands): TotK samples its R32F shadow map with a depth comparison, which Vulkan on
-   AMD refuses on R32F, so `gpu/vk/vk_draw.cpp` `guard_depth_comparison` dropped the binding and nothing cast a shadow.
+1. **Shadows' quality** (fix/shadows drew them again, `branch-shadows.md`): cascade sizes and soft shadows not looked
+   at; the five-value compare packing (coordinates in Ra, LOD and reference in Rb) is taken from one program, a compare
+   with a LOD and offsets not seen; a depth twin is copied whole each time its texture is written.
 2. **A temporal upscaler or DLAA for TotK** (`branch-dlss.md`): TotK calls none of NVN's DLSS procs and draws 1440p
    with no motion vectors or temporal pass. Needs the scene found from its pass shapes, motion vectors from camera
    reprojection plus a per-object pass, a jitter site, and Longshot's chain given a TotK entry. Frame generation runs

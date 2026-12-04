@@ -30,6 +30,7 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 | The memory movies, with their sound | done |
 | 60 fps and higher | done: the game runs at real speed at the frame rate cap (up to 240), with the fixes for higher frame rates (climbing, fades, trampolines, the equipment cooldown) |
 | Ultrawide and other screen shapes, the output resolution, HDR10 | done: the HUD and menus laid out for the screen's shape |
+| Sun shadows | done |
 | The Blood Moon at every load | fixed |
 | Mods | the game's RomFS mods (and HD texture packs), ExeFS patches for this build |
 | A temporal upscaler (DLSS, FSR) for TotK, Zelda Notes | not yet |
