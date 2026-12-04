@@ -102,9 +102,11 @@ HLE(_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE) {
 /* nn::vi::QueryDisplayHdrStatus(bool* on, HdrOutputFormat*, unsigned short* max nits, Display const*) -> Result */
 /* (longshot) the Insert menu's HDR set to Native on an HDR10 swapchain: an HDR10 display (format 1, which makes the game present PQ
    codes in 10 bits) of the menu's peak; otherwise SDR, as a desktop window is */
+/* (longshot) HOS_VI_HDR_REPORT=1: HDR10 on any display, a check of a game's HDR path where no HDR10 swapchain can be had */
+static int hdr_report_forced(void) { static int v = -1; if (v < 0) v = env_on("HOS_VI_HDR_REPORT"); return v; }
 HLE(_ZN2nn2vi21QueryDisplayHdrStatusEPbPNS0_15HdrOutputFormatEPtPKNS0_7DisplayE) {
     const LsRendererStatus *st = rx_status();   /* (#2434: the renderer's status; SDR with none) */
-    const int native = st ? st->hdr_native : 0;
+    const int native = (st ? st->hdr_native : 0) || hdr_report_forced();
     *(uint8_t *)GP(ARG(0)) = (uint8_t)native;
     if (ARG(1)) G32(ARG(1)) = native ? 1 : 0;
     if (ARG(2)) *(uint16_t *)GP(ARG(2)) = native ? (uint16_t)hos_setting_clamp(HOS_SETTING(hdr_peak_brightness, 1000), 400, 4000) : 0;
@@ -115,7 +117,45 @@ HLE(_ZN2nn2vi21QueryDisplayHdrStatusEPbPNS0_15HdrOutputFormatEPtPKNS0_7DisplayE)
 /* nn::vi::QueryDisplayHdrPaperWhite(unsigned short*, Display const*) -> Result */
 HLE(_ZN2nn2vi25QueryDisplayHdrPaperWhiteEPtPKNS0_7DisplayE) {
     const LsRendererStatus *st = rx_status();
-    *(uint16_t *)GP(ARG(0)) = (st && st->hdr_native) ? (uint16_t)hos_setting_clamp(HOS_SETTING(hdr_paper_white, 203), 80, 400) : 203;
+    *(uint16_t *)GP(ARG(0)) = ((st && st->hdr_native) || hdr_report_forced()) ? (uint16_t)hos_setting_clamp(HOS_SETTING(hdr_paper_white, 203), 80, 400) : 203;
+    RET(0);
+}
+/* (longshot) The layer's next HDR metadata, as a game sets it with each present while it draws HDR (TotK's Switch 2
+   Edition: main 0x828b95f8..0x828b9628, after it switched its window textures to RGB10A2 because QueryDisplayHdrStatus
+   said HDR10). On the console they go to the display with the frame. On the PC the picture is PQ, absolute, and the
+   values are the paper white and peak the game was told above (TotK: the paper white times its own brightness setting,
+   the peak capped by its own limit): they are kept, logged when they change (hos_vi_game_hdr), and the HDR10 swapchain
+   shows the codes as they are. They were logging stubs that answered 0. */
+static volatile int game_hdr_standard_max = -1, game_hdr_extended_max = -1, game_hdr_gamut = -1, game_hdr_tone = -1;
+static void game_hdr_changed(const char *what, volatile int *field, int v) {
+    if (*field == v) return;
+    *field = v;
+    hos_log("vi: the game's HDR metadata: %s %d (standard content up to %d nits, extended up to %d, gamut %d, HDR-to-SDR "
+            "tone mapping %d)", what, v, game_hdr_standard_max, game_hdr_extended_max, game_hdr_gamut, game_hdr_tone);
+}
+/* The game's last HDR metadata: the paper white and peak in nits it draws for (-1: none set yet). */
+void hos_vi_game_hdr(int *paper_white, int *peak) {
+    if (paper_white) *paper_white = game_hdr_standard_max;
+    if (peak) *peak = game_hdr_extended_max;
+}
+/* nn::vi::SetLayerNextHdrStandardContentLuminanceRangeMetadata(Layer*, unsigned short min, unsigned short max) -> Result */
+HLE(_ZN2nn2vi52SetLayerNextHdrStandardContentLuminanceRangeMetadataEPNS0_5LayerEtt) {
+    game_hdr_changed("standard content luminance's maximum", &game_hdr_standard_max, (int)(uint16_t)ARG(2));
+    RET(0);
+}
+/* nn::vi::SetLayerNextHdrExtendedContentLuminanceRangeMetadata(Layer*, unsigned short min, unsigned short max) -> Result */
+HLE(_ZN2nn2vi52SetLayerNextHdrExtendedContentLuminanceRangeMetadataEPNS0_5LayerEtt) {
+    game_hdr_changed("extended content luminance's maximum", &game_hdr_extended_max, (int)(uint16_t)ARG(2));
+    RET(0);
+}
+/* nn::vi::SetLayerNextHdrContentGamutMetadata(Layer*, HdrContentGamut) -> Result */
+HLE(_ZN2nn2vi35SetLayerNextHdrContentGamutMetadataEPNS0_5LayerENS0_15HdrContentGamutE) {
+    game_hdr_changed("content gamut", &game_hdr_gamut, (int)(uint32_t)ARG(1));
+    RET(0);
+}
+/* nn::vi::SetLayerNextHdrToSdrToneMappingMetadata(Layer*, HdrToneMapping) -> Result */
+HLE(_ZN2nn2vi39SetLayerNextHdrToSdrToneMappingMetadataEPNS0_5LayerENS0_14HdrToneMappingE) {
+    game_hdr_changed("HDR-to-SDR tone mapping", &game_hdr_tone, (int)(uint32_t)ARG(1));
     RET(0);
 }
 /* nn::vi::QueryDisplayVrrSupported(bool*, Display const*) -> Result */

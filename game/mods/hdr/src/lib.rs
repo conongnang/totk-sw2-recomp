@@ -31,6 +31,16 @@ pub const TONE_MAPPER: &str = "hdr_tone_mapper";
 pub const NATIVE: i64 = 2;
 /// The tone mapper's PsychoV35.
 pub const PSYCHOV35: i64 = 1;
+/// The game build whose scene mapping programs the curve patch was made for: Ocarina of Time's (its Narkowicz fit's
+/// constants and channels). Another game's programs may hold the same fit for some other use, so the patch is asked
+/// for in this build alone.
+pub const BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
+/// Whether the curve patch and its RGBA16F scene belong to the game build `build_id` (hex): [`BUILD`] alone.
+#[must_use]
+pub fn patches_in(build_id: &str) -> bool {
+    build_id.eq_ignore_ascii_case(BUILD)
+}
 
 /// What the mod asks of the renderer and the host for a choice of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -42,11 +52,12 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The plan for HDR `hdr`, the tone mapper `tone`, and whether the display is HDR (`display_hdr`: the renderer's
-    /// HDR10 swapchain; without one, Native shows the game's SDR picture and its fit stays).
+    /// The plan for HDR `hdr`, the tone mapper `tone`, whether the display is HDR (`display_hdr`: the renderer's
+    /// HDR10 swapchain; without one, Native shows the game's SDR picture and its fit stays) and whether the game is the
+    /// build the patch is for (`patch_build`, [`patches_in`]; in another, Native HDR is the game's own, untouched).
     #[must_use]
-    pub fn of(hdr: i64, tone: i64, display_hdr: bool) -> Plan {
-        let on = hdr == NATIVE && tone == PSYCHOV35 && display_hdr;
+    pub fn of(hdr: i64, tone: i64, display_hdr: bool, patch_build: bool) -> Plan {
+        let on = hdr == NATIVE && tone == PSYCHOV35 && display_hdr && patch_build;
         Plan { curve: on, rgba16f_scene: on }
     }
 }
@@ -55,6 +66,8 @@ impl Plan {
 #[derive(Debug, Default)]
 pub struct Hdr {
     hook: Option<Handle>,
+    /// Whether the game is [`BUILD`] (read at the start).
+    patch_build: bool,
     applied: Option<Plan>,
     /// HDR and the tone mapper as last read: at the start and when either changes, not each frame.
     hdr: i64,
@@ -80,7 +93,7 @@ impl Hdr {
     /// The plan of the settings and the renderer now, applied when it changed.
     fn follow(&mut self, cx: &mut ModCx<'_>) {
         let display_hdr = cx.api.gfx().renderer().hdr;
-        let plan = Plan::of(self.hdr, self.tone, display_hdr);
+        let plan = Plan::of(self.hdr, self.tone, display_hdr, self.patch_build);
         if self.applied == Some(plan) {
             return;
         }
@@ -103,6 +116,13 @@ impl Mod for Hdr {
     fn start(&mut self, cx: &mut ModCx<'_>) -> Result<(), ModError> {
         cx.journal()
             .live(Live { what: "the RGBA16F scene asked for".to_owned(), undo: Box::new(|_, _| want_scene(false)) });
+        self.patch_build = patches_in(&cx.api.build_id());
+        if !self.patch_build {
+            cx.api.log(
+                api::services::LogLevel::Info,
+                "hdr: the PsychoV35 tone mapper is not applied: its curve patch is made for another game build",
+            );
+        }
         self.read(cx);
         self.follow(cx);
         Ok(())
@@ -154,12 +174,29 @@ mod tests {
         for hdr in 0..=2 {
             for tone in 0..=1 {
                 for display in [false, true] {
-                    let p = Plan::of(hdr, tone, display);
-                    let on = hdr == 2 && tone == 1 && display;
-                    assert_eq!(p, Plan { curve: on, rgba16f_scene: on }, "hdr {hdr}, tone {tone}, display {display}");
+                    for build in [false, true] {
+                        let p = Plan::of(hdr, tone, display, build);
+                        let on = hdr == 2 && tone == 1 && display && build;
+                        assert_eq!(
+                            p,
+                            Plan { curve: on, rgba16f_scene: on },
+                            "hdr {hdr}, tone {tone}, display {display}, build {build}"
+                        );
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_curve_patch_is_for_ocarina_of_times_build_alone() {
+        // (the hook site table's build: the patch's fit was read from its programs)
+        assert!(patches_in("e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"));
+        assert!(patches_in("E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348"));
+        // (TotK's Switch 2 Edition, and no build at all)
+        assert!(!patches_in("6fc84352f8ff29908d3e708f11be183a9593c8e6"));
+        assert!(!patches_in(""));
+        assert_eq!(Plan::of(NATIVE, PSYCHOV35, true, false), Plan::default());
     }
 
     #[test]

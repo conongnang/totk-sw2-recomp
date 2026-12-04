@@ -3890,15 +3890,20 @@ static void unimplemented(Ctx *c, void *name) {
     RET(strstr((const char *)name, "Initialize") ? 1 : 0);
 }
 static int cmp_impl(const void *a, const void *b) { return strcmp(((const nvn_impl *)a)->name, ((const nvn_impl *)b)->name); }
+const void *nvn_dlss_hdr_procs(size_t *n);   /* nvn_dlss_hdr.c: the DLSS and window HDR procs, nvn_impl's shape */
 uint64_t nvn_native_proc(const char *name) {
     static nvn_impl *sorted;
     static uint64_t *addr;
+    static size_t N;
     static SRWLOCK lock = SRWLOCK_INIT;
-    enum { N = sizeof impls / sizeof *impls };
     AcquireSRWLockExclusive(&lock);
-    if (!sorted) {
-        sorted = (nvn_impl *)malloc(sizeof impls);
+    if (!sorted) {   /* (this file's table and nvn_dlss_hdr.c's, one sorted list) */
+        size_t extra = 0;
+        const void *more = nvn_dlss_hdr_procs(&extra);
+        N = sizeof impls / sizeof *impls + extra;
+        sorted = (nvn_impl *)malloc(N * sizeof *sorted);
         memcpy(sorted, impls, sizeof impls);
+        memcpy(sorted + sizeof impls / sizeof *impls, more, extra * sizeof *sorted);
         qsort(sorted, N, sizeof *sorted, cmp_impl);
         addr = (uint64_t *)calloc(N, sizeof *addr);
         hos_log("nvn: native NVN layer: %d procs", (int)N);

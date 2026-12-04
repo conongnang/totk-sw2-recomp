@@ -239,6 +239,7 @@ SW(HOS_VIDEO_RGBA, kill, bool, "off: NV12/YUV420 frames are queued and converted
 SW(HOS_VIDEO_WORKER_OFF, kill, bool, "off: movie packets decode on a worker", "Decodes movie packets on Acquire instead of a worker.")
 SW(HOS_VI_ACQUIRE_SYNC, kill, bool, "TotK: on, the acquire returns at once and the frame waits on the acquire's sync; another game: off", "=0 makes TotK's acquire sleep for the frame's pacing, as before (the game then counts that sleep as its frame's work and keeps interval 2, 30 fps).")
 SW(HOS_VI_DOUBLE, kill, bool, "off: an acquire waits only for the frame whose showing frees its texture", "The acquire waits one interval after the last present, the older two-texture behaviour.")
+SW(HOS_VI_HDR_REPORT, diag, bool, "off: the game is told HDR10 only with HDR on Native and an HDR10 swapchain", "=1 tells the game its display is HDR10 (the menu's peak and paper white) on any display, to see its HDR path on an SDR one: it then draws PQ codes, which an SDR swapchain shows washed out.")
 SW(HOS_VSYNC_YIELD, kill, bool, "off: the vsync ticker waits on a high-resolution waitable timer", "=1 waits by yielding in a loop under a millisecond, as before (an uncapped ticker then uses a core).")
 SW(HOS_WAIT_LOG, diag, bool, "off", "Every 5 s, event waits by guest caller and thread: count, total and longest.")
 SW(HOS_WAIT_WHO, diag, string, "off", "For the named thread, logs the events it waits on and who signals them.")
