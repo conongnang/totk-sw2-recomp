@@ -25,10 +25,10 @@ finding a later agent needs.
   Continue at a cap of 120 (run `main-v3-cont`: 119.6-119.8 fps, `speed 1.000`, about 4,300 draws a frame, no fatal).
 - **TotK is the only game this fork supports** (the user, 2026-12-04; AGENTS.md "Code"): Ocarina of Time is neither
   built nor checked. The OoT notes below are history.
-- **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs queue on
-  the GPU lock in `scripts\totk_run.ps1` (`-Pristine` puts the test save back first), builds take one of two slots in
-  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/bloodmoon` (the frequent Blood Moons),
-  `fix/display` (ultrawide, resolution), `fix/realtime2` (the fixes above 60
+- **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
+  through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
+  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/bloodmoon` (the frequent Blood
+  Moons), `fix/realtime2` (the fixes above 60
   not yet found, the cap row, frame generation), `fix/release` (a player's path from the dump to playing, TotK's own
   save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord), `fix/prepare2` (the
   stutter fix/prepare left: pipelines built where the confined game's driver cache sees them, a pipeline tour).
@@ -72,12 +72,19 @@ finding a later agent needs.
   `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <dump>.nup --out work\game --work work\build --root . --no-prepare-shaders --output text --jobs 8` (3 min
   from nothing; 15 s after a host-only change, about 2 min after a builder or game-crate change; pass `--jobs 8` while
   other agents build, 16 alone).
-- **Run it with `scripts\totk_run.ps1`**, called with `&` from PowerShell (a hashtable for `-Env` does not pass through
-  `powershell -File`): `& .\scripts\totk_run.ps1 -Name <run> -Seconds 120 [-Shots] [-ShotEvery 300] [-Profile
-  profile-m1] [-Env @{HOS_NVN_STRICT='1'}]`. It refuses to start while a game runs, sets the profile, `--user
-  work\user`, `LOCALAPPDATA=work\localappdata` and `HOS_WINDOW_NOACTIVATE=1`, writes the log to `work\run-<run>.err` and
-  screenshots (`RX_VK_SHOTS`, game data: never commit) to `work\shots-<run>\`, and stops the builder by its PID after
-  `-Seconds` (the game ends with it).
+- **Run it with main's `scripts\totk_run.ps1`**, called with `&` from PowerShell (a hashtable for `-Env` does not pass
+  through `powershell -File`): `& D:\git\totk-sw2-recomp\scripts\totk_run.ps1 -Name <run> [-Root <worktree>] [-Seconds
+  120] [-Profile profile-totk -Pristine] [-Shots] [-ShotEvery 300] [-Env @{...}] [-AfterPresents N] [-Until '<regex>']
+  [-FastUntil N] [-Exclusive] [-Priority] [-Audio]`. The queue (2026-12-04): two games at once (`TOTK_GPU_SLOTS`, two
+  held 60 fps each), first come first served from tickets in `work\gpu-queue\` (`-Priority` first), a second game only
+  with 9 GB of RAM free, `-Exclusive` both slots for timing measurements, no new run while the user plays
+  (`totk_play.ps1`'s ticket); `scripts\totk_queue.ps1` shows it. A run ends at the first of `-Seconds`, `-Until` (a log
+  regex, 2 s after), `-AfterPresents` (the vi log's count), a FATAL line, or the game ending; `-FastUntil N` sets
+  `HOS_FAST_FORWARD=N` (no pacing and a 1/60 s game step until frame N, in builds since 5de756e6) and
+  `HOS_INPUT_FRAME_CLOCK=1`. It sets the profile, `--user work\user`, `LOCALAPPDATA=work\localappdata`,
+  `HOS_WINDOW_NOACTIVATE=1` and `HOS_AUDIO_MUTE=1` (unless `-Audio`), writes the log to `work\run-<run>.err` and
+  screenshots (`RX_VK_SHOTS`, game data: never commit) to `work\shots-<run>\`, and stops the builder by its PID (the
+  game ends with it).
 - **Profiles** (all under `work\`): `profile-m1` holds the opening's save, so the title shows Continue (the title is up
   at about 1,200 presents); `profile-nosave` for the opening (empty its `saves\` before each run: the opening saves);
   `profile-totk` holds the test save. Put the test save back before a run that needs it and after one that may have
@@ -129,6 +136,24 @@ finding a later agent needs.
   says so of TextureHeap; the Switch 2 Edition's world textures are up to 4x the Switch 1 ones). fix/qa reproduced
   Blood Moons at a load without teleporting: the test save's Lookout Landing slot from the title (in-game 1 PM), and
   System > Load of a fresh save in Kakariko. `fix/bloodmoon` is on it (its page when merged).
+- **fix/ci, merged 2026-12-04** ([branch-ci.md](branch-ci.md), `docs/dev/reference/releases.md` "This fork's GitHub
+  release"): `.github/workflows/release.yml` (a pushed tag `v*`, or by hand with a version; `windows-latest`; GitHub's
+  own actions pinned by commit) builds `TotK-NS2E-Setup-<version>-windows-x64.exe` with `scripts/release_github.py`
+  (`git archive` of the commit, a starter builder, its `from-source`: the self-contained builder with the sources pack)
+  and `SHA256SUMS`, publishes a draft then the release (unsigned; notes from `.github/release-notes.md`).
+  `.github/workflows/build.yml` compiles the builder on each push to main. A release program started by another name
+  than `longshot-builder` plays (asks for the `.nup`, builds beside itself, starts the game). Checked here: setup files
+  from main's tree and the filtered tree (320 / 319 MB), `--version`, `check --game`, and a player's game build from
+  the filtered one (5 min 24 s). Not run on GitHub yet: the user enables Actions with `contents: write`.
+- **fix/display, merged 2026-12-04** ([branch-display.md](branch-display.md)): TotK draws at the Output resolution and
+  the screen's shape (`host/totk_display.c`, 37 sites: `totk.canvasSize`, `totk.sceneSize`, `totk.windowSize`, four
+  camera aspect sites, two field of view sites with Vert+ on by default, 28 full-map bounds), its HUD and menu layouts
+  rewritten for that shape (`host/totk_layout.c`, a port of TotK Recomp's `ultrawide_layout.py`, through `nn_fs.c`'s
+  `hos_ultrawide_redirect`: 475 edits of `Common.Product.140.Nin_Ounce_NVN2.blarc.zs`), and its 3D at the Render
+  resolution row's share (Auto: the game's 3/4 and its dynamic resolution; `HOS_TOTK_SCENE_PCT` 25-200). Runs: 21:9
+  and 32:9 undistorted with the HUD at the edges, 4K at 100 % with the game's HeapDef. Left: the dynamic-resolution
+  controller (`fixres`), live resolution changes, 2560x1440 post-process targets at 4K, the quality sets (`cascade`
+  and `grass` worth porting).
 - **fix/camera, merged 2026-12-04** ([branch-camera.md](branch-camera.md)): Mouse camera Native in TotK turns the
   game's own camera angles, 0.08 degrees a count, no dead zone or acceleration (`host/totk_camera.c`, 16 `totk.*`
   sites in their own block): the field orbit (run camera-1), the bow's aim (camera-2), the Purah Pad camera, the
