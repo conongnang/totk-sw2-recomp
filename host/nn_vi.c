@@ -289,7 +289,10 @@ static void fps_refresh(void) {
     else if (v != 60) hos_log("vi: frame rate cap %d: pacing, the game's limiter and its time step follow it", v);
     else if (was) hos_log("vi: frame rate cap 60: the game's own limiter and step");
 }
+int hos_fast_forward(void);   /* (below: a test run's fast forward) */
 static int fps_max(void) {
+    /* (a test run's fast forward: uncapped, so the vsync ticker the game waits on runs at 1 ms and no present is paced) */
+    if (hos_fast_forward()) return FPS_UNCAPPED;
     int v = __atomic_load_n(&fps_now, __ATOMIC_RELAXED);
     if (!v) {
         fps_refresh();
