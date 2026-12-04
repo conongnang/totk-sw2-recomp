@@ -91,6 +91,13 @@ finding a later agent needs.
 - **Scripted input** (`host/nn_hid.c`): `HOS_INPUT_SCRIPT="<s>:<button>[/<ms>],..."`, with `HOS_INPUT_FRAME_CLOCK=1`
   its seconds are presents / 60, so a script holds across load-time differences; presses count with the window in the
   background. From the test save:
+  - **Fast Continue (the standard, 2026-12-04)**: `-FastUntil 1250` with `HOS_INPUT_SCRIPT=21:A,23.5:A,25.5:A,27.5:A,29.5:A`
+    (run ff-4: the boot's logos fast-forwarded at 270 fps to the title at about frame 1,200, then A every 2 s at the
+    normal pace: each menu takes 2-3 s to take input and the save list's thumbnails load in wall time, so a press 2 s
+    after the last was lost (ff-3), and fast-forwarding through the menus lost the last press (ff-2); extra A presses
+    are harmless, as "Load save data?" opens on Load and the loading screen ignores them). The shrine is drawn at
+    frame 2,400, 33 s from the start of the run (about 50 s before); `-AfterPresents 2500` ends a load check there.
+    Other recipes: fast-forward only up to the title (`-FastUntil 1250`), keep later presses at their old spacing.
   - Continue: `22:A,26:A,30:A` (A on Continue opens "Select save data to load" with the newest slot, `slot_05` Yamiyo
     Shrine, highlighted; A asks "Load save data?"; A on Load). The world is up at about 2,200-2,400 presents.
   - A memory movie: `22:A,26:A,30:A,46:MINUS,49:L,51:LEFT,52:DOWN,52.5:DOWN,53:DOWN,53.5:DOWN,56:RIGHT,57:DOWN,58.5:A,61:A`
