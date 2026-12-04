@@ -156,7 +156,7 @@ class Case:
             self.env["PATH"] = RUNTIME_DIR + os.pathsep + self.env.get("PATH", "")
         if WINDOWS:
             self.env["LOCALAPPDATA"] = str(self.home / "local")
-            self.default = self.home / "local" / "Longshot" / "shaders"
+            self.default = self.home / "local" / "TotK NS2E" / "shaders"
         else:
             self.env["HOME"] = str(self.home / "user")
             self.default = self.home / "user" / ".cache" / "longshot" / "shaders"
@@ -473,8 +473,8 @@ def run_cases(exe, tmp):
         if subprocess.run(["fsutil", "file", "setCaseSensitiveInfo", str(cs), "enable"], capture_output=True).returncode:
             check("a case-sensitive folder: fsutil could not make one (the case below needs it)", False)
         else:
-            built = cs / "Local" / "Longshot" / "shaders"
-            c.store(cs / "local" / "Longshot" / "shaders")   # (the default there, another store)
+            built = cs / "Local" / "TotK NS2E" / "shaders"
+            c.store(cs / "local" / "TotK NS2E" / "shaders")   # (the default there, another store)
             a = c.store(built)
             cache_file(c.cache / "longshot_programs.bin", a)
             c.write_record(a, built)

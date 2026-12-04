@@ -60,7 +60,7 @@ release"](../dev/reference/releases.md#this-forks-github-release).
   and glslang's zip on GitHub (redirected to `release-assets.githubusercontent.com`) answer 200. from-source then
   downloaded all of the Windows tools (193 MB) and crates.io's crates.
 - **The script on main's tree** (`work/release`, `--builder` this worktree's release-profile build, 12 jobs): the
-  setup file, 320,658,775 bytes, its `--version` `longshot-builder v0.0.0-ci.2 (source 7b1a9083a8c42022)`; PE
+  setup file, 320,658,775 bytes, its `--version` printing version v0.0.0-ci.2 (source 7b1a9083a8c42022); PE
   subsystem 2 (windowed). Times: the commit's builder 109 s (252 s the first time, its crates new), RenHDrum 17 s, the
   third-party objects 25 s, the game's Rust 154 s, the pack 4 s. The cache came to 6.1 GB.
 - **`check --game <dump>.nup`** from that file (in `work/try`, `LOCALAPPDATA` and
