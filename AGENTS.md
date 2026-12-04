@@ -40,6 +40,10 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - Parallel lines of work each get a worktree (`scripts\totk_worktree.ps1 -Name <name>`: branch `fix/<name>` at
   `..\totk-sw2-wt\<name>`, with its own `work\` and copies of the profiles). A branch writes what it found and what is
   left in `docs/totk/branch-<name>.md`, not in progress.md; the merge into `main` folds that page into progress.md.
+  **The merge also removes the worktree and its branch** (`git worktree remove --force`, `git branch -d`): each one's
+  `work\` holds a whole game build (about 10 GB); 26 left behind filled 248 GB by 2026-12-04. Its `tools\`, `.tools\` and
+  `toolchain\` are junctions into the shared `%LOCALAPPDATA%\longshot-dev\tools-store`: unlink them (`rmdir` without
+  `/s`) before deleting what Windows' long paths leave, never delete through them.
 - **Every TotK run uses a profile under `work\`, never the default user folder.** Without a profile (or `--user`)
   the game's saves go to `%APPDATA%\Longshot`, where the user's Ocarina of Time saves live under the same user id and
   file names (`option.sav`, `slot_NN\progress.sav`): a TotK run would overwrite them. Start the game as progress.md says

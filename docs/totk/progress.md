@@ -17,6 +17,41 @@ finding a later agent needs.
 
 ## Now
 
+- **The user's test-run issues, 2026-12-04 (on `main`, worked one by one)**:
+  - **Sound gone after a while: fixed** (78d4b601). At a cap above about 200 fps TotK queues a sound command list a
+    frame while its audio thread takes one per 5 ms audio frame; the ring fills and the game's guard switches its sound
+    off until a restart (TotK Recomp's issue #337). The site `totk.audioDrain` (`f_8035d800+0x8d0`, a `jump` back to
+    the ring's check at `+0x60`, x8 loaded from [x19]; found by the shape of 1.4.3 `main+0x149244`; the thread's two
+    other rings left alone, as TotK Recomp does) drains every queued list. Runs (Lookout Landing, `HOS_AUDIO_LEVEL=1`):
+    audio240 silent (-999 dBFS) from the first minute, audio60 -30 to -42 dBFS; audio240-drain 175-207 fps with -30 to
+    -42 dBFS for 4 minutes. `HOS_TOTK_AUDIO_DRAIN=0` off. Test: `tests/test_totk_audio_drain.py`.
+  - **Stutter: the presentation** (a7346013). Frame times were steady at the user's cap of 240 (run stutter-240: median
+    5.65 ms, p99 8.3 ms, 10 of 21,670 frames over twice the median) but V-Sync Auto took immediate (AMD's Windows driver
+    has no mailbox): 166-207 fps on a 144 Hz screen, torn and uneven. Auto now keeps FIFO when the cap is over the
+    refresh rate (`swapchain_auto_fifo`): run stutter-fifo 120.0 fps on a 120 Hz screen, frame-to-frame change 0.48 ms
+    mean / 0.88 ms p95 (was 0.89 / 2.05). Left: 2-3 frames of 50-207 ms in two minutes in both runs (loads,
+    streaming), not looked into; the user has not judged it by eye yet.
+  - **Windowed cursor leaving the window** (0023aee0): the captured mouse's clip is set again whenever it is lost
+    (`host/display.c` `mouse_clip_keep`, logged as `display: the cursor's clip was lost`). Not seen in a run: a run's
+    clip would trap the user's own mouse, so the cause is the likely one, not a measured one.
+  - **Ocarina of Time rows in the Insert (F1) menu** (e69a3353): rows can test `game.oot` / `game.totk`; the Cheats tab,
+    the ocarina's note bindings and Microphone are hidden in TotK; Area names, Damage taken, Heart containers, Skip title
+    screen, Grass, Discord status and Controller speaker load for Ocarina's build only. Not seen in a run: `RX_VK_SHOTS`
+    takes the game's picture before the menu and the FPS counter are drawn.
+  - **The FPS counter's "Resolution: not in gameplay"** and **Render resolution doing nothing** (671c09fc): the host
+    sends TotK's scene and picture sizes (`HOS_OPT_GAME_SCENE`, `HOS_OPT_GAME_PICTURE`, `HOS_OPT_GAME_SCENE_AUTO`) and
+    the footer shows them; TotK reads the row once at its start, so the row now takes a restart and the menu says so.
+    Live changes would need the game's targets made again (not done). Not seen in a run (as above).
+  - **No anti-aliasing: diagnosed, not fixed.** TotK's FXAA is the draw that also scales the scene to the picture
+    (TotK Recomp `runtime/vk_dlaa.c`, the comment at FXAA_FS); when the game's dynamic resolution steps below 100 % its
+    copy shader scales the scene with no FXAA (TotK Recomp `runtime/resolution.c` res_dynres_live). The step comes from
+    a cost model made for the Switch that grows with the scene's width squared (on 1.2.1 a scene over about 2,970 wide
+    steps down every frame): this port's 4K scenes (2,576 to 3,840 wide) are past it. Next: port TotK Recomp's set
+    `fixres` (1.4.3 `main+0x5848a8`, the controller `main+0x584300`'s epilogue: the tier's scale made 1.0); the
+    controller was not found yet in the Switch 2 build (no `mov w9, w23` near the scene-size function `f_80d72a28`;
+    1600.0's twelve `movz` uses have no 0.9 / 0.8 near them). A 4K windowed run (`HOS_WINDOW_SIZE=3840x2160`) gives
+    full-size shots to compare edges before and after.
+  - The test save's Continue is now Lookout Landing (b9c5d2a6, AGENTS.md).
 - **The name, 2026-12-04 (fix/rename, [branch-rename.md](branch-rename.md))**: what a player sees says TotK NS2E (the
   window `<game> (TotK NS2E)`, message boxes, the builder's windows in the logo's teal, the crash window, the Insert
   menu with About crediting Longshot and TotK Recomp); the program is `TotK-NS2E.exe` (`Longshot.exe` still plays); the
