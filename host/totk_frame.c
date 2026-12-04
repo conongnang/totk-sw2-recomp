@@ -173,6 +173,31 @@ int hos_site_totk_bounce(Ctx *c) {
     return 0;
 }
 
+/* (the site totk.audioDrain, f_8035d800 at the b after a processed sound command list went back onto the free ring)
+   TotK's audio thread wakes once an audio frame (5 ms, host/nn_audio.c's mixer) and takes one queued command list,
+   while the game queues one a frame: above 200 frames a second the ring fills, and once 300 updates in a row find it
+   full the game's guard switches its sound commands off until it is restarted. The guard starts over only when two
+   audio frames fall between two updates, so with the host's mixer, which keeps time by its own 5 ms timer, it fired
+   at a cap of 240: silent from the first minute on, where a cap of 60 kept it (runs audio60 and audio240,
+   docs/totk/progress.md). TotK Recomp's set audiodrain (MIT, as above): the thread goes back to its check of the ring after
+   each list, x8 the engine ([x19]) as the check wants, so it drains every queued list each audio frame; with one list
+   queued it goes on as before. HOS_TOTK_AUDIO_DRAIN=0: the game's code as shipped. A worker's site */
+int hos_site_totk_audio_drain(Ctx *c) {
+    static int on = -1;
+    if (on < 0) {
+        on = hos_game_is_totk() && env_on_or("HOS_TOTK_AUDIO_DRAIN", 1);
+        if (hos_game_is_totk())
+            hos_log("totk: the audio thread drains %s", on ? "every queued sound command list each audio frame"
+                                                           : "one sound command list each audio frame (HOS_TOTK_AUDIO_DRAIN=0)");
+    }
+    if (!on || !c->x[19]) return 0;
+    uint64_t engine = 0;
+    memcpy(&engine, GP(c->x[19]), 8);
+    if (!engine) return 0;
+    c->x[8] = engine;
+    return 1;
+}
+
 /* ---- fix/realtime2 ---- */
 
 /* (fix/realtime2, HOS_TOTK_PEEK=1, diagnostic) The game's clocks every 5 s: the frame-rate object [0x83c45728] (+0 the

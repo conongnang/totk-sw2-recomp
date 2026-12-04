@@ -47,6 +47,8 @@ site_fns! {
     defer_native_output_rebuild => hos_defer_native_output_rebuild;
     /// `totk.bounceTest`: TotK's bounce test at its 60 fps value while the real-time step is on (host/totk_frame.c).
     totk_bounce => hos_site_totk_bounce;
+    /// `totk.audioDrain`: TotK's audio thread back to its command ring after each list (host/totk_frame.c).
+    totk_audio_drain => hos_site_totk_audio_drain;
     /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).
     totk_camera_input => hos_site_totk_camera_input;
     /// `totk.cameraActivity`: a mouse step counted as camera input (host/totk_camera.c).

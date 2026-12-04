@@ -267,6 +267,7 @@ totk.frameStep	core
 totk.globalRatio	core
 totk.cooldownFloor	core
 totk.bounceTest	core
+totk.audioDrain	core
 totk.cameraInput	core
 totk.cameraActivity	core
 totk.orbitBegin	core

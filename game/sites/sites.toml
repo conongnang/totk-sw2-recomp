@@ -3204,6 +3204,29 @@ signature_offset = 0x1a4
 signature = "f9400348 f9406508 bd402900 52a85908 1e270101 1e212000"   # (ldr x8, [x26]; ldr x8, [x8, #0xc8]; ldr s0, [x8, #0x28]; mov w8, #100.0; fmov s1, w8; fcmp s0, s1)
 builds.6fc84352 = { fn = "f_8046c364", offset = 0x1ac }
 
+# The sound going for good above about 200 game updates a second (TotK Recomp's set audiodrain, issue #337; Switch 1
+# 1.4.3 main+0x149244 -> 0x148aec): the game's audio thread takes one queued sound command list per 5 ms audio frame,
+# while the game queues one a frame, so at a cap of 240 the ring fills, and once 300 updates in a row find it full the
+# game's guard switches the sound commands off until it is restarted. After it pushes a processed list back onto the
+# free ring, the thread goes on past its check of the ring; the callback (host/totk_frame.c) sends it back to the check
+# instead, so it drains every queued list each audio frame. The check wants x8 = the engine, [x19], which the callback
+# loads as the game's own two instructions do before their branch back to it (ldr x8, [x19]; b, at +0xbf0).
+[[site]]
+name = "totk.audioDrain"
+engine = "hos_site_totk_audio_drain"
+doc = "TotK's audio thread pushed a processed sound command list back onto the free ring: non-zero, back to its check of the command ring (x8 = [x19]), so it drains every queued list"
+at = "jump"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:thread"]
+# 6fc84352: the audio thread's loop (f_8035d800): the check of the command ring at +0x60 (ldr x8, [x8, #0x1a8], its
+# count, b.ge to the list's processing); the processed list stored back (str x23, [x9, w8, uxtw #3]), then b +0x88,
+# past the check. The thread has two more rings, each with the same push-back and loop (+0x924, +0xa50): their next
+# instruction differs. TotK Recomp changes the first ring's alone, the one its runs measured.
+signature_offset = 0x8b8
+signature = "d5033bbf f9400509 b9400108 51000508 0a0b0108 f8285937 14000000/fc000000 f94007e9"   # (dmb ish; ldr x9, [x8, #8]; ldr w8, [x8]; sub w8, w8, #1; and w8, w8, w11; str x23, [x9, w8, uxtw #3]; b *; ldr x9, [sp, #8])
+builds.6fc84352 = { fn = "f_8035d800", offset = 0x8d0, to = 0x60 }   # (the b past the check) # (the check of the ring)
+
 # ---- fix/camera: TotK's direct mouse camera (host/totk_camera.c), with the Insert menu's Mouse camera on Native. TotK
 # Recomp's patch set mouse_direct (runtime/mouse_direct.c; its Switch 1 1.4.3 sites in recomp/patches-v143.txt), found
 # again by the code's shape: the camera controller's input update, the free orbit and the aiming camera. Each callback

@@ -492,6 +492,9 @@ int hos_defer_native_output_rebuild(Ctx *c);
 /* `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
    (host/totk_frame.c). */
 int hos_site_totk_bounce(Ctx *c);
+/* `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued list
+   (host/totk_frame.c). */
+int hos_site_totk_audio_drain(Ctx *c);
 /* fix/camera: TotK's direct mouse camera's sites (host/totk_camera.c) */
 int hos_site_totk_camera_input(Ctx *c);
 int hos_site_totk_camera_activity(Ctx *c);

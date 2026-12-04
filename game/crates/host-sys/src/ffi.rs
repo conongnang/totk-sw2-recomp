@@ -423,6 +423,9 @@ unsafe extern "C" {
     /// `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
     /// (host/totk_frame.c).
     pub fn hos_site_totk_bounce(c: *mut Ctx) -> c_int;
+    /// `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued
+    /// list (host/totk_frame.c).
+    pub fn hos_site_totk_audio_drain(c: *mut Ctx) -> c_int;
     // ---- fix/camera: TotK's direct mouse camera ----
     /// `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c).
     pub fn hos_site_totk_camera_input(c: *mut Ctx) -> c_int;
