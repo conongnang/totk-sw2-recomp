@@ -11,56 +11,58 @@ finding a later agent needs.
 | M1 | The builder reads TotK's .nup, lays out its image, lifts, compiles and links a game folder | done (2026-12-03): a first build in 3 min 6 s |
 | M2 | The game boots: leaves `nnMain`'s start, mounts the RomFS, reaches its first NVN calls | done (2026-12-03): with the jump-table fix it runs 150 s at 60 fps with no fatal (run `m2a`) |
 | M3 | First frames presented: the boot logo / title screen drawn | done (2026-12-03): the boot texts, the title screen (Continue, New Game, Options, amiibo, ZELDA NOTES Setting) and, with no save, the opening cutscene and its first gameplay; since fix/textures every file texture draws right (run `v-title`, `v-open`) |
-| M4 | Gameplay: a save loads and the world renders | done (2026-12-03, main after the four merges): Continue from the test save loads `slot_05` (Yamiyo Shrine) and the shrine draws from about 2,300 presents on, 60 fps, about 4,300 draws a frame (run `v-cont`). The open world itself is not seen yet (next step 1) |
-| M5 | Playable: controller and keyboard input, audio, saves | partly: TotK's audio effects run (fix/audio), a manual save writes `slot_01` (run `h9`); input only scripted so far; movies do not play (no decoder input) |
-| M6 | TotK features: unlocked frame rate and resolution, the PC's settings | partly (fix/pacing): a steady 60 fps at the game's own interval 1 and speed (runs p1, p2); above 60 needs a real-time step (next step 5) |
+| M4 | Gameplay: a save loads and the world renders | done (2026-12-03; the open world since fix/world, 2026-12-04): Continue loads `slot_05` (Yamiyo Shrine); the other slots load Kakariko, Hyrule Field, Lookout Landing and the Central Hyrule Depths, all drawn right (fix/world runs world-1 to world-4); since fix/shaders every shader program translates (0 failed, 0 skipped draws) |
+| M5 | Playable: controller and keyboard input, audio, saves | mostly: the keyboard moves Link and the mouse turns the camera (fix/input, runs input-2 to input-4), a controller's face buttons go by their letters by default (Xbox / PC); TotK's audio effects run (fix/audio); a manual save writes `slot_01` (run `h9`); no controller checked in a run (none plugged in here); movies do not play yet (fix/movies at work) |
+| M6 | TotK features: unlocked frame rate and resolution, the PC's settings | partly: the real-time frame step (fix/realtime): 119-120 fps at a cap of 120, game speed 1.000 (runs realtime-2, `main-v3-cont`); HDR10 reaches the present (fix/dlss); ultrawide, resolution and the mouse camera at work (fix/display, fix/camera) |
 
 ## Now
 
-- **State, 2026-12-03**: `main` has the four fix branches merged (`fix/textures`, `fix/host`, `fix/gates`, `fix/audio`;
-  the branches are kept, their worktrees removed). The three verification runs below (title, opening, Continue) are
-  right at 60 fps with no fatal and no `unimplemented import` line. The build says `the host's functions: 662 HLE, 22
-  NVN functions routed, 59 OS-facing imports stubbed` (531 / 160 at M1).
-- **Frame rate and game speed, 2026-12-03**: TotK steps its clock by whole vsyncs (interval / 60 s a frame); shown
-  at 60 fps whatever interval it asked, it ran at twice its speed. `host/nn_vi.c` `whole_vsync_game` shows it at its own
-  interval, and since fix/pacing (Findings) its controller keeps interval 1: 60 fps at the right speed, until a hitch in play leaves it at 2 (30 fps; next-steps.md
-  1.1). Above
-  60 needs a real-time step: [next-steps.md](next-steps.md), part 1, with the plan for everything else to bring from
-  TotK Recomp and Longshot.
+- **State, 2026-12-04**: `main` has, since the four merges of 2026-12-03, `fix/pacing` and the five branches of the
+  first parallel round merged: `fix/dlss`, `fix/shaders`, `fix/world`, `fix/input`, `fix/realtime` (their pages:
+  `branch-<name>.md`, Findings below). The build says `the host's functions: 668 HLE, 22 NVN functions routed, 53
+  OS-facing imports stubbed`, `lift: 4 hook sites placed` (TotK's own). Checked on main: the opening (run
+  `main-v2-open`: Zelda's torch drawn, 45,652 programs, 0 failed, 0 skipped draws, 60 fps to 6,720 presents) and
+  Continue at a cap of 120 (run `main-v3-cont`: 119.6-119.8 fps, `speed 1.000`, about 4,300 draws a frame, no fatal).
+- **TotK is the only game this fork supports** (the user, 2026-12-04; AGENTS.md "Code"): Ocarina of Time is neither
+  built nor checked. The OoT notes below are history.
+- **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs queue on
+  the GPU lock in `scripts\totk_run.ps1` (`-Pristine` puts the test save back first), builds take one of two slots in
+  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/movies`, `fix/prepare` (shader and pipeline
+  preparation, the stutter), `fix/hostfeat` (RomFS mods, RESTBL, ExeFS patches, quick save, amiibo), `fix/qa` (gameplay
+  coverage), `fix/display` (ultrawide, resolution), `fix/camera` (the direct mouse camera), `fix/realtime2` (the
+  fixes above 60 not yet found, the cap row, frame generation).
+- **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
+  frames through the sites `totk.frameStep` and `totk.globalRatio` (Findings, fix/realtime), so the frame rate cap
+  applies (240 at most). `HOS_TOTK_REALTIME=0` gives the whole-vsync pacing of fix/pacing back.
 - **Play it**: `scripts\totk_play.cmd` (or `scripts\totk_play.ps1 [-Fresh] [-Profile <name>]`) plays `work\game` in
   the profile `work\profile-play` (the user's own play: agents never use it), which gets a copy of the test save
   while it has no save of its own.
-- **Next steps** (each stands alone; [next-steps.md](next-steps.md) has the whole plan):
-  1. **The open world.** The test save's newest slot is a shrine. Load an older slot (the save list's cursor did not
-     move with the d-pad's DOWN in `HOS_INPUT_SCRIPT`, runs g2 and g3 of fix/textures: try `LDOWN`, the stick, or
-     `HOS_INPUT_LIVE` below) and check with `-Shots`: the terrain's CPU-filled ASTC arrays and the GPU-written textures
-     the CPU reads back (grass maps, pick targets), which are now written back in the Switch 1 GOB.
-  2. **Movies** (Adventure Log > Memories, the recipe below): the VP9 decoder is made and started but never gets input
-     (Findings, fix/host). Log in `host/nn_os_sync.c` `wait_any` which holder wakes the movie shim's adapter thread
-     (WaitAny at subsdk0 `0x83c5a4b8`; its holder at adapter+0x330 is the decoder's submission-ready event), and whether
-     main's player calls `movie::Decoder::AcquireInputBufferIndex` (vtable +0x48); `HOS_VIDEO_LOG=1 HOS_HLE_STATS=1`.
-  3. **The 707 shader programs that fail to translate** (Findings, fix/gates): TotK's own NVN 2 stages that Eden's
-     Ampere-to-Maxwell lowering (`gpu/vk/eden/shader_recompiler/frontend/ampere/`) does not take: native ops `0x310`
-     (183 vertex stages, 2 fragment), `0x886` uniform vote mode (34 fragment), `0x21a` (21 vertex), `0xa11` LEA with a
-     constant carry (21 vertex), and 14 fragment stages without an unconditional EXIT. None was drawn so far (the frame
-     lines say `0 failed`); they belong to material, cave and tree shader variations and object effects.
-  4. **Audio**: find a scene that attaches a delay, standard reverb, biquad filter effect or buffer mixer (a run with
-     `HOS_AUDIO_TRACE=1 HOS_AUDIO_LEVEL=1` through caves, the Depths, slow motion: the `added to mix` lines), then
-     compare with `HOS_AUDIO_NO_EFFECTS=1`.
-  5. M6: TotK's frame rate above 60 and its resolution (TotK Recomp's patches, `notes-host-plan.md`). 60 fps works
-     (Findings, fix/pacing); a real-time step (TotK Recomp's set `realtime`) would write the frame-step producer at
-     `0x80378468` and the global ratio at `0x82c3dd00`, both listed there.
-- **Smaller open items**: the script system mod `system/text` (it owns `text.letterStep`) still starts on TotK and its
-  hook requests are refused (hold script mods by their own sites in `api::loader::system`); `mkwvk_texture_decode`
-  (`gpu/vk/texture_decode.cpp`, the mods' BNTX decoder) still reads the Switch 2 GOB and needs an `nx` argument before
-  TotK mods use it; `nvnCommandBufferDownsample` of a multisample source is skipped by `copy_t2t`, and `ReportValue` as
-  a ClearBuffer ends the render pass it falls in (TotK has called neither yet; their first call is logged); whether
-  the title's green brush strokes should be that bright needs a console picture; `GetSaveDataSize` is reached only by
-  game flow node `0xe3ff6789`, which no run reached; the hdr mod's PsychoV35 curve hook has no build gate;
-  `build-driver/src/shaders.rs` still places the seed pipeline list when the tools have one. **Not checked on
-  Ocarina of Time** (no OoT game folder here): `nn::movie` Initialize, IsInitialized and Finalize now stay lifted
-  (`build-driver/src/hle.rs` `KEEP_LIFTED`) for any game whose modules define them, and a game that calls one of the
-  newly implemented audio `Add*` functions now gets the effect.
+- **Next steps** (each stands alone; [next-steps.md](next-steps.md) has the whole plan; the lines at work above are
+  not repeated):
+  1. **The Insert menu closing by itself**: fix/input found no cause without input; the likely one, an Xbox pad's A
+     acting as Back by position, is gone with the Xbox / PC default. Each close now logs its cause (`menu: closed
+     (...)`, and a `vk: UI: Back` line names the button): read the user's play log after they open the menu.
+  2. **A temporal upscaler or DLAA for TotK** (fix/dlss): TotK calls none of NVN's DLSS procs and draws 1440p with no
+     motion vectors or temporal pass, so it needs its own: the scene found from its pass shapes, motion vectors from
+     the camera's reprojection and a per-object pass, a jitter site, and Longshot's chain given a TotK entry
+     (`branch-dlss.md`, "What is left"). Multi-day.
+  3. **TotK's HDR peak** is capped at 700 nits by the game (frame object +0x212) whatever the menu's peak: a site, if
+     players want more. An HDR10 picture has not been seen (this display's HDR is off).
+  4. **Zelda Notes** (`libPorterDll`, loaded with `nn::ro`): `host/totk_porter.c` answers that it is unavailable.
+  5. The quality patch sets of TotK Recomp (`shadow`, `cascade`, `grass`, `scene`, `output`, `steady`, `fade`):
+     compare with what the Switch 2 build already does (fix/display writes this up), then port.
+- **Smaller open items**: the other script mods without hook sites (area-names, damage, fov, heart-containers,
+  skip-title) still start on TotK; the control bridge's `key` and `pointer` commands work on Linux alone; whether the
+  title's green brush strokes should be that bright needs a console picture; `GetSaveDataSize` is reached only by game
+  flow node `0xe3ff6789`, which no run reached; the game side's Rust BNTX swizzler (`game/crates/content/src/assets/
+  bntx.rs`) writes the Switch 2 GOB (matters for TotK texture packs made with it); the Depths map's black "C" shape
+  (fix/world) wants a console picture; water and daylight shadows not looked at closely.
+- **Checks on this PC, 2026-12-04** (`run_all --changed 044b02c5`, 8 at once): 829 passed, 7 failed, 52 skipped.
+  `test_amd_subgroup_profiles` was this round's (fixed, 46495a87); the other six fail here for reasons older than it:
+  `test_parity_gates` (temporary folder on C:, checkout on D:), `test_i18n_complete` (the OoT colour presets' names
+  untranslated), `test_no_game_title` (this fork's docs name the game), `test_helpers_extract` and
+  `test_longshot_builder` (Windows refuses them symlinks), `test_lifter` (runs cargo without llvm-mingw: the cloth and
+  script crates' build scripts refuse MSVC).
 - **Build.** Builder (after a change under `builder/` or to `gpu/vk/switches.def`, which `build-core/build.rs` reads):
   `python -I scripts/dev.py cargo -- build --release -p longshot-builder -j 16` (35 s incremental). Game:
   `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <dump>.nup --out work\game --work work\build --root . --no-prepare-shaders --output text --jobs 8` (3 min
@@ -115,6 +117,43 @@ finding a later agent needs.
   merges. Rust: `python -I scripts/dev.py cargo -- test --release -p <crate> --lib --tests`.
 
 ## Findings
+
+- **The first parallel round, merged 2026-12-04** (each branch's page has the addresses, runs and leads):
+  - **fix/realtime** ([branch-realtime.md](branch-realtime.md)): the site table supports another game's build by its
+    own entries alone (`[[game]] build = "6fc84352"` in `game/sites/sites.toml`; a `totk.<word>` row and its
+    `site_owners.txt` line add a site; `longshot-builder dev sites --image work\build\image --tables game` checks
+    placement; host C asks `game_site_placed(name)`; `docs/dev/reference/hooks.md`, "Another game's build"). Built-in
+    mods without TotK entries are held (camera-centering, shadows, sprint-walk, text, voice-language, widescreen).
+    `host/totk_frame.c`: the real-time step (`totk.frameStep` at `f_803783c0+0xa8`, `totk.globalRatio` at
+    `f_82c3dc98+0x64`, by the value `frame.vsyncs`), the equipment cooldown (`totk.cooldownFloor`, `f_80590ea0+0x22b8`)
+    and the trampoline test (`totk.bounceTest`, `f_8046c364+0x1ac`, scaled to the Switch 2's own 60 fps). The stuck
+    interval 2 of next-steps 1.1 was not reproduced: the one listener in play (`0x80b77968`) never vetoes, and the
+    negative GPU end is ignored (the controller takes the larger of CPU and GPU). Not found: the charged-spear hit
+    list, climbing speed, the cloth clock (fix/realtime2).
+  - **fix/shaders** ([branch-shaders.md](branch-shaders.md)): the Ampere lowering takes F2F with an F64 side (`0x310`),
+    DMUL/DADD/DFMA, SGXT by register (`0x21a`), LEA with a constant and no carry (`0xa11`), VOTEU under a uniform guard
+    (`0x886`), TLDS of R+B or G+B, and masks BRA's hint bits 32-33 (the 14 "no EXIT" programs were cut at such a
+    BRA). The preparation: 707 failed before, 0 now. Offline loop: a `-Prepare` build with `RX_VK_DUMP_FAILED=<work
+    folder>`, then `python -I scripts/lower_test.py <folder>`. F64 is used where the GPU has `shaderFloat64` alone
+    (8331ed58).
+  - **fix/world** ([branch-world.md](branch-world.md)): the slots and how to reach them (`22:A,26:A` lands on "Load
+    save data?", `29:B` back to the list, one `DOWN/300` a slot); the surface, the Depths, the maps, save thumbnails
+    and fused weapons' icons right; the GPU-written grass map read back works as far as screenshots tell. Open world
+    at 2560x1440 internal: 60.0 fps standing (1% low 57.9), hitches from cold pipelines; the game's CPU work 4-9 ms a
+    frame (a limit near 140 fps). `mkwvk_texture_decode` reads the Switch 1 GOB with `MKWVK_TEXTURE_DECODE_NX`; a
+    multisample Downsample is resolved then blitted; a ReportValue in a render pass leaves it open (TotK calls
+    neither in the world).
+  - **fix/input** ([branch-input.md](branch-input.md)): TotK imports 51 hid functions; `GetKeyboardState` and
+    `GetMouseStates` answer "none connected" (TotK never calls them); scripts hold keys and move the mouse
+    (`KEY_<name>`, `MX=`, `MY=`, `HOS_INPUT_DEVICES=script`) through the real bindings, with the player's devices left
+    out; Mouse camera Native acts as the stick in TotK; the menu logs each close's cause; script mods are held by
+    their own sites (`system/text`). Then on main (05a36422, the user's choice): the face buttons go by their letters
+    by default, the Xbox / PC preset.
+  - **fix/dlss** ([branch-dlss.md](branch-dlss.md)): TotK loads all 58 NVN DLSS procs and calls none; it draws native
+    1440p with no temporal pass. The procs now answer that no network can be made (`host/nvn_dlss_hdr.c`; the generic
+    answer said 1 to `nvnDlssNetworkInitialize`). HDR: told HDR10, TotK draws PQ into RGB10A2 and sends nn::vi layer
+    metadata (paper white 200, peak capped at 700), kept and logged now; `HOS_VI_HDR_REPORT=1` shows the path on an
+    SDR display. The hdr mod's curve patch is OoT's build alone.
 
 - **fix/pacing: TotK at 60 fps, interval 1** (runs p0-off, p1, p2 of its worktree, profile from the pristine test
   save, Continue `22:A,26:A,30:A`). Since 784bf158 TotK was shown at the interval it asks for, and it asked for 2:

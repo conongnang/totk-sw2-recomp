@@ -4,6 +4,13 @@ What is left to make TotK's Switch 2 Edition play as well as TotK Recomp plays t
 from TotK Recomp and from Longshot. `progress.md` holds the state and the run recipes; this page holds the plan.
 Written 2026-12-03, at M4 (a save loads, the shrine draws at 60 fps), with the play rounds skipped.
 
+**State, 2026-12-04** (progress.md "Now" and Findings): done since: 1.1 (not reproduced; the real-time step makes it
+moot), 1.2 (the real-time step, fix/realtime), two of 1.3's fixes (equipment cooldown, trampolines), the open world,
+real keyboard and mouse input, the 707 shader programs. At work: the rest of 1.3 and 1.4 (fix/realtime2), movies,
+shader preparation, ultrawide and resolution, the mouse camera, RomFS mods and host features, gameplay QA. **Part 3's
+DLSS row is wrong**: TotK calls none of NVN's DLSS procs and has no temporal pass to hand over (branch-dlss.md); an
+upscaler for TotK needs its own motion vectors and jitter site.
+
 TotK Recomp is MIT: its code may be copied in, keeping its header and adding a row to `NOTICE.md`'s table of files
 ported from it. Its 1.4.3 addresses below are Switch 1 addresses: each site has to be found again in the Switch 2
 main (build `6fc84352`), whose code is the same engine built by a newer compiler for Armv8.3 (PAC, LSE), so match the
