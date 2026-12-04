@@ -73,7 +73,7 @@ static uint8_t area[AREA_SIZE];
 static uint32_t area_id;
 static int area_there, area_open;
 
-/* The NFC tag folder: LONGSHOT_NFC_DIR; else %LOCALAPPDATA%\Longshot\nfc (Windows), $XDG_DATA_HOME/longshot/nfc
+/* The NFC tag folder: LONGSHOT_NFC_DIR; else %LOCALAPPDATA%\TotK NS2E\nfc (Windows), $XDG_DATA_HOME/totk-ns2e/nfc
    (Linux, ~/.local/share by default): every build of the game and the launcher share it */
 const char *hos_nfc_dir(void) {
     static char dir[520];
@@ -88,11 +88,11 @@ const char *hos_nfc_dir(void) {
     const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", w, MAX_PATH);
     char base[400] = "";
     if (n && n < MAX_PATH) WideCharToMultiByte(CP_UTF8, 0, w, -1, base, sizeof base, NULL, NULL);
-    snprintf(dir, sizeof dir, "%s\\Longshot\\nfc", base[0] ? base : ".");
+    snprintf(dir, sizeof dir, "%s\\TotK NS2E\\nfc", base[0] ? base : ".");
 #else
     const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-    if (xdg && *xdg) snprintf(dir, sizeof dir, "%s/longshot/nfc", xdg);
-    else snprintf(dir, sizeof dir, "%s/.local/share/longshot/nfc", home && *home ? home : ".");
+    if (xdg && *xdg) snprintf(dir, sizeof dir, "%s/totk-ns2e/nfc", xdg);
+    else snprintf(dir, sizeof dir, "%s/.local/share/totk-ns2e/nfc", home && *home ? home : ".");
 #endif
     return dir;
 }

@@ -264,30 +264,24 @@ fn from_store(
 
 /// `--remap-path-prefix` of the shared sources (`src`) to `/longshot`, so what cargo builds names no folder of the PC:
 /// added to the flags cargo reads for the target (RUSTFLAGS when the environment sets it, as cargo then reads only
-/// it; else the target's, after any [`cc_env`] gives).
+/// it; else the target's, after any [`cc_env`] gives), all given whole in `CARGO_ENCODED_RUSTFLAGS` (which cargo reads
+/// before either): RUSTFLAGS and the target's variable are split at every space, and the cache's folder may have one
+/// (`%LOCALAPPDATA%\TotK NS2E`: rustc refused "--remap-path-prefix must contain '='").
 fn remap_flags(target: Target, src: &Path, cc: &[(String, OsString)]) -> Vec<(String, OsString)> {
     let remap = format!("--remap-path-prefix={}=/longshot", src.display());
     let name = format!("CARGO_TARGET_{}_RUSTFLAGS", target.triple().replace('-', "_").to_ascii_uppercase());
-    if let Some(mut v) = std::env::var_os("RUSTFLAGS") {
+    let own = cc.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone());
+    let spaced: Vec<OsString> = match std::env::var_os("RUSTFLAGS") {
         // (cargo then reads RUSTFLAGS alone: the target's flags [`cc_env`] gives, the CPU level among them, go in it)
-        if let Some((_, own)) = cc.iter().find(|(k, _)| *k == name) {
-            v.push(" ");
-            v.push(own);
-        }
-        v.push(format!(" {remap}"));
-        return vec![("RUSTFLAGS".into(), v)];
-    }
-    let mut v = cc
+        Some(v) => [Some(v), own].into_iter().flatten().collect(),
+        None => own.or_else(|| std::env::var_os(&name)).into_iter().collect(),
+    };
+    let mut flags: Vec<String> = spaced
         .iter()
-        .find(|(k, _)| *k == name)
-        .map(|(_, v)| v.clone())
-        .or_else(|| std::env::var_os(&name))
-        .unwrap_or_default();
-    if !v.is_empty() {
-        v.push(" ");
-    }
-    v.push(remap);
-    vec![(name, v)]
+        .flat_map(|v| v.to_string_lossy().split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+        .collect();
+    flags.push(remap);
+    vec![("CARGO_ENCODED_RUSTFLAGS".into(), flags.join("\x1f").into())]
 }
 
 /// The C compilers the build scripts' `cc` takes for `target` (cargo's variables for its run): for llvm-mingw's
@@ -505,9 +499,15 @@ mod tests {
                 assert!(own.contains("-Clink-arg=--target=x86_64-w64-mingw32"), "the link flag kept: {own}");
             }
             let to_cargo = remap_flags(target, Path::new("/src"), &cc);
-            let (_, v) = &to_cargo[0];
-            let v = v.to_string_lossy();
-            assert!(v.contains("-Ctarget-cpu=x86-64-v3") && v.contains("--remap-path-prefix=/src=/longshot"), "{v}");
+            let (k, v) = &to_cargo[0];
+            assert_eq!(k, "CARGO_ENCODED_RUSTFLAGS");
+            let v: Vec<String> = v.to_string_lossy().split('\x1f').map(str::to_owned).collect();
+            assert!(v.iter().any(|f| f == "-Ctarget-cpu=x86-64-v3"), "{v:?}");
+            assert_eq!(v.last().map(String::as_str), Some("--remap-path-prefix=/src=/longshot"), "{v:?}");
+            // (a folder with a space, as %LOCALAPPDATA%\TotK NS2E: one flag still)
+            let to_cargo = remap_flags(target, Path::new("/a b/src"), &cc);
+            let v = to_cargo[0].1.to_string_lossy().into_owned();
+            assert_eq!(v.split('\x1f').last(), Some("--remap-path-prefix=/a b/src=/longshot"), "{v}");
         }
     }
 

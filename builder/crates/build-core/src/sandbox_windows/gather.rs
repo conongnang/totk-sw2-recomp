@@ -326,7 +326,7 @@ pub(crate) fn plan_for(cmd: &std::process::Command, settings: Option<&Path>) -> 
     let shader_store = match env.get("LONGSHOT_SHADER_STORE") {
         Some("0") => None,
         Some(s) => whole(Some(s), &cwd),
-        None => local.as_ref().map(|l| format!("{l}\\Longshot\\shaders")),
+        None => local.as_ref().map(|l| format!("{l}\\TotK NS2E\\shaders")),
     };
     let shader_cache = whole(env.get(crate::files_rules::SHADER_CACHE), &cwd);
     // (the diagnostic switches' folders, and the folders of the files they name: the plan guards them as the store)
@@ -338,9 +338,9 @@ pub(crate) fn plan_for(cmd: &std::process::Command, settings: Option<&Path>) -> 
     }
     let nfc_dir = match env.get("LONGSHOT_NFC_DIR") {
         Some(d) => whole(Some(d), &cwd),
-        None => whole(Some(&format!("{}\\Longshot\\nfc", local.as_deref().unwrap_or("."))), &cwd),
+        None => whole(Some(&format!("{}\\TotK NS2E\\nfc", local.as_deref().unwrap_or("."))), &cwd),
     };
-    let ngx = local.as_ref().map(|l| format!("{l}\\Longshot\\ngx"));
+    let ngx = local.as_ref().map(|l| format!("{l}\\TotK NS2E\\ngx"));
     let dlss = whole(env.get("RX_VK_DLSS_DIR"), &cwd);
     let record = super::record_path_in(local.as_deref());
     let game_ngx = is_dir(Some(&format!("{game}\\ngx")));

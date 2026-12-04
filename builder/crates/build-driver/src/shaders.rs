@@ -110,11 +110,11 @@ pub(crate) fn shader_store(windows: bool, get: impl Fn(&str) -> Option<std::ffi:
     let absolute = |key| get(key).map(PathBuf::from).filter(|p| p.is_absolute());
     if get("LONGSHOT_CACHE").is_none_or(|s| s.is_empty()) {
         let old = if windows {
-            absolute("LOCALAPPDATA").map(|p| p.join("Longshot/shaders"))
+            absolute("LOCALAPPDATA").map(|p| p.join("TotK NS2E/shaders"))
         } else {
             absolute("XDG_CACHE_HOME")
                 .or_else(|| absolute("HOME").map(|p| p.join(".cache")))
-                .map(|p| p.join("longshot/shaders"))
+                .map(|p| p.join("totk-ns2e/shaders"))
         };
         if let Some(previous) =
             old.filter(|p| ["spirv.zpack", "spirv.zidx", "spirv.pack", "spirv.idx"].iter().any(|n| p.join(n).is_file()))
@@ -1361,8 +1361,8 @@ mod tests {
     fn linux_shader_store_reuses_existing_indices_and_respects_explicit_choices() {
         let d = crate::scratch("xdg-shader-store");
         let get = |key: &str| (key == "XDG_CACHE_HOME").then(|| d.as_os_str().to_owned());
-        assert_eq!(shader_store(false, get), d.join("longshot/longshot-builder/shader-store"));
-        let earlier = d.join("longshot/shaders");
+        assert_eq!(shader_store(false, get), d.join("totk-ns2e/longshot-builder/shader-store"));
+        let earlier = d.join("totk-ns2e/shaders");
         std::fs::create_dir_all(&earlier).unwrap();
         std::fs::write(earlier.join("spirv.idx"), b"fixture").unwrap();
         assert_eq!(shader_store(false, get), earlier);

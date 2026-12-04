@@ -4,8 +4,10 @@
 //!
 //! The user folder: `--user` (relative to the game folder for a game started with nothing beside its image.bin, as
 //! the game's start goes there; else to the working folder); a game started with an image named, the working folder's
-//! `user/`; a game started with nothing, `$XDG_DATA_HOME/longshot` (`~/.local/share/longshot`) or `%APPDATA%\Longshot`,
-//! the folder the Longshot Launcher gives every build, so a rebuilt or updated game folder still finds its saves.
+//! `user/`; a game started with nothing, the per-user folder ([`PER_USER`]: `%APPDATA%\TotK NS2E`,
+//! `$XDG_DATA_HOME/totk-ns2e`), the same for every build, so a rebuilt or updated game folder still
+//! finds its saves. (This fork builds TotK alone: the folder is TotK's own, never Longshot's `%APPDATA%\Longshot`,
+//! where Ocarina of Time keeps saves of the same file names, `option.sav` and `slot_NN/progress.sav`.)
 //!
 //! A `user/` folder beside the game's program from before is moved there the first time, entry by entry ([`settle`]):
 //! each copied whole into the new place under `.moving-<name>`, then the names of the move written (`.moving-names`),
@@ -80,8 +82,23 @@ fn whole(p: &OsStr, base: &Path) -> PathBuf {
     std::path::absolute(&p).unwrap_or(p)
 }
 
-/// The place the saves of a game started with nothing are kept: `<data>/longshot` (Linux: `$XDG_DATA_HOME` when a whole
-/// path, else `~/.local/share`) or `%APPDATA%\Longshot` (a drive's or a share's path); `None` when there is none.
+/// The project's per-user folders' name on Windows, "TotK NS2E": `%APPDATA%\TotK NS2E` (the user folder and its saves,
+/// here) and `%LOCALAPPDATA%\TotK NS2E` (the builder's cache, the shader store, the NFC tags, DLSS's runtime, the
+/// sandbox's record: build_driver::layout, host/nn_nfp.c, gpu/vk/spirv_pack.h, gpu/vk/vk_dlss.cpp). Never Longshot's
+/// `%APPDATA%\Longshot`, where Ocarina of Time keeps saves of TotK's file names, nor `%LOCALAPPDATA%\Longshot`.
+pub const PER_USER: &str = "TotK NS2E";
+/// The same on Linux and other systems: `$XDG_DATA_HOME/totk-ns2e`, `$XDG_CACHE_HOME/totk-ns2e`.
+pub const PER_USER_UNIX: &str = "totk-ns2e";
+
+/// The per-user place of a game started with nothing ([`new_place`]), for the builder's play, which looks for a
+/// player's earlier saves there (build_driver::play::earlier_saves).
+pub fn per_user_place(get: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    new_place(get)
+}
+
+/// The place the saves of a game started with nothing are kept: `<data>/<PER_USER_UNIX>` (Linux:
+/// `$XDG_DATA_HOME` when a whole path, else `~/.local/share`) or `%APPDATA%\<PER_USER>` (a drive's or a share's path);
+/// `None` when there is none.
 fn new_place(get: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |k: &str| get(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
@@ -89,12 +106,12 @@ fn new_place(get: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         let b = a.as_os_str().as_encoded_bytes();
         let whole = (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
             || b.starts_with(br"\\");
-        return whole.then(|| a.join("Longshot"));
+        return whole.then(|| a.join(PER_USER));
     }
     let data = set("XDG_DATA_HOME")
         .filter(|d| d.is_absolute())
         .or_else(|| set("HOME").filter(|h| h.is_absolute()).map(|h| h.join(".local/share")))?;
-    Some(data.join("longshot"))
+    Some(data.join(PER_USER_UNIX))
 }
 
 /// The user folder of the start of `program` with `args` in `cwd` (its environment `get`): `None` for the build's
@@ -439,7 +456,7 @@ pub fn settle(old: &Path, new: &Path, notes: &mut Vec<String>, cut: &mut dyn FnM
     let _ = std::fs::remove_dir(old);
     if let Some(game) = old.parent() {
         let text = format!(
-            "Longshot's saves are now in\n{}\n\nThey moved there from the user folder that was here.\n",
+            "This game's saves are now in\n{}\n\nThey moved there from the user folder that was here.\n",
             new.display()
         );
         let _ = crate::fsx::write_atomic(&game.join("saves-moved.txt"), text.as_bytes());
@@ -662,7 +679,8 @@ mod tests {
             "XDG_DATA_HOME" | "APPDATA" => Some(data.clone().into_os_string()),
             _ => None,
         };
-        let new = if cfg!(windows) { data.join("Longshot") } else { data.join("longshot") };
+        let new = if cfg!(windows) { data.join("TotK NS2E") } else { data.join("totk-ns2e") };
+        assert!(!new.ends_with("Longshot") && !new.ends_with("longshot"), "never Ocarina of Time's per-user folder");
         let os = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
         let mut notes = Vec::new();
         let of = |a: &[&str], n: &mut Vec<String>| user_of(&exe, &os(a), &root, &get, true, n);

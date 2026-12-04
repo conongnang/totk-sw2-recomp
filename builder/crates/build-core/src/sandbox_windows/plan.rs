@@ -41,7 +41,7 @@ pub struct Input {
     /// loader maps them as the container; not the folder they are in, which holds the game's logs, crash records, mods
     /// and a portable user folder too.
     pub program_files: Vec<String>,
-    /// The user folder: `--user`, else the one the game chooses (`%APPDATA%\Longshot`), else the game folder's `user\`.
+    /// The user folder: `--user`, else the one the game chooses (`%APPDATA%\TotK NS2E`, user_folder::PER_USER), else the game folder's `user\`.
     pub user_dir: Option<String>,
     /// The profile's saves folder (host/save_dir.h): its `save\`, `save-work\` and `modstore\` written.
     pub save_dir: Option<String>,
@@ -65,15 +65,15 @@ pub struct Input {
     pub nup: Option<String>,
     /// `%LOCALAPPDATA%`: the drivers' shader caches.
     pub local_appdata: Option<String>,
-    /// `LONGSHOT_NFC_DIR`, else `%LOCALAPPDATA%\Longshot\nfc`.
+    /// `LONGSHOT_NFC_DIR`, else `%LOCALAPPDATA%\TotK NS2E\nfc`.
     pub nfc_dir: Option<String>,
-    /// The renderer's shader store (gpu/vk/spirv_pack.h): `LONGSHOT_SHADER_STORE`, else `%LOCALAPPDATA%\Longshot\shaders`.
+    /// The renderer's shader store (gpu/vk/spirv_pack.h): `LONGSHOT_SHADER_STORE`, else `%LOCALAPPDATA%\TotK NS2E\shaders`.
     pub shader_store: Option<String>,
     /// The builder's shader caches for the game it plays (`LONGSHOT_SHADER_CACHE`, files_rules::SHADER_CACHE).
     pub shader_cache: Option<String>,
     /// The folders the diagnostic switches name (files_rules::SWITCH_DIRS, and SWITCH_FILES' folders).
     pub switch_dirs: Vec<String>,
-    /// DLSS's runtime: `%LOCALAPPDATA%\Longshot\ngx` and `RX_VK_DLSS_DIR`, read: two at most.
+    /// DLSS's runtime: `%LOCALAPPDATA%\TotK NS2E\ngx` and `RX_VK_DLSS_DIR`, read: two at most.
     pub dlss_dirs: Vec<String>,
     /// Whether the game folder has `ngx\`, where a build places DLSS's runtime.
     pub game_ngx: bool,

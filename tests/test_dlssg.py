@@ -817,7 +817,7 @@ def main():
     folders = block(sl, "std::vector<std::wstring> dlss_runtime_folders(")
     theirs_all = block(ngx, "std::vector<fs::path> runtime_dirs(const fs::path& game) {")
     for theirs, ours in (('env_path(L"RX_VK_DLSS_DIR")', '_wgetenv(L"RX_VK_DLSS_DIR")'), ('game / L"ngx"', r'game + L"\\ngx"'),
-                         ('l / L"Longshot" / L"ngx"', r'L"\\Longshot\\ngx"')):
+                         ('l / L"TotK NS2E" / L"ngx"', r'L"\\TotK NS2E\\ngx"')):
         need(theirs in theirs_all and ours in folders,
              "dlss_runtime_folders: not the folders vk_dlss.cpp's runtime_dirs names for DLSS's runtime (%s)" % ours)
     ordered(load, "s.paths = {s.dir};", "dlss_runtime_folders(s.game_dir)", "pref.pathsToPlugins = s.path_list.data();",

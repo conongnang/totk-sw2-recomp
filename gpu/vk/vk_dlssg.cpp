@@ -259,7 +259,7 @@ std::vector<std::wstring> dlss_runtime_folders(const std::wstring& game) {
     std::vector<std::wstring> v;
     if (const wchar_t* e = _wgetenv(L"RX_VK_DLSS_DIR"); e && *e) v.push_back(e);
     v.push_back(game + L"\\ngx");
-    if (const wchar_t* l = _wgetenv(L"LOCALAPPDATA"); l && *l) v.push_back(std::wstring(l) + L"\\Longshot\\ngx");
+    if (const wchar_t* l = _wgetenv(L"LOCALAPPDATA"); l && *l) v.push_back(std::wstring(l) + L"\\TotK NS2E\\ngx");
     return v;
 }
 

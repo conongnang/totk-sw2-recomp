@@ -1,11 +1,11 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Longshot",
+  "name": "TotK Switch 2 Recomp",
   "inputs": [
     {
       "id": "game",
-      "label": "Your game dump for Nintendo Switch 2, version 131072 (build e0f3ccfa): one .nup file, or the folder that holds its romfs and exefs. The game reads it where it is: keep it there.",
+      "label": "Your game dump of the Nintendo Switch 2 Edition, version 1.4.3 (program 0400F2C0115B6001, build 6fc84352) with its upgrade pack: one .nup file, or the folder that holds its romfs and exefs. The game reads it where it is: keep it there.",
       "role": "game",
       "formats": [
         {
@@ -16,7 +16,7 @@
         }
       ],
       "check": {
-        "nup_build_id": "e0f3ccfa"
+        "nup_build_id": "6fc84352"
       }
     }
   ],
@@ -27,7 +27,7 @@
     ],
     "args": [
       "--profile",
-      "{config}/Longshot"
+      "{config}/TotK NS2E"
     ]
   },
   "prepare": {
@@ -40,7 +40,7 @@
       "--game",
       "{input:game}",
       "--profile",
-      "{config}/Longshot",
+      "{config}/TotK NS2E",
       "--output",
       "recomplauncher",
       "--compile-shaders",
@@ -112,34 +112,34 @@
       "format": "ini",
       "file": [
         {
-          "path": "{config}/Longshot/settings/launcher.ini"
+          "path": "{config}/TotK NS2E/settings/launcher.ini"
         }
       ]
     }
   ],
   "saves": [
-    "{config}/Longshot/saves/save",
-    "{local}/longshot/save",
-    "{local}/longshot/mouse_sens.txt",
-    "{config}/Longshot/save",
-    "{config}/Longshot/mouse_sens.txt"
+    "{config}/TotK NS2E/saves/save",
+    "{local}/totk-ns2e/save",
+    "{local}/totk-ns2e/mouse_sens.txt",
+    "{config}/TotK NS2E/save",
+    "{config}/TotK NS2E/mouse_sens.txt"
   ],
   "folders": {
     "saves": [
       {
-        "path": "{config}/Longshot/saves/save",
-        "if": "{config}/Longshot/saves/save"
+        "path": "{config}/TotK NS2E/saves/save",
+        "if": "{config}/TotK NS2E/saves/save"
       },
       {
-        "path": "{local}/longshot/save",
-        "if": "{local}/longshot/save"
+        "path": "{local}/totk-ns2e/save",
+        "if": "{local}/totk-ns2e/save"
       },
       {
-        "path": "{config}/Longshot/save",
-        "if": "{config}/Longshot/save"
+        "path": "{config}/TotK NS2E/save",
+        "if": "{config}/TotK NS2E/save"
       },
       {
-        "path": "{config}/Longshot/saves"
+        "path": "{config}/TotK NS2E/saves"
       }
     ],
     "game": [

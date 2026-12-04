@@ -39,7 +39,7 @@ inline Issue linux_capability(bool queried, bool available, bool unsupported, bo
 inline const char* message(Issue issue) {
     switch (issue) {
     case Issue::missing_runtime:
-        return "DLSS 5 is off: NVIDIA's nvngx_dlssnr.dll is not in the game's ngx folder (or LOCALAPPDATA's Longshot/ngx). "
+        return "DLSS 5 is off: NVIDIA's nvngx_dlssnr.dll is not in the game's ngx folder (or LOCALAPPDATA's TotK NS2E/ngx). "
                "Longshot does not include or download it.";
     case Issue::unsupported_gpu:
 #ifdef _WIN32

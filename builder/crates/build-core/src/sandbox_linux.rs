@@ -600,7 +600,7 @@ pub fn rules(input: &Input, handled: u64) -> (Vec<Rule>, usize) {
         r.add_p(Some(f), RW, "written by a library the game loads (Steam's Fossilize dumps)");
     }
     r.add_p(i.tmp.as_deref(), RW, "the private temporary folder (TMPDIR)");
-    r.add_in(i.xdg_data_home.as_deref(), b"longshot/ngx", RX, "DLSS's runtime");
+    r.add_in(i.xdg_data_home.as_deref(), b"totk-ns2e/ngx", RX, "DLSS's runtime");
     let base = i
         .xdg_cache_home
         .clone()
@@ -734,7 +734,7 @@ pub fn served_roots_noted(input: &Input, notes: &mut Vec<String>) -> Vec<(Access
     for f in &i.writable {
         root(Some(f), Access::Write, "a folder the game keeps its own data in");
     }
-    let nfc = i.xdg_data_home.as_ref().map(|d| d.join("longshot/nfc"));
+    let nfc = i.xdg_data_home.as_ref().map(|d| d.join("totk-ns2e/nfc"));
     root(nfc.as_deref(), Access::Write, "NFC tags");
     root(
         i.shader_store.as_deref(),
@@ -1221,7 +1221,7 @@ pub fn gather(
     i.nup = nup_named(&index).map(|n| if n.is_absolute() { n } else { index_dir.as_ref().unwrap_or(&game).join(n) });
 
     if let Some(data) = i.xdg_data_home.as_ref().filter(|d| d.join("longshot").is_dir()) {
-        let _ = std::fs::create_dir_all(data.join("longshot/nfc"));
+        let _ = std::fs::create_dir_all(data.join("totk-ns2e/nfc"));
     }
     // (the settings' own folder, made ready by the builder before (crate::settings_folder, once a start), read alone:
     // its file is the builder's to write (the channel's settings_write), and nothing else of the game's goes there.
@@ -1326,8 +1326,8 @@ pub fn gather(
         None => var(env, "XDG_CACHE_HOME")
             .map(Path::new)
             .filter(|p| p.is_absolute())
-            .map(|c| c.join("longshot/shaders"))
-            .or_else(|| under_home(".cache/longshot/shaders")),
+            .map(|c| c.join("totk-ns2e/shaders"))
+            .or_else(|| under_home(".cache/totk-ns2e/shaders")),
     };
     if let Some(store) = store
         && narrow(&store, i.home.as_deref())
@@ -1997,7 +1997,7 @@ mod tests {
             "/home/p/.config/pipewire",
             "/home/p/.asoundrc",
             "/home/p/.drirc",
-            "/home/p/.local/share/longshot/ngx",
+            "/home/p/.local/share/totk-ns2e/ngx",
             "/home/p/.local/share/Steam/ubuntu12_64",
             "/home/p/dlss",
             "/home/p/fossilize",
@@ -2034,7 +2034,7 @@ mod tests {
         assert_eq!(root("/home/p/profile/saves/modstore"), Some(Access::Write));
         assert_eq!(root("/home/p/Downloads/game.nup"), Some(Access::FileRead));
         assert_eq!(root("/home/p/.cache/longshot/shaders"), Some(Access::Write));
-        assert_eq!(root("/home/p/.local/share/longshot/nfc"), Some(Access::Write));
+        assert_eq!(root("/home/p/.local/share/totk-ns2e/nfc"), Some(Access::Write));
         assert_eq!(root("/home/p/shots"), Some(Access::Write), "a diagnostic switch's folder");
         for lib in ["relative/ignored", "/home/p/dlss", "/home/p/fossilize", "/tmp/longshot-1000", "/home/p/.drirc"] {
             assert!(root(lib).is_none(), "{lib}: no root");

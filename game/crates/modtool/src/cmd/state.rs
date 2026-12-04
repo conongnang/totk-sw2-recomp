@@ -562,15 +562,12 @@ pub(crate) fn languages(cx: &BuilderCx<'_>, out: &mut Out) -> Result<()> {
     Ok(())
 }
 
-/// The user folder the game keeps its mods' stores in (`host/hos_main.c`'s `saves_dir`): `%APPDATA%\Longshot` on
-/// Windows, `$XDG_DATA_HOME/longshot` or `~/.local/share/longshot` elsewhere; `None` when the environment names none.
+/// The user folder the game keeps its mods' stores in: the builder's per-user place for a game started with nothing
+/// (build_core::user_folder::PER_USER, `%APPDATA%\TotK NS2E` on Windows,
+/// `$XDG_DATA_HOME/totk-ns2e` or `~/.local/share/totk-ns2e` elsewhere); `None` when the
+/// environment names none.
 fn user_dir(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    if cfg!(windows) {
-        return get("APPDATA").filter(|a| !a.is_empty()).map(|a| Path::new(&a).join("Longshot"));
-    }
-    let data = get("XDG_DATA_HOME").filter(|x| x.starts_with('/')).map(PathBuf::from);
-    let home = || get("HOME").filter(|h| h.starts_with('/')).map(|h| Path::new(&h).join(".local/share"));
-    data.or_else(home).map(|d| d.join("longshot"))
+    build_core::user_folder::per_user_place(&|k| get(k).map(std::ffi::OsString::from))
 }
 
 /// The mods' stores as the game opens them for the profile (`longshot_game::runtime::services_config`):

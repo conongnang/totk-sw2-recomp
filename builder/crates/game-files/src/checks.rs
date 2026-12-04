@@ -16,19 +16,20 @@ pub const TOTK_BUILD: &str = "6fc84352";
 /// profiles of `game/` were made for it.
 pub const OOT_BUILD: &str = "e0f3ccfa";
 
-/// The builds the builder takes (main's build id, each its start), this fork's game first. Every check that asks for
-/// "the supported build" takes any of them.
-pub const SUPPORTED_BUILDS: &[&str] = &[TOTK_BUILD, OOT_BUILD];
+/// The builds the builder takes (main's build id, each its start). Every check that asks for "the supported build" takes
+/// any of them. This fork builds TotK alone: its game folders keep their saves in a per-user folder of TotK's own
+/// (build_core::user_folder::PER_USER), so a builder that took Ocarina of Time's dump too would put that game's saves,
+/// of the same file names, in TotK's place. Ocarina of Time's dump is refused, said as such ([`other_build`]).
+pub const SUPPORTED_BUILDS: &[&str] = &[TOTK_BUILD];
+
+/// The supported version in the player's words, for the messages that name it.
+pub const SUPPORTED_VERSION: &str =
+    "the Nintendo Switch 2 Edition, version 1.4.3 (program 0400F2C0115B6001, build 6fc84352), with its upgrade pack";
 
 /// Whether main's build id `id` is one of [`SUPPORTED_BUILDS`].
 pub fn is_supported(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
     SUPPORTED_BUILDS.iter().any(|b| id.starts_with(b))
-}
-
-/// The supported builds as a sentence's list: "6fc84352 or e0f3ccfa".
-fn supported_list() -> String {
-    SUPPORTED_BUILDS.join(" or ")
 }
 
 /// Every module of an exefs is one the builder can read: an NSO (main.npdm aside, and a `.part` an unpack left).
@@ -58,7 +59,14 @@ pub fn check_modules(exefs: &Path) -> Result<()> {
 
 /// The words for another build than the supported one.
 fn other_build(id: &str) -> String {
-    format!("This is build {}. Longshot supports build {}.", &id[..id.len().min(8)], supported_list())
+    let short = &id[..id.len().min(8)];
+    if id.to_ascii_lowercase().starts_with(OOT_BUILD) {
+        return format!(
+            "This is build {short}, Ocarina of Time's: this builder builds {SUPPORTED_VERSION} alone. Use \
+             Longshot's own builder for Ocarina of Time."
+        );
+    }
+    format!("This is build {short}. This builder supports {SUPPORTED_VERSION}.")
 }
 
 /// main's build id, or the player told the dump has no game executable.
@@ -121,7 +129,7 @@ pub fn check(nup: Option<&Path>, exefs: Option<&Path>) -> Result<(bool, String, 
     };
     let short = id[..8.min(id.len())].to_string();
     Ok(if is_supported(&id) {
-        (true, short.clone(), format!("This is the version Longshot supports (build {short})."))
+        (true, short.clone(), format!("This is the version this builder supports (build {short})."))
     } else {
         (false, short, other_build(&id))
     })
@@ -339,12 +347,13 @@ mod tests {
         // (the synthetic main's id is e0 and zeros: not the supported build)
         let e = check_supported_build(&d).unwrap_err();
         assert_eq!(e.code(), "unsupported_build");
-        assert_eq!(e.to_string(), "This is build e0000000. Longshot supports build 6fc84352 or e0f3ccfa.");
+        assert_eq!(e.to_string(), format!("This is build e0000000. This builder supports {SUPPORTED_VERSION}."));
         assert_eq!(exefs_problem(&d).as_deref(), Some("another build of the game"));
         check_build_in(&d, &["e000"]).unwrap();
-        // (TotK's and OoT's builds both supported, in either case)
-        assert!(is_supported("6fc84352f8ff29908d3e708f11be183a9593c8e6") && is_supported("E0F3CCFAF50065AE"));
-        assert!(!is_supported("e0000000") && !is_supported("6fc8"));
+        // (TotK's build supported, in either case; OoT's refused, said as its own)
+        assert!(is_supported("6fc84352f8ff29908d3e708f11be183a9593c8e6") && is_supported("6FC84352"));
+        assert!(!is_supported("e0000000") && !is_supported("6fc8") && !is_supported("E0F3CCFAF50065AE"));
+        assert!(other_build("e0f3ccfaf50065ae").contains("Ocarina of Time's"));
         assert_eq!(check_build_in(&d, &["e0f3", "e1"]).unwrap_err().code(), "unsupported_build");
         std::fs::write(d.join("sdk"), b"garbage!").unwrap();
         assert_eq!(check_modules(&d).unwrap_err().code(), "not_a_module");

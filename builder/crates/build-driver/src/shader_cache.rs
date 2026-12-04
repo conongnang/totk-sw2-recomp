@@ -29,13 +29,13 @@ fn store_dir(get: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 /// The per-user store of builders before the store followed the cache: a place an older preparation may name.
 fn old_store_dir(get: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     if cfg!(windows) {
-        return get("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|p| Path::new(&p).join("Longshot/shaders"));
+        return get("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|p| Path::new(&p).join("TotK NS2E/shaders"));
     }
     get("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| get("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).map(|p| p.join(".cache")))
-        .map(|p| p.join("longshot/shaders"))
+        .map(|p| p.join("totk-ns2e/shaders"))
 }
 
 /// The store's format, as gpu/vk/spirv_pack.h `kVersion`.

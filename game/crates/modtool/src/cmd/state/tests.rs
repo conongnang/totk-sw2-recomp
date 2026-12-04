@@ -308,10 +308,12 @@ fn the_user_folder_is_the_games() {
         move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
     };
     if cfg!(windows) {
-        assert_eq!(super::user_dir(env(&[("APPDATA", r"C:\A")])), Some(std::path::PathBuf::from(r"C:\A\Longshot")));
+        let want = std::path::PathBuf::from(r"C:\A\TotK NS2E");
+        assert_eq!(super::user_dir(env(&[("APPDATA", r"C:\A")])), Some(want));
     } else {
-        assert_eq!(super::user_dir(env(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h")])), Some("/x/longshot".into()));
-        assert_eq!(super::user_dir(env(&[("HOME", "/h")])), Some("/h/.local/share/longshot".into()));
+        let want = std::path::PathBuf::from("/x/totk-ns2e");
+        assert_eq!(super::user_dir(env(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h")])), Some(want));
+        assert_eq!(super::user_dir(env(&[("HOME", "/h")])), Some("/h/.local/share/totk-ns2e".into()));
         assert_eq!(super::user_dir(env(&[])), None);
     }
 }

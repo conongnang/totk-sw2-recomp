@@ -610,18 +610,14 @@ pub fn carry_saves(profile: &Path, from: &[PathBuf]) -> std::io::Result<Option<P
 
 /// Where a player's saves were before profiles, for [`carry_saves`]: the user folders of the game folders an earlier
 /// builder made in the version folder at `version` (`Longshot/`, `game/`, `builds/default/`), then the per-user place
-/// the game moved them to (`%APPDATA%\Longshot` on Windows, `$XDG_DATA_HOME/longshot` or `~/.local/share/longshot` on
-/// Linux), `get` the environment.
+/// the game moved them to (build_core::user_folder::PER_USER: `%APPDATA%\TotK NS2E` on Windows,
+/// `$XDG_DATA_HOME/totk-ns2e` or `~/.local/share/totk-ns2e` on Linux), `get` the
+/// environment. Never Longshot's `%APPDATA%\Longshot`: Ocarina of Time's saves there have TotK's file names
+/// (`option.sav`, `slot_NN/progress.sav`), and a TotK profile that took them in would load them as its own.
 pub fn earlier_saves(version: &Path, get: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> =
         ["Longshot", "game", "builds/default"].iter().map(|f| version.join(f).join("user")).collect();
-    if cfg!(windows) {
-        v.extend(get("APPDATA").map(|a| Path::new(&a).join("Longshot")));
-    } else {
-        let data = get("XDG_DATA_HOME").filter(|x| x.starts_with('/')).map(PathBuf::from);
-        let home = || get("HOME").filter(|h| h.starts_with('/')).map(|h| Path::new(&h).join(".local/share"));
-        v.extend(data.or_else(home).map(|d| d.join("longshot")));
-    }
+    v.extend(build_core::user_folder::per_user_place(&|k| get(k).map(std::ffi::OsString::from)));
     v
 }
 
@@ -1683,8 +1679,10 @@ mod tests {
             [PathBuf::from("/v/Longshot/user"), "/v/game/user".into(), "/v/builds/default/user".into()]
         );
         let last =
-            if cfg!(windows) { Path::new("C:\\A").join("Longshot") } else { "/home/p/.local/share/longshot".into() };
+            if cfg!(windows) { Path::new("C:\\A").join("TotK NS2E") } else { "/home/p/.local/share/totk-ns2e".into() };
         assert_eq!(places[3], last);
+        // (never Ocarina of Time's per-user folder, whose saves have TotK's file names)
+        assert!(!places.iter().any(|p| p.ends_with("Longshot") || p.ends_with("longshot")), "{places:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

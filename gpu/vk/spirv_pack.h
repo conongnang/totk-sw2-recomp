@@ -5,7 +5,7 @@
 // v3.0.0 and nightly-486, with different translator stamps: 47,592 of their 47,798 programs translated to byte-identical
 // SPIR-V, 14.7 GB stored for 3.5 GB distinct (Longshot #1649, #1759). So the SPIR-V goes here, once, and a record says where.
 //
-// Where: %LOCALAPPDATA%\Longshot\shaders\ (Windows), $XDG_CACHE_HOME/longshot/shaders/ else ~/.cache/longshot/shaders/
+// Where: %LOCALAPPDATA%\TotK NS2E\shaders\ (Windows), $XDG_CACHE_HOME/totk-ns2e/shaders/ else ~/.cache/totk-ns2e/shaders/
 // (Linux); LONGSHOT_SHADER_STORE names another folder, or 0 for none (each record keeps its SPIR-V, as before the store).
 //
 //   spirv.zpack  a 16-byte head ('LSPK', version, store id, compaction revision), then blobs: [hash a u64][hash b u64][sizes u64][bytes]
@@ -119,11 +119,11 @@ inline Hash hash_words(const uint32_t* w, size_t n) {
 inline std::string default_dir() {
     if (const char* s = std::getenv("LONGSHOT_SHADER_STORE"); s && *s) return std::strcmp(s, "0") == 0 ? std::string() : std::string(s);
 #ifdef _WIN32
-    if (const char* l = std::getenv("LOCALAPPDATA"); l && *l) return std::string(l) + "\\Longshot\\shaders";
+    if (const char* l = std::getenv("LOCALAPPDATA"); l && *l) return std::string(l) + "\\TotK NS2E\\shaders";
     return {};
 #else
-    if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x == '/') return std::string(x) + "/longshot/shaders";
-    if (const char* h = std::getenv("HOME"); h && *h) return std::string(h) + "/.cache/longshot/shaders";
+    if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x == '/') return std::string(x) + "/totk-ns2e/shaders";
+    if (const char* h = std::getenv("HOME"); h && *h) return std::string(h) + "/.cache/totk-ns2e/shaders";
     return {};
 #endif
 }

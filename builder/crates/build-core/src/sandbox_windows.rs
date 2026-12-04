@@ -8,7 +8,7 @@
 //! - **The roots**: the player's folders and files the plan names (`@@plan root`) opened by the builder
 //!   ([`crate::files_windows::Service`]), no ACL changed on them.
 //! - **The grants**: the ACLs the plan keeps (the program's `bin\`, the drivers' caches, DLSS's) granted to the container's SID ([`grant`]); each one added is written to the record,
-//!   `%LOCALAPPDATA%\Longshot\sandbox\sandbox_grants.txt` ([`Record`]), and an older start's grant the plan no longer
+//!   `%LOCALAPPDATA%\TotK NS2E\sandbox\sandbox_grants.txt` ([`Record`]), and an older start's grant the plan no longer
 //!   keeps as an ACL (the builder serves it now) taken back. `longshot-builder sandbox-revoke` takes every recorded one
 //!   back ([`revoke_all`]).
 //! - **The game**: `CreateProcessW` with `STARTUPINFOEX`: `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (the
@@ -183,10 +183,10 @@ pub struct Plan {
     pub fail: Option<String>,
 }
 
-/// The record's file and its folder, `%LOCALAPPDATA%\Longshot\sandbox`, for `local_appdata`.
+/// The record's file and its folder, `%LOCALAPPDATA%\TotK NS2E\sandbox`, for `local_appdata`.
 pub fn record_path_in(local_appdata: Option<&str>) -> Option<(String, String)> {
     let base = path_norm(local_appdata.filter(|l| !l.is_empty())?)?;
-    let dir = path_norm(&format!("{}{}Longshot\\sandbox", base, if base.ends_with('\\') { "" } else { "\\" }))?;
+    let dir = path_norm(&format!("{}{}TotK NS2E\\sandbox", base, if base.ends_with('\\') { "" } else { "\\" }))?;
     Some((format!("{dir}\\sandbox_grants.txt"), dir))
 }
 
@@ -617,7 +617,7 @@ mod os {
         out
     }
 
-    /// The record's file and its folder, `%LOCALAPPDATA%\Longshot\sandbox`.
+    /// The record's file and its folder, `%LOCALAPPDATA%\TotK NS2E\sandbox`.
     fn record_path() -> Option<(String, String)> {
         super::record_path_in(std::env::var("LOCALAPPDATA").ok().as_deref())
     }
@@ -2155,7 +2155,7 @@ mod tests {
         assert!(dump_is_crash(0xC000_0005) && dump_is_crash(0xC000_0409) && dump_is_crash(0xE06D_7363));
         assert!(!dump_is_crash(0x8000_0003) && !dump_is_crash(0x4001_0006) && !dump_is_crash(0) && !dump_is_crash(1));
         let dir = dump_dir_in(Some(r"C:\Users\p\AppData\Local")).unwrap();
-        assert_eq!(dir, r"C:\Users\p\AppData\Local\Longshot\sandbox\dumps");
+        assert_eq!(dir, r"C:\Users\p\AppData\Local\TotK NS2E\sandbox\dumps");
         let mut i = plan::Input {
             game_dir: Some(r"C:\Games\Longshot".into()),
             record_dir: record_path_in(Some(r"C:\Users\p\AppData\Local")).map(|(_, d)| d),
@@ -2244,9 +2244,9 @@ mod tests {
         let text = format!(
             "{head}grant\tread\tC:\\Users\ngrant\twrite\tC:\\Users\\p\n\
              grant\tread\tC:\\Users\\p\\AppData\\Local\\Packages\\other.app\ngrant\tread\tC:\\Games\\Longshot\n\
-             grant\twrite\tC:\\Users\\p\\AppData\\Local\\Longshot\n"
+             grant\twrite\tC:\\Users\\p\\AppData\\Local\\TotK NS2E\n"
         );
-        let never = [r"C:\Users\p", r"C:\Users\p\AppData\Local", r"C:\Users\p\AppData\Local\Longshot\sandbox"]
+        let never = [r"C:\Users\p", r"C:\Users\p\AppData\Local", r"C:\Users\p\AppData\Local\TotK NS2E\sandbox"]
             .map(String::from);
         let mut back = Record::read(&text).expect("read");
         assert_eq!((back.grants.len(), back.keep(&never)), (5, 3));
@@ -2259,8 +2259,14 @@ mod tests {
     #[test]
     fn the_record_s_folder_and_a_failed_grant() {
         let r = |l: Option<&str>| record_path_in(l).map(|(_, d)| d);
-        assert_eq!(r(Some(r"C:\Users\p\AppData\Local")).as_deref(), Some(r"C:\Users\p\AppData\Local\Longshot\sandbox"));
-        assert_eq!(r(Some("c:/Users/p/AppData/Local/")).as_deref(), Some(r"C:\Users\p\AppData\Local\Longshot\sandbox"));
+        assert_eq!(
+            r(Some(r"C:\Users\p\AppData\Local")).as_deref(),
+            Some(r"C:\Users\p\AppData\Local\TotK NS2E\sandbox")
+        );
+        assert_eq!(
+            r(Some("c:/Users/p/AppData/Local/")).as_deref(),
+            Some(r"C:\Users\p\AppData\Local\TotK NS2E\sandbox")
+        );
         assert!(r(None).is_none() && r(Some("")).is_none() && r(Some(r"\\nas\p")).is_none());
         assert_eq!(
             grant_failed(Access::FileRead, true, 5),

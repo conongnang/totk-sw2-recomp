@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! <cache>/                         LONGSHOT_CACHE, else the per-user builder cache:
-//!                                  Linux: ${XDG_CACHE_HOME:-~/.cache}/longshot/longshot-builder
-//!                                  Windows: %LOCALAPPDATA%\Longshot\cache\longshot-builder
-//!                                  Populated legacy caches are preserved.
+//!                                  Linux: ${XDG_CACHE_HOME:-~/.cache}/totk-ns2e/longshot-builder
+//!                                  Windows: %LOCALAPPDATA%\TotK NS2E\cache\longshot-builder
+//!                                  (build_core::user_folder::PER_USER: never Longshot's own caches)
 //!   work/<game folder's id>/       a game folder's work folder (--work names another)
 //!     longshot-builder.lock          one build at a time (build_core::lock)
 //!     exefs/                       the game's code modules as read (made again by every build)
@@ -57,24 +57,14 @@ pub(crate) fn cache_root_for<S: Into<std::ffi::OsString>>(windows: bool, get: im
             .filter(|p| p.is_absolute())
             .or_else(|| set("USERPROFILE").filter(|p| p.is_absolute()).map(|h| h.join("AppData/Local")))
             .unwrap_or_else(|| PathBuf::from("."));
-        return existing_or(
-            [base.join("LongshotLauncher/work/longshot-builder"), base.join("Longshot/Builder")],
-            base.join("Longshot/cache/longshot-builder"),
-        );
+        // (TotK NS2E's own folder, never Longshot's caches, which an Ocarina of Time install keeps)
+        return base.join(build_core::user_folder::PER_USER).join("cache/longshot-builder");
     }
     let base = set("XDG_CACHE_HOME")
         .filter(|p| p.is_absolute())
         .or_else(|| set("HOME").filter(|p| p.is_absolute()).map(|h| h.join(".cache")))
         .unwrap_or_else(|| PathBuf::from("."));
-    let previous = base.join("longshot-builder");
-    if cfg!(target_os = "linux") {
-        existing_or(
-            [base.join("longshot/launcher/work/longshot-builder"), previous],
-            base.join("longshot/longshot-builder"),
-        )
-    } else {
-        previous
-    }
+    base.join(build_core::user_folder::PER_USER_UNIX).join("longshot-builder")
 }
 
 /// A Windows path without the verbatim prefix `fs::canonicalize` gives it: `X:\...` for `\\?\X:\...`,
@@ -115,10 +105,6 @@ fn ordinary_components(tail: &str) -> bool {
             .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n));
         !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") && !device_port
     })
-}
-
-fn existing_or<const N: usize>(older: [PathBuf; N], fresh: PathBuf) -> PathBuf {
-    older.into_iter().find(|p| populated(p)).unwrap_or(fresh)
 }
 
 /// A builder started directly from a portable launcher's versions/<id> directory must use
@@ -371,7 +357,9 @@ pub fn tree_root(given: Option<&Path>, get: impl Fn(&str) -> Option<String>) -> 
     }
     let exe = std::env::current_exe().ok().and_then(|e| std::fs::canonicalize(e).ok());
     if let Some(found) = exe.as_deref().and_then(|e| e.ancestors().skip(1).find(|d| is_tree(d))) {
-        return Ok(found.to_path_buf());
+        // (without canonicalize's `\\?\`: clang finds no header beside a source named by a verbatim path, and a
+        // checkout's builder copied out of target\ and started as a player starts it failed every renderer unit so)
+        return Ok(if cfg!(windows) { plain(found.to_path_buf()) } else { found.to_path_buf() });
     }
     Err(Error::player(
         "tools_incomplete",
@@ -384,35 +372,27 @@ pub fn tree_root(given: Option<&Path>, get: impl Fn(&str) -> Option<String>) -> 
 mod tests {
     use super::*;
 
+    /// TotK NS2E's own cache folder, never Longshot's: a populated Longshot cache (an Ocarina of Time install's) is
+    /// left alone.
     #[test]
-    fn windows_installed_cache_preserves_populated_previous_locations() {
+    fn the_cache_is_totk_ns2e_s_own() {
         let dir = crate::scratch("windows-cache-folders");
         let get = |key: &str| (key == "LOCALAPPDATA").then(|| dir.as_os_str().to_owned());
-        assert_eq!(cache_root_for(true, get), dir.join("Longshot/cache/longshot-builder"));
+        let ours = dir.join("TotK NS2E/cache/longshot-builder");
+        assert_eq!(cache_root_for(true, get), ours);
         for old in [dir.join("Longshot/Builder"), dir.join("LongshotLauncher/work/longshot-builder")] {
             std::fs::create_dir_all(&old).unwrap();
             std::fs::write(old.join("existing"), b"keep").unwrap();
-            assert_eq!(cache_root_for(true, get), old);
+            assert_eq!(cache_root_for(true, get), ours);
         }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_fresh_linux_cache_is_shared_with_the_launcher_and_old_files_stay_in_place() {
-        let dir = crate::scratch("xdg-cache");
-        let get = |key: &str| (key == "XDG_CACHE_HOME").then(|| dir.as_os_str().to_owned());
+        let xdg = |key: &str| (key == "XDG_CACHE_HOME").then(|| dir.as_os_str().to_owned());
+        assert_eq!(cache_root_for(false, xdg), dir.join("totk-ns2e/longshot-builder"));
         let relative = |k: &str| match k {
             "XDG_CACHE_HOME" => Some("relative".into()),
             "HOME" => Some(dir.as_os_str().to_owned()),
             _ => None,
         };
-        assert_eq!(cache_root(relative), dir.join(".cache/longshot/longshot-builder"));
-        let old = dir.join("longshot-builder");
-        std::fs::create_dir_all(&old).unwrap();
-        assert_eq!(cache_root(get), dir.join("longshot/longshot-builder"));
-        std::fs::write(old.join("existing"), b"keep").unwrap();
-        assert_eq!(cache_root(get), old);
+        assert_eq!(cache_root_for(false, relative), dir.join(".cache/totk-ns2e/longshot-builder"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
