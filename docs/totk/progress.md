@@ -65,6 +65,12 @@ finding a later agent needs.
   flow node `0xe3ff6789`, which no run reached; the game side's Rust BNTX swizzler (`game/crates/content/src/assets/
   bntx.rs`) writes the Switch 2 GOB (matters for TotK texture packs made with it); the Depths map's black "C" shape
   (fix/world) wants a console picture; water not looked at closely.
+- **Checks at the end of 2026-12-04** (`run_all --changed 044b02c5`, every branch merged): 836 passed, 11 failed, 52
+  skipped; three were the merges' (`RX_VK_DEPTH_TWIN`'s switch row, the store-record check's shader folder, a doc line
+  read as a command) and pass now (4f458d72). `test_nvn_dlss_hdr` and `test_settings_atomic` fail on this PC alone:
+  one byte of MSYS2's `C:\msys64\ucrt64\include\combaseapi.h` (line 310, `WI\0OLEAPI`) is a NUL, its date unchanged,
+  so gcc stops at `windows.h` (the only such byte in MSYS2's headers; reinstalling `mingw-w64-ucrt-x86_64-headers`
+  mends it). The other six as below.
 - **Checks on this PC, 2026-12-04** (`run_all --changed 044b02c5`, 8 at once): 829 passed, 7 failed, 52 skipped.
   `test_amd_subgroup_profiles` was this round's (fixed, 46495a87); the other six fail here for reasons older than it:
   `test_parity_gates` (temporary folder on C:, checkout on D:), `test_i18n_complete` (the OoT colour presets' names
