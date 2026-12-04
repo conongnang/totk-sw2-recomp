@@ -118,6 +118,11 @@ inline u32 FieldSpan(u32 opcode, u32 field) {
         return 0;
     }
 }
+// (longshot) BRA's relative target: bits 32-81, signed, in bytes (always a multiple of 16). Bits 32-33 under it are a
+// flag field of their own: TotK's compiler sets bit 32 on some predicated forward BRAs (all to a join point just past a
+// BSYNC: a branch hint, not part of the target, whose low bits would otherwise read 0x5f1 bytes away). Masked off
+// wherever a BRA's target is read (here and in program_capture.h)
+inline constexpr u32 BranchOffsetHintBits = 3;
 struct LoweredProgram {
     std::vector<u64> instructions;
     std::vector<u32> source_instruction_offsets;
@@ -578,6 +583,21 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                  (u64{insn.Bits(63, 1)} << 45));
             break;
         }
+        case 0x310: { // (longshot) F2F with a 64-bit side, register source: F2F.F64.F32 and F2F.F32.F64
+            // Ampere's 64-bit F2F (0x110 + the register form): the destination size at bits 75-76 and the source size
+            // at 84-85 (log2 of the bytes: 2 F32, 3 F64), rounding at 78-79, |Rb| 62 and -Rb 63, as the 32-bit F2F
+            // (0x304). Maxwell's F2F takes the same sizes (8-9 the destination, 10-11 the source: 2 F32, 3 F64) and
+            // rounding (39-40), and writes a pair for F64 (Eden's F2F: D() for an F64 destination). TotK's material
+            // and cave vertex programs (183 of them) widen values to F64 and back so.
+            const u32 dst_size = insn.Bits(75, 2), src_size = insn.Bits(84, 2), source = insn.Bits(32, 8);
+            if ((insn.words[2] & ~0x0030d800U) || (insn.words[1] & ~0xc00000ffU) || insn.Bits(24, 8) ||
+                dst_size < 2 || src_size < 2 || dst_size == src_size || dest == 255 ||
+                (dst_size == 3 && ((dest & 1) || dest >= 246)) || (src_size == 3 && ((source & 1) || source >= 254)))
+                return fail(index, "native 64-bit float conversion mode");
+            emit(base(0x5ca8000000000000ULL) | (u64{dst_size} << 8) | (u64{src_size} << 10) | (u64{source} << 20) |
+                 (u64{insn.Bits(78, 2)} << 39) | (u64{insn.Bits(63, 1)} << 45) | (u64{insn.Bits(62, 1)} << 49));
+            break;
+        }
         case 0x23e: case 0xa3e: { // F2FP.PACK_AB / MERGE_C, round-to-nearest
             if (insn.Bits(62, 2) || insn.Bits(73, 5) || insn.Bits(79, 2) ||
                 insn.Bits(81, 10) || insn.Bits(91, 1)) {
@@ -968,8 +988,36 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
         case 0x886: { // VOTEU ballot and independent uniform predicate output.
             const u32 output = insn.Bits(81, 3), target = insn.Bits(16, 8);
             if ((target != 63 && uniform_register(target) == ~0U) || insn.words[1] ||   // (longshot: any UR)
-                insn.Bits(72, 2) > 2 || native_predicate != 7)
+                insn.Bits(72, 2) > 2)
                 return fail(index, "native uniform vote mode");
+            if (native_predicate != 7) {
+                // (longshot) @[!]UPg VOTEU: a uniform instruction's guard is a uniform predicate (UPg lives in R239
+                // bit 6-g), so the whole warp votes or none does, and a false guard leaves UPn and URd as they were.
+                // 34 of TotK's fragment programs vote so (VOTEU.ANY UPn, Pm under @!UP2..@!UP6). The vote is made
+                // unguarded (it has no side effect) into P(6-n), saved in R253 first and put back after, and its bit
+                // merged into a copy of R239 in R252 (P2R's Ra keeps the other bits); the ballot goes to R250. The guard
+                // as 0 or ~0 in R251 (BFE of its bit, negated), then LOP3 picks: R239 = G ? R252 : R239 (0xb8; a
+                // negated guard 0xe2), and URd = G ? R250 : URd the same way.
+                const u32 slot = 6 - output, mask = 1U << slot, guard_bit = 6 - (native_predicate & 7);
+                const u64 lut = (native_predicate & 8) ? 0xe2 : 0xb8;
+                const u32 ballot = target != 63 ? 250U : 255U;
+                if (output != 7) emit(0x38e8000000070000ULL | 253 | (u64{255} << 8) | (u64{mask} << 20));
+                emit(0x50d8000000070000ULL | ballot | (u64{insn.Bits(87, 4)} << 39) |
+                     (u64{output != 7 ? slot : 7U} << 45) | (u64{insn.Bits(72, 2)} << 48));
+                if (output != 7) {
+                    emit(0x38e8000000070000ULL | 252 | (u64{239} << 8) | (u64{mask} << 20));
+                    emit(0x38f0000000070000ULL | (u64{253} << 8) | (u64{mask} << 20));
+                }
+                emit(0x3800000000070000ULL | 251 | (u64{239} << 8) | (u64{guard_bit | (1U << 8)} << 20));
+                emit(0x5c10000000070000ULL | 251 | (u64{255} << 8) | (u64{251} << 20) | (u64{1} << 48));
+                const auto pick = [&](u32 reg, u32 chosen) {
+                    emit(0x5be7000000000000ULL | (u64{7} << 16) | reg | (u64{reg} << 8) | (u64{251} << 20) |
+                         (lut << 28) | (u64{chosen} << 39));
+                };
+                if (output != 7) pick(239, 252);
+                if (target != 63) pick(uniform_register(target), 250);
+                break;
+            }
             const u32 temporary = output == 7 ? 7 : 6 - output;
             const u32 mask = 1U << temporary;
             if (output != 7) emit(0x38e8000000070000ULL | 253 | (u64{255} << 8) | (u64{mask} << 20));
@@ -2154,6 +2202,11 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
             } else {
                 for (u32 i = 0; i < rg_masks.size(); ++i) if (rg_masks[i] == mask) swizzle = i;
             }
+            // (longshot) R and B (mask 5) or G and B (6) into Rd, Rd+1: Maxwell TLDS's one-register swizzles have no
+            // such pair, so it fetches R, G, B (mask 7, its two-register form: R, G in Rd, Rd+1 and B in R250) and B
+            // is moved after (two of TotK's fragment programs fetch R and B so)
+            const u32 widened = !split && (mask == 5 || mask == 6) ? mask : 0U;
+            if (widened) swizzle = 0;
             if (!insn.Bits(60, 1) || (dimension != 0 && dimension != 1 && !array && !volume) ||
                 swizzle == ~0U || (insn.Bits(76, 5) & ~5U) ||
                 (multisample && (dimension != 1 || level || offsets || (source_a & 1) || source_a >= 254 ||
@@ -2218,11 +2271,15 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 source_b = 250;
             }
             emit(0xda00000000000000ULL | predicate | dest | (u64{source_a} << 8) |
-                 (u64{source_b} << 20) | (u64{insn.Bits(64, 8)} << 28) |
+                 (u64{source_b} << 20) | (u64{widened ? 250U : insn.Bits(64, 8)} << 28) |
                  (u64{insn.Bits(40, 14)} << 36) | (u64{insn.Bits(90, 1)} << 49) |
                  (u64{swizzle} << 50) |
                  (u64{offsets ? (level ? 12U : 4U) : multisample ? 6U
                       : array ? 8U : volume ? 7U : dimension == 0 ? (level ? 1U : 0U) : (level ? 5U : 2U)} << 53));
+            if (widened == 6)   // G, B: G down to Rd
+                emit(0x5c98000000000000ULL | predicate | dest | (u64{15} << 39) | ((dest + 1) << 20));
+            if (widened)        // B into Rd+1
+                emit(0x5c98000000000000ULL | predicate | (dest + 1) | (u64{15} << 39) | (u64{250} << 20));
             break;
         }
         case 0x367: { // TLD.B at level zero (.LZ), the handle in a register.
@@ -2730,6 +2787,43 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
             }
             break;
         }
+        case 0x228: case 0xa28: case 0x229: case 0x629: case 0x22b: case 0x62b: case 0xa2b: {
+            // (longshot) DMUL, DADD and DFMA: register pairs, or a 64-bit constant (TotK's material and cave vertex
+            // programs, after F2F.F64.F32). Ampere's operands: DMUL Ra and the b slot (Rb at 32, form 1; c[][] form
+            // 5); DADD Ra and the c slot (Rc at 64, form 1; c[][] form 3), its b slot unused; DFMA Ra, b and c (Rb at
+            // 32 and Rc at 64, form 1; Rb at 64 and c[][] as c, form 3; c[][] as b and Rc at 64, form 5). Rounding at
+            // 78-79. Maxwell's DMUL (0x5c80 / 0x4c80) and DADD (0x5c70 / 0x4c70) take Rb at 20 or the constant,
+            // rounding at 39-40; DFMA (0x5b70, 0x4b70 c[][] as b, 0x5370 c[][] as c) Rb or c[][] at 20, Rc at 39,
+            // rounding at 50-51. Eden reads a 64-bit constant at an 8-byte aligned offset as a pair (GetDoubleCbuf).
+            // The negations and absolute values (Ampere's 62-63 and 72-75) are not taken: none of the game's are set.
+            const u32 family = opcode & 0x1ff, form = opcode >> 9;
+            const bool cbuf_operand = form != 1;
+            const auto pair = [](u32 r) { return r < 254 && !(r & 1); };
+            const u32 reg32 = insn.Bits(32, 8), reg64 = insn.Bits(64, 8);
+            bool ok = pair(insn.Bits(24, 8)) && !(dest & 1) && dest < 246 && !insn.Bits(72, 4) && !(insn.words[2] & ~0x0000c0ffU) &&
+                      (!cbuf_operand || (valid_cbuf() && insn.Bits(38, 16) % 8 == 0 && !insn.Bits(62, 2)));
+            const u64 rounding = insn.Bits(78, 2);
+            u64 word = 0;
+            if (family == 0x028) {   // DMUL Rd, Ra, Rb | c[][]
+                ok = ok && reg64 == 0 && (cbuf_operand || (pair(reg32) && !(insn.words[1] & ~0xffU)));
+                word = cbuf_operand ? 0x4c80000000000000ULL | cbuf() : 0x5c80000000000000ULL | (u64{reg32} << 20);
+                word |= rounding << 39;
+            } else if (family == 0x029) {   // DADD Rd, Ra, Rc | c[][] (the c slot)
+                ok = ok && (cbuf_operand ? reg64 == 0 : (pair(reg64) && !insn.words[1]));
+                word = cbuf_operand ? 0x4c70000000000000ULL | cbuf() : 0x5c70000000000000ULL | (u64{reg64} << 20);
+                word |= rounding << 39;
+            } else if (form == 1) {   // DFMA Rd, Ra, Rb, Rc
+                ok = ok && pair(reg32) && pair(reg64) && !(insn.words[1] & ~0xffU);
+                word = 0x5b70000000000000ULL | (u64{reg32} << 20) | (u64{reg64} << 39) | (rounding << 50);
+            } else {   // DFMA Rd, Ra, Rb, c[][] (form 3) or Rd, Ra, c[][], Rc (form 5): the register at 39
+                ok = ok && pair(reg64);
+                word = (form == 3 ? 0x5370000000000000ULL : 0x4b70000000000000ULL) | cbuf() | (u64{reg64} << 39) |
+                       (rounding << 50);
+            }
+            if (!ok) return fail(index, "native double-precision arithmetic mode");
+            emit(base(word) | (u64{insn.Bits(24, 8)} << 8));
+            break;
+        }
         case 0x308: case 0xb08: case 0xd08: { // MUFU (register, constant or uniform register source)
             const u32 operation = insn.Bits(74, 6);
             // Bit 91 is part of the uniform-register form's encoding.
@@ -2793,6 +2887,19 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 return fail(index, "native sign extend mode");
             emit(base(0x3800000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) |
                  (u64{insn.words[1] << 8} << 20) | (u64{insn.Bits(73, 1)} << 48));
+            break;
+        }
+        case 0x21a: { // (longshot) SGXT Rd, Ra, Rb: the width in a register (21 of TotK's vertex programs)
+            // As the immediate form (0x81a): the low Rb bits of Ra, sign-extended with bit 73. Maxwell's BFE register
+            // form takes the position in its Rb's bits 0-7 and the count in 8-15, so the width, clamped to 32 as SGXT
+            // clamps it (a count past 32 is undefined in SPIR-V's extract), goes to R250 shifted left by 8: IMNMX.U32
+            // R250 = min(Rb, 32), SHL R250 <<= 8, BFE Rd, Ra, R250. A width of 0 gives 0 (BFE's zero count), as SGXT.
+            if ((insn.words[2] & ~0x200U) || (insn.words[1] & ~0xffU) || dest >= 255)
+                return fail(index, "native register sign extend mode");
+            emit(0x3820000000000000ULL | predicate | 250 | (u64{insn.Bits(32, 8)} << 8) | (u64{32} << 20) | (u64{7} << 39));
+            emit(0x3848000000000000ULL | predicate | 250 | (u64{250} << 8) | (u64{8} << 20));
+            emit(base(0x5c00000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) | (u64{250} << 20) |
+                 (u64{insn.Bits(73, 1)} << 48));
             break;
         }
         case 0x299: { // USHF by a uniform amount, one register shifted (SHL/SHR, bit 75 wraps).
@@ -3086,14 +3193,16 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 emit(base(0x5c10000000000000ULL) | (u64{250} << 8) | (u64{b} << 20));
                 break;
             }
-            if (insn.Bits(72, 1) || insn.Bits(74, 1) || insn.Bits(80, 1) ||
-                insn.Bits(81, 3) == 7 || insn.Bits(62, 2))
+            // (longshot) LEA Rd, Ra, c[..], s with no carry out (bits 81-83 PT) is the ISCADD alone: 21 of TotK's
+            // vertex programs stopped here when only the carry-out form was taken
+            if (insn.Bits(72, 1) || insn.Bits(74, 1) || insn.Bits(80, 1) || insn.Bits(62, 2))
                 return fail(index, "native constant LEA carry mode");
             const u32 b = operand(1, false);
             emit(base(0x5c18000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) |
                 (u64{b} << 20) | (u64{insn.Bits(75, 5)} << 39));
-            emit(0x5b60000000000000ULL | predicate | 7 | (u64{insn.Bits(81, 3)} << 3) |
-                (dest << 8) | (u64{b} << 20) | (u64{7} << 39) | (u64{1} << 49));
+            if (insn.Bits(81, 3) != 7)   // the carry: the sum is below the constant (unsigned)
+                emit(0x5b60000000000000ULL | predicate | 7 | (u64{insn.Bits(81, 3)} << 3) |
+                    (dest << 8) | (u64{b} << 20) | (u64{7} << 39) | (u64{1} << 49));
             break;
         }
         case 0x211: case 0x811: case 0xc11: { // LEA low word (0xc11: uniform Rb)
@@ -3462,7 +3571,9 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
             } else if (insn.Bits(87, 4) != 7) {
                 return fail(index, "native extra branch condition");
             }
-            const u64 raw = insn.words[1] | (u64{insn.words[2] & 0x3ffff} << 32);
+            // (longshot) bits 32-33 are no part of the offset (BranchOffsetHintBits): 14 of TotK's fragment programs
+            // were cut at a BRA with bit 32 set, and refused as having no EXIT
+            const u64 raw = (insn.words[1] & ~BranchOffsetHintBits) | (u64{insn.words[2] & 0x3ffff} << 32);
             const s64 relative = static_cast<s64>(raw << 14) >> 14;
             const s64 target = s64{index} * 16 + 16 + relative;
             if (target < 0 || target % 16) return fail(index, "native branch destination alignment");
