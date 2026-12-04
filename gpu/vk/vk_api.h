@@ -94,6 +94,11 @@ enum { HOS_OPT_DLSS_JITTER_W = 24, HOS_OPT_DLSS_JITTER_H, HOS_OPT_DLSS_JITTER_PH
    (reshade::set_split) */
 enum { HOS_OPT_BACKGROUND_PAUSED = 171, HOS_OPT_VIBRATION_STATUS = 64,
        HOS_OPT_RESHADE_SPLIT = 3996 };
+/* (totk) The game's own 3D size and the picture it upscales it to, each width << 16 | height, for the FPS counter's footer
+   where no path of the renderer's publishes the gameplay upscale (TotK's own upscale pass is none it knows):
+   host/totk_display.c sends them at its first present and at each change; HOS_OPT_GAME_SCENE_AUTO is 1 while the size is
+   the most the game's dynamic resolution draws (Render resolution Auto) */
+enum { HOS_OPT_GAME_SCENE = 3997, HOS_OPT_GAME_PICTURE = 3998, HOS_OPT_GAME_SCENE_AUTO = 3999 };
 /* (longshot) LsRendererStatus.render_state, the renderer's state now, for longshot/gfx's gfx.renderer(): an HDR10
    swapchain (the Insert menu's HDR presenting), the game's own HDR10 picture presented (Native HDR: present_native_pq),
    the Insert menu open */

@@ -522,10 +522,24 @@ static std::string hardware_gpu_name(std::string t) {
 
 /// The FPS counter's footer lines under the driver: the gameplay upscale as it was last drawn (upscale_route.h, published by
 /// whichever path drew it, within the last half second), with the Upscaler and Render resolution rows for what was asked for
+/// (totk) The game's own 3D size and picture as the host sent them (HOS_OPT_GAME_SCENE, HOS_OPT_GAME_PICTURE: width << 16 |
+/// height, 0 none), and whether that size is the most its dynamic resolution draws (HOS_OPT_GAME_SCENE_AUTO)
+std::atomic<uint32_t> game_scene_size{0}, game_picture_size{0}, game_scene_auto{0};
 static void fps_render_lines(std::string out[2]) {
     upscale_route::Sample r;
-    const bool drawn = upscale_route::latest(&r, fps_stats::kSecond / 2);
+    bool drawn = upscale_route::latest(&r, fps_stats::kSecond / 2);
+    // (no path of the renderer's drew the gameplay upscale, and the host knows the game's own: its 3D upscaled by the
+    // game's pass, which this renderer replays as any other draw)
+    const uint32_t scene = game_scene_size.load(std::memory_order_relaxed), picture = game_picture_size.load(std::memory_order_relaxed);
+    const bool game_own = !drawn && scene && picture;
+    if (game_own) {
+        r = {};
+        r.route = upscale_route::Route::Network;
+        r.in_w = scene >> 16, r.in_h = scene & 0xffff, r.out_w = picture >> 16, r.out_h = picture & 0xffff;
+        drawn = r.out_w >= r.in_w && r.out_h >= r.in_h;
+    }
     upscale_route::footer_lines(drawn ? &r : nullptr, std::clamp(upscaler(), 0, ur::kUpscalers - 1), opts.resolution, out);
+    if (game_own && drawn && game_scene_auto.load(std::memory_order_relaxed)) out[0] += " at most (Auto)";
 }
 
 /// A start-up screen's text in the menu's language (i18n::engine): its key's translation, filled with its values once
@@ -1210,6 +1224,11 @@ void menu_option_set(int id, int value) {
     }
     if (id == HOS_OPT_BACKGROUND_PAUSED) {   // (longshot: the game held by Pause in background goes on, host/background_pause.c)
         fps_hold_gap();
+        return;
+    }
+    if (id == HOS_OPT_GAME_SCENE || id == HOS_OPT_GAME_PICTURE || id == HOS_OPT_GAME_SCENE_AUTO) {   // (totk: the footer's sizes)
+        (id == HOS_OPT_GAME_SCENE ? game_scene_size : id == HOS_OPT_GAME_PICTURE ? game_picture_size : game_scene_auto)
+            .store((uint32_t)value, std::memory_order_relaxed);
         return;
     }
     // (the mouse's sensitivity is the game's setting, mouse_sensitivity, which the host reads from its snapshot: nothing here)

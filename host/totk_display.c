@@ -36,6 +36,8 @@
 #include "hos_wide_size.h"
 #include "game_settings.h"
 #include "../game/game.h"
+#include "../gpu/vk/vk_api.h"   /* (HOS_OPT_GAME_SCENE and its kin: the FPS counter footer's sizes) */
+void rx_option_set(int id, int value);   /* (host/rx_backend.c) */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,6 +139,12 @@ void hos_totk_display_presented(void) {
     static unsigned n;
     static int shown = -1;
     if (n++ % 30) return;
+    {   /* (the FPS counter's footer: the 3D's size and the picture it is upscaled to, as the renderer cannot tell TotK's own
+           upscale pass from its other draws; sent every half second, so a renderer started or restarted later has them) */
+        rx_option_set(HOS_OPT_GAME_SCENE, (int)(P.sw << 16 | P.sh));
+        rx_option_set(HOS_OPT_GAME_PICTURE, (int)(P.pw << 16 | P.ph));
+        rx_option_set(HOS_OPT_GAME_SCENE_AUTO, P.scene_pct == 0);
+    }
     int pct = env_int("HOS_TOTK_FOV", 0);
     if (pct <= 0) pct = game_setting_get("field_of_view");
     if (pct < 50 || pct > 150) pct = 100;

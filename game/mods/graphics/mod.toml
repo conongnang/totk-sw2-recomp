@@ -753,6 +753,9 @@ shownIn = [0]
 label = "Render resolution"
 help = "The share of the output the 3D is drawn at; the Upscaler fills in the rest."
 store = "options"
+# (TotK sizes its 3D targets from this row once, as it starts: host/totk_display.c. A change waits for a restart, and the
+# menu says so, where it seemed to do nothing)
+restart = true
 commitOnRelease = true
 abi = ["renderer"]
 place = { tab = "graphics", after = "handheld_profile", order = 40 }
