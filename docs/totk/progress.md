@@ -27,8 +27,7 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs go
   through main's `scripts\totk_run.ps1` with `-Root <worktree>` (two games at once, a fair queue; below), builds take
-  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/bloodmoon` (the frequent Blood
-  Moons), `fix/realtime2` (the fixes above 60
+  one of two slots in `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/realtime2` (the fixes above 60
   not yet found, the cap row, frame generation), `fix/release` (a player's path from the dump to playing, TotK's own
   save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord), `fix/prepare2` (the
   stutter fix/prepare left: pipelines built where the confined game's driver cache sees them, a pipeline tour).
@@ -131,11 +130,16 @@ finding a later agent needs.
 
 ## Findings
 
-- **Blood Moons too often (the user, 2026-12-04)**: in their play, Blood Moons come far too often, especially after
-  teleporting. Likely TotK's panic Blood Moon (a heap running out at a load: TotK Recomp's `runtime/resolution.c`
-  says so of TextureHeap; the Switch 2 Edition's world textures are up to 4x the Switch 1 ones). fix/qa reproduced
-  Blood Moons at a load without teleporting: the test save's Lookout Landing slot from the title (in-game 1 PM), and
-  System > Load of a fresh save in Kakariko. `fix/bloodmoon` is on it (its page when merged).
+- **Blood Moons too often (the user, 2026-12-04): fixed, fix/bloodmoon** ([branch-bloodmoon.md](branch-bloodmoon.md)).
+  TotK's panic Blood Moon from the host's memory accounting: TotK's resource memory frees a block with
+  `nn::os::FreeAddressRegion` alone (main+0x354054), and the host took mapped pages off the used memory it reports only
+  in `FreeMemoryPages`, so the game's free room (total - used, `QueryMemoryInfo`) fell to 0 after a few loads; its
+  resource system raised its memory shortage (the log's `game: MSF` / `R`), and `SeqExecuteRequestBloodyMoonIfMemoryShortage`
+  asked for a Blood Moon, again at each load. `host/hos_mem.c` `region_free_unmap_locked` unmaps a freed region's pages
+  as the console does. Runs: bm-1 (main before): 5 Blood Moons in 100 s from the Lookout Landing slot; bm-3, bm-4
+  (three loads), bm-5 (120 fps): none. The game clock is right (one in-game minute a second at 60 and 120 fps). The
+  user's play log had four `MSF R` lines, each before the Blood Moon movie. If one comes at a load again, a letter other
+  than R after `game: MSF` is another cause. The resource memory runs nearly full by design (1,068 of about 1,077 MB).
 - **fix/ci, merged 2026-12-04** ([branch-ci.md](branch-ci.md), `docs/dev/reference/releases.md` "This fork's GitHub
   release"): `.github/workflows/release.yml` (a pushed tag `v*`, or by hand with a version; `windows-latest`; GitHub's
   own actions pinned by commit) builds `TotK-NS2E-Setup-<version>-windows-x64.exe` with `scripts/release_github.py`
