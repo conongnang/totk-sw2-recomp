@@ -17,9 +17,9 @@ finding a later agent needs.
 
 ## Now
 
-- **State, 2026-12-04**: `main` has, since the four merges of 2026-12-03, `fix/pacing` and the five branches of the
-  first parallel round merged: `fix/dlss`, `fix/shaders`, `fix/world`, `fix/input`, `fix/realtime` (their pages:
-  `branch-<name>.md`, Findings below). The build says `the host's functions: 668 HLE, 22 NVN functions routed, 53
+- **State, 2026-12-04**: `main` has, since the four merges of 2026-12-03, `fix/pacing` and the branches of the
+  first parallel round merged: `fix/dlss`, `fix/shaders`, `fix/world`, `fix/input`, `fix/realtime`, then
+  `fix/movies`, `fix/hostfeat` and `fix/prepare` (their pages: `branch-<name>.md`, Findings below). The build says `the host's functions: 668 HLE, 22 NVN functions routed, 53
   OS-facing imports stubbed`, `lift: 4 hook sites placed` (TotK's own). Checked on main: the opening (run
   `main-v2-open`: Zelda's torch drawn, 45,652 programs, 0 failed, 0 skipped draws, 60 fps to 6,720 presents) and
   Continue at a cap of 120 (run `main-v3-cont`: 119.6-119.8 fps, `speed 1.000`, about 4,300 draws a frame, no fatal).
@@ -27,10 +27,10 @@ finding a later agent needs.
   built nor checked. The OoT notes below are history.
 - **Working in parallel** (AGENTS.md): each line of work has a worktree from `scripts\totk_worktree.ps1`; runs queue on
   the GPU lock in `scripts\totk_run.ps1` (`-Pristine` puts the test save back first), builds take one of two slots in
-  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/prepare` (shader and pipeline
-  preparation, the stutter), `fix/hostfeat` (RomFS mods, RESTBL, ExeFS patches, quick save, amiibo), `fix/qa` (gameplay
-  coverage), `fix/display` (ultrawide, resolution), `fix/camera` (the direct mouse camera), `fix/realtime2` (the
-  fixes above 60 not yet found, the cap row, frame generation).
+  `scripts\totk_build.ps1`. Lines at work on 2026-12-04: `fix/qa` (gameplay coverage),
+  `fix/display` (ultrawide, resolution), `fix/camera` (the direct mouse camera), `fix/realtime2` (the fixes above 60
+  not yet found, the cap row, frame generation), `fix/release` (a player's path from the dump to playing, TotK's own
+  save folder), `fix/quicksave` (quick save and load, the play time row, TotK in Discord).
 - **Frame rate and game speed**: TotK steps its clock by whole vsyncs; `host/totk_frame.c` makes it follow the
   frames through the sites `totk.frameStep` and `totk.globalRatio` (Findings, fix/realtime), so the frame rate cap
   applies (240 at most). `HOS_TOTK_REALTIME=0` gives the whole-vsync pacing of fix/pacing back.
@@ -63,6 +63,9 @@ finding a later agent needs.
   untranslated), `test_no_game_title` (this fork's docs name the game), `test_helpers_extract` and
   `test_longshot_builder` (Windows refuses them symlinks), `test_lifter` (runs cargo without llvm-mingw: the cloth and
   script crates' build scripts refuse MSVC).
+- **Build with `scripts\totk_build.ps1`** (`[-Builder] [-NoPrepare]`): it takes one of two build slots, prepares the
+  shaders by default (fix/prepare: the first start loads them; `-NoPrepare` is the old `--no-prepare-shaders`) and keeps
+  the builder's caches under `work\localappdata`. By hand, as below.
 - **Build.** Builder (after a change under `builder/` or to `gpu/vk/switches.def`, which `build-core/build.rs` reads):
   `python -I scripts/dev.py cargo -- build --release -p longshot-builder -j 16` (35 s incremental). Game:
   `target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <dump>.nup --out work\game --work work\build --root . --no-prepare-shaders --output text --jobs 8` (3 min
@@ -121,6 +124,27 @@ finding a later agent needs.
 ## Findings
 
 - **The first parallel round, merged 2026-12-04** (each branch's page has the addresses, runs and leads):
+  - **fix/prepare** ([branch-prepare.md](branch-prepare.md)): a prepared build was wasted: the builder's `game` command
+    set no `LONGSHOT_SHADER_STORE`, so the game opened another store than the one the preparation wrote and translated
+    in play. `game_cmd` now calls `build_driver::shaders::configure_store` (43,441 programs loaded, 0.2-0.5 s before the
+    title). TotK prepares the pipelines this PC's play recorded: each build gathers the game folder's
+    `cache/longshot_pipeline_states.bin` (and `LONGSHOT_PIPELINE_STATES`'s files; `0` none) into the builder's cache,
+    `pipeline_states/6fc84352f8ff2990/played.bin`, and ships it as `longshot_pipeline_states_shipped.bin` (never in
+    git). Continue into the shrine: unprepared 12 frames over 100 ms, worst 2.8 s, 6,843 draws left out, 44.6 s before
+    the title; prepared with a list of 740: 1, 0.36 s, 140, 0.2 s (the driver's own cache, shared, was warm after the
+    first run). Ruled out: Compile shaders All (the preparation runs outside the sandbox, AMD keeps another driver cache
+    for the confined game: none of it reaches play), graphics pipeline libraries (10-12 min first start), predicting
+    pipelines from the archives, a background pre-compile. Left: never-seen pipelines (the opening made 1,044 in play,
+    frames to 1.6 s): a scripted tour, or the preparation inside the game's AppContainer; about 133 programs a first
+    session not in the census; a 300 ms hitch at the title in every run.
+  - **fix/hostfeat** ([branch-hostfeat.md](branch-hostfeat.md)): RomFS mods apply (run hostfeat-2: a mod's title
+    texts); the size table fitted and served is the Switch 2 one (`...Nin_Ounce_NVN2...`; Longshot fitted the Switch 1
+    one, which the game never opens), pack members raised, new files estimated by TotK's own measurements; HD texture
+    packs need no heap growth (`Product.Nin_Ounce_NVN2.HeapDef`'s TextureHeap is 4,587,520 KiB); an ExeFS patch for
+    another build is refused with its build named (a 1.4.3 one told its offsets are Switch 1's); nn::nfp's activate and
+    deactivate events, `HOS_NFP_TAP`; play time per profile in `saves/modstore/playtime.txt` (`host/playtime.c`, log
+    only); cheats load (`cheats/6FC84352F8FF2990.txt`); Discord shows the version alone. Left: quick save and load
+    (fix/quicksave), 1.4.3 layout mods' Switch 1 files (reported, not served).
   - **fix/movies** ([branch-movies.md](branch-movies.md)): TotK's movie shim (subsdk0 `multimedia_compat_nx`) clears
     the SDK 20 decoder's submission-ready event itself (its adapter thread `0x83c5a690`, and before each submission
     `0x83c6b058`), and the host signalled it once, before Start: the decoder never got input. `host/nn_video.c` now
