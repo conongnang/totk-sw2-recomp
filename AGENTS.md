@@ -28,12 +28,12 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - Longshot's own process does not apply here: no forge, no team chat, no Test Farm, no pull requests to MagicBeanDev,
   and the job queue (`scripts/dev.py queue`) is optional. Commit to `main` of this repository in small commits with
   plain-sentence messages, each building. Never push anywhere.
-- One game run at a time on this PC (one GPU). Start runs with `scripts	otk_run.ps1`: it takes the GPU lock shared by
+- One game run at a time on this PC (one GPU). Start runs with `scripts\totk_run.ps1`: it takes the GPU lock shared by
   this checkout and all its worktrees and waits while any game runs, so agents' runs queue. Build with
-  `scripts	otk_build.ps1`, which takes one of two build slots (more builds at once run out of memory). Stop only a
+  `scripts\totk_build.ps1`, which takes one of two build slots (more builds at once run out of memory). Stop only a
   process you started, by PID. Keep the window in the background where the game allows it, and cap every run's time.
-- Parallel lines of work each get a worktree (`scripts	otk_worktree.ps1 -Name <name>`: branch `fix/<name>` at
-  `..	otk-sw2-wt\<name>`, with its own `work\` and copies of the profiles). A branch writes what it found and what is
+- Parallel lines of work each get a worktree (`scripts\totk_worktree.ps1 -Name <name>`: branch `fix/<name>` at
+  `..\totk-sw2-wt\<name>`, with its own `work\` and copies of the profiles). A branch writes what it found and what is
   left in `docs/totk/branch-<name>.md`, not in progress.md; the merge into `main` folds that page into progress.md.
 - **Every TotK run uses a profile under `work\`, never the default user folder.** Without a profile (or `--user`)
   the game's saves go to `%APPDATA%\Longshot`, where the user's Ocarina of Time saves live under the same user id and
