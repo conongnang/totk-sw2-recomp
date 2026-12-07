@@ -32,9 +32,22 @@ finding a later agent needs.
     whose first word 0x3c00 the camera took for an actor. `host/totk_pick.c` checks the three loads of the record's
     word (sites totk.pickTargetCamera, totk.pickTargetB, totk.pickTargetC; `HOS_TOTK_PICK_GUARD=0` off) and drops only
     a target the game would fault on. Runs cam-2 (2560x1440) and cam-4k: 56 opens each in 620 s, no crash, pictures
-    saved. **Left:** the read-back texel lacks the address's low 32 bits, so the camera never recognises an object
-    (`HOS_TOTK_PICK_LOG=1`: site totk.pickReadback logs each texel). The same pick likely serves Ultrahand (#5, being
-    looked into on fix/ultrahand). The camera is on the ability wheel: hold L, right stick up-right.
+    saved. Its cause was found on fix/ultrahand (#5, below); the guard stays as a safety net.
+  - **#5, Ultrahand never targeting: fixed** (fix/ultrahand, merged; [branch-ultrahand.md](branch-ultrahand.md)). The
+    shader translator's Ampere-to-Maxwell lowering (`gpu/vk/eden/shader_recompiler/frontend/ampere/lower_to_maxwell.h`,
+    case 0x983, LDL) split a 64- or 128-bit local load into 32-bit loads; when the address register was also a
+    destination (`LDL.64 R8, [R8]`) the first load overwrote it and the next word came from the loaded value + 4.
+    TotK's object pick draws each object's 64-bit pick-record address into a 2560x1440 RGBA16 ID target (right, by
+    frame dumps), then reduces the candidates through local arrays with such loads (programs b71d1329e133f13c,
+    749bbb4374cd9bf3, Ultrahand's 713432e014cd6063): every address lost its low half, Ultrahand's 64-byte results read
+    back zero and the camera's texel (0, 0x10, 0, 0). Now the destination that is the address register is loaded last
+    (any game: not gated; the translator stamp changed, so the shader store is made again). Test
+    `gpu/vk/tests/ldl_alias_test.cpp` (in `tests/run_all.py`; fails without the fix). Upstream's #3039 does not cover
+    it. Ruled out on the way: the depth-query frame check, the render thread, RGBA16 swizzles, the write-back.
+    Diagnostics added: `RX_VK_LOG_READBACK_AFTER`, `RX_VK_WATCH_RANGE` reports, `RX_VK_IR_DIR`. **Left:** a scripted
+    run showing a highlight and a grab (stick aiming is fiddly: a save in front of a grabbable object would make it a
+    one-line check); the camera's recognition with `HOS_TOTK_PICK_LOG=1`. Other shaders loading a wide local value
+    into their own address register were wrong the same way.
 - **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
   f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
