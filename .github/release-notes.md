@@ -39,17 +39,24 @@ $setup_ps
 
 ## What's new
 
-(Rewritten for each release.) In 0.1.1:
+(Rewritten for each release.) In 0.2.0:
 
-- **No more crash at 4K**: with an Output resolution above 2560x1440, opening the inventory or pause menu crashed every
-  time (this was also the "Alt+Tab crash"). The game's texture memory now grows with the picture.
-- **Sound stays on** at frame rate caps above 200 fps: the game used to switch its sound off for good after a minute.
-- **Smoother motion** when the frame rate cap is above your display's refresh rate: V-Sync Auto now waits for the
-  display where the driver has no mailbox mode (AMD on Windows), instead of tearing.
-- **Alt+Tab out of fullscreen** no longer pulls the window back every second.
-- **The mouse stays inside a window** while it turns the camera.
-- **The Insert (F1) menu** no longer shows Ocarina of Time's rows (cheats, ocarina notes, microphone and others).
-- **The FPS counter** shows the game's real render resolution; **Render resolution** says it takes a restart.
+- **Ultrahand grabs objects** (issue #5): the green hand found nothing to pick up, which blocked the first shrine. The
+  shader translator lost half of each object's address in the game's object pick; it keeps it now.
+- **The Purah Pad camera no longer crashes** when it opens (issue #4).
+- **Much less stutter in play**: the setup now prepares each shader's pipeline parts ahead, and the release carries
+  TotK's pipeline list, so a new area no longer freezes while the driver compiles (in a measured stretch: 54 frames
+  over 50 ms down to 9, the worst 2.2 s down to 0.3 s). The setup's preparation takes about 4 minutes longer after an
+  update and about 1 GB more disk.
+- **The menu's language is kept**: a Game language or Menu language picked in the Insert (F1) menu is no longer lost at
+  the next start (issue #2).
+- **Simplified Chinese and Korean** menu text draws every letter (issue #3).
+- **Longshot's latest work** (254 changes): a search in the Insert menu, the menus at your display's refresh rate,
+  texture packs and game-file mods loaded while the game runs, more DualSense and Xbox rumble options, and many
+  renderer and controller fixes. The controller layout now defaults to **Auto**: an Xbox, PlayStation or Steam pad
+  gets A at the bottom, a Switch pad or the keyboard the Nintendo layout.
+
+The first start after updating translates the game's shaders again (the translator changed), which takes a few minutes.
 
 Known: the game's own anti-aliasing is missing at high resolutions (its dynamic resolution skips its FXAA); not fixed yet.
 
