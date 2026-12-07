@@ -17,6 +17,15 @@ finding a later agent needs.
 
 ## Now
 
+- **The game-free checks before 0.2.0, 2026-12-07**: `tests/run_all.py --jobs 8` with llvm-mingw and MSYS2's ucrt64 on
+  PATH (without them most C/C++ checks fail to start a compiler): 930 passed, 6 failed, 56 skipped. The merges had left
+  18 fixtures behind the code (upstream's own #3343, #3373, #3411 and #3362 among them, failing on longshot/main too);
+  fixed in 06fc05f8a, 81513ba57, 9f1c98c52, with one source fix (invalidate_quick is off with
+  RX_VK_LOG_READBACK_AFTER) and the controls' new hints translated. The 6 left fail on the v0.1.1 public code the same
+  way: `test_lifter` (runs cargo without dev.py's llvm-mingw: the cloth crate refuses MSVC), `test_longshot_builder` and
+  `test_helpers_extract` (symlinks need a privilege this account lacks), `test_parity_gates` (temp on C:, repo on D:),
+  `test_program_cache_store_record` (Git Bash's forward-slash temp paths make two store ids), `test_no_game_title`
+  (Longshot's rule against naming its game; this fork names TotK throughout).
 - **GitHub issues, 2026-12-07** (#2 to #5, v0.1.1 reports):
   - **#2, Menu language never kept: fixed by the upstream merge** (Longshot fa091f0d, #3084: a choice whose list is
     filled at run time, `choicesFrom`, has no upper limit when settings.toml is read; Game language is saved as its
