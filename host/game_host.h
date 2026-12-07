@@ -500,6 +500,7 @@ int hos_site_totk_audio_drain(Ctx *c);
 int hos_site_totk_pick_camera(Ctx *c);
 int hos_site_totk_pick_b(Ctx *c);
 int hos_site_totk_pick_c(Ctx *c);
+int hos_site_totk_pick_readback(Ctx *c);   /* (`totk.pickReadback`: the read-back texel, a diagnostic) */
 /* fix/camera: TotK's direct mouse camera's sites (host/totk_camera.c) */
 int hos_site_totk_camera_input(Ctx *c);
 int hos_site_totk_camera_activity(Ctx *c);

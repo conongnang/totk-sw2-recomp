@@ -151,6 +151,15 @@ def check_rows():
                            ("host/game_host.h", f"int {callback}(Ctx *c);"),
                            ("builder/crates/sites/tests/site_owners.txt", f"{name}\tcore")):
             assert text in (ROOT / path).read_text(encoding="utf-8"), f"{path} names the site: {text}"
+    # The diagnostic of the read-back texel (HOS_TOTK_PICK_LOG=1): an event before the game packs it, TotK's build only
+    rows = [s for s in table["site"] if s["name"] == "totk.pickReadback"]
+    assert len(rows) == 1 and rows[0]["at"] == "before" and rows[0]["shape"] == "event", rows
+    assert rows[0]["engine"] == "hos_site_totk_pick_readback" and list(rows[0]["builds"]) == ["6fc84352"], rows
+    for path, text in (("game/crates/game-core/src/engine.rs", 'site: "totk.pickReadback"'),
+                       ("game/crates/host-sys/src/sites.rs", "totk_pick_readback => hos_site_totk_pick_readback;"),
+                       ("host/game_host.h", "int hos_site_totk_pick_readback(Ctx *c);"),
+                       ("builder/crates/sites/tests/site_owners.txt", "totk.pickReadback	core")):
+        assert text in (ROOT / path).read_text(encoding="utf-8"), f"{path} names the site: {text}"
 
 
 def main():

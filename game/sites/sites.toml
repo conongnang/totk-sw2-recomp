@@ -4040,8 +4040,8 @@ builds.6fc84352 = { fn = "f_8075b728", offset = 0x118 }
 # ---- fix/camcrash: the object pick's target checked where the game loads it (host/totk_pick.c, issue #4) ----
 
 # The game reads the address of the pick record of the object under the view's centre back from a small render target
-# frames after drawing it; the record can be freed by then, and the camera took its first word 0x3c00 for an actor
-# (issue #4: guest 0x3c10 read as the Purah Pad camera opened). Each site replaces the load of the record's first word:
+# frames after drawing it. Here the texel read back always gives 0x1000000000, the heap's start, whose first word 0x3c00
+# the camera took for an actor (issue #4: guest 0x3c10 read each time the Purah Pad camera opened). Each site replaces the load of the record's first word:
 # the callback loads it, or gives 0 (an empty pick, which each reader skips) where the game would fault on the target
 # (TotK Recomp's ability_guard, the same class at the abilities' pick).
 [[site]]
@@ -4079,6 +4079,19 @@ args = ["x8:ptr:record"]
 signature_offset = 0x2c
 signature = "f9466108 b4000008/ff00001f f9400508 b4000008/ff00001f f9400114 92400288 f100029f"   # (ldr x8, [x8, #0xcc0]; cbz x8, *; ldr x8, [x8, #8]; cbz x8, *; ldr x20, [x8]; and x8, x20, #1; cmp x20, #0)
 builds.6fc84352 = { fn = "f_820bd4f8", offset = 0x3c }
+
+# A diagnostic: the object pick's texel as the game read it back (HOS_TOTK_PICK_LOG=1, host/totk_pick.c).
+[[site]]
+name = "totk.pickReadback"
+engine = "hos_site_totk_pick_readback"
+doc = "The object pick's read-back texel was read (its four channels at sp+0x48, the texture accessor at sp+0x58, the texture in x21), before it is packed into the pick's value"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x21:ptr:texture"]
+signature_offset = 0x1a0
+signature = "910123e1 2a1f03e2 2a1f03e3 94000000/fc000000 294927e8 910163e0"   # (add x1, sp, #0x48; mov w2, wzr; mov w3, wzr; bl *; ldp w8, w9, [sp, #0x48]; add x0, sp, #0x58)
+builds.6fc84352 = { fn = "f_8044d094", offset = 0x1b0 }
 
 # ---- The named locations: a function or a datum of the game's that the game side's Rust reads by its name
 # (game/crates/game-core/src/locations.rs), each with where it is in each build (docs/dev/reference/hooks.md, "Named

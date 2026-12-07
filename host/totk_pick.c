@@ -7,10 +7,12 @@
    to [manager+0xcc0]+0x8): the Purah Pad's camera (f_821ffa9c, its object +0x218) and two more readers (f_820af5dc,
    f_820bd4f8). Each loads the record's first word, a tagged pointer: bit 0 clear is an actor, which the camera links
    (f_8018d6ac: the actor's +0x10, +0x24, +0x1a8, the link record's +0x40..+0x57 written) and asks for its component
-   (+0x228, then +0x1c8 and its +0x20); bit 0 set is another kind of object that only serves as a key. The record is
-   read back frames after it was drawn, and by then it can be freed and its memory reused: issue #4 crashed on
-   ModuleSystemWorker3 as the camera opened after 36 minutes of play, reading guest 0x3c10, the record's first word
-   0x3c00 (a half float 1.0) taken for an actor.
+   (+0x228, then +0x1c8 and its +0x20); bit 0 set is another kind of object that only serves as a key. Here the texel
+   read back is (0, 0x10, 0, 0) or zero every time (runs cam-rb1, cam-rb2: the read-back textures' memory holds
+   00 00 10 00 00 00 00 00), so the record is always 0x1000000000, the start of the heap, whose first word is 0x3c00 (a
+   half float 1.0): the camera crashed reading guest 0x3c10 the first time it opened, every time (issue #4, on
+   ModuleSystemWorker3; run camcrash-main on main's build). Why the pick pass's texel lacks its low 32 bits is not
+   found yet (docs/totk/branch-camcrash.md); a record freed between the draw and the read would fault the same way.
 
    TotK Recomp met the same class at the abilities' pick (Ultrahand, Recall: runtime/ov_ability.c, patch set
    ability_guard, "the random crash reading 0xffffffffffffffff during an ability pick"; MIT, Copyright (c) 2026
@@ -22,7 +24,8 @@
    mapped. Any other word goes on exactly as the game reads it; a null or tagged word goes back unchanged.
 
    HOS_TOTK_PICK_GUARD=0: the game's loads as shipped. HOS_TOTK_PICK_LOG=1: a line for each target the camera reads that
-   differs from the one before it (the record, its word), to see a bad one coming in a player's log. */
+   differs from the one before it (the record, its word), and of each read-back texel that differs (site
+   totk.pickReadback), to see a bad one coming in a player's log. */
 #include "hos.h"
 #include <stdint.h>
 #include <string.h>
@@ -115,5 +118,38 @@ int hos_site_totk_pick_b(Ctx *c) {
 /* (the site totk.pickTargetC, f_820bd4f8 at `ldr x20, [x8]`: x8 the pick record, x20 its word) A worker's site */
 int hos_site_totk_pick_c(Ctx *c) {
     c->x[20] = pick_guard_on() ? pick_target(c->x[8], "third reader") : pick_u64(c->x[8]);
+    return 0;
+}
+
+/* (the site totk.pickReadback, f_8044d094 before `ldp w8, w9, [sp, #0x48]`: the read-back texel's four channels at
+   sp+0x48 as f_8068f650 read them, its texture accessor at sp+0x58, the texture at x21) A diagnostic: with
+   HOS_TOTK_PICK_LOG=1, a line for each texel that differs from the one before (at most 200): the channels, the
+   accessor's data address, format index and pitch, so a wrong pick value can be traced to its texture. */
+int hos_site_totk_pick_readback(Ctx *c) {
+    static int log = -1;
+    static uint32_t last[4];
+    static int lines;
+    if (log < 0) log = hos_game_is_totk() && env_on_or("HOS_TOTK_PICK_LOG", 0);
+    if (!log || lines >= 200) return 0;
+    const uint64_t sp = c->x[31];
+    if (!hos_mem_region(sp + 0x48, 0x10 + 0x118)) return 0;
+    uint32_t ch[4];
+    memcpy(ch, GP(sp + 0x48), sizeof ch);
+    if (!memcmp(ch, last, sizeof ch) && lines) return 0;
+    memcpy(last, ch, sizeof ch);
+    lines++;
+    const uint64_t acc = sp + 0x58;
+    const uint64_t base = pick_u64(acc + 0x28), mem = pick_u64(acc + 0x40);
+    uint64_t off = 0;
+    if (mem && hos_mem_region(mem + 0x10, 8)) {
+        const uint64_t pool = pick_u64(mem + 0x10);
+        if (pool && hos_mem_region(pool + 0x100, 8)) off = pick_u64(pool + 0x100);
+    }
+    uint64_t bytes = 0;
+    if (off && hos_mem_region(off + base, 8)) bytes = pick_u64(off + base);
+    hos_log("totk: pick readback: channels %#x %#x %#x %#x; texture %#llx, accessor data %#llx + %#llx (8 bytes %016llx), "
+            "format index %u, pitch %u", ch[0], ch[1], ch[2], ch[3], (unsigned long long)c->x[21],
+            (unsigned long long)base, (unsigned long long)off, (unsigned long long)bytes, pick_u32(acc + 0x110),
+            pick_u32(acc + 0x114));
     return 0;
 }

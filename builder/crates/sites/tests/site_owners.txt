@@ -330,4 +330,5 @@ totk.fadeActorB	core
 totk.pickTargetCamera	core
 totk.pickTargetB	core
 totk.pickTargetC	core
+totk.pickReadback	core
 ui.listSetup	system/widescreen

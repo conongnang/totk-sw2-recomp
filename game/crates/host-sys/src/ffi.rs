@@ -433,6 +433,8 @@ unsafe extern "C" {
     pub fn hos_site_totk_pick_b(c: *mut Ctx) -> c_int;
     /// `totk.pickTargetC`, a third reader's pick target, the same (host/totk_pick.c).
     pub fn hos_site_totk_pick_c(c: *mut Ctx) -> c_int;
+    /// `totk.pickReadback`, the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
+    pub fn hos_site_totk_pick_readback(c: *mut Ctx) -> c_int;
     // ---- fix/camera: TotK's direct mouse camera ----
     /// `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c).
     pub fn hos_site_totk_camera_input(c: *mut Ctx) -> c_int;
