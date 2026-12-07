@@ -75,6 +75,8 @@ pub enum Msg {
     Theme(i32),
     /// A font for the fallbacks.
     Font(Vec<u8>),
+    /// The menu's language (a code), whose CJK font Han letters take first (`Fonts::set_cjk_lang`).
+    TextLang(Arc<str>),
     /// The game hides its HUD (the mods' HUD roots hide with it).
     HudHidden(bool),
     /// A mod's action pressed while the player's input is taken: it closes the mod's focused Window whose `closeOn`
@@ -867,6 +869,14 @@ impl Core {
                 self.texts.clear();
                 for d in self.mods.values_mut() {
                     d.all_dirty = true;
+                }
+            }
+            Msg::TextLang(lang) => {
+                if self.fonts.set_cjk_lang(&lang) {
+                    self.texts.clear();
+                    for d in self.mods.values_mut() {
+                        d.all_dirty = true;
+                    }
                 }
             }
             Msg::CloseOn { mod_serial, action } => {

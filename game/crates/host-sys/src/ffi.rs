@@ -426,6 +426,13 @@ unsafe extern "C" {
     /// `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued
     /// list (host/totk_frame.c).
     pub fn hos_site_totk_audio_drain(c: *mut Ctx) -> c_int;
+    /// `totk.pickTargetCamera`, the Purah Pad camera's pick target loaded, or 0 where the game would fault on it
+    /// (host/totk_pick.c).
+    pub fn hos_site_totk_pick_camera(c: *mut Ctx) -> c_int;
+    /// `totk.pickTargetB`, another reader's pick target, the same (host/totk_pick.c).
+    pub fn hos_site_totk_pick_b(c: *mut Ctx) -> c_int;
+    /// `totk.pickTargetC`, a third reader's pick target, the same (host/totk_pick.c).
+    pub fn hos_site_totk_pick_c(c: *mut Ctx) -> c_int;
     // ---- fix/camera: TotK's direct mouse camera ----
     /// `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c).
     pub fn hos_site_totk_camera_input(c: *mut Ctx) -> c_int;

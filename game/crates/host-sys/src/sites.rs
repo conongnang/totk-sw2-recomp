@@ -49,6 +49,11 @@ site_fns! {
     totk_bounce => hos_site_totk_bounce;
     /// `totk.audioDrain`: TotK's audio thread back to its command ring after each list (host/totk_frame.c).
     totk_audio_drain => hos_site_totk_audio_drain;
+    /// `totk.pickTargetCamera`, `totk.pickTargetB`, `totk.pickTargetC`: the object pick's target loaded, or 0 where the
+    /// game would fault on it (host/totk_pick.c).
+    totk_pick_camera => hos_site_totk_pick_camera;
+    totk_pick_b => hos_site_totk_pick_b;
+    totk_pick_c => hos_site_totk_pick_c;
     /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).
     totk_camera_input => hos_site_totk_camera_input;
     /// `totk.cameraActivity`: a mouse step counted as camera input (host/totk_camera.c).

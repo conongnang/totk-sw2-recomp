@@ -495,6 +495,11 @@ int hos_site_totk_bounce(Ctx *c);
 /* `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued list
    (host/totk_frame.c). */
 int hos_site_totk_audio_drain(Ctx *c);
+/* (fix/camcrash) `totk.pickTargetCamera`, `totk.pickTargetB`, `totk.pickTargetC`: the object pick's target loaded, or 0
+   where the game would fault on it (host/totk_pick.c). */
+int hos_site_totk_pick_camera(Ctx *c);
+int hos_site_totk_pick_b(Ctx *c);
+int hos_site_totk_pick_c(Ctx *c);
 /* fix/camera: TotK's direct mouse camera's sites (host/totk_camera.c) */
 int hos_site_totk_camera_input(Ctx *c);
 int hos_site_totk_camera_activity(Ctx *c);
