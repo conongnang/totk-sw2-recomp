@@ -169,6 +169,10 @@ fn features() -> Vec<EngineCallback> {
         // ---- TotK's fixes for its real-time step: the host's C, beside the step (host/totk_frame.c) ----
         EngineCallback { site: "totk.bounceTest", handler: Handler::C(host_sys::sites::totk_bounce()) },
         EngineCallback { site: "totk.audioDrain", handler: Handler::C(host_sys::sites::totk_audio_drain()) },
+        // ---- fix/camcrash: the object pick's target checked where the game loads it, the host's C (host/totk_pick.c) ----
+        EngineCallback { site: "totk.pickTargetCamera", handler: Handler::C(host_sys::sites::totk_pick_camera()) },
+        EngineCallback { site: "totk.pickTargetB", handler: Handler::C(host_sys::sites::totk_pick_b()) },
+        EngineCallback { site: "totk.pickTargetC", handler: Handler::C(host_sys::sites::totk_pick_c()) },
         // ---- fix/camera: TotK's direct mouse camera, the host's C (host/totk_camera.c) ----
         EngineCallback { site: "totk.cameraInput", handler: Handler::C(host_sys::sites::totk_camera_input()) },
         EngineCallback { site: "totk.cameraActivity", handler: Handler::C(host_sys::sites::totk_camera_activity()) },

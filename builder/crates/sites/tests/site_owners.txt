@@ -327,4 +327,7 @@ totk.fadeMeshB	core
 totk.fadeMeshC	core
 totk.fadeActorA	core
 totk.fadeActorB	core
+totk.pickTargetCamera	core
+totk.pickTargetB	core
+totk.pickTargetC	core
 ui.listSetup	system/widescreen
