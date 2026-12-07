@@ -223,6 +223,7 @@ int vsync_row() {return 0;}   // (vk_menu.cpp: the V-Sync row, Auto)
 int swapchain_framegen() {return 0;}   // (vk_main.cpp: frame generation's multiplier as the swapchain was made, none)
 int framegen_now() {return 0;}   // (vk_framegen.cpp: frame generation's setting as it runs, Off)
 bool swapchain_dlssg() {return false;}   // (vk_main.cpp: and DLSS-G makes its sets: no)
+bool swapchain_auto_fifo() {return false;}   // (vk_main.cpp, totk: V-Sync Auto's FIFO without a mailbox: not here)
 std::mutex present_image_mu;
 // (longshot) the close's wiring and start's guard, verbatim from the sources: the fixture runs
 // them as the sources write them. Delete either block in vk_main.cpp and the extraction above

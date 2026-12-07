@@ -283,6 +283,7 @@ struct Inputs {
     int camera = 0;
     float frame_time_ms = 16.667f;
     bool reset = false;
+    VkFormat output_format = VK_FORMAT_UNDEFINED;   // (vk_fsr3.h, #3373: fsr3_upscale's output format, B10G11R11 for SDR)
 };
 static int upscale_calls = 0;
 static bool upscale(VkCommandBuffer, const Inputs&) { ++upscale_calls; return true; }
@@ -412,10 +413,14 @@ static int auto_slots(int64_t before, int64_t now, int64_t period, int64_t& next
 static bool init() { return true; }
 static bool init_pq_framegen() { return true; }
 static void drain_framegen_sets() {}
-static int framegen_now() { return opts.framegen; }
 static int multiplier() { return opts.framegen == 1 ? 2 : std::max(1, opts.framegen); }
+static int framegen_now() { return opts.framegen; }
+// (as vk_framegen.cpp's, #3373: Auto's sets have a frame for each slot and the copy path's 2 ring images; a fixed
+// multiplier's the zero-copy ring of kFrameRing. framegen_record reads both)
 static bool ensure_size(VkCommandBuffer, uint32_t w, uint32_t h, VkFormat format) {
+    const bool is_auto = framegen_now() == 1;
     fg.w = w; fg.h = h; fg.mult = multiplier(); fg.color_format = format;
+    fg.auto_slots = is_auto, fg.frame_ring = is_auto ? 2 : State::kFrameRing;
     return true;
 }
 static void display_main() { std::abort(); }
@@ -473,6 +478,7 @@ static void reset_all(int upscaler, bool fsr3_chain, int fg_mode, int maker_kind
     new (&fg) State;
     fg.thread_started = true;
     fg.have_prev = true;
+    fg.prev_ring = 1;   // (#3373: the frame before is in a ring slot of its own, blend needs it; fg.cur 0 is this one's)
     fg.last_at = g_now_ns - 33333333LL; // 30 FPS steady game pacing -> blend=true, gap=false
     fg.game_ns = 33333333LL;
     fg_auto.auto_guard = {};
@@ -876,6 +882,8 @@ def main():
     ]
     if "bool fg_holds()" in fg_src:
         fg_parts.append(block(fg_src, "bool fg_holds()"))
+    # (#3373: framegen_record takes a free slot of the zero-copy game-frame ring)
+    fg_parts.append(block(fg_src, "int pick_frame_ring("))
     fg_parts.append(block(fg_src, "bool framegen_record("))
     cut_fg_record = "\n".join(fg_parts)
 

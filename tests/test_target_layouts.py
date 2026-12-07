@@ -646,6 +646,7 @@ struct Texture {
     uint32_t id = 1;
     bool astc = false, bc = false, bc_resized = false, gpu_written = false, uploaded = false, released = false, only_cleared = false;
     bool image_empty = false;
+    bool read_back = false;   // (TotK NS2E: a texture-to-buffer copy marks it read back, no_stutter.h; vk_texture.h)
 };
 static inline bool is_depth_texture(const Texture* t) {
     return t && (t->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
@@ -765,9 +766,11 @@ int main() {
     copy_b2t(cmd, st, bt, true);
     EXPECT(last_b2t_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && d1.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
            "copy_b2t to depth must use TRANSFER_DST_OPTIMAL");
+    EXPECT(!d1.read_back, "copy_b2t into a texture must not mark it read back");
     copy_b2t(cmd, st, bt, false);
     EXPECT(last_t2b_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && d1.layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
            "copy_b2t from depth must use TRANSFER_SRC_OPTIMAL");
+    EXPECT(d1.read_back, "copy_b2t from a texture must mark it read back (its draws then wait for their pipeline)");
 
     // 2. copy_b2t colour stays GENERAL.
     nvn_p_copy_bt btc{0x1000, &nt_c1, {}, 0, {0, 0, 0, 64, 64, 1}, 0};

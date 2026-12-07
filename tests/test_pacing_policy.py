@@ -286,6 +286,18 @@ void mode_rows() {
         }
     }
     expect(select_swapchain({}, {2, 8}).mode == F, "no reported modes", "mandatory FIFO fallback");
+    // V-Sync Auto with the cap over the display's refresh (Uncapped, or 120 on 60 Hz) and no mailbox: FIFO on Windows, not
+    // immediate (totk swapchain_auto_fifo); under the refresh, with the refresh unknown or with a mailbox, as above.
+    opts.vsync = 0, opts.framegen = 0, ngx_accepts = false;
+    struct AutoFifo { int cap_row, mhz; bool fifo; } auto_fifo[] = {
+        {6, 60000, true}, {2, 60000, true}, {2, 144000, false}, {0, 60000, false}, {6, 0, false},
+    };
+    for (const AutoFifo& c : auto_fifo) {
+        opts.fps_cap = c.cap_row, refresh_mhz = c.mhz;
+        expect(select_swapchain({F, I}, {2, 8}).mode == (c.fifo && TEST_WINDOWS ? F : TEST_WINDOWS ? I : F) &&
+               select_swapchain({F, I, M}, {2, 8}).mode == M, "Auto, cap over the refresh", "FIFO without a mailbox");
+    }
+    opts.fps_cap = 0, refresh_mhz = 0;
     // The overlay only consults display refresh for explicit On and saved FG Off.
     opts.fps_cap = 2;
     refresh_mhz = 59940;
@@ -373,6 +385,10 @@ def source_cuts():
         block(fg, "int64_t fifo_slot("),
         block(main, "int swapchain_framegen() {"),
         block(main, "bool swapchain_dlssg() {"),
+        # (totk: V-Sync Auto keeps FIFO on Windows without a mailbox when the cap is over the refresh, the real rule; its
+        # cap is vk_stats.cpp's frame_rate_cap_now, the same fps_cap_now cut in above)
+        "int frame_rate_cap_now() { return fps_cap_now(); }",
+        block(main, "bool swapchain_auto_fifo() {").replace("#ifdef _WIN32", "#if TEST_WINDOWS"),
         between(read("gpu/vk/vk_internal.h"), "constexpr int kPresentSlotsMax", ";") + ";",
         block(replay, "int present_slots_for("),
         """struct Caps { uint32_t minImageCount, maxImageCount; };

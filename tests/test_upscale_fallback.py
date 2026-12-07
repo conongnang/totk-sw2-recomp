@@ -15,6 +15,7 @@ Use --cxx g++ on Linux, or --cxx cl in a configured Visual Studio compiler shell
 """
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -169,6 +170,17 @@ bool skip_tail_on() { return row_on; }
 void skip_tail_note_upscale(uint64_t serial, uint64_t code) { notes++, noted_serial = serial, noted_code = code; }
 thread_local Texture *stub_picture = nullptr;   // (vk_draw.cpp: the output upscale_stub notes for frame generation's HUD mark)
 thread_local Texture *stub_input = nullptr;     // (and its input, for the Sharpness row's depth)
+// (vk_framegen.cpp framegen_on, and vk_temporal.cpp's note that this frame is a 3D gameplay scene, #3343: dispatch's stub
+// branch makes it for upscale_stub's picture while frame generation runs)
+bool fg_on = false;
+static bool framegen_on() { return fg_on; }
+unsigned scene_notes = 0;
+bool scene_gameplay = false;
+const Texture *scene_in = nullptr, *scene_out = nullptr;
+uint32_t scene_level = ~0u;
+static void temporal_note_scene_upscale(bool gameplay, const Texture *in, const Texture *out, uint32_t level) {
+    scene_notes++, scene_gameplay = gameplay, scene_in = in, scene_out = out, scene_level = level;
+}
 static bool sharpen_depth_wanted() { return false; }   // (vk_sharpen.h)
 static bool scene_takers_no_engine() { return false; }   // (vk_draw.cpp: the picture noted for them, test_gfx_world.py)
 bool rgba_colour_pair = false;
@@ -397,8 +409,19 @@ int main(int argc, char **argv) {
         } else {
             dispatch_key = 0x0775215f8da720e6ull;
         }
+        fg_on = mode != "finish-b10g11r11";   // (one case without frame generation: no scene noted)
         dispatch_stub_branch((VkCommandBuffer)5, state, &prog, false);
         assert(st_dispatches == 1);
+        // (the stub's picture, with frame generation on, is noted as the frame's gameplay scene: its input, output and whether
+        // the network is gameplay's)
+        const bool want_scene = fg_on && stub_picture && stub_input;
+        if (scene_notes != (want_scene ? 1u : 0u) || (want_scene && (scene_in != &src || scene_out != &dst || scene_level != 0 ||
+                                                                     scene_gameplay != (dispatch_key == 0xfd029a317a9a4b94ull)))) {
+            printf("RED: %s: the stub's scene noted %u times for frame generation (want %u)\n", mode.c_str(), scene_notes,
+                   want_scene ? 1u : 0u);
+            return 13;
+        }
+        assert(mode != "finish-rgba16f-game" || (scene_notes == 1 && scene_gameplay));
         const unsigned want_takes = mode == "finish-movie" ? 0u : 1u;
         const unsigned want_full = (mode == "finish-b10g11r11" || mode == "finish-rgba16f-engine") ? 1u : 0u;
         if (world_layer_calls != want_takes || sharpen_calls != want_takes ||
@@ -488,6 +511,11 @@ def main():
         body = block(draw, 'bool fixed_share_network(uint64_t key)') + '\n' + body
     finish = block(draw, 'static void finish_upscale_picture(')
     stub_if = block(draw, 'if ((!cp || cp->failed || slow_network) && upscale_stub(')
+    # (the key the stub branch uses, made just before it: #3343 notes the scene by it for frame generation)
+    stub_key = re.search(r'const uint64_t stub_key = [^;]*;', draw)
+    if not stub_key:
+        raise SystemExit('vk_draw.cpp: no stub_key before dispatch\'s upscale_stub branch')
+    stub_if = stub_key.group(0) + '\n' + stub_if
     stub_finish = between(stub_if, 'if (stub_picture)', 'return void(st_dispatches++);')
     body = (body + '\n' + finish + '\n'
             'static void dispatch_stub_branch(VkCommandBuffer cmd, const NvnState &s, const StubProg *cp, bool slow_network) {\n'

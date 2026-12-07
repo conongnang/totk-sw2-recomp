@@ -142,7 +142,10 @@ def main():
     args = parser.parse_args()
     draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
     check_source(draw)
-    code = between(draw, "bool gpl_ask_only() {", "/// cold: the keys of the pre-rasterization")
+    # (gpl_wanted, between the two, is left out: whether stage libraries are on at all (the device's features, RX_VK_GPL, the
+    # TotK default of fix/nostutter) is not what this checks, and it reads the host and no_stutter, which the fixture has not)
+    code = between(draw, "bool gpl_ask_only() {", "\n}\n") + "\n}\n" + \
+        between(draw, "std::mutex gpl_mu;", "/// cold: the keys of the pre-rasterization")
     with tempfile.TemporaryDirectory(prefix="gpl-cold-") as tmp:
         tmp = Path(tmp)
         (tmp / "t.cpp").write_text(FIXTURE.replace("@CODE@", code), encoding="utf-8")

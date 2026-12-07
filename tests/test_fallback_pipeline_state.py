@@ -106,6 +106,7 @@ struct Quarantine {
     enum { kReady, kBusy, kFaulted };
     int begin(uint64_t, bool) { return kReady; }
     bool end(uint64_t, bool) { return false; }
+    bool contains(uint64_t) const { return false; }   // (fix/nostutter: the link step asks the quarantine alone; none here)
 };
 }
 driver_faults::Quarantine& fault_quarantine() { static driver_faults::Quarantine q; return q; }

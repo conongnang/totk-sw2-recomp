@@ -109,6 +109,12 @@ namespace headset { bool is = false; bool on() { return is; } }   // (vk_headset
 /* NOW */
 /* FRAMEGEN */
 /* DLSSG */
+// (totk: V-Sync Auto keeps FIFO on Windows without a mailbox when the frames may come faster than the display refreshes,
+// vk_main.cpp swapchain_auto_fifo, the real one: the refresh and the game's frame rate cap it reads. 0: not known, Uncapped)
+int refresh_mhz = 0, cap = 60;
+int display_refresh_mhz() { return refresh_mhz; }
+int frame_rate_cap_now() { return cap; }
+/* AUTOFIFO */
 VkPresentModeKHR choose(const std::vector<VkPresentModeKHR>& modes) {
 /* CHOICE */
     return mode;
@@ -246,6 +252,25 @@ int main() {
                                 "%d, V-Sync Auto chose mode %d\n", f, framegen_now(), (int)swapchain_dlssg(), (int)choose(all)), 1;
     }
     streamline = false;
+    // (V-Sync Auto with the cap over the refresh (or Uncapped) and no mailbox: FIFO on Windows, not immediate; under the
+    // refresh, with it unknown, with a mailbox or with frame generation, as before. Elsewhere Auto takes FIFO there anyway)
+    asked = false, opts.framegen = 0, row = 0;
+    struct AutoFifo { int mhz, cap, framegen; VkPresentModeKHR none, mailbox; } auto_fifo[] = {
+        {144000, 240, 0, F, M}, {60000, 0, 0, F, M}, {60000, 120, 0, F, M},
+        {144000, 60, 0, windows ? I : F, M}, {60000, 61, 0, windows ? I : F, M}, {0, 240, 0, windows ? I : F, M},
+        {144000, 240, 3, windows ? I : F, M},
+    };
+    for (const AutoFifo& c : auto_fifo) {
+        refresh_mhz = c.mhz, cap = c.cap, opts.framegen = c.framegen;
+        if (choose(no_mailbox) != c.none || choose(all) != c.mailbox)
+            return std::fprintf(stderr, "FAIL: V-Sync Auto at %d mHz, a cap of %d, frame generation %d: mode %d without a "
+                                "mailbox (wanted %d), %d with one\n", c.mhz, c.cap, c.framegen, (int)choose(no_mailbox),
+                                (int)c.none, (int)choose(all)), 1;
+        row = 1;
+        if (choose(no_mailbox) != F) return std::fprintf(stderr, "FAIL: V-Sync On is not FIFO at a cap of %d\n", c.cap), 1;
+        row = 0;
+    }
+    refresh_mhz = 0, cap = 60, opts.framegen = 0;
     std::puts(windows ? "PASS: the present mode for each V-Sync choice (Windows)" : "PASS: the present mode for each V-Sync choice (Linux)");
 }
 """
@@ -289,6 +314,7 @@ def main():
     framegen_cpp = (ROOT / "gpu" / "vk" / "vk_framegen.cpp").read_text(encoding="utf-8")
     capped = block(framegen_cpp, "int framegen_capped(")
     now = block(framegen_cpp, "int framegen_now() {")
+    auto_fifo = block(main_cpp, "bool swapchain_auto_fifo() {").replace("#ifdef _WIN32", "#if LONGSHOT_TEST_WINDOWS")
     framegen = re.search(r"int swapchain_framegen\(\) \{[^\n]*\}", main_cpp)
     dlssg = re.search(r"bool swapchain_dlssg\(\) \{[^\n]*\}", main_cpp)
     if not framegen or not dlssg:
@@ -307,7 +333,8 @@ def main():
             exe = Path(tmp) / ("choice%d%s" % (windows, ".exe" if os.name == "nt" else ""))
             src.write_text(CHOICE.replace("/* CHOICE */", choice).replace("/* RUNS */", runs).replace("/* MOST */", most)
                            .replace("/* CAPPED */", capped).replace("/* NOW */", now)
-                           .replace("/* FRAMEGEN */", framegen.group(0)).replace("/* DLSSG */", dlssg.group(0)),
+                           .replace("/* FRAMEGEN */", framegen.group(0)).replace("/* DLSSG */", dlssg.group(0))
+                           .replace("/* AUTOFIFO */", auto_fifo),
                            encoding="utf-8")
             if Path(args.cxx).name.lower() in ("cl", "cl.exe", "clang-cl", "clang-cl.exe"):
                 command = [args.cxx, "/nologo", "/std:c++20", "/EHsc", "/DLONGSHOT_TEST_WINDOWS=%d" % windows, str(src),
