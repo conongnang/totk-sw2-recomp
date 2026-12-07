@@ -476,6 +476,8 @@ def cpp_checks(tools, timeout):
     out.append((lower, build_and_run(lower, ["-O1", "-Wno-everything", "-I" + eden, "-I" + compat], ["{tmp}"])))
     regmap = "gpu/vk/tests/regmap_marker_test.cpp"   # (the lowering's renamed-register markers: no number mapped twice)
     out.append((regmap, build_and_run(regmap, ["-O1", "-Wno-everything", "-I" + eden, "-I" + compat], [])))
+    ldl = "gpu/vk/tests/ldl_alias_test.cpp"   # (a wide local load whose address register is a destination: loaded last)
+    out.append((ldl, build_and_run(ldl, ["-O1", "-Wno-everything", "-I" + eden, "-I" + compat], [])))
     ldsm = "gpu/vk/tests/ldsm_address_test.cpp"   # (LDSM's row addresses kept apart from its shuffles' registers)
     out.append((ldsm, build_and_run(ldsm, ["-O1", "-Wno-everything", "-I" + eden, "-I" + compat], [])))
     names = "gpu/vk/tests/caps_name_test.cpp"   # (the capabilities' names cut on a UTF-8 character's boundary)
