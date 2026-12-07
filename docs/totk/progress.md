@@ -17,6 +17,23 @@ finding a later agent needs.
 
 ## Now
 
+- **GitHub issues, 2026-12-07** (#2 to #5, v0.1.1 reports):
+  - **#3, Simplified Chinese and Korean letters blank in the Insert menu: fixed** (512488660). The UI (game/crates/ui
+    text.rs) read only the first CJK file found, Yu Gothic on Windows, which lacks Hangul and 232 of the zh-Hans
+    menu's 888 letters. Each language's system font is read now (Yu Gothic, Microsoft YaHei, Microsoft JhengHei,
+    Malgun Gothic), as its scripts' fallbacks only; Han letters take the menu language's font first (`Msg::TextLang`).
+    Tests: `each_cjk_menu_language_has_every_letter_whatever_the_menu_language` (fails with Yu Gothic alone),
+    `han_letters_take_the_menu_languages_font_first`.
+  - **#4, the Purah Pad camera crashing: fixed as a crash, the pick value left** (fix/camcrash, merged;
+    [branch-camcrash.md](branch-camcrash.md)). It crashed at every first open, not after 36 minutes: the object pick
+    (the render target `ActorDetector(color0)`, each pixel a pick record's address in four 16-bit channels, read back
+    by f_8044d094) reads back (0, 0x10, 0, 0) or zero every time, so the record is 0x1000000000, the heap's start,
+    whose first word 0x3c00 the camera took for an actor. `host/totk_pick.c` checks the three loads of the record's
+    word (sites totk.pickTargetCamera, totk.pickTargetB, totk.pickTargetC; `HOS_TOTK_PICK_GUARD=0` off) and drops only
+    a target the game would fault on. Runs cam-2 (2560x1440) and cam-4k: 56 opens each in 620 s, no crash, pictures
+    saved. **Left:** the read-back texel lacks the address's low 32 bits, so the camera never recognises an object
+    (`HOS_TOTK_PICK_LOG=1`: site totk.pickReadback logs each texel). The same pick likely serves Ultrahand (#5, being
+    looked into on fix/ultrahand). The camera is on the ability wheel: hold L, right stick up-right.
 - **The user's test-run issues, 2026-12-04 (on `main`, worked one by one)**:
   - **Sound gone after a while: fixed** (78d4b601). At a cap above about 200 fps TotK queues a sound command list a
     frame while its audio thread takes one per 5 ms audio frame; the ring fills and the game's guard switches its sound
