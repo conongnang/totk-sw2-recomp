@@ -44,10 +44,12 @@ finding a later agent needs.
     (any game: not gated; the translator stamp changed, so the shader store is made again). Test
     `gpu/vk/tests/ldl_alias_test.cpp` (in `tests/run_all.py`; fails without the fix). Upstream's #3039 does not cover
     it. Ruled out on the way: the depth-query frame check, the render thread, RGBA16 swizzles, the write-back.
-    Diagnostics added: `RX_VK_LOG_READBACK_AFTER`, `RX_VK_WATCH_RANGE` reports, `RX_VK_IR_DIR`. **Left:** a scripted
-    run showing a highlight and a grab (stick aiming is fiddly: a save in front of a grabbable object would make it a
-    one-line check); the camera's recognition with `HOS_TOTK_PICK_LOG=1`. Other shaders loading a wide local value
-    into their own address register were wrong the same way.
+    Diagnostics added: `RX_VK_LOG_READBACK_AFTER`, `RX_VK_WATCH_RANGE` reports, `RX_VK_IR_DIR`. Main was rebuilt with
+    the fix on 2026-12-07 (shaders translated again, 519 MB of stage libraries warmed) and run (nostutter-main, 150 s,
+    fast Continue into Lookout Landing): 60 fps, speed 1.000, 0 draws left out, 5,412 draws 0 skipped, no fatal, the
+    world drawn right. **Left:** a scripted run showing a highlight and a grab (stick aiming is fiddly: a save in
+    front of a grabbable object would make it a one-line check); the camera's recognition with `HOS_TOTK_PICK_LOG=1`.
+    Other shaders loading a wide local value into their own address register were wrong the same way.
 - **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
   f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
@@ -70,6 +72,23 @@ finding a later agent needs.
   MacNativeGames' TotK list (TotK Recomp's) cannot serve: its keys are Switch 1 shaders, 0 of 12,541 match the 27,962
   Switch 2 stages. **Left:** the maintainer uploads the list (releases.md); a fresh pipeline tour on main first (553
   records predate prepare2's key fix); an NVIDIA player's log to confirm its cache path.
+- **In-play stutter: what no pipeline list covers** (fix/nostutter, merged 2026-12-07; [branch-nostutter.md](branch-nostutter.md)).
+  The list covers a recorded tour; a player in a new place still met what a fresh install met: not the draws left out
+  but the draws that may not be left out. F1's 450 quick builds in draws (10.1 s) and 12 pipeline waits (2.1 s) were
+  draws into targets made in that frame (TotK bakes terrain tiles and menu captures once), the turf and write-back
+  draws, and nothing else; the 12 waits came from a draw's library link queueing at AMD's serial per-program gate
+  behind the program's full build. Graphics pipeline libraries are now on by default for TotK (and the setup's
+  preparation, which knows no build): the setup warms every kept program's two libraries into the pipeline cache and
+  the confined game's driver cache, and play links a pipeline no list names from them instead of compiling in the draw
+  (vertex input and fragment output made on the spot; the worker's optimised build replaces the link). A link compiles
+  no shader, so it takes the quarantine alone, not the gate. An entry no link served is built ahead of the queued
+  optimised ones. A target the game reads back (a pick, a capture) gets its pipeline instead of being left out
+  (`RX_VK_PIPE_READ_BACK=0` off). Stretch of branch-precache, no list, cold driver cache: 54 frames over 50 ms -> 9, 27
+  over 100 ms -> 3, worst 2.2 s -> 298 ms (the title), draws left out 16,789 -> 95, no frame in the world over 53 ms.
+  Cost: about 4 min more at the setup after each translator change and about 1 GB more disk (476 MB pipeline cache);
+  `RX_VK_GPL=0` off. Test `tests/test_no_stutter.py`. **Left:** an NVIDIA (and Intel) player's log; the 17 programs
+  translated in play a start still have cold libraries (their draws left out a moment where the world appears); the
+  title's and the world's first frames are texture uploads.
 - **The user's test-run issues, 2026-12-04 (on `main`, worked one by one)**:
   - **Sound gone after a while: fixed** (78d4b601). At a cap above about 200 fps TotK queues a sound command list a
     frame while its audio thread takes one per 5 ms audio frame; the ring fills and the game's guard switches its sound
