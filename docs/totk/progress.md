@@ -17,6 +17,16 @@ finding a later agent needs.
 
 ## Now
 
+- **main checked after the three picture merges, 2026-12-07** (4K windowed, the test save at Lookout Landing, two
+  runs at once, RX 9070 XT). Defaults (run pic-a): the scene 3840x2160, the dynamic resolution held, the sun shadow map
+  2048, 58.8-60 fps, GPU 9.7-10 ms a frame, no fatal. AMD FSR 3.1 (`RX_VK_FSR=1`) ran at **20-22 fps** at 4K and at
+  2560x1440 alike (runs pic-b, pic-b1440), the GPU idle 32-37 ms a frame between a dozen recordings; with
+  `RX_VK_TOTK_JITTER=0` 60 fps. The cause: the camera jitter made a copy of the camera block in the stream for every
+  draw that read it, filling the streams. Fixed: one jittered copy a recording for each block, contents and jitter
+  (vk_draw.cpp uniform_range, `RecordingRes::totk_cam`; test_totk_taa). After it: FSR 3.1 at 2560x1440 60.0 fps, GPU
+  5.6 ms (pic-b1440v2); stage 3 (`RX_VK_TOTK_UPSCALE=1`, `HOS_TOTK_SCENE_PCT=67`) at 4K, 2576x1448 -> 3840x2160 every
+  frame, 58.5 fps, GPU 7.8 ms, no artifacts seen, softer than native 4K (pic-c4kv2; `work/cmp-main/native-vs-stage3.png`). Stage 3 stays opt-in. The dump's wrong byte (above) read right again an hour later, the file unchanged: an
+  intermittent fault of the F: SSD or the memory, not found.
 - **Temporal AA for TotK, stages 1-2 of 4: merged** (fix/taa, 2026-12-07; [branch-taa.md](branch-taa.md)). The
   scene is the B10G11R11 light target with D32F depth, the camera the vertex stage's uniform binding 1 (the sead
   layout: view-projection 0x30, projection 0x70, size 0x120). With an engine in the Upscaler row (AMD FSR 3.1 here;

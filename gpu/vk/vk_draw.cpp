@@ -788,6 +788,16 @@ struct RecordingRes {
     uint32_t idle = 0;             // (recordings of the slot that stayed in the first stream)
     // (flat (flat_map.h): an unordered_map put a malloc into every c1 upload kept, and a free into the next recording's clear)
     FlatMap<uintptr_t, std::pair<VkBuffer, uint64_t>> c1_at;   // (c1 of a stage, by the stage's address: uploaded once a recording)
+    // (TotK NS2E: the jittered copies of its scene camera block, uniform_range: one a recording for each block, contents and
+    // jitter, reused by every draw that reads it. A copy for each draw filled the streams: 22 fps at FSR 3.1, frames split
+    // into a dozen recordings with the GPU idle between them)
+    struct TotkCamCopy {
+        uint64_t addr = 0, n = 0, hash = 0, at = 0;
+        VkBuffer buf = VK_NULL_HANDLE;
+        float clip[2]{};
+    };
+    TotkCamCopy totk_cam[2];
+    int totk_cam_next = 0;
     uint64_t ub_snap_epoch = 0;   // (this recording's number among all: its uniform copies in ub_snaps)
     VkBuffer sim_turf_readback = VK_NULL_HANDLE;
     VmaAllocation sim_turf_readback_mem = nullptr;
@@ -5240,17 +5250,31 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
         // positions from the camera then agree, as with a jitter site in the game
         if (index == 3 + totk_taa::kCameraBinding) [[unlikely]] {
             float jitter_clip[2];
-            if (temporal_totk_camera_jitter(u.addr, jitter_clip) && stream_reserve(n, align)) {
-                uint64_t at = ub_overlay(u.addr, n, cur->mapped, stream_alloc, align);
-                if (at == UINT64_MAX) {
-                    at = stream_alloc(n, align);
+            if (temporal_totk_camera_jitter(u.addr, jitter_clip)) {
+                // (the block as this draw sees it, the stream's uniform updates over the capture: ub_read; then the copy
+                // made for the same block, contents and jitter earlier in this recording, if there is one)
+                static thread_local std::vector<uint8_t> raw;
+                raw.resize(n);
+                if (!ub_read(u.addr, raw.data(), n)) std::memset(raw.data(), 0, n);
+                uint64_t hash = 1469598103934665603ull;
+                for (uint64_t i = 0; i < n; i++) hash = (hash ^ raw[i]) * 1099511628211ull;
+                for (const auto& k : cur->totk_cam)
+                    if (k.buf && k.addr == u.addr && k.n == n && k.hash == hash && k.clip[0] == jitter_clip[0] &&
+                        k.clip[1] == jitter_clip[1])
+                        return {k.buf, k.at, n};
+                if (stream_reserve(n, align)) {
+                    const uint64_t at = stream_alloc(n, align);
                     if (at == UINT64_MAX) return bi;
-                    memory_read_as_submitted(u.addr, cur->mapped + at, n);
+                    std::memcpy(cur->mapped + at, raw.data(), n);
+                    float* m = reinterpret_cast<float*>(cur->mapped + at);
+                    if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);
+                    if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);
+                    auto& k = cur->totk_cam[cur->totk_cam_next];
+                    cur->totk_cam_next ^= 1;
+                    k.addr = u.addr, k.n = n, k.hash = hash, k.at = at, k.buf = cur->stream;
+                    k.clip[0] = jitter_clip[0], k.clip[1] = jitter_clip[1];
+                    return {cur->stream, at, n};
                 }
-                float* m = reinterpret_cast<float*>(cur->mapped + at);
-                if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);
-                if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);
-                return {cur->stream, at, n};
             }
         }
         // (longshot) the mods' constant hooks (gfx.programs.scaleConstant; program_hooks.h): the copy the GPU reads, never the
@@ -8569,6 +8593,7 @@ void draw_begin_recording(int slot, VkCommandBuffer cmd, uint64_t value) {
              descs_peak[4].load(), descs_peak[5].load());
     r.used = 0, r.before = 0;
     r.c1_at.reset();   // (its array kept: emptied at every recording's start, it fills again to about the same size)
+    r.totk_cam[0] = {}, r.totk_cam[1] = {}, r.totk_cam_next = 0;   // (their streams' places are the last recording's)
     static std::atomic<uint64_t> ub_snap_epochs{0};   // (every recording a number of its own: ub_snap_slot gives out only its copies)
     r.ub_snap_epoch = ++ub_snap_epochs;   // (the uniform copies of the slot's last recording are no longer given out)
     cur = &r;

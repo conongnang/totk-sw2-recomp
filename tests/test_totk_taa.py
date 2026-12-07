@@ -77,6 +77,13 @@ def check_sources():
     need(ub, ["if (index == 3 + totk_taa::kCameraBinding) [[unlikely]] {", "temporal_totk_camera_jitter(u.addr, jitter_clip)",
               "if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);",
               "if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);"], "uniform_range")
+    # (one jittered copy a recording for each block, contents and jitter: a copy for each draw filled the streams and
+    # split every frame into a dozen recordings, 22 fps at FSR 3.1. The copy is found before a new one is made)
+    need(ub, ["if (!ub_read(u.addr, raw.data(), n))", "for (const auto& k : cur->totk_cam)",
+              "k.hash == hash", "return {k.buf, k.at, n};"], "uniform_range")
+    if ub.index("return {k.buf, k.at, n};") > ub.index("stream_alloc(n, align);\n                    if (at == UINT64_MAX) return bi;\n                    std::memcpy(cur->mapped + at, raw.data(), n);"):
+        raise SystemExit("uniform_range: TotK's camera copy is made before the recording's earlier copy is looked for")
+    need(draw, ["r.totk_cam[0] = {}, r.totk_cam[1] = {}, r.totk_cam_next = 0;"], "vk_draw.cpp")
     engine = between(chain, "bool draw_engine(VkCommandBuffer cmd", "\n}  // namespace")
     need(engine, ["s.totk_pre_frame.store(now, std::memory_order_relaxed);"], "draw_engine")
     skins = between(chain, "void temporal_note_skinned_draw(const SkinnedDraw& k) {", "State& s = st();")
