@@ -299,7 +299,7 @@ impl PlayedLists {
         let build: String =
             build_id.chars().filter(char::is_ascii_hexdigit).take(16).collect::<String>().to_lowercase();
         let build = if build.is_empty() { "unknown".into() } else { build };
-        let carried = root.join("assets").join("pipeline_states").join(&build);
+        let carried = root.join("assets/pipeline_states").join(&build);
         let store = cache.join("pipeline_states").join(build);
         let mut gathered = Vec::new();
         for dir in std::iter::once(out.join("cache")).chain(shared.map(Path::to_path_buf)) {

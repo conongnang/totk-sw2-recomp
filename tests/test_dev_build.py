@@ -42,8 +42,11 @@ def installed(test, tree=None):
     def run(cmd, **kw):
         ran.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
-    with mock.patch.object(packs, "cargo", return_value="cargo"), mock.patch.object(packs.subprocess, "run", run), \
-            mock.patch.dict(os.environ):
+    # (install_tools runs build-tools with dev_cargo()'s cargo, else cargo()'s: both stood in for, so a cargo on the PATH
+    # is not what the command line names)
+    with mock.patch.object(packs, "dev_cargo", return_value="cargo"), \
+            mock.patch.object(packs, "cargo", return_value="cargo"), \
+            mock.patch.object(packs.subprocess, "run", run), mock.patch.dict(os.environ):
         for name in ("LONGSHOT_GLSLANG", "SHADERC_LIB_DIR"):
             os.environ.pop(name, None)
         env = db.toolchain() if tree is None else db.toolchain(tree)
