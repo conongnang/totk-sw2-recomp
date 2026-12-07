@@ -1411,8 +1411,9 @@ void dump_ir(const Program& p, const char* stage, const Shader::IR::Program& pro
         q = *e ? e + 1 : e;
     }
     if (!match) return;
-    char path[96];
-    snprintf(path, sizeof path, "ir_%s_%s.txt", key, stage);
+    char path[600];   // (RX_VK_IR_DIR=<folder>: written there, a folder the sandbox lets the game write)
+    const char* dir = getenv("RX_VK_IR_DIR");
+    snprintf(path, sizeof path, "%s%sir_%s_%s.txt", dir ? dir : "", dir ? "/" : "", key, stage);
     if (FILE* f = fopen(path, "w")) {
         const std::string text = Shader::IR::DumpProgram(prog);
         fwrite(text.data(), 1, text.size(), f);

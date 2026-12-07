@@ -2687,10 +2687,17 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                     address = 250;
                 }
             }
-            for (u32 word = 0; word < words; ++word)
+            // (TotK NS2E, issue #5) A wide load whose address register is one of its destinations (LDL.64 R4, [R4]: TotK's
+            // object pick reduces its candidates through such loads) loads into that register last: loaded first, it was
+            // the address of the words after it, and they came from the first word's value plus 4. The object pick's
+            // address then lost its low half, and Ultrahand and the camera never found an object
+            const u32 last = !store && value != 255 && address >= value && address < value + words ? address - value : words - 1;
+            for (u32 k = 0; k < words; ++k) {
+                const u32 word = k < last ? k : k + 1 < words ? k + 1 : last;
                 emit((store ? 0xef50000000000000ULL : 0xef40000000000000ULL) | predicate |
                      (value == 255 ? 255U : value + word) | (u64{address} << 8) |
                      (u64{offset + 4 * word} << 20) | (u64{4} << 48));
+            }
             break;
         }
         case 0x987: { // (longshot) STL [Ra + URc + immediate], Rb: a uniform base at 64 (bit 91), else as 0x387

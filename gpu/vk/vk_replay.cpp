@@ -2116,6 +2116,18 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             if (dump_on())
                 logf("vk: dump-op %03d REPORT_COUNTER type %d at %#llx: %llu", dump_seq(), (int)c.type,
                      (unsigned long long)c.addr, (unsigned long long)rec[0]);
+            {   // (diagnostics, fix/ultrahand: RX_VK_WATCH_RANGE, the reports into it too, 200 lines)
+                static unsigned long long lo = 0, hi = 0;
+                static const bool parsed = [] {
+                    if (const char* e = getenv("RX_VK_WATCH_RANGE")) sscanf(e, "%llx:%llx", &lo, &hi);
+                    return true;
+                }();
+                (void)parsed;
+                static int logged;
+                if (hi && c.addr < hi && c.addr + 16 > lo && logged++ < 200)
+                    logf("vk: watch range report type %#x at %#llx: %llu", (unsigned)c.type, (unsigned long long)c.addr,
+                         (unsigned long long)rec[0]);
+            }
             // (written now, in stream order, not on the GPU timeline: SetRenderEnableConditional reads these words at
             // replay time, and MKW gates clears with them as TOTK does (the CPU writes 1 to ask for a clear, the report
             // after the clear resets it). A GPU-timeline write left the 1 in place for the stream's later conditions on
@@ -4480,6 +4492,32 @@ void invalidate(uint64_t gpu, uint64_t size) {
                  (unsigned long long)completed(), (int)replay_behind(), w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
         }
     }
+    // (diagnostics, fix/ultrahand) RX_VK_LOG_READBACK_AFTER=<present>: from that present on, 4000 invalidates with what the
+    // CPU then reads: how many of the range's words are not 0, the first of them, the texture the GPU wrote there
+    struct AfterLog {
+        uint64_t gpu, size;
+        bool on;
+        ~AfterLog() {
+            if (!on || size > (1u << 22)) return;
+            std::vector<uint32_t> all((size_t)(size / 4));
+            if (!all.empty()) host->gpu_read(gpu, all.data(), all.size() * 4);
+            uint64_t nonzero = 0, first_at = 0;
+            uint32_t first_v = 0;
+            for (size_t i = 0; i < all.size(); i++)
+                if (all[i] && !nonzero++) first_at = i * 4, first_v = all[i];
+            std::string hits;
+            {
+                std::lock_guard lk(replay_mu);
+                texture_describe_written(gpu, size, hits);
+            }
+            logf("vk: readback after %lld %#llx +%#llx: %llu words not 0, the first at +%#llx: %08x;%s", (long long)presents_now,
+                 (unsigned long long)gpu, (unsigned long long)size, (unsigned long long)nonzero, (unsigned long long)first_at,
+                 first_v, hits.empty() ? " no texture the GPU wrote" : hits.c_str());
+        }
+    };
+    static const int64_t after_from = getenv("RX_VK_LOG_READBACK_AFTER") ? atoll(getenv("RX_VK_LOG_READBACK_AFTER")) : -1;
+    static std::atomic<int> after_n{0};
+    AfterLog after_log{gpu, size, after_from >= 0 && presents_now >= after_from && after_n++ < 4000};
     // (EvilBoyce) GPU results in buffers: the CPU reads them once the submission that writes them back is done. The game
     // reads them when its own pacing says the GPU has finished that frame, which on the console's coherent memory means the
     // values are there; here they reach guest memory only with the write-back at the end of the submission that the replay
