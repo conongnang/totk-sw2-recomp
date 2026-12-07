@@ -9,7 +9,8 @@
 //! joins the family list after them, so a letter neither has is looked
 //! up in the next. The system's fonts for CJK, Arabic and Hebrew ([`Fonts::add_system_fallbacks`],
 //! the paths `gpu/vk/vk_paint.cpp`'s `kScriptFonts` reads and a few more) are read once, the first time a text needs
-//! them, and set as fontique's fallbacks for their scripts too.
+//! them, and set as fontique's fallbacks for their scripts alone: every CJK language's font there is, the Han
+//! letters' in the menu's language's first ([`Fonts::set_cjk_lang`]).
 //!
 //! **Units.** A [`TextStyle`]'s size is virtual px; a layout is shaped at `size * scale` (the target's pixels a virtual
 //! px), so its glyphs are rasterised at the size they are drawn, and its sizes are given back in virtual px.
@@ -37,15 +38,19 @@ const LIBERTINUS: &[u8] = include_bytes!("../../../../third_party/fonts/libertin
 /// Libertinus Sans, bold.
 const LIBERTINUS_BOLD: &[u8] = include_bytes!("../../../../third_party/fonts/libertinus/LibertinusSans-Bold.ttf");
 
-/// The system's fonts for the scripts Libertinus lacks: each script's first file found is read (Windows' own folder
-/// first, then Linux's usual places: Debian and Ubuntu, Arch, Fedora).
-const SYSTEM_FONTS: &[(&[[u8; 4]], &[&str])] = &[
+/// The system's fonts for Chinese, Japanese and Korean, one group a language (`""`: the files that have every one of
+/// them, Linux's): each group's first file found is read. Every group found is read, not the first alone: Windows has
+/// no file with all four (Yu Gothic, the Japanese one, lacks Hangul and about a quarter of the Simplified Chinese menu's
+/// letters; this fork's issue #3), so a script's fallbacks go through all of them, its own language's first
+/// ([`Fonts::set_cjk_lang`]: Han letters in the menu's language's shapes).
+const CJK_FONTS: &[(&str, &[&str])] = &[
+    ("ja", &["%WINDIR%\\Fonts\\YuGothM.ttc", "%WINDIR%\\Fonts\\meiryo.ttc"]),
+    ("zh-Hans", &["%WINDIR%\\Fonts\\msyh.ttc", "%WINDIR%\\Fonts\\simsun.ttc"]),
+    ("zh-Hant", &["%WINDIR%\\Fonts\\msjh.ttc", "%WINDIR%\\Fonts\\mingliub.ttc"]),
+    ("ko", &["%WINDIR%\\Fonts\\malgun.ttf", "%WINDIR%\\Fonts\\gulim.ttc"]),
     (
-        &[*b"Hani", *b"Hira", *b"Kana", *b"Hang", *b"Bopo"],
+        "",
         &[
-            "%WINDIR%\\Fonts\\YuGothM.ttc",
-            "%WINDIR%\\Fonts\\msyh.ttc",
-            "%WINDIR%\\Fonts\\malgun.ttf",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
@@ -53,6 +58,34 @@ const SYSTEM_FONTS: &[(&[[u8; 4]], &[&str])] = &[
             "/usr/share/fonts/adobe-source-han-sans/SourceHanSans.ttc",
         ],
     ),
+];
+
+/// The CJK scripts and the language whose fonts they take first (`None`: the menu's, [`Fonts::set_cjk_lang`]).
+const CJK_SCRIPTS: &[([u8; 4], Option<&str>)] = &[
+    (*b"Hani", None),
+    (*b"Bopo", Some("zh-Hant")),
+    (*b"Hira", Some("ja")),
+    (*b"Kana", Some("ja")),
+    (*b"Hang", Some("ko")),
+];
+
+/// The language of [`CJK_FONTS`] a menu language's Han letters take (none: not a CJK language, Japanese's first).
+fn cjk_of(lang: &str) -> &'static str {
+    let l = lang.to_ascii_lowercase();
+    if l.starts_with("zh-hant") || l == "zh-tw" || l == "zh-hk" {
+        "zh-Hant"
+    } else if l.starts_with("zh") {
+        "zh-Hans"
+    } else if l.starts_with("ko") {
+        "ko"
+    } else {
+        "ja"
+    }
+}
+
+/// The system's fonts for the other scripts Libertinus lacks: each script's first file found is read (Windows' own
+/// folder first, then Linux's usual places: Debian and Ubuntu, Arch, Fedora).
+const SYSTEM_FONTS: &[(&[[u8; 4]], &[&str])] = &[
     (
         &[*b"Arab"],
         &[
@@ -117,6 +150,10 @@ pub struct Fonts {
     system_auto: bool,
     /// The density of the root whose texts are laid out now: below 1, a text is kept readable ([`LEGIBLE_PX`]).
     density: f32,
+    /// The CJK fonts read, by their [`CJK_FONTS`] language.
+    cjk: Vec<(&'static str, Vec<FamilyId>)>,
+    /// The language whose fonts Han letters take first ([`cjk_of`]).
+    cjk_lang: &'static str,
 }
 
 /// The least size a root's density takes a text down to, pixels (a text smaller than it at density 1 stays as it is
@@ -148,11 +185,13 @@ impl Fonts {
             system_read: false,
             system_auto: true,
             density: 1.0,
+            cjk: Vec::new(),
+            cjk_lang: "ja",
         };
-        f.register(Blob::new(Arc::new(ATKINSON)));
-        f.register(Blob::new(Arc::new(ATKINSON_BOLD)));
-        f.register(Blob::new(Arc::new(LIBERTINUS)));
-        f.register(Blob::new(Arc::new(LIBERTINUS_BOLD)));
+        f.register(Blob::new(Arc::new(ATKINSON)), true);
+        f.register(Blob::new(Arc::new(ATKINSON_BOLD)), true);
+        f.register(Blob::new(Arc::new(LIBERTINUS)), true);
+        f.register(Blob::new(Arc::new(LIBERTINUS_BOLD)), true);
         f
     }
 
@@ -181,10 +220,12 @@ impl Fonts {
     /// A font's bytes (a file: one font or a collection) registered, its families tried after those before. Its
     /// families' ids (none: no font in it).
     pub fn add(&mut self, bytes: Vec<u8>) -> Vec<FamilyId> {
-        self.register(Blob::from(bytes))
+        self.register(Blob::from(bytes), true)
     }
 
-    fn register(&mut self, blob: Blob<u8>) -> Vec<FamilyId> {
+    /// `blob`'s fonts registered; `stacked`: their families joined to the list every text is given (the system's script
+    /// fonts are only their scripts' fallbacks, so the order [`Fonts::apply_cjk`] sets is the one Han letters take).
+    fn register(&mut self, blob: Blob<u8>, stacked: bool) -> Vec<FamilyId> {
         let got = self.fcx.collection.register_fonts(blob, None);
         let mut ids = Vec::new();
         for (id, _) in got {
@@ -192,6 +233,9 @@ impl Fonts {
                 continue;
             }
             ids.push(id);
+            if !stacked {
+                continue;
+            }
             if let Some(name) = self.fcx.collection.family_name(id).map(str::to_owned)
                 && !self.families.contains(&name)
             {
@@ -204,8 +248,8 @@ impl Fonts {
         ids
     }
 
-    /// The system's fonts for CJK, Arabic and Hebrew read (once: later calls do nothing), added to the family list
-    /// and set as their scripts' fallbacks. A script with no file found is left to the fonts there are (its letters
+    /// The system's fonts for CJK, Arabic and Hebrew read (once: later calls do nothing) and set as their scripts'
+    /// fallbacks (not joined to the family list: a script's letters take its fallbacks in their order). A script with no file found is left to the fonts there are (its letters
     /// drawn as the fonts' missing glyph).
     pub fn add_system_fallbacks(&mut self) {
         if self.system_read {
@@ -213,28 +257,75 @@ impl Fonts {
         }
         self.system_read = true;
         let mut read: Vec<(String, Vec<FamilyId>)> = Vec::new();
-        for (scripts, paths) in SYSTEM_FONTS {
-            let mut ids = None;
-            for p in paths.iter().copied().filter_map(expand) {
-                if let Some((_, have)) = read.iter().find(|(q, _)| *q == p) {
-                    ids = Some(have.clone());
-                    break;
-                }
-                if let Ok(bytes) = std::fs::read(&p) {
-                    let got = self.add(bytes);
-                    if !got.is_empty() {
-                        read.push((p, got.clone()));
-                        ids = Some(got);
-                        break;
-                    }
-                }
+        for (lang, paths) in CJK_FONTS {
+            if let Some(ids) = self.read_first(paths, &mut read) {
+                self.cjk.push((lang, ids));
             }
-            if let Some(ids) = ids {
+        }
+        self.apply_cjk();
+        for (scripts, paths) in SYSTEM_FONTS {
+            if let Some(ids) = self.read_first(paths, &mut read) {
                 for s in *scripts {
                     self.fcx.collection.append_fallbacks(Script::from_bytes(*s), ids.iter().copied());
                 }
             }
         }
+    }
+
+    /// The first of `paths` there is on this system registered (one `read` before: its families again), its families.
+    fn read_first(&mut self, paths: &[&str], read: &mut Vec<(String, Vec<FamilyId>)>) -> Option<Vec<FamilyId>> {
+        for p in paths.iter().copied().filter_map(expand) {
+            if let Some((_, have)) = read.iter().find(|(q, _)| *q == p) {
+                return Some(have.clone());
+            }
+            if let Ok(bytes) = std::fs::read(&p) {
+                let got = self.register(Blob::from(bytes), false);
+                if !got.is_empty() {
+                    read.push((p, got.clone()));
+                    return Some(got);
+                }
+            }
+        }
+        None
+    }
+
+    /// The CJK scripts' fallbacks set: every CJK font read, the script's own language's first (Han: the menu's), then
+    /// the others in [`CJK_FONTS`]' order.
+    fn apply_cjk(&mut self) {
+        for (script, own) in CJK_SCRIPTS {
+            let first = own.unwrap_or(self.cjk_lang);
+            let ids: Vec<FamilyId> = self
+                .cjk
+                .iter()
+                .filter(|(l, _)| *l == first)
+                .chain(self.cjk.iter().filter(|(l, _)| *l != first))
+                .flat_map(|(_, ids)| ids.iter().copied())
+                .collect();
+            if !ids.is_empty() {
+                self.fcx.collection.set_fallbacks(Script::from_bytes(*script), ids.into_iter());
+            }
+        }
+    }
+
+    /// The menu's language (a code: `zh-Hans`, `ko`, `en`, ...), whose CJK font Han letters take first. Whether it
+    /// changed which font that is (the texts laid out before are then out of date).
+    pub fn set_cjk_lang(&mut self, lang: &str) -> bool {
+        let l = cjk_of(lang);
+        if l == self.cjk_lang {
+            return false;
+        }
+        self.cjk_lang = l;
+        if self.system_read {
+            self.apply_cjk();
+        }
+        true
+    }
+
+    /// The CJK languages whose fonts were read, in the order Han letters take them.
+    #[must_use]
+    pub fn cjk_order(&self) -> Vec<&'static str> {
+        let first = self.cjk.iter().filter(|(l, _)| *l == self.cjk_lang);
+        first.chain(self.cjk.iter().filter(|(l, _)| *l != self.cjk_lang)).map(|(l, _)| *l).collect()
     }
 
     fn for_text(&mut self, text: &str) {
@@ -1095,11 +1186,63 @@ mod tests {
         assert!(!missing);
         // CJK: neither has it; the system's CJK font shapes it where the system has one
         f.add_system_fallbacks();
-        let has_cjk = SYSTEM_FONTS[0].1.iter().copied().filter_map(expand).any(|p| std::path::Path::new(&p).exists());
+        let has_cjk = CJK_FONTS
+            .iter()
+            .flat_map(|g| g.1.iter().copied())
+            .filter_map(expand)
+            .any(|p| std::path::Path::new(&p).exists());
         let (cjk, missing) = run_families(&layout(&mut f, "音量", &style(), 1.0));
         if has_cjk {
             assert!(!missing, "CJK shaped by the system's font: {cjk:?}");
             assert!(!cjk.iter().any(|n| n == "Atkinson Hyperlegible Next" || n == "Libertinus Sans"), "{cjk:?}");
+        }
+    }
+
+    /// Every letter of the Simplified Chinese, Traditional Chinese, Japanese and Korean menu strings is shaped by a font
+    /// that has it, the menu in that language or another (issue #3: Yu Gothic alone left Hangul and a quarter of the
+    /// Simplified Chinese menu blank), where the system has that language's font.
+    #[test]
+    fn each_cjk_menu_language_has_every_letter_whatever_the_menu_language() {
+        let strings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/menu/strings");
+        for (lang, paths) in CJK_FONTS.iter().filter(|g| !g.0.is_empty()) {
+            if !paths.iter().copied().filter_map(expand).any(|p| std::path::Path::new(&p).exists()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(strings.join(format!("{lang}.json"))) else { continue };
+            let mut letters: Vec<char> = text.chars().filter(|c| u32::from(*c) >= 0x2E80).collect();
+            letters.sort_unstable();
+            letters.dedup();
+            let all: String = letters.iter().collect();
+            for menu in ["en", "ja", "zh-Hans", "zh-Hant", "ko"] {
+                let mut f = fonts();
+                f.add_system_fallbacks();
+                f.set_cjk_lang(menu);
+                let (fams, missing) = run_families(&layout(&mut f, &all, &style(), 1.0));
+                assert!(!missing, "{lang}'s {} letters with the menu in {menu}: {fams:?}", letters.len());
+            }
+        }
+    }
+
+    #[test]
+    fn han_letters_take_the_menu_languages_font_first() {
+        let mut f = fonts();
+        f.add_system_fallbacks();
+        let read = f.cjk_order();
+        for (menu, first) in [("zh-Hans", "zh-Hans"), ("zh-Hant", "zh-Hant"), ("ko", "ko"), ("en", "ja"), ("ja", "ja")]
+        {
+            f.set_cjk_lang(menu);
+            if read.contains(&first) {
+                assert_eq!(f.cjk_order()[0], first, "the menu in {menu}");
+            }
+        }
+        assert!(!f.set_cjk_lang("ja"), "the same language again changes nothing");
+        // (and the shaping follows: 简体 in the Simplified Chinese menu is Microsoft YaHei's where the system has it)
+        if read.contains(&"zh-Hans") && read.contains(&"ja") {
+            f.set_cjk_lang("zh-Hans");
+            let (zh, _) = run_families(&layout(&mut f, "简体中文", &style(), 1.0));
+            f.set_cjk_lang("ja");
+            let (ja, _) = run_families(&layout(&mut f, "简体中文", &style(), 1.0));
+            assert_ne!(zh, ja, "the menu's language picks the Han font: {zh:?} {ja:?}");
         }
     }
 

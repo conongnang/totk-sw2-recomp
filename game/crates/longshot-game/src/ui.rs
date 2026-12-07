@@ -80,6 +80,8 @@ struct Presents {
     hosted: bool,
     /// The player's asks for the compact menu or the full one, as last acted on (`Output::compacts`).
     compacts: u32,
+    /// The menu's language last sent to the UI (`Msg::TextLang`: its CJK fonts' order).
+    lang: String,
 }
 
 /// The one [`Presents`], locked for a whole present.
@@ -183,6 +185,14 @@ pub unsafe extern "C" fn game_ui_present(
     //  thread never applies the menu's frame's Gone with an older input that still hosts its page)
     let mut msgs = Vec::new();
     p.startup.tick(startup.as_ref(), &mut |m| msgs.push(m));
+    // (the menu's language, when it changed: Han letters drawn with its own CJK font, issue #3)
+    if let Some(lang) = startup.as_ref().map(|v| host_sys::settings_link::c_text(&v.menu_lang[..]))
+        && !lang.is_empty()
+        && lang != p.lang
+    {
+        msgs.push(Msg::TextLang(Arc::from(lang.as_str())));
+        p.lang = lang;
+    }
     // (where the menu's page goes: in the frame's card, its tabs and its power menu in the banner, the page's room
     //  ending at the hint bar's top; compact, when the player's is)
     let mut inp = inp;
