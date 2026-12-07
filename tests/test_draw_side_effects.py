@@ -27,6 +27,7 @@ FIXTURE = r"""
 #include <vector>
 @TRANSLATE_WAIT_H@
 @QUICK_PIPE_H@
+@NO_STUTTER_H@
 #define PROF_EXACT() ((void)0)
 #define PROF_HOT(x) ((void)0)
 #define SKIP_HERE() return
@@ -136,6 +137,10 @@ bool jobs_wait_for(const std::atomic<bool>& ready, double) {
 }
 uint64_t texture_frame_no() { return 1; }
 bool targets_persistent(const Targets& at) { return at.persistent; }
+// (fix/nostutter: no target here is read back; the held draws' counts)
+bool targets_read_back(const Targets&) { return false; }
+std::atomic<long long> st_held[4], st_held_us;
+inline bool env_on_or(const char*, int def) { return def != 0; }
 bool exposure_log_on() { return false; }
 void exposure_note(NvnState&, const Program&) {}
 void ensure_layout(Program&) {}
@@ -266,7 +271,8 @@ def main():
     expected_cases = 33 + int(has_live_turf)
     fixture = (FIXTURE.replace("@WRITES_MEMORY@", src[helper_start:helper_end]).replace("@BLOCK@", readiness)
                .replace("@TURF_CASE@", turf_case)
-               .replace("@TRANSLATE_WAIT_H@", header).replace("@QUICK_PIPE_H@", quick))
+               .replace("@TRANSLATE_WAIT_H@", header).replace("@QUICK_PIPE_H@", quick)
+               .replace("@NO_STUTTER_H@", (args.source / "gpu/vk/no_stutter.h").read_text(encoding="utf-8").replace("#pragma once", "")))
     with tempfile.TemporaryDirectory(prefix="draw-side-effects-") as tmp:
         cpp, exe = Path(tmp) / "test.cpp", Path(tmp) / "test"
         cpp.write_text(fixture, encoding="utf-8")

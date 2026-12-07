@@ -80,6 +80,7 @@ struct Texture {
     uint64_t last_written = 0;     // (the frame the GPU last wrote it: a render target, each frame it is used)
     uint64_t first_written = 0;    // (the frame its GPU contents began: written in that frame alone, a table the game baked)
     uint64_t written_back_for = 0; // (the last_written its texels went into guest memory for: drawn_writeback.h)
+    bool read_back = false;        // (TotK NS2E) copied into a buffer by the game (a pick target the CPU reads): no_stutter.h
     bool writeback_noted = false;  // (in the list of textures waiting for that)
     bool retiring = false;         // (evicted, its write-back's copies on the GPU: evict_retire.h; still found and used as any)
     uint64_t written_back_hash = 0; // (its memory's hash after that write-back: still its own texels there, or the CPU's since)

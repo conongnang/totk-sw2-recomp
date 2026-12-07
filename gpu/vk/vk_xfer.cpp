@@ -278,6 +278,7 @@ void copy_b2t(VkCommandBuffer cmd, NvnState& st, const nvn_p_copy_bt& p, bool to
             is_depth_texture(s.tex) ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
         texture_transition_layout(cmd, s.tex, layout);
         vkCmdCopyImageToBuffer(cmd, s.tex->image, layout, span.buffer, 1, &c);
+        s.tex->read_back = true;   // (its draws then get their pipeline, not left out: no_stutter.h decide)
         const uint64_t guest = host->gpu_guest(p.buf);
         if (guest) memory_stamp_gpu(guest, size);   // (textures over that memory are uploaded again)
         texture_gpu_wrote(p.buf, size);           // (and once the copy is done: the stamp came before it ran)

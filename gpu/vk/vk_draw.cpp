@@ -100,6 +100,7 @@
 #include "bounded_wait.h"   // (the load-at-create start's wait for its builds, bounded by their progress)
 #include "start_steps.h"    // (a first start's warm and load at create on the bar as one count)
 #include "quick_pipe.h"
+#include "no_stutter.h"   // (TotK NS2E: stage libraries by default, what a draw whose pipeline is not ready does)
 
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
 #include "shaders/clear_f_frag_spv.h"
@@ -1815,7 +1816,23 @@ int skip_slot(int line) {
 }
 }  // namespace
 #define SKIP_HERE() do { static const int slot_ = skip_slot(__LINE__); skip_sites[slot_].n.fetch_add(1, std::memory_order_relaxed); st_skipped++; return; } while (0)
+/// (TotK NS2E, fix/nostutter) Draws whose pipeline was not ready and that could not be left out, by why (a target made this
+/// frame, memory writes, the turf pools, a target read back), and the time they held their recording thread (a quick build,
+/// a wait): what is left of the stutter once the stage libraries link the rest
+std::atomic<int64_t> st_held[4], st_held_us;
+void held_report(double frames) {
+    static int64_t last[4], last_us;
+    int64_t n[4], all = 0;
+    for (int k = 0; k < 4; k++) n[k] = st_held[k].load() - last[k], all += n[k], last[k] += n[k];
+    const int64_t us = st_held_us.load() - last_us;
+    last_us += us;
+    if (all)
+        logf("vk: draws held for their pipeline (not ready, not to be left out) in the last %.0f frames: %lld (%lld into targets "
+             "made this frame, %lld writing memory, %lld turf, %lld read back), %.1f ms in all", frames, (long long)all,
+             (long long)n[0], (long long)n[1], (long long)n[2], (long long)n[3], us / 1000.0);
+}
 void skip_report_impl(double frames) {
+    held_report(frames);
     char line[600];
     int n = snprintf(line, sizeof line, "vk: skips a frame by vk_draw.cpp line:");
     bool any = false;
@@ -3430,13 +3447,22 @@ void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_s
 // VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT, it comes back at once either way. Cold, the draw is left out or waits
 // for the worker's full build, as without libraries, and a worker builds the library after it, for the program's next pipeline.
 // Needs pipelineCreationCacheControl: without it, compiled in the draw) ----
-bool gpl_wanted() {
-    static const bool on = dev.graphics_pipeline_library && dev.eds3_blend && dev.eds3_polygon && dev.eds3_clamp && dev.eds3_a2c &&
-                           env_on("RX_VK_GPL");   // (off until the driver step is safe: linked cold, the libraries stall the draw)
-    return on;
-}
 bool gpl_ask_only() {
     static const bool on = dev.vk13.pipelineCreationCacheControl;
+    return on;
+}
+/// (TotK NS2E, fix/nostutter) On by default for TotK, and in the setup's preparation (which runs without the game module and
+/// so knows no build id): it warms every program's two libraries into the pipeline cache and the confined game's driver
+/// cache, and play links a pipeline no list names from them instead of compiling it in the draw (F1: 450 quick builds, 10.1 s
+/// of frames). RX_VK_GPL=0 off, =1 on for any game. The default needs the ask without compiling (pipelineCreationCacheControl):
+/// without it a cold library would be compiled in the draw
+bool gpl_wanted() {
+    static const bool on = [] {
+        if (!(dev.graphics_pipeline_library && dev.eds3_blend && dev.eds3_polygon && dev.eds3_clamp && dev.eds3_a2c)) return false;
+        const char* env = getenv("RX_VK_GPL");
+        const char* build = host && host->game_build ? host->game_build() : nullptr;
+        return no_stutter::totk_default(env, build) && (env || gpl_ask_only());
+    }();
     return on;
 }
 std::mutex gpl_mu;
@@ -3845,8 +3871,15 @@ PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets&
         }
         const auto t0 = std::chrono::steady_clock::now();
         const VkPipeline linked = gpl_link(p, s, at, topo, cold);
-        st_link_us += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        const int64_t link_us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        st_link_us += link_us;
         st_links++;
+        if (link_us >= 20000) {   // (fix/nostutter: a link is a fraction of a millisecond; one that held the draw is said)
+            static std::atomic<int> told{0};
+            if (told++ < 20)
+                logf("vk: a library link of %016llx held its draw %.1f ms (%s)", (unsigned long long)p.key, link_us / 1000.0,
+                     linked ? "linked" : cold[0] || cold[1] ? "a library cold" : "not linked");
+        }
         if (linked) {
             e->pipeline = linked;
             e->ready.store(true, std::memory_order_release);
@@ -3904,7 +3937,11 @@ PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets&
     // (a draw that waits for it runs it at once if it is still queued: jobs_wait. A lit variant's, which no draw waits for, behind
     // every build of the game's own: vk_rt_lit.cpp)
     if (p.rt_gi || p.rt_refl) jobs_push_late(std::move(build), &e->ready, std::move(failed));
-    else jobs_push(std::move(build), false, &e->ready, std::move(failed));
+    // (TotK NS2E, fix/nostutter) with the stage libraries, most new entries draw with a linked pipeline and their optimised build
+    // only replaces it; one that could not be linked (a library cold: a program translated in play) has its draws left out
+    // until built, so it goes ahead of those (run r2: 438 builds queued where the world appears, and 18-26 draws a frame left
+    // out behind them for seconds)
+    else jobs_push(std::move(build), gpl_wanted() && !e->pipeline.load(std::memory_order_acquire), &e->ready, std::move(failed));
     return remember(e);
 }
 
@@ -4136,7 +4173,13 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
     // time, so a second build waits here and not inside the driver behind a faulted one (driver_faults.h). A cold
     // probe does not wait: another build of its program under way is, for it, a compile that is required. Nor does a quick
     // build: behind the program's full build it would be no quicker; the draw goes on without it
-    const bool gated = driver_faults_on();
+    // (TotK NS2E, fix/nostutter) The draw's link compiles no shader: the vertex input and fragment output libraries have none, and
+    // the two shader libraries are asked without compiling (cold). Behind the program's full build at the serial gate they held
+    // the draw 100-260 ms (run r1, frames 5003-6402), or came back busy, read as cold, and the draw went unlinked: they take the
+    // quarantine alone (a program the driver faulted on stays out), not the gate
+    const bool link_step = part == 0 || part == 3 || (cold && (part == 1 || part == 2));
+    const bool gated = driver_faults_on() && !link_step;
+    if (driver_faults_on() && link_step && fault_quarantine().contains(p.key)) return VK_NULL_HANDLE;
     if (gated) {
         const auto gate = fault_quarantine().begin(p.key, !cold && !quick_build);
         if (gate == driver_faults::Quarantine::kBusy) return gate_busy = true, cold ? (*cold = true, VK_NULL_HANDLE) : VK_NULL_HANDLE;
@@ -7365,6 +7408,15 @@ bool targets_persistent(const Targets& at) {
     for (int i = 0; i < at.n; i++)
         if (at.color[i] && at.color[i]->first_render_frame && at.color[i]->first_render_frame < now) return true;
     return at.depth && at.depth->first_render_frame && at.depth->first_render_frame < now;
+}
+
+/// (TotK NS2E) Whether a target of the draw is one whose texels the game reads back: copied into a buffer (copy_b2t), or
+/// written back into guest memory (drawn_writeback.h). A draw left out of it would be read a frame behind, or never
+/// (no_stutter.h decide)
+bool targets_read_back(const Targets& at) {
+    for (int i = 0; i < at.n; i++)
+        if (at.color[i] && (at.color[i]->read_back || at.color[i]->written_back_for)) return true;
+    return at.depth && (at.depth->read_back || at.depth->written_back_for);
 }
 
 VkImageLayout depth_attachment_layout(bool samples_depth, bool writes_depth, bool open_read_only) {
@@ -11574,7 +11626,29 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         if (use.on) use.pipeline(pe->ready.load(std::memory_order_acquire), use_counters.pipes_new != pipes_new);
     }
     if (!pe->ready.load(std::memory_order_acquire)) {
-        const bool may_skip = !actor_turf && !always_wait && targets_persistent(at) && !writes_memory(p);
+        // (TotK NS2E, fix/nostutter) left out only where a later frame draws it again (no_stutter.h decide); a target the game
+        // reads back gets its pipeline too (RX_VK_PIPE_READ_BACK=0: left out as before)
+        static const bool read_back_waits = env_on_or("RX_VK_PIPE_READ_BACK", 1);
+        no_stutter::Draw why;
+        why.always_wait = always_wait, why.actor_turf = actor_turf;
+        why.persistent = !actor_turf && !always_wait && targets_persistent(at);
+        why.read_back = why.persistent && read_back_waits && targets_read_back(at);
+        // (its stages walked only where it decides: a draw that waits anyway does not read them)
+        why.writes_memory = why.persistent && !why.read_back && writes_memory(p);
+        const bool may_skip = no_stutter::decide(why, read_back_waits) == no_stutter::Unready::kSkip;
+        const auto blocked_t0 = std::chrono::steady_clock::now();
+        // (what a draw that may not be left out costs here, by why: the "vk: draws held for their pipeline" line)
+        struct Blocked {
+            const no_stutter::Draw& why;
+            std::chrono::steady_clock::time_point t0;
+            bool on;
+            ~Blocked() {
+                if (!on) return;
+                const int k = why.actor_turf ? 2 : why.writes_memory ? 1 : (why.read_back && why.persistent) ? 3 : 0;
+                st_held[k]++;
+                st_held_us += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+            }
+        } blocked{why, blocked_t0, !may_skip && !always_wait && !pe->pipeline.load(std::memory_order_acquire)};
         // (longshot, from Mako) one to draw with until the full build is done: from the caches, or quick (quick_pipeline). Else a
         // draw that may be left out first waits briefly for its build, moved to the queue's front (RX_VK_PIPE_WAIT_MS, off unless
         // set), and one that may not waits for it, running it here if no worker has (jobs_wait). RX_VK_PIPE_SKIP=0 waits for

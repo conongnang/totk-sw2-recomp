@@ -1,0 +1,58 @@
+// fix/nostutter's decisions (gpu/vk/no_stutter.h; no game, no GPU): the stage libraries on by default for TotK NS2E and
+// while the build is not known, RX_VK_GPL deciding when set; and what a draw whose pipeline is not ready does.
+#include "../gpu/vk/no_stutter.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+static int failures = 0;
+static void check(bool ok, const char* what) {
+    if (!ok) std::printf("FAIL: %s\n", what), failures++;
+}
+
+int main() {
+    using namespace no_stutter;
+    const char* totk = "6fc84352f8ff29908d3e708f11be183a9593c8e6";
+    const char* oot = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
+    // (the switch's reading, longshot_env.h's rule)
+    for (const char* off : {"", "0", "false", "OFF", " no ", "No\r\n"}) check(value_off(off), "reads as off");
+    for (const char* on : {"1", "yes", "on", "2", "true"}) check(!value_off(on), "reads as on");
+
+    // (the stage libraries: TotK's default, and the setup's preparation, which runs without the game module)
+    check(totk_default(nullptr, totk), "on for TotK NS2E when unset");
+    check(totk_default(nullptr, nullptr), "on while the build is not known (the preparation)");
+    check(totk_default(nullptr, ""), "on with an empty build id");
+    check(!totk_default(nullptr, oot), "off for another game when unset");
+    check(!totk_default("0", totk), "RX_VK_GPL=0 turns them off for TotK");
+    check(!totk_default("off", nullptr), "RX_VK_GPL=off turns them off in the preparation");
+    check(totk_default("1", oot), "RX_VK_GPL=1 turns them on for another game");
+    check(totk_or_unknown("6fc84352f8ff29908d3e708f11be183a9593c8e6\n"), "the id's 40 digits decide");
+    check(!totk_or_unknown("6fc84352f8ff2990"), "a prefix of the id is not the id");
+
+    // (a draw whose pipeline is not ready and has none to draw with)
+    Draw d;
+    d.persistent = true;
+    check(decide(d) == Unready::kSkip, "a draw on an earlier frame's picture is left out");
+    d.persistent = false;
+    check(decide(d) == Unready::kQuick, "a draw into a target made this frame is not left out (a baked tile drawn once)");
+    for (int why = 0; why < 3; why++) {
+        Draw m;
+        m.persistent = true;
+        (why == 0 ? m.writes_memory : why == 1 ? m.actor_turf : m.read_back) = true;
+        check(decide(m) == Unready::kQuick, "memory writes, the turf pools and a target the CPU reads back get their pipeline");
+        m.always_wait = true;
+        check(decide(m) == Unready::kWait, "RX_VK_PIPE_SKIP=0 waits for every pipeline");
+    }
+    Draw w;
+    w.persistent = true, w.always_wait = true;
+    check(decide(w) == Unready::kWait, "RX_VK_PIPE_SKIP=0 waits even where it could leave out");
+    Draw r;
+    r.persistent = true, r.read_back = true;
+    check(decide(r, false) == Unready::kSkip, "RX_VK_PIPE_READ_BACK=0: a read-back target's draw is left out, as before");
+
+    if (failures) return std::printf("%d failed\n", failures), 1;
+    std::printf("PASS: no_stutter.h's decisions\n");
+    return 0;
+}
