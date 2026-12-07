@@ -117,19 +117,18 @@ fn the_worker_outcome_sites_are_listed() {
     // worker thread as each build has them, so the host refuses each a run-time handler)
     let tables = Tables::new(game());
     let host = tables.host().unwrap().expect("game/sites/sites.toml");
-    let games = tables.entry_builds().unwrap();
+    // (each build places only some of the rows, a game's own sites in its build alone (TotK's `totk.*` are not in
+    //  Ocarina of Time's): every build's outcome sites are listed, and every listed one is some build's)
+    let mut placed = std::collections::BTreeMap::new();
     for b in builds() {
         let sites = load(&tables, &b, Some(&host)).unwrap().unwrap().sites;
         let want: std::collections::BTreeMap<String, String> =
             sites.iter().filter(|s| s.decides_on_worker()).map(|s| (s.ident(), s.name.clone())).collect();
-        if games.iter().any(|g| sites::names_build(g, &b)) {
-            // (another game's build, a [[game]]'s, places some of the rows: its outcome sites are among them)
-            assert!(want.iter().all(|(k, v)| host.outcome.get(k) == Some(v)), "{b}'s outcome sites are not the rows'");
-            continue;
-        }
-        assert!(!want.is_empty(), "no worker-thread outcome site in {b}: this check reads the table wrong");
-        assert_eq!(host.outcome, want, "the rows' outcome sites are not {b}'s");
+        assert!(want.iter().all(|(k, v)| host.outcome.get(k) == Some(v)), "{b}'s outcome sites are not the rows'");
+        placed.extend(want);
     }
+    assert!(!placed.is_empty(), "no worker-thread outcome site in any build: this check reads the table wrong");
+    assert_eq!(host.outcome, placed, "the rows' outcome sites are not those the builds place");
     // (each an engine feature's: a callback set at run time is refused there)
     let plain: Vec<&String> = host.outcome.values().filter(|n| !host.engine.contains(*n)).collect();
     assert!(plain.is_empty(), "outcome sites no engine callback owns: {plain:?}");
