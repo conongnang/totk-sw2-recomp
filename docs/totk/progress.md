@@ -40,7 +40,8 @@ finding a later agent needs.
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
   website/ and assets/branding/ stay deleted; the controller default is upstream's Auto preset (an Xbox pad still A at
   the bottom; the fork's fixed "Xbox / PC" default dropped: revisit if wanted); the Mods tab's permission texts say
-  TotK NS2E. Builder and game build; run up1 (Continue into Lookout Landing, 200 s): 60 fps, no fatal. The sites
+  TotK NS2E. Builder and game build; run up1 (Continue into Lookout Landing, 200 s): 60 fps, no fatal; on main after
+  the merge with fix/camcrash and fix/precache, run mainmerge-1 (180 s, a walk): 60 fps, 3,496 draws, 0 skipped, no fatal. The sites
   check `the_worker_outcome_sites_are_listed` takes every build's sites together now (it failed for TotK-only sites).
   Not played by hand after it: the Insert menu and Controls page with a real pad, quick save keys, Play time.
 - **In-play stutter: pipelines compiled in play; a release can carry a list** (fix/precache, merged 2026-12-07;
