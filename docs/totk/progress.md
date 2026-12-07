@@ -17,6 +17,16 @@ finding a later agent needs.
 
 ## Now
 
+- **Temporal AA for TotK, stages 1-2 of 4: merged** (fix/taa, 2026-12-07; [branch-taa.md](branch-taa.md)). The
+  scene is the B10G11R11 light target with D32F depth, the camera the vertex stage's uniform binding 1 (the sead
+  layout: view-projection 0x30, projection 0x70, size 0x120). With an engine in the Upscaler row (AMD FSR 3.1 here;
+  `RX_VK_FSR=1`) it runs on linear light before the bloom's first pass `34bbf35340e7eb23`, camera-only motion, the
+  jitter put into the GPU's copies of the camera block (no game site): smooth stair and awning edges, the HUD untouched,
+  5.7 -> 6.9 ms GPU at 2560x1440 (RX 9070 XT), 60 fps held. Off with "Game's own" (the default) or
+  `RX_VK_TOTK_TAA=0`. Stage 3 (upscaling at the FXAA scale draw `3970ec707e5e4bec`, `RX_VK_TOTK_UPSCALE=1`) is written
+  and compiles but was never run; stage 4 (moving objects' motion) not done. **Not built on main yet: the dump on F:
+  now reads one byte wrong** (the main NSO's offset 11,374,429, 0x60 read as 0x00, from disk and cache alike, the
+  same builder that read it right at 18:50), so no build can be made until it is restored.
 - **The 3D at 4K and the dynamic resolution held: merged** (fix/dynres, 2026-12-07;
   [branch-dynres.md](branch-dynres.md)). TotK's renderer (`f_806db348`) drew the scene at the smaller of the picture and
   a scene buffer that is 2560x1440 at any picture, so at 4K every G-buffer, light and tonemap pass was 2560x1440 and the

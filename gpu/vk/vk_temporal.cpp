@@ -73,6 +73,7 @@
 #include "dlss_math.h"
 #include "hidden_mesh.h"
 #include "pre_bloom.h"
+#include "totk_taa.h"   // (TotK NS2E, fix/taa: the chain before TotK's bloom)
 #include "temporal_jitter.h"
 #include "vk_sgsr2.h"
 #include "upscaler_rows.h"
@@ -158,11 +159,28 @@ bool temporal_wanted() { return temporal_mode() != ur::GAME; }
 bool temporal_spatial() { return (temporal_row() == ur::OFF || temporal_row() == ur::MAKO) && temporal_mode() == ur::GAME; }
 bool temporal_full_scale() { return ur::full_scale(temporal_mode()); }
 
+/// (TotK NS2E, fix/taa) The game is TotK (its build id, totk_taa.h), and RX_VK_TOTK_TAA is not 0: the chain then runs before
+/// TotK's bloom (totk_taa.h has why and what differs). Read once
+bool temporal_totk() {
+    static const bool on = [] {
+        const char* build = host && host->game_build ? host->game_build() : nullptr;
+        if (!totk_taa::is_totk(build)) return false;
+        const char* e = getenv("RX_VK_TOTK_TAA");
+        const bool off = e && (!strcmp(e, "0") || !strcmp(e, "off") || !strcmp(e, "false") || !strcmp(e, "no"));
+        logf("vk: TotK: the temporal chain %s", off ? "is off (RX_VK_TOTK_TAA=0)"
+                                                    : "runs before the game's bloom when the Upscaler row picks an engine");
+        return !off;
+    }();
+    return on;
+}
+
 namespace {
 /// (longshot) DLAA before the game's bloom and tone map (temporal_pre_bloom) now, the mode being DLAA: the Upscaler's DLAA
 /// before the bloom row (opts.dlss_pre_bloom, off by default for a run, gpu/vk/settings/). Read at
 /// each call, the row changing at once; a change is logged
 bool pre_bloom_wanted(int mode) {
+    // (TotK NS2E: the only place there is, for every engine that takes linear light: totk_taa.h)
+    if (temporal_totk()) return totk_taa::pre_bloom_mode(mode);
     const bool asked = opts.dlss_pre_bloom != 0;
     static std::atomic<int> told{-1};
     const int now = asked ? 1 : 0;
@@ -276,6 +294,18 @@ struct State {
     std::atomic<uint64_t> last_frame{0};   // (the frame an engine last drew: read on the game's thread too)
     std::atomic<uint64_t> dlss_frame{0};   // (1 + the frame NVIDIA DLSS or DLAA last drew the game's upscale, 0 never: temporal_dlss_drawing)
     std::atomic<uint64_t> asked_frame{0};  // (longshot: the frame the game last asked for its gameplay upscale, temporal_scene_now)
+    // (TotK NS2E, fix/taa: the scene's depth targets of the last frames, whose draws the viewport jitters, and the frame the
+    // engine last ran before the bloom in, after which nothing is jittered: temporal_totk_viewport_jitter, read without the lock)
+    std::atomic<const Texture*> totk_depth[2]{};
+    int totk_depth_at = 0;
+    // (the scene camera's blocks of the last frames, each with the frame it was first taken in: the game fills two in turn,
+    // and only one taken before this frame carries the jitter, so a frame's draws all agree: temporal_totk_camera_jitter.
+    // And the scene's size, for the jitter in clip space)
+    std::atomic<uint64_t> totk_cam[2]{}, totk_cam_frame[2]{};
+    int totk_cam_at = 0;
+    std::atomic<uint32_t> totk_w{0}, totk_h{0};
+    std::atomic<uint32_t> totk_pic_w{0}, totk_pic_h{0};   // (the picture, as TotK's scale draw writes it: 0 until one is seen)
+    std::atomic<uint64_t> totk_pre_frame{0};
     float last_jitter[2]{};   // (its camera's jitter: the frame before's, for the next one)
     float last_vp[16]{};      // (its camera's view-projection: the frame before's)
     TemporalJitter jitter;    // (one completed scene size, sequence and frame)
@@ -1050,7 +1080,11 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     // (only a size the gameplay upscale's output can come from: 1 to 3 times smaller. A smaller target with a camera (the
     // pause screen's model views, a reflection) is never the scene; one this size that is not either is left by the checks
     // below: the format, the camera's own size and perspective, the largest in the frame, and the upscale's input)
-    if (!color0 || !depth || !camera || camera_size < 0x230 || !temporal_scene_size(width, height)) return;
+    // (TotK NS2E: its camera block is read to 0x130 (totk_taa.h camera_block), and no network gives the picture's size: the
+    // scene is any target of at least 640x360 whose camera block names its size, the largest of the frame)
+    const bool totk = temporal_totk();
+    if (!color0 || !depth || !camera || camera_size < (totk ? totk_taa::kCameraBytes : 0x230u)) return;
+    if (totk ? !totk_taa::scene_size(width, height) : !temporal_scene_size(width, height)) return;
     // (with the Upscaler Off too: its stretch takes the fixed shares' networks only with the frame's scene as their input)
     // (and with no engine, for frame generation's inputs: temporal_fg_inputs)
     // (and for the mods' World roots' depth test: temporal_world_depth; and their world layer: temporal_world_scene)
@@ -1075,17 +1109,45 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     const bool world = !(s.world_cam.valid && s.world_cam.frame == now &&
                          (uint64_t)width * height <= (uint64_t)s.world_cam.width * s.world_cam.height);
     if (sharpen_only && !world) return;
-    float c[0x230 / 4];
-    if (!memory_read_as_submitted(camera, c, sizeof c)) return;
+    float c[0x230 / 4]{};
+    if (!memory_read_as_submitted(camera, c, totk ? totk_taa::kCameraBytes : sizeof c)) return;
     // (the target's size at 0x120; the projection at 0x70, its w row (0, 0, -1, 0) at 0xa0)
-    if (c[0x120 / 4] != (float)width || c[0x124 / 4] != (float)height || c[0xa0 / 4] != 0.0f || c[0xa4 / 4] != 0.0f ||
-        c[0xa8 / 4] != -1.0f || c[0xac / 4] != 0.0f)
+    if (totk ? !totk_taa::camera_block(c, width, height)
+             : c[0x120 / 4] != (float)width || c[0x124 / 4] != (float)height || c[0xa0 / 4] != 0.0f ||
+                   c[0xa4 / 4] != 0.0f || c[0xa8 / 4] != -1.0f || c[0xac / 4] != 0.0f)
         return;
     Camera& k = sharpen_only ? s.world_cam : s.cam;
     std::memcpy(k.current, c + 0x30 / 4, sizeof k.current);
     std::memcpy(k.projection, c + 0x70 / 4, sizeof k.projection);   // (the block's projection, after the view-projection)
     // (the offset sead's projection gave the frustum, in its third column: 2 * offset, which moves the picture by -that)
     k.jitter[0] = -c[0x78 / 4], k.jitter[1] = -c[0x88 / 4];
+    if (totk) {
+        // (TotK NS2E: the game's camera has no jitter of its own (an off-centre projection, the inventory's, is its own and
+        // stays); the scene's draws were moved by the viewport (temporal_totk_viewport_jitter), so the camera the chain
+        // reprojects and unjitters with is given that offset (totk_taa.h jitter_matrix), and its jitter is that offset alone)
+        float px[2], clip[2] = {0.0f, 0.0f};
+        if (temporal_totk_viewport_jitter(depth, px)) totk_taa::clip_from_pixels(px, width, height, clip);
+        else temporal_totk_camera_jitter(camera, clip);   // (the copies the draws read carry it; the game's memory does not)
+        // (this block, for the next frames' copies: a new one is taken with this frame's number, so it carries none until then)
+        if (s.totk_cam[0].load(std::memory_order_relaxed) != camera && s.totk_cam[1].load(std::memory_order_relaxed) != camera) {
+            s.totk_cam_at ^= 1;
+            s.totk_cam_frame[s.totk_cam_at].store(now, std::memory_order_relaxed);
+            s.totk_cam[s.totk_cam_at].store(camera, std::memory_order_relaxed);
+        }
+        s.totk_w.store(width, std::memory_order_relaxed), s.totk_h.store(height, std::memory_order_relaxed);
+        totk_taa::jitter_matrix(k.current, clip);
+        totk_taa::jitter_matrix(k.projection, clip);
+        k.jitter[0] = clip[0], k.jitter[1] = clip[1];
+        // (the picture is the scene's size: native only, totk_taa.h native_scene)
+        s.out_w.store(width, std::memory_order_relaxed), s.out_h.store(height, std::memory_order_relaxed);
+        // (the scene's depth for the next frame's jitter: the last two kept, for a game that draws into two in turn)
+        if (s.totk_depth[0].load(std::memory_order_relaxed) != depth && s.totk_depth[1].load(std::memory_order_relaxed) != depth)
+            s.totk_depth_at ^= 1, s.totk_depth[s.totk_depth_at].store(depth, std::memory_order_relaxed);
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true))
+            logf("vk: TotK: the scene camera is the vertex stage's uniform binding %d (%ux%u, format %d, depth %ux%u format %d)",
+                 totk_taa::kCameraBinding, width, height, (int)color0->format, depth->width, depth->height, (int)depth->format);
+    }
     // (its planes and field of view, for an engine that wants them (FSR's depth heuristics): an OpenGL-style projection, depth
     // -1 to 1, P[2][2] = -(f + n) / (f - n) and P[2][3] = -2fn / (f - n); 0 when they do not read as one)
     const float p11 = c[0x84 / 4], p22 = c[0x98 / 4], p23 = c[0x9c / 4];
@@ -1131,6 +1193,58 @@ MkwVkJitter temporal_jitter_sample() {
     const uint64_t last = s.last_frame.load(std::memory_order_relaxed);
     if (s.engines[slot_of(mode)].failed.load(std::memory_order_relaxed) || !last) return {};
     return s.jitter.read(texture_frame_no());
+}
+
+namespace {
+/// (TotK NS2E) RX_VK_TOTK_JITTER: 1 the camera block's copies (the default), 2 the viewport, 0 none
+int totk_jitter_mode() {
+    static const int mode = [] {
+        const char* e = getenv("RX_VK_TOTK_JITTER");
+        if (!e || !*e) return 1;
+        if (!strcmp(e, "viewport")) return 2;
+        return env_switch("RX_VK_TOTK_JITTER") == 0 ? 0 : 1;
+    }();
+    return mode;
+}
+/// (TotK NS2E) An engine runs before TotK's bloom, as it did in the last two frames, and has not run yet in this one (the draws
+/// after it, late ones and the HUD's world markers, are drawn where the picture is): the frame's jitter applies
+/// (TotK NS2E) The jitter's sequence length: the chain's for the scene and the picture (dlss_jitter_phases: 8 at the same size,
+/// more when the engine upscales at the scale draw), as the engine is told it (draw_engine's f.jitter_phases)
+int totk_phases(const State& s) {
+    const uint32_t w = s.totk_w.load(std::memory_order_relaxed), h = s.totk_h.load(std::memory_order_relaxed);
+    const uint32_t pw = s.totk_pic_w.load(std::memory_order_relaxed), ph = s.totk_pic_h.load(std::memory_order_relaxed);
+    return totk_taa::native_scene(w, h, pw, ph) ? dlss_jitter_phases(w, h, w, h) : dlss_jitter_phases(w, h, pw, ph);
+}
+bool totk_jitter_now(State& s, uint64_t now) {
+    const uint64_t last = s.last_frame.load(std::memory_order_relaxed);
+    if (!last || now - last > 2 || s.totk_pre_frame.load(std::memory_order_relaxed) == now) return false;
+    return totk_taa::pre_bloom_mode(temporal_mode()) &&
+           !s.engines[slot_of(temporal_mode())].failed.load(std::memory_order_relaxed);
+}
+}  // namespace
+
+bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {
+    clip[0] = clip[1] = 0.0f;
+    if (!addr || !temporal_totk() || totk_jitter_mode() != 1) return false;
+    State& s = st();
+    const uint64_t now = texture_frame_no();
+    int i = s.totk_cam[0].load(std::memory_order_relaxed) == addr ? 0 : s.totk_cam[1].load(std::memory_order_relaxed) == addr ? 1 : -1;
+    if (i < 0 || s.totk_cam_frame[i].load(std::memory_order_relaxed) >= now || !totk_jitter_now(s, now)) return false;
+    float px[2];
+    totk_taa::jitter_pixels(now, totk_phases(s), px);
+    totk_taa::clip_from_pixels(px, s.totk_w.load(std::memory_order_relaxed), s.totk_h.load(std::memory_order_relaxed), clip);
+    return true;
+}
+
+bool temporal_totk_viewport_jitter(const Texture* depth, float px[2]) {
+    if (!depth || !temporal_totk() || totk_jitter_mode() != 2) return false;
+    State& s = st();
+    if ((depth != s.totk_depth[0].load(std::memory_order_relaxed) && depth != s.totk_depth[1].load(std::memory_order_relaxed)))
+        return false;
+    const uint64_t now = texture_frame_no();
+    if (!totk_jitter_now(s, now)) return false;
+    totk_taa::jitter_pixels(now, totk_phases(s), px);
+    return true;
 }
 
 uint32_t temporal_jitter_size(int axis) {
@@ -1427,6 +1541,8 @@ VkImageView temporal_reshade_depth(VkCommandBuffer cmd, uint32_t width, uint32_t
 }
 
 void temporal_note_skinned_draw(const SkinnedDraw& k) {
+    // (TotK NS2E: the skinned draws are found by OoT's vertex layout; TotK's actor motion is not made yet: camera motion only)
+    if (temporal_totk()) return;
     if ((!temporal_wanted() && !temporal_fg_inputs()) || !k.depth || !k.bones || k.bones_size < 48 || !k.object ||
         k.object_size < 0x4c)
         return;
@@ -2000,7 +2116,10 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     checkpoint_mark(cmd, key, 'n');
     if (dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
     checkpoint_mark(cmd, key, 'o');
-    {
+    // (TotK NS2E, fix/taa: RX_VK_TOTK_TAA_DEBUG=alternate, a test's reference: on odd frames the engine still draws and keeps
+    // its history, but its picture is not written back, so neighbouring shots compare the game's scene with the engine's)
+    static const bool totk_alternate = getenv("RX_VK_TOTK_TAA_DEBUG") && !strcmp(getenv("RX_VK_TOTK_TAA_DEBUG"), "alternate");
+    if (!(pre && totk_alternate && (now & 1))) {
         const int32_t opc[2] = {(int32_t)ow, (int32_t)oh};
         const VkDescriptorImageInfo info[2] = {{native ? s.linear : s.point, final_picture.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, out_view, VK_IMAGE_LAYOUT_GENERAL}};
@@ -2036,11 +2155,13 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     s.jitter.publish(rw, rh, (uint32_t)dlss_jitter_phases(rw, rh, dw, dh), now);
     if (pre) {   // (longshot: the network copies its input this frame, temporal_upscale)
         s.pre_drawn = now, s.status_pre++;
+        s.totk_pre_frame.store(now, std::memory_order_relaxed);
         if (s.pre_reason) logf("vk: NVIDIA DLAA runs before the bloom again (frame %llu)", (unsigned long long)now);
         s.pre_reason = nullptr;
         if (route_told(s, engine.e, true))
-            logf("vk: NVIDIA DLAA draws before the game's bloom and tone map: %ux%u, at program %016llx", rw, rh,
-                 (unsigned long long)key);
+            logf("vk: %s draws %s: %ux%u -> %ux%u, at program %016llx", name_of(mode),
+                 ow != rw || oh != rh ? "at the game's scale to the picture" : "before the game's bloom and tone map", rw, rh, ow,
+                 oh, (unsigned long long)key);
         route_drawn(upscale_route::Route::Engine, mode, rw, rh, rw, rh);
         return true;
     }
@@ -2185,19 +2306,63 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     return draw_engine(cmd, s, mode, cam, key, false, in, in_view, out, out_view, out_level);
 }
 
+/// (TotK NS2E) TotK's scale to the picture, its FXAA draw (3970ec707e5e4bec, branch-dynres.md): one draw into a target larger
+/// than the scene (totk_taa.h scale_draw). Below 100 % the engine upscales there, from the scene-sized copy the draw reads,
+/// into the draw's target, and the draw is left out (*skip). The picture's size is learned from it: the next frames then run
+/// the engine there and not at the bloom's start (temporal_pre_bloom)
+static bool totk_scale_draw(VkCommandBuffer cmd, State& s, uint64_t now, uint64_t key, const std::vector<const Texture*>& sampled,
+                     Texture* out, uint32_t target_w, uint32_t target_h, bool* skip) {
+    std::lock_guard lk(s.mu);
+    if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
+    s.totk_pic_w.store(target_w, std::memory_order_relaxed), s.totk_pic_h.store(target_h, std::memory_order_relaxed);
+    if (s.pre.ran) return false;   // (it ran at the bloom's start: the picture was not known yet)
+    const int mode = temporal_mode();
+    const Camera cam = s.cam;
+    const Texture* in = nullptr;
+    for (const Texture* t : sampled)
+        if (t && t->width == cam.width && t->height == cam.height && t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) in = t;
+    if (!pre_bloom_wanted(mode)) return pre_fail("no engine runs before TotK's bloom");
+    if (!cam.valid || cam.frame != now || !in) return pre_fail("the scale draw reads no scene of this frame's size");
+    if (!(out->usage & VK_IMAGE_USAGE_STORAGE_BIT) || out->samples != VK_SAMPLE_COUNT_1_BIT ||
+        out->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+        return pre_fail("the picture target cannot be stored into");
+    const VkImageView in_view = color_view(in), out_view = color_view(out);
+    if (!in_view || !out_view) return pre_fail("no view of the scene's copy or the picture");
+    end_pass(cmd);
+    s.pre.ran = true;
+    if (!draw_engine(cmd, s, mode, cam, key, true, in, in_view, out, out_view, 0)) return true;   // (the draw scales it)
+    full_barrier(cmd);
+    if (skip) *skip = true;
+    return true;
+}
+
 bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<const Texture*>& sampled, Texture* const* colors,
-                        int n) {
+                        int n, uint32_t target_w, uint32_t target_h, bool* skip) {
     State& s = st();
     const uint64_t now = texture_frame_no();
     const Texture* scene = s.pre_scene.load(std::memory_order_relaxed);
     if (!scene || s.pre_scene_frame.load(std::memory_order_relaxed) != now) return false;
+    // (TotK NS2E: the scale to the picture, its FXAA draw: totk_scale_draw)
+    // (RX_VK_TOTK_UPSCALE=1 for now: not yet seen in a run, branch-taa.md; off, the engine anti-aliases the scene at its size
+    // before the bloom and TotK's FXAA scales it)
+    static const bool totk_upscale = env_switch("RX_VK_TOTK_UPSCALE") == 1;
+    if (totk_upscale && temporal_totk() && totk_taa::scale_draw(n, colors[0] != scene, scene->width, target_w))
+        return totk_scale_draw(cmd, s, now, key, sampled, colors[0], target_w, target_h, skip);
     bool writes = false;
     for (int i = 0; i < n && !writes; i++) writes = colors[i] == scene;
     if (!writes && std::find(sampled.begin(), sampled.end(), scene) == sampled.end()) return false;
     std::lock_guard lk(s.mu);
     if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
     if (writes) return s.pre.scene_draw(), false;   // (a draw into the scene, reading it too or not: the scene's own)
-    if (!s.pre.sampler(key, s.pre_trigger)) return false;
+    // (TotK NS2E: the place is the bloom's first pass itself, the first reader of the scene drawing into a target a quarter
+    // of its width or less (totk_taa.h bloom_start): TotK draws the bloom's composite, its tone map, post passes and HUD back
+    // into the scene's own target, so the frame's last draw into it is the HUD's and OoT's learned place would come after it)
+    if (temporal_totk() ? !totk_taa::bloom_start(s.pre.ran, scene->width, target_w, n) ||
+                              !totk_taa::native_scene(scene->width, scene->height, s.totk_pic_w.load(std::memory_order_relaxed),
+                                                      s.totk_pic_h.load(std::memory_order_relaxed)) ||
+                              !(s.pre.ran = true)
+                        : !s.pre.sampler(key, s.pre_trigger))
+        return false;
     // (the learned place: DLAA on the scene as it is now, its picture written back before this draw reads it)
     const int mode = temporal_mode();
     const Camera cam = s.cam;

@@ -40,6 +40,7 @@ struct {int framegen=0;} opts;
 int mode=ur::GAME,fg=0;
 bool rgba_scene=false;
 bool scene_rgba16f(){return rgba_scene;}
+bool temporal_hdr_input(){return false;}   // (TotK NS2E: before its bloom alone, vk_temporal.cpp; not OoT's scene)
 int temporal_mode(){return mode;}
 bool temporal_spatial(){return mode==ur::OFF || mode==ur::MAKO;}
 namespace fsr3fi {int frames_wanted(){return fg;}}

@@ -97,8 +97,11 @@ VkImageView temporal_reshade_depth(VkCommandBuffer cmd, uint32_t width, uint32_t
 /// or for a draw that neither reads nor writes the scene it costs two atomic loads and a look through the lists. True: it
 /// recorded commands of its own (the pass ended, DLAA's passes and its actor motion's draws, whether DLAA then drew or not):
 /// the pipeline, viewport, vertex streams and descriptors bound are not the draw's any more (vk_draw.cpp: bound().reset())
+/// (TotK NS2E) target_w, target_h: the draw's target size (the pass's), by which TotK's bloom start and its scale to the
+/// picture are told (totk_taa.h bloom_start, scale_draw); *skip set: the engine wrote the scale draw's picture, the draw is
+/// to be left out
 bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<const Texture*>& sampled, Texture* const* colors,
-                        int n);
+                        int n, uint32_t target_w = 0, uint32_t target_h = 0, bool* skip = nullptr);
 /// (longshot) The engine takes the scene's linear colour before the tone map (temporal_pre_bloom wanted for this run and
 /// mode): DLSS makes its feature for HDR colour then, with its own exposure (vk_dlss.cpp prepare)
 bool temporal_hdr_input();
@@ -184,6 +187,17 @@ int temporal_status(char* b, size_t n);
 /// 0 when there is to be none (no engine drawing, RX_VK_DLSS_JITTER=0, or RX_VK_FSR_JITTER=0 with FSR 3.1 on the chain). Axis 2: the jitter sequence's length for the
 /// engine's scale (dlss_jitter_phases, HOS_OPT_DLSS_JITTER_PHASES)
 uint32_t temporal_jitter_size(int axis);
+/// (TotK NS2E, fix/taa) The game is TotK and the chain runs before its bloom (totk_taa.h; RX_VK_TOTK_TAA=0: not)
+bool temporal_totk();
+/// (TotK NS2E, fix/taa) A draw with depth target `depth`: true, with this frame's sub-pixel offset in render pixels (x right, y
+/// down) in px, when its viewport is to be moved by it: RX_VK_TOTK_JITTER=viewport, the depth is the scene's, an engine runs
+/// before TotK's bloom, and it has not run yet in this frame (totk_taa.h, "the jitter"). Any thread, without the lock
+bool temporal_totk_viewport_jitter(const Texture* depth, float px[2]);
+/// (TotK NS2E, fix/taa) A uniform buffer bound at the camera's binding at guest address addr: true, with this frame's jitter in
+/// clip space in clip, when its copy is to carry the jitter: addr is the scene camera's block (one of the last two the chain
+/// took, before this frame), an engine runs before TotK's bloom, and it has not run yet in this frame (RX_VK_TOTK_JITTER: the
+/// default, camera; viewport: temporal_totk_viewport_jitter instead; 0: none). Any thread, without the lock
+bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]);
 /// One completed sample shared by DLSS, FSR 4 and FSR 3.1 on the chain; all zero while inactive.
 MkwVkJitter temporal_jitter_sample();
 

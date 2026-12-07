@@ -239,7 +239,7 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
 
 // (a mod's RGBA16F scene with Native HDR: the chain gives linear light, past 1, and takes it back; the passes' own
 // compression, c / (1 + max), takes any range)
-bool hdr() { return scene_rgba16f(); }
+bool hdr() { return scene_rgba16f() || temporal_hdr_input(); }   // (TotK NS2E: before its bloom, linear light)
 
 bool evaluate(VkCommandBuffer cmd, const TemporalFrame& f) {
     State& s = st();

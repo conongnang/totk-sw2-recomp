@@ -1,0 +1,142 @@
+// fix/taa's decisions (gpu/vk/totk_taa.h; no game, no GPU): which uniform block is TotK's scene camera, which engines run
+// before its bloom, and the viewport jitter's arithmetic against the chain's own unjitter (dlss_math.h).
+#include "../gpu/vk/totk_taa.h"
+#include "../gpu/vk/dlss_math.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+static int failures = 0;
+static void check(bool ok, const char* what) {
+    if (!ok) std::printf("FAIL: %s\n", what), failures++;
+}
+
+// A camera block as TotK's scene draws bind it (vertex stage, NVN binding 1): sead's perspective projection at 0x70 for a
+// w x h target with a vertical field of view of fov radians, near n and far f, its size at 0x120
+static void block(float* c, uint32_t w, uint32_t h, float fov = 0.87f, float n = 0.5f, float f = 10000.0f) {
+    std::memset(c, 0, totk_taa::kCameraBytes);
+    float* p = c + 0x70 / 4;
+    const float t = 1.0f / std::tan(fov * 0.5f);
+    p[0] = t * (float)h / (float)w, p[5] = t;
+    p[10] = -(f + n) / (f - n), p[11] = -2.0f * f * n / (f - n);
+    p[14] = -1.0f;
+    c[0x120 / 4] = (float)w, c[0x124 / 4] = (float)h;
+}
+
+int main() {
+    using namespace totk_taa;
+    const char* oot = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+    check(is_totk("6fc84352f8ff29908d3e708f11be183a9593c8e6"), "TotK NS2E by its build id");
+    check(!is_totk(oot) && !is_totk(nullptr) && !is_totk(""), "not another game, not an unknown build");
+
+    // (the scene camera's block)
+    float c[kCameraBytes / 4];
+    block(c, 2560, 1440);
+    check(camera_block(c, 2560, 1440), "the scene camera of a 2560x1440 scene");
+    check(!camera_block(c, 1280, 720), "not for a target of another size (0x120 holds the scene's)");
+    block(c, 3440, 1440);
+    check(camera_block(c, 3440, 1440), "an ultrawide scene's camera");
+    block(c, 2560, 1440);
+    c[0x70 / 4 + 14] = 0.0f, c[0x70 / 4 + 15] = 1.0f;
+    check(!camera_block(c, 2560, 1440), "not an orthographic one (the shadow cascades)");
+    block(c, 2560, 1440);
+    c[0x70 / 4 + 0] *= 1.5f;
+    check(!camera_block(c, 2560, 1440), "not one of another aspect (the inventory's model view)");
+    block(c, 2560, 1440);
+    c[0x124 / 4] = 720.0f;
+    check(!camera_block(c, 2560, 1440), "not one whose size is not the target's (a dynamic-resolution step)");
+    check(!camera_block(nullptr, 2560, 1440) && !camera_block(c, 0, 1440), "nothing from no block or no size");
+
+    // (the engines that run before the bloom)
+    namespace ur = mkwvk::upscaler_rows;
+    for (int m : std::initializer_list<int>{ur::DLSS, ur::DLAA, ur::FSR3, ur::FSR4, ur::FSR4_AA, ur::XESS, ur::XESS_AA, ur::SGSR2})
+        check(pre_bloom_mode(m), "an engine of the chain runs before TotK's bloom");
+    for (int m : std::initializer_list<int>{ur::GAME, ur::OFF, ur::MAKO, 99}) check(!pre_bloom_mode(m), "the game's own, Off and MAKO do not");
+
+    // (the bloom's first pass: frame 3600 of run taa-base at Lookout Landing, a 2560x1440 scene)
+    check(!bloom_start(false, 2560, 1280, 1), "not the half-size copy of the scene (the refraction's)");
+    check(bloom_start(false, 2560, 640, 1), "the bloom's first pass, 640x360");
+    check(!bloom_start(true, 2560, 640, 1), "once a frame");
+    check(!bloom_start(false, 2560, 2560, 1), "not the window's copy or a full-size reader");
+    check(!bloom_start(false, 2560, 640, 0), "not a draw with no colour target");
+    check(!bloom_start(false, 2560, 0, 1) && !bloom_start(false, 0, 640, 1), "not without sizes");
+
+    // (the scale to the picture, TotK's FXAA draw: branch-dynres.md)
+    check(scale_draw(1, true, 2880, 3840), "a 2880x1616 scene's FXAA into the 3840x2160 picture");
+    check(!scale_draw(1, true, 3840, 3840), "not the in-place FXAA at 100 %");
+    check(!scale_draw(1, false, 2880, 3840) && !scale_draw(2, true, 2880, 3840), "not the scene itself, not two targets");
+    check(!scale_draw(1, true, 2880, 640), "not the bloom");
+
+    // (a scene drawn into its whole targets only)
+    const float whole[4] = {0, 0, 2560, 1440}, none[4] = {0, 0, 0, 0}, part[4] = {0, 0, 1712, 968}, off[4] = {8, 0, 2560, 1440};
+    check(whole_viewport(whole, 2560, 1440) && whole_viewport(none, 2560, 1440), "the whole target, or no viewport set");
+    check(!whole_viewport(part, 2560, 1440), "not a 67 % scene in the top left of full-size targets");
+    check(!whole_viewport(off, 2560, 1440), "not a moved viewport");
+
+    // (native only for now)
+    check(native_scene(2560, 1440, 2560, 1440), "a scene as large as the picture");
+    check(native_scene(2560, 1440, 0, 0), "the scene's own size while the picture's is not known");
+    check(!native_scene(1920, 1080, 2560, 1440), "not a smaller scene (no upscaling yet)");
+    check(!native_scene(0, 0, 2560, 1440), "not no scene");
+
+    // (the jitter: the same sequence as the chain's other engines, covering the pixel)
+    float sum[2] = {0, 0};
+    for (uint64_t f = 0; f < 8; f++) {
+        float a[2], b[2];
+        jitter_pixels(f, 8, a);
+        dlss_jitter_pixels((unsigned)f, 8, b);
+        check(a[0] == b[0] && a[1] == b[1], "the Halton (2, 3) phases of dlss_math");
+        check(a[0] >= -0.5f && a[0] < 0.5f && a[1] >= -0.5f && a[1] < 0.5f, "within the pixel");
+        sum[0] += a[0], sum[1] += a[1];
+    }
+    check(std::fabs(sum[0]) < 0.5f && std::fabs(sum[1]) < 0.5f, "centred over a sequence");
+    float p8[2], p0[2];
+    jitter_pixels(8, 8, p8), jitter_pixels(0, 8, p0);
+    check(p8[0] == p0[0] && p8[1] == p0[1], "it repeats after its phases");
+
+    // (pixels to clip and back, as the chain turns the camera's jitter into render pixels for the engine)
+    const float px[2] = {0.25f, -0.375f};
+    float clip[2], back[2];
+    clip_from_pixels(px, 2560, 1440, clip);
+    mkwvk::dlss_math::jitter_to_pixels(clip, 2560, 1440, back);
+    check(std::fabs(back[0] - px[0]) < 1e-6f && std::fabs(back[1] - px[1]) < 1e-6f, "clip_from_pixels is jitter_to_pixels' inverse");
+
+    // (the camera given the viewport's offset reads back as that jitter where the chain reads it, and its unjitter gives the
+    // game's camera back)
+    block(c, 2560, 1440);
+    float proj[16], game[16];
+    std::memcpy(proj, c + 0x70 / 4, sizeof proj), std::memcpy(game, proj, sizeof game);
+    jitter_matrix(proj, clip);
+    check(std::fabs(-proj[2] - clip[0]) < 1e-7f && std::fabs(-proj[6] - clip[1]) < 1e-7f,
+          "the projection carries it where the chain reads it (-P[0][2], -P[1][2])");
+    mkwvk::dlss_math::unjitter(proj, clip);
+    bool same = true;
+    for (int i = 0; i < 16; i++) same &= std::fabs(proj[i] - game[i]) < 1e-6f;
+    check(same, "the chain's unjitter gives the game's projection back");
+
+    // (a point drawn with the jittered camera lands where the viewport's move puts it: content moved by px pixels, x right
+    // and y down in the target, whose rows run from clip y = +1 at the top)
+    const float view_point[4] = {3.0f, -2.0f, -40.0f, 1.0f};
+    const auto ndc = [&](const float* m, float out[2]) {
+        float r[4];
+        for (int i = 0; i < 4; i++) r[i] = m[i * 4] * view_point[0] + m[i * 4 + 1] * view_point[1] + m[i * 4 + 2] * view_point[2] +
+                                           m[i * 4 + 3] * view_point[3];
+        out[0] = r[0] / r[3], out[1] = r[1] / r[3];
+    };
+    float a[2], b[2];
+    std::memcpy(proj, game, sizeof proj);
+    ndc(game, a);
+    jitter_matrix(proj, clip);
+    ndc(proj, b);
+    const float to_x = (b[0] - a[0]) * 0.5f * 2560.0f, to_y = -(b[1] - a[1]) * 0.5f * 1440.0f;
+    check(std::fabs(to_x - px[0]) < 1e-3f && std::fabs(to_y - px[1]) < 1e-3f, "the camera moves the content as the viewport does");
+    float vx = 0.0f, vy = 1440.0f;
+    jitter_viewport(vx, vy, px);
+    check(vx == px[0] && vy == 1440.0f + px[1], "the viewport moves by the pixels");
+
+    if (failures) return std::printf("%d failed\n", failures), 1;
+    std::printf("test_totk_taa: all passed\n");
+    return 0;
+}

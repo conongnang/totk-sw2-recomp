@@ -100,6 +100,7 @@
 #include "bounded_wait.h"   // (the load-at-create start's wait for its builds, bounded by their progress)
 #include "start_steps.h"    // (a first start's warm and load at create on the bar as one count)
 #include "quick_pipe.h"
+#include "totk_taa.h"     // (TotK NS2E, fix/taa: the scene camera's binding)
 #include "no_stutter.h"   // (TotK NS2E: stage libraries by default, what a draw whose pipeline is not ready does)
 
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
@@ -5233,6 +5234,25 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
         const uint64_t want = used ? std::max<uint64_t>(used, 16) : std::max<uint64_t>(u.size, 16);
         const uint64_t n = std::min<uint64_t>(std::min<uint64_t>(want, u.size ? std::max<uint64_t>(u.size, 16) : want),
                                               dev.props.limits.maxUniformBufferRange);
+        // (TotK NS2E, fix/taa) TotK's scene camera block, at any stage, with this frame's jitter in its view-projection (0x30) and
+        // projection (0x70) while an engine runs before the bloom (vk_temporal.h temporal_totk_camera_jitter, totk_taa.h "the
+        // jitter"): the copy the GPU reads, never the game's memory. The scene's draws and the full-screen passes that rebuild
+        // positions from the camera then agree, as with a jitter site in the game
+        if (index == 3 + totk_taa::kCameraBinding) [[unlikely]] {
+            float jitter_clip[2];
+            if (temporal_totk_camera_jitter(u.addr, jitter_clip) && stream_reserve(n, align)) {
+                uint64_t at = ub_overlay(u.addr, n, cur->mapped, stream_alloc, align);
+                if (at == UINT64_MAX) {
+                    at = stream_alloc(n, align);
+                    if (at == UINT64_MAX) return bi;
+                    memory_read_as_submitted(u.addr, cur->mapped + at, n);
+                }
+                float* m = reinterpret_cast<float*>(cur->mapped + at);
+                if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);
+                if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);
+                return {cur->stream, at, n};
+            }
+        }
         // (longshot) the mods' constant hooks (gfx.programs.scaleConstant; program_hooks.h): the copy the GPU reads, never the
         // game's memory (the grass system mod's Grass distance: game/mods/grass)
         if (const program_hooks::Table* hooks = ub_prog_key ? program_hooks_now() : nullptr;
@@ -7718,7 +7738,15 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     const program_hooks::Table* hooks = program_hooks_now();
     const bool pipeline_hooks = hooks && !hooks->pipelines.empty();
     const uint64_t hooks_gen = pipeline_hooks ? hooks->generation : 0;
-    if (!dump_on() && !(pipeline_hooks && hooks->pipelines_by_program) && cb.dyn_valid && cb.dyn_fast.on &&
+    // (TotK NS2E, fix/taa) the scene's draws moved by this frame's sub-pixel jitter while an engine runs before its bloom
+    // (vk_temporal.h temporal_totk_viewport_jitter, totk_taa.h "the jitter"). The packed state does not hold it: no fast path
+    // for a jittered draw, nor for the first draw after one
+    float jitter_px[2] = {0.0f, 0.0f};
+    const bool jittered = at.depth && temporal_totk_viewport_jitter(at.depth, jitter_px);
+    static thread_local bool jittered_last = false;
+    const bool jitter_seen = jittered || jittered_last;
+    jittered_last = jittered;
+    if (!jitter_seen && !dump_on() && !(pipeline_hooks && hooks->pipelines_by_program) && cb.dyn_valid && cb.dyn_fast.on &&
         cb.dyn_fast.hooks_gen == hooks_gen && cb.dyn_fast.nb == nb &&
         dyn_same(df, kDynF, du, kDynU, db, nb, cb.dyn_fast.fp, cb.dyn_fast.up, cb.dyn_fast.raw)) {
         ps.wm_or |= cb.dyn_fast.wm0, ps.wm_n = cb.dyn_fast.wm_n;   // (the pass trace still sees the masks)
@@ -7747,6 +7775,7 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     float vx = s.viewport[0][0], vy = s.viewport[0][1], vw = s.viewport[0][2], vh = s.viewport[0][3];
     if (vw == 0.0f && vh == 0.0f) vx = 0, vy = 0, vw = (float)at.width, vh = (float)at.height;
     d.vp = {vx, vy + vh, vw, -vh, std::clamp(s.depth_near, 0.0f, 1.0f), std::clamp(s.depth_far, 0.0f, 1.0f)};
+    if (jittered) [[unlikely]] totk_taa::jitter_viewport(d.vp.x, d.vp.y, jitter_px);
     d.sc = {{0, 0}, {at.width, at.height}};
     if (s.scissor[2] > 0 && s.scissor[3] > 0) {
         const int32_t x0 = std::max(0, s.scissor[0]), y0 = std::max(0, s.scissor[1]);
@@ -11346,6 +11375,13 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     // (the Upscaler row as it runs, vk_temporal.h: with Streamline's loader the row can wait for a restart)
     const int upscaler_row = temporal_row();
     if (at.n && at.color[0] && at.depth) {
+        // (TotK NS2E, fix/taa: its scene camera is the vertex stage's binding 1, read to 0x130: totk_taa.h; OoT's binding 0)
+        static const int kCamBinding = temporal_totk() ? totk_taa::kCameraBinding : 0;
+        static const uint64_t kCamMin = temporal_totk() ? totk_taa::kCameraBytes : 0x230u;
+        // (and only a scene drawn into its whole targets: totk_taa.h whole_viewport. OoT's: always)
+        const bool cam_whole = !kCamBinding || totk_taa::whole_viewport(s.viewport[0], at.width, at.height);
+        const auto& cam_bind = s.ubo[0][kCamBinding];
+        const struct { uint64_t addr, size; } cam_ubo{cam_whole ? cam_bind.addr : 0, cam_whole ? cam_bind.size : 0};
         // (asked only for a draw with a depth target, the only kind that can be the scene; with no upscaler or frame
         //  generation the scene's other takers too: scene_takers_no_engine, temporal_note_scene_draw's own list)
         const bool temporal_scene_on =
@@ -11355,16 +11391,16 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         const bool fsr3_scene_on = draw_overhead_lean::fsr3_note_scene_needed(
             kEnvFsr3Inputs, upscaler_row, opts.framegen, upscaler_rows::FSR3);
         if (lean_mode == 1) {
+            if (temporal_scene_on && cam_ubo.addr && cam_ubo.size >= kCamMin) [[unlikely]]
+                temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             if (draw_overhead_lean::scene_draw_ubo_ready(s.ubo[0][0].addr, s.ubo[0][0].size)) {
-                if (temporal_scene_on) [[unlikely]]
-                    temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
                 if (fsr3_scene_on) [[unlikely]]
                     fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
                 if (upscale_route::wanted_fast() && route_scene_format(at.color[0]->format) && upscale_route::wanted()) [[unlikely]]
                     upscale_route::note_scene(at.width, at.height);
             }
         } else if (lean_mode == 2) {
-            const bool ubo_ok = draw_overhead_lean::scene_draw_ubo_ready(s.ubo[0][0].addr, s.ubo[0][0].size);
+            const bool ubo_ok = cam_ubo.addr && cam_ubo.size >= kCamMin;
             if (!ubo_ok || !temporal_scene_on) {
                 // (temporal_note_scene_draw's own list of takers, against the fast one)
                 const bool leg = ubo_ok && (temporal_wanted() || temporal_spatial() || temporal_fg_inputs() || framegen_on() ||
@@ -11383,12 +11419,12 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             const bool route_fast_1 = upscale_route::wanted_fast();
             draw_lean_note_check("upscale_route::wanted", !route_leg || route_fast_0 || route_fast_1, !route_fast_0,
                                  route_fast_0, route_leg);
-            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
+            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
             if (route_leg && ubo_ok && route_scene_format(at.color[0]->format))
                 upscale_route::note_scene(at.width, at.height);
         } else {
-            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
+            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
             if (upscale_route::wanted() && s.ubo[0][0].addr && s.ubo[0][0].size >= 0x230 && route_scene_format(at.color[0]->format))
                 upscale_route::note_scene(at.width, at.height);
@@ -11922,13 +11958,15 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     // map, where DLAA ran before it) would take the actor motion's upright viewport for the game's upside-down one
     // (dynamic_state) and draw the 3D upside down
     // (RX_VK_DRAW_OVERHEAD_LEAN=1: asked only while a temporal engine or frame generation can run, skin_check_needed)
-    const bool pre_recorded = (lean_mode != 1 || skin_on) && temporal_pre_bloom(cmd, p.key, gfx_sampled(), at.color, at.n);
+    bool pre_skip = false;   // (TotK NS2E: the engine wrote its scale draw's picture: the draw is left out)
+    const bool pre_recorded = (lean_mode != 1 || skin_on) && temporal_pre_bloom(cmd, p.key, gfx_sampled(), at.color, at.n, at.width, at.height, &pre_skip);
     if (lean_mode == 2 && !skin_on) [[unlikely]] {
         const bool after = draw_overhead_lean::skin_check_needed(
             kEnvTemporalOrFg, upscaler_row, opts.framegen, upscaler_rows::OFF, upscaler_rows::MAKO);
         draw_lean_note_check("temporal_pre_bloom", !pre_recorded || after, true, 0, pre_recorded);
     }
     if (pre_recorded) cb.reset();
+    if (pre_skip) SKIP_HERE();
     static const bool barrier_every = env_on("RX_VK_BARRIER_EVERY_DRAW");   // (an experiment: a pass each)
     if (barrier_every) end_pass(cmd);
     static const bool kHasReactive = reactive::wanted();

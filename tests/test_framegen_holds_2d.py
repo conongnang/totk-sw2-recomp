@@ -61,6 +61,7 @@ HARNESS_HEAD = r"""
 #include "dlss_checks.h"
 #include "framegen_auto.h"
 #include "upscaler_rows.h"
+#include "totk_taa.h"
 #include "vk_present_rect.h"
 
 #define CHECK(x) do { if (!(x)) { \
@@ -131,6 +132,11 @@ struct TemporalState {
     SceneDepth reshade_depth;
     std::atomic<uint32_t> out_w{0}, out_h{0};
     std::atomic<uint64_t> asked_frame{0};
+    std::atomic<const Texture*> totk_depth[2]{};   // (TotK NS2E, fix/taa: unused by OoT's frames)
+    int totk_depth_at = 0;
+    std::atomic<uint64_t> totk_cam[2]{}, totk_cam_frame[2]{};
+    int totk_cam_at = 0;
+    std::atomic<uint32_t> totk_w{0}, totk_h{0};
     PreBloomFrame pre;
     uint64_t pre_frame = 0;
     uint64_t pre_drawn = 0;
@@ -165,6 +171,10 @@ static int temporal_mode() {
 }
 static bool temporal_wanted() { return temporal_mode() != ur::GAME; }
 static bool temporal_spatial() { return (opts.dlss == ur::OFF || opts.dlss == ur::MAKO) && temporal_mode() == ur::GAME; }
+// (TotK NS2E, fix/taa: the chain's TotK path, off here: these are OoT's frames)
+static bool temporal_totk() { return false; }
+static bool temporal_totk_viewport_jitter(const void*, float*) { return false; }
+static bool temporal_totk_camera_jitter(uint64_t, float*) { return false; }
 [[maybe_unused]] static bool framegen_on() { return g_fg_on; }
 static bool fg_asked() { return g_fg_asked_dlss; }
 

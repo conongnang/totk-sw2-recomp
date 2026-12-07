@@ -957,7 +957,8 @@ void chain_release() { fsr3::release(); }   // (the passes stay; their images ar
 uint64_t chain_memory() { return fsr3::memory(); }   // (its internal images, for the chain's status line)
 // The vendored passes are already compiled with HDR_COLOR_INPUT=1. Only the RGBA16F scene (a mod's, settings/options.h
 // scene_rgba16f) opts into the chain's linear HDR preparation/output; the game's own scene keeps its perceptual path.
-bool chain_hdr() { return scene_rgba16f(); }
+// (TotK NS2E, fix/taa) And the scene before the bloom (temporal_hdr_input: TotK's place, totk_taa.h): linear light already
+bool chain_hdr() { return scene_rgba16f() || temporal_hdr_input(); }
 // (fsr_depth: its passes are built with FFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH, shaders/recipes.toml; retry: an
 // evaluation that fails (no room for its constants in the frame's stream) leaves that frame to the network, and the next one
 // tries again. Named, so a field added to TemporalEngine cannot shift these into another)

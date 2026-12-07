@@ -36,6 +36,7 @@ namespace ur=mkwvk::upscaler_rows;
 namespace upscaler_rows=mkwvk::upscaler_rows;
 bool display_hdr=false,enabled=false;int hdr=0,tone=0,mode=ur::FSR3;
 bool scene_rgba16f(){return display_hdr && hdr==2 && tone==1;}
+bool temporal_hdr_input(){return false;}   // (TotK NS2E: before its bloom alone, vk_temporal.cpp; not OoT's scene)
 int temporal_mode(){return mode;}
 bool temporal_spatial(){return mode==ur::OFF || mode==ur::MAKO;}
 int env_switch(const char*){return enabled?1:0;}
