@@ -17,6 +17,16 @@ finding a later agent needs.
 
 ## Now
 
+- **The 3D at 4K and the dynamic resolution held: merged** (fix/dynres, 2026-12-07;
+  [branch-dynres.md](branch-dynres.md)). TotK's renderer (`f_806db348`) drew the scene at the smaller of the picture and
+  a scene buffer that is 2560x1440 at any picture, so at 4K every G-buffer, light and tonemap pass was 2560x1440 and the
+  FXAA draw (`3970ec707e5e4bec`) stretched it 1.5 times: the soft, stepped edges, and branch-display's "targets still
+  2560x1440". The site `totk.sceneLimit` raises that limit to the Render resolution's share (`HOS_TOTK_SCENE_LIMIT=0`
+  off): at 4K and 100 % every scene pass is 3840x2160, edges thin and smooth, 132 -> 118 fps uncapped (60 cap held) on
+  the RX 9070 XT. The dynamic resolution controller (`f_806d8580`, 1.4.3's `main+0x584300`, matched against the 1.4.3
+  main) is held at 1.0 by `totk.dynresScale` (TotK Recomp's `fixres`; `HOS_TOTK_FIXRES=0` off); at Lookout it stayed at
+  100 % anyway and stepped only during loads. Left: the Render resolution live (the texture heap is sized at the start),
+  above 100 % (the game takes the smaller of scene and picture), heavier places (Hyrule Field, the Depths, battles).
 - **Shadows and TotK Recomp's quality sets: merged** (fix/shadowq, 2026-12-07; [branch-shadowq.md](branch-shadowq.md)).
   The sun shadow controller (`f_80948d88`) resized its four cascades between 512 and 2048 every few frames, so thin
   shadows crawled: Graphics > Detail's **Shadow resolution** holds it (Game's, 1024, 1536, **2048** the default, 3072;
