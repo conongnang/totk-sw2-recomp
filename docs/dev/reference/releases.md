@@ -253,6 +253,18 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
   over the archive, which compiles the commit's own builder with the dist profile and packs it as a release's. The
   program is checked to say its version; `release_github.py notes` writes the notes from
   [`.github/release-notes.md`](../../../.github/release-notes.md); `gh` makes a draft with both files and publishes it.
+- **The pipeline list**, as TotK Recomp's release carries its shader list from outside its repository: the pipelines
+  this port's own play and the pipeline tour recorded (keys and draw state, no game bytes; never in git, which ignores
+  `assets/pipeline_states/6fc84352f8ff2990/`). The maintainer makes it with `python -I scripts/totk_pipeline_list.py
+  make` (from the builder stores and game folders under `work\`, or the lists named) and uploads its two files
+  (`work/release-list/totk-pipeline-states.bin.xz` and `.md`) to the release `pipeline-states`: `gh release create
+  pipeline-states --prerelease --title "Pipeline list" --notes "..." <the two files>` the first time, `gh release upload
+  pipeline-states --clobber <the two files>` after. `release_github.py build` downloads them (`gh`, the workflow's
+  token; or `--pipeline-states <file>`), checks the list (`totk_pipeline_list.py check`) and adds it to the archive as
+  `assets/pipeline_states/6fc84352f8ff2990/tour.bin.xz`; the player's build ships it first in
+  `longshot_pipeline_states_shipped.bin`, so the setup's shader preparation builds those pipelines before the first
+  title. No asset, or one that is not a list: a warning, and the release ships none. More in
+  [docs/totk/branch-precache.md](../../totk/branch-precache.md).
 - **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and the notes say so); no deltas, manifest or RecompLauncher
   zip; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
   `release_github.py` alone.

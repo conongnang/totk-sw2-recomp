@@ -286,6 +286,34 @@ pub fn confined_driver_cache(
     container().map(|ac| ac.join("AMD").join("VkCache"))
 }
 
+/// NVIDIA's driver's switch for the folder of its own shader cache: it keeps its Vulkan cache in `<folder>\GLCache`
+/// (`gpu/vk/pcache_load.h` `nvidia_cache_windows` reads it so), by default `%LOCALAPPDATA%\NVIDIA\GLCache`.
+pub const NVIDIA_CACHE_VAR: &str = "__GL_SHADER_DISK_CACHE_PATH";
+
+/// The NVIDIA counterpart of [`confined_driver_cache`] (Windows): `<the AppContainer's folder>\NVIDIA`, so that the
+/// unconfined preparation's driver files its cache in `<container>\NVIDIA\GLCache`, the folder the confined game's
+/// driver uses (docs/dev/developing.md: in an AppContainer `%LOCALAPPDATA%` is the container's), and the first start's
+/// build of the listed pipelines finds them there instead of compiling each again. NVIDIA files its cache by the
+/// program's name, which the preparation and the game share (`longshot-game.exe`). Other drivers ignore the switch.
+///
+/// `None` in [`confined_driver_cache`]'s cases, and when the player (or Steam) named a folder: theirs is kept, and the
+/// game gets it too.
+pub fn confined_nvidia_cache(
+    get: impl Fn(&str) -> Option<String>,
+    container: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let off = |v: Option<String>| {
+        v.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    };
+    if off(get("HOS_SANDBOX"))
+        || off(get("LONGSHOT_PREPARE_DRIVER_CACHE"))
+        || get(NVIDIA_CACHE_VAR).is_some_and(|v| !v.trim().is_empty())
+    {
+        return None;
+    }
+    container().map(|ac| ac.join("NVIDIA"))
+}
+
 /// How often a run's waiter looks at the game besides its lines: whether it ended, whether the build stopped it.
 const POLL: Duration = Duration::from_millis(200);
 
@@ -325,6 +353,15 @@ fn run_once(
         let _ = std::fs::create_dir_all(&dir);
         line(None, &format!("shaders: the driver's shader cache is the confined game's, {}", dir.display()));
         cmd.env(AMD_CACHE_VAR, dir);
+    }
+    #[cfg(windows)]
+    if let Some(dir) = confined_nvidia_cache(crate::env, build_core::sandbox_windows::container_folder) {
+        let _ = std::fs::create_dir_all(dir.join("GLCache"));
+        line(
+            None,
+            &format!("shaders: NVIDIA's shader cache is the confined game's, {}", dir.join("GLCache").display()),
+        );
+        cmd.env(NVIDIA_CACHE_VAR, dir);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // (the game runs only with the builder's channel; this run asks it nothing)
@@ -1461,6 +1498,28 @@ mod tests {
         assert_eq!(confined_driver_cache(with(&[(AMD_CACHE_VAR, r"D:\mine")]), ac), None, "the player's folder kept");
         assert!(confined_driver_cache(with(&[(AMD_CACHE_VAR, "")]), ac).is_some(), "an empty one names none");
         assert_eq!(confined_driver_cache(with(&[]), || None), None, "no container folder: left alone");
+    }
+
+    #[test]
+    fn the_preparation_compiles_into_the_confined_game_s_nvidia_cache() {
+        let ac = || Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC"));
+        let with = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
+        };
+        assert_eq!(
+            confined_nvidia_cache(with(&[]), ac),
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC").join("NVIDIA")),
+            "the driver adds GLCache: the confined game's own folder"
+        );
+        assert_eq!(confined_nvidia_cache(with(&[("HOS_SANDBOX", "off")]), ac), None, "an unconfined game");
+        assert_eq!(confined_nvidia_cache(with(&[("LONGSHOT_PREPARE_DRIVER_CACHE", "0")]), ac), None);
+        assert_eq!(
+            confined_nvidia_cache(with(&[(NVIDIA_CACHE_VAR, r"D:\steam\shadercache")]), ac),
+            None,
+            "theirs kept"
+        );
+        assert!(confined_nvidia_cache(with(&[(NVIDIA_CACHE_VAR, " ")]), ac).is_some(), "a blank one names none");
+        assert_eq!(confined_nvidia_cache(with(&[]), || None), None, "no container folder");
     }
 
     #[test]

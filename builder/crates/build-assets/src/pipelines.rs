@@ -513,6 +513,26 @@ pub fn ship(dir: &Path, game: &Path, log: &mut dyn FnMut(String)) -> Result<usiz
 /// from it. A list that does not read is left out with a line in `log`. The game folder's `SHIPPED` is written only
 /// when it changed, and removed when there is nothing to ship. (Pipelines shipped, of them new to `store` now.)
 pub fn gather(store: &Path, gathered: &[PathBuf], game: &Path, log: &mut dyn FnMut(String)) -> Result<(usize, usize)> {
+    gather_with(store, None, gathered, game, log).map(|(n, new, _)| (n, new))
+}
+
+/// [`gather`], with the lists a release carries for this game build: `carried`, a sources folder laid out as
+/// `assets/pipeline_states/` is ([`sources`]: `tour.bin.xz`, `contrib/<name>.bin.xz`), in the tools as
+/// `assets/pipeline_states/<build id>/`. Its pipelines come first in the game folder's `SHIPPED`, in the order they
+/// were recorded (a tour's list begins at the title, so the title's are noted and built first), then the store's.
+/// They are not added to `store`, which stays what this PC's play recorded. (Pipelines shipped, of them new to
+/// `store` now, of them carried.)
+pub fn gather_with(
+    store: &Path,
+    carried: Option<&Path>,
+    gathered: &[PathBuf],
+    game: &Path,
+    log: &mut dyn FnMut(String),
+) -> Result<(usize, usize, usize)> {
+    let carried = match carried.filter(|d| d.is_dir()) {
+        Some(d) => merged(d, log)?,
+        None => Vec::new(),
+    };
     let mut lists = Vec::new();
     let read = |path: &Path, lists: &mut Vec<Vec<Vec<u8>>>, log: &mut dyn FnMut(String)| {
         let what = path.display().to_string();
@@ -536,18 +556,25 @@ pub fn gather(store: &Path, gathered: &[PathBuf], game: &Path, log: &mut dyn FnM
     }
     let recs = unique(lists);
     let shipped = game.join(SHIPPED);
-    if recs.is_empty() {
+    if recs.is_empty() && carried.is_empty() {
         fsx::remove_file(&shipped)?;
-        return Ok((0, 0));
+        return Ok((0, 0, 0));
     }
-    let n = recs.len();
-    let (data, _) = pack(recs);
-    if let Some(dir) = store.parent() {
-        std::fs::create_dir_all(dir).at(dir)?;
+    let played = recs.len();
+    if played > 0 {
+        let (data, _) = pack(recs.clone());
+        if let Some(dir) = store.parent() {
+            std::fs::create_dir_all(dir).at(dir)?;
+        }
+        fsx::write_if_changed(store, &data)?;
     }
-    fsx::write_if_changed(store, &data)?;
+    let n_carried = carried.len();
+    // (pack makes the records one version: version 2 where the carried list's are, the store's converted)
+    let both = unique(vec![carried, recs]);
+    let n = both.len();
+    let (data, _) = pack(both);
     fsx::write_if_changed(&shipped, &data)?;
-    Ok((n, n.saturating_sub(before)))
+    Ok((n, played.saturating_sub(before), n_carried))
 }
 
 /// The pipelines recorded on the development PC (`longshot_pipelines_seed.bin` in the tools: program keys and draw
@@ -726,6 +753,47 @@ mod tests {
         let codes: Vec<u64> = recs.iter().map(|r| u64_at(r, 0)).collect();
         assert_eq!(codes, [1, 2, 3, 4], "the store's first, in the order first seen");
         assert_eq!(kind(recs[2]), COMPUTE);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_release_s_list_for_the_build_ships_first_and_stays_out_of_the_store() {
+        let d = std::env::temp_dir().join(format!("build-assets-carried-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (store, game, carried) = (d.join("store/played.bin"), d.join("game"), d.join("assets/6fc84352f8ff2990"));
+        std::fs::create_dir_all(game.join("cache")).unwrap();
+        std::fs::create_dir_all(&carried).unwrap();
+        let graphics = |code: u64| {
+            let mut r = vec![0u8; SIZE2];
+            r[..8].copy_from_slice(&code.to_le_bytes());
+            r
+        };
+        // (the release's list: a tour's, xz as the release writes it, with its note)
+        let (tour, _) = pack(vec![graphics(7), graphics(2), compute_record(9)]);
+        let mut xz = Vec::new();
+        lzma_rs::xz_compress(&mut &tour[..], &mut xz).unwrap();
+        std::fs::write(carried.join(TOUR), xz).unwrap();
+        std::fs::write(carried.join("tour.md"), "the release's list").unwrap();
+        let own = game.join("cache/longshot_pipeline_states.bin");
+        let mut log = Vec::new();
+        // (no play yet: the carried list alone is shipped, and no store is made)
+        assert_eq!(
+            gather_with(&store, Some(&carried), &[own.clone()], &game, &mut |l| log.push(l)).unwrap(),
+            (3, 0, 3)
+        );
+        assert!(!store.exists());
+        // (play recorded one the release has and one it has not: the release's first, then the store's new one)
+        std::fs::write(&own, pack(vec![graphics(2), graphics(4)]).0).unwrap();
+        assert_eq!(gather_with(&store, Some(&carried), &[own], &game, &mut |l| log.push(l)).unwrap(), (4, 2, 3));
+        let shipped = load(&game.join(SHIPPED), None).unwrap();
+        let codes: Vec<u64> = parse(&shipped, "shipped", true).unwrap().iter().map(|r| u64_at(r, 0)).collect();
+        assert_eq!(codes, [7, 2, 9, 4]);
+        let kept = load(&store, None).unwrap();
+        let codes: Vec<u64> = parse(&kept, "store", true).unwrap().iter().map(|r| u64_at(r, 0)).collect();
+        assert_eq!(codes, [2, 4], "the store holds this PC's play alone");
+        assert!(log.is_empty(), "{log:?}");
+        // (no carried folder: as gather)
+        assert_eq!(gather_with(&store, Some(&d.join("none")), &[], &game, &mut |_| {}).unwrap(), (2, 0, 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 

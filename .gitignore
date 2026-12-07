@@ -77,3 +77,6 @@ CppProperties.json
 game/mods/**/*.glsl.spv
 gpu/vk/shaders/*_spv.h
 gpu/vk/host_shaders/*_spv.h
+
+# TotK's pipeline list: made from play of the game, carried by releases only (scripts/totk_pipeline_list.py)
+/assets/pipeline_states/6fc84352f8ff2990/

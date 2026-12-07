@@ -11,7 +11,13 @@ Windows only (the program is built for the PC it runs on, as a player's from-sou
 
 `build` makes the release's files in --out (default work/release/dist):
 1. the commit's source, as git archive's .tar.gz of --ref (default HEAD; the commit in its pax header, one top folder):
-   what is committed, never the working tree's changes;
+   what is committed, never the working tree's changes; with the pipeline list (scripts/totk_pipeline_list.py: keys and
+   draw state from this port's own play, never in git) added as assets/pipeline_states/<build>/tour.bin.xz and its note
+   tour.md, which the player's build ships first and the setup's shader preparation builds before the first title, as
+   TotK Recomp's release carries its shader list. The list is --pipeline-states <file>, else the asset
+   totk-pipeline-states.bin.xz of the repository's release `pipeline-states` (gh, GH_TOKEN), which the maintainer
+   uploads; --pipeline-states none, or no such asset, or one that is not a list a release may carry: a warning, and the
+   release ships none (each pipeline then made when first drawn, as before);
 2. a longshot-builder to start from (--builder, else this checkout's, compiled: `dev.py cargo -- build --release -p
    longshot-builder`, which needs `dev.py tools` first);
 3. `longshot-builder from-source --archive <it> --commit <it>` (docs/dev/reference/build.md, "A builder from source"):
@@ -39,6 +45,7 @@ import shutil
 import string
 import subprocess
 import sys
+import tarfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves the script's folder off the path)
 from helpers import ROOT  # noqa: E402
@@ -146,6 +153,76 @@ def write_output(**values):
                 f.write("%s=%s\n" % (k, v))
 
 
+LIST_IN_TREE = "assets/pipeline_states/%s/" % "6fc84352f8ff2990"   # (totk_pipeline_list.BUILD: the builder's PlayedLists)
+
+
+def fetch_pipeline_list(a, work):
+    """The pipeline list the release carries and its note, as (list file, note file or None), or None: --pipeline-states
+    (a file, or none), else the repository's release asset (gh). Missing or not a list a release may carry: a warning"""
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))   # (after the standard library: scripts/re.py)
+    import totk_pipeline_list as tpl
+    given = a.pipeline_states
+    if given and given.lower() == "none":
+        say("no pipeline list (--pipeline-states none): the release ships none")
+        return None
+    if given:
+        path, note = os.path.abspath(given), None
+    else:
+        into = os.path.join(work, "pipeline-states")
+        if os.path.isdir(into):
+            shutil.rmtree(into)
+        os.makedirs(into)
+        cmd = ["gh", "release", "download", tpl.TAG, "--repo", a.repository, "--dir", into, "--pattern", tpl.LIST,
+               "--pattern", tpl.NOTE]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            code, said = r.returncode, (r.stderr or r.stdout).strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            code, said = 1, str(e)
+        path, note = os.path.join(into, tpl.LIST), os.path.join(into, tpl.NOTE)
+        if code or not os.path.isfile(path):
+            say("WARNING: no pipeline list: the release %s of %s has no %s (%s); the release ships none"
+                % (tpl.TAG, a.repository, tpl.LIST, said[:200] or "gh said nothing"))
+            return None
+    try:
+        recs = tpl.check(path)
+    except SystemExit as e:
+        say("WARNING: the pipeline list is not one a release may carry (%s); the release ships none" % e)
+        return None
+    say("pipeline list: %s, %d pipelines, sha256 %s" % (path, len(recs), sha256_file(path)))
+    return path, (note if note and os.path.isfile(note) else None)
+
+
+def archive_with(archive, out, files):
+    """git archive's .tar.gz `archive` again as `out`, with `files` ({path in the tree: bytes}) added under its one top
+    folder, its pax global header (the commit, which from-source checks) kept. A path the archive has already is replaced"""
+    with tarfile.open(archive, "r:gz") as src:
+        top = next((m.name.split("/")[0] for m in src.getmembers() if m.name), ARCHIVE_PREFIX.rstrip("/"))
+        wanted = {top + "/" + rel: data for rel, data in files.items()}
+        with tarfile.open(out, "w:gz", format=tarfile.PAX_FORMAT, pax_headers=dict(src.pax_headers)) as dst:
+            dirs = set()
+            for m in src.getmembers():
+                if m.name in wanted:
+                    continue
+                if m.isdir():
+                    dirs.add(m.name.rstrip("/"))
+                dst.addfile(m, src.extractfile(m) if m.isfile() else None)
+            import io
+            for name, data in sorted(wanted.items()):
+                parts = name.split("/")
+                for i in range(2, len(parts)):   # (the folders the archive lacks, as git archive writes them)
+                    d = "/".join(parts[:i])
+                    if d not in dirs:
+                        t = tarfile.TarInfo(d + "/")
+                        t.type, t.mode = tarfile.DIRTYPE, 0o775
+                        dst.addfile(t)
+                        dirs.add(d)
+                t = tarfile.TarInfo(name)
+                t.size, t.mode = len(data), 0o664
+                dst.addfile(t, io.BytesIO(data))
+    return out
+
+
 def cmd_build(a):
     if os.name != "nt":
         fail("the release's program is a Windows one, built on Windows (from-source builds for the PC it runs on)")
@@ -161,6 +238,12 @@ def cmd_build(a):
     # 1. the commit's source
     archive = os.path.join(work, "source-%s.tar.gz" % commit[:12])
     git("archive", "--format=tar.gz", "--prefix=" + ARCHIVE_PREFIX, "-o", archive, commit)
+    listed = fetch_pipeline_list(a, work)
+    if listed:
+        files = {LIST_IN_TREE + "tour.bin.xz": open(listed[0], "rb").read()}
+        files[LIST_IN_TREE + "tour.md"] = (open(listed[1], "rb").read() if listed[1] else
+                                           b"# TotK NS2E's pipeline list\n\ngiven to the release with --pipeline-states\n")
+        archive = archive_with(archive, os.path.join(work, "source-%s-lists.tar.gz" % commit[:12]), files)
     say("source: %s, %d KB, sha256 %s" % (archive, os.path.getsize(archive) >> 10, sha256_file(archive)))
 
     # 2. a builder to start from; 3. the commit's own, with what it carries
@@ -229,6 +312,11 @@ def main(argv=None):
     b.add_argument("--builder",
                    help="a longshot-builder.exe to run from-source with (default: this checkout's, compiled)")
     b.add_argument("--jobs", type=int, help="compilers at once")
+    b.add_argument("--pipeline-states",
+                   help="the pipeline list to carry (totk_pipeline_list.py make's), or none (default: the release "
+                        "pipeline-states' asset)")
+    b.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPOSITORY,
+                   help="owner/name on GitHub, whose release pipeline-states has the list (default GITHUB_REPOSITORY)")
     n = sub.add_parser("notes", help="the release notes, from " + os.path.relpath(NOTES_TEMPLATE, ROOT))
     n.add_argument("--version", required=True)
     n.add_argument("--out", required=True)

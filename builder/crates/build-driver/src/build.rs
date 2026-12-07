@@ -271,6 +271,10 @@ pub fn oot_assets(build_id: &str) -> bool {
 pub struct PlayedLists {
     store: PathBuf,
     gathered: Vec<PathBuf>,
+    /// The list a release carries for this game build: `assets/pipeline_states/<build id>/` in the tools
+    /// (`build_assets::pipelines::gather_with`). A checkout has none (the repository keeps no list made from TotK's
+    /// play); a release's tree has it when its maintainer gave one (scripts/release_github.py).
+    carried: PathBuf,
 }
 
 /// The state lists the game writes in its shader cache folder as it is played (gpu/vk/vk_draw.cpp `state_list_path`).
@@ -278,9 +282,11 @@ const OWN_STATE_LISTS: [&str; 2] = ["longshot_pipeline_states.bin", "longshot_pi
 
 impl PlayedLists {
     /// The lists for game build `build_id` and game folder `out` (its shader cache folder `shared` when it has a shared
-    /// one), the store under the builder's cache folder `cache`; `None` when `LONGSHOT_PIPELINE_STATES` is `0`.
+    /// one), the store under the builder's cache folder `cache`, the release's list under the tools' root `root`;
+    /// `None` when `LONGSHOT_PIPELINE_STATES` is `0`.
     pub fn new(
         cache: &Path,
+        root: &Path,
         build_id: &str,
         out: &Path,
         shared: Option<&Path>,
@@ -292,19 +298,29 @@ impl PlayedLists {
         }
         let build: String =
             build_id.chars().filter(char::is_ascii_hexdigit).take(16).collect::<String>().to_lowercase();
-        let store = cache.join("pipeline_states").join(if build.is_empty() { "unknown".into() } else { build });
+        let build = if build.is_empty() { "unknown".into() } else { build };
+        let carried = root.join("assets").join("pipeline_states").join(&build);
+        let store = cache.join("pipeline_states").join(build);
         let mut gathered = Vec::new();
         for dir in std::iter::once(out.join("cache")).chain(shared.map(Path::to_path_buf)) {
             gathered.extend(OWN_STATE_LISTS.iter().map(|f| dir.join(f)));
         }
         gathered.extend(std::env::split_paths(named.trim()).filter(|p| !p.as_os_str().is_empty()));
-        Some(PlayedLists { store: store.join("played.bin"), gathered })
+        Some(PlayedLists { store: store.join("played.bin"), gathered, carried })
     }
 
     /// The store gathered and shipped into the finish's folder `into`.
     fn ship(&self, into: &Path, r: &Reporter) -> Result<()> {
-        let (n, new) = build_assets::pipelines::gather(&self.store, &self.gathered, into, &mut |l| r.log(l))?;
-        if n > 0 {
+        let (n, new, carried) =
+            build_assets::pipelines::gather_with(&self.store, Some(&self.carried), &self.gathered, into, &mut |l| {
+                r.log(l)
+            })?;
+        if carried > 0 {
+            r.log(format!(
+                "the release's pipeline state list: {carried} pipelines, {n} in all with this PC's play ({new} new \
+                 since the last build), prepared before the title"
+            ));
+        } else if n > 0 {
             r.log(format!(
                 "the pipeline state list of this PC's play: {n} pipelines ({new} new since the last build), prepared \
                  before the title; kept in {}",
@@ -636,7 +652,16 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
     }
     // (the pipelines this PC's play of the game recorded, for a game the tools ship no lists for: PlayedLists)
     let played = (!oot)
-        .then(|| PlayedLists::new(&layout::cache_root(crate::env_os), &read.build_id, &p.out, shared.as_deref(), env))
+        .then(|| {
+            PlayedLists::new(
+                &layout::cache_root(crate::env_os),
+                &p.root,
+                &read.build_id,
+                &p.out,
+                shared.as_deref(),
+                env,
+            )
+        })
         .flatten();
     let early = shaders::Early::new(
         o.prepare_shaders,
