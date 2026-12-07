@@ -34,6 +34,19 @@ finding a later agent needs.
     saved. **Left:** the read-back texel lacks the address's low 32 bits, so the camera never recognises an object
     (`HOS_TOTK_PICK_LOG=1`: site totk.pickReadback logs each texel). The same pick likely serves Ultrahand (#5, being
     looked into on fix/ultrahand). The camera is on the ability wheel: hold L, right stick up-right.
+- **In-play stutter: pipelines compiled in play; a release can carry a list** (fix/precache, merged 2026-12-07;
+  [branch-precache.md](branch-precache.md)). Lookout Landing to two glides and walks, about 170 s, `-Exclusive`: a
+  fresh player (no list, cold driver cache: today's public release) had 54 frames over 50 ms, 27 over 100 ms, worst
+  2.2 s, 1,486 pipelines compiled in play (62 s of driver time); with the list prepared 10 / 3 / 201 ms (the title),
+  32 compiled. TotK Recomp's other parts were here already (driver-crash retry, rebuild on an evicted cache, the
+  first start's prewarm counted on the start-up screen, keys flushed as made, background cache saves). New: the
+  builder ships `assets/pipeline_states/6fc84352f8ff2990/` first (git-ignored); `scripts/totk_pipeline_list.py make`
+  / `check` makes the list from the builder stores and checks it holds keys and draw state only (5,856 pipelines, 67 KB
+  xz); `release_github.py build` fetches it from the GitHub release `pipeline-states` (none: a warning, no list); the
+  preparation also fills NVIDIA's cache for the confined game (`__GL_SHADER_DISK_CACHE_PATH`, not run on NVIDIA).
+  MacNativeGames' TotK list (TotK Recomp's) cannot serve: its keys are Switch 1 shaders, 0 of 12,541 match the 27,962
+  Switch 2 stages. **Left:** the maintainer uploads the list (releases.md); a fresh pipeline tour on main first (553
+  records predate prepare2's key fix); an NVIDIA player's log to confirm its cache path.
 - **The user's test-run issues, 2026-12-04 (on `main`, worked one by one)**:
   - **Sound gone after a while: fixed** (78d4b601). At a cap above about 200 fps TotK queues a sound command list a
     frame while its audio thread takes one per 5 ms audio frame; the ring fills and the game's guard switches its sound
