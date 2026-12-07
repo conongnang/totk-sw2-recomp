@@ -18,12 +18,13 @@ finding a later agent needs.
 ## Now
 
 - **GitHub issues, 2026-12-07** (#2 to #5, v0.1.1 reports):
-  - **#3, Simplified Chinese and Korean letters blank in the Insert menu: fixed** (512488660). The UI (game/crates/ui
-    text.rs) read only the first CJK file found, Yu Gothic on Windows, which lacks Hangul and 232 of the zh-Hans
-    menu's 888 letters. Each language's system font is read now (Yu Gothic, Microsoft YaHei, Microsoft JhengHei,
-    Malgun Gothic), as its scripts' fallbacks only; Han letters take the menu language's font first (`Msg::TextLang`).
-    Tests: `each_cjk_menu_language_has_every_letter_whatever_the_menu_language` (fails with Yu Gothic alone),
-    `han_letters_take_the_menu_languages_font_first`.
+  - **#2, Menu language never kept: fixed by the upstream merge** (Longshot fa091f0d, #3084: a choice whose list is
+    filled at run time, `choicesFrom`, has no upper limit when settings.toml is read; Game language is saved as its
+    code, numbers 1-16 read as their language). Runs up2, up3: `menu_language = 14` kept over two restarts.
+  - **#3, Simplified Chinese and Korean letters blank in the Insert menu: fixed** (512488660, then upstream's #3075,
+    which the merge took in its place). The UI (game/crates/ui text.rs) read only the first CJK file found, Yu Gothic
+    on Windows, which lacks Hangul and 232 of the zh-Hans menu's 888 letters. Every CJK system font found is read now,
+    as its scripts' fallbacks, the menu language's first (`Msg::Language`).
   - **#4, the Purah Pad camera crashing: fixed as a crash, the pick value left** (fix/camcrash, merged;
     [branch-camcrash.md](branch-camcrash.md)). It crashed at every first open, not after 36 minutes: the object pick
     (the render target `ActorDetector(color0)`, each pixel a pick record's address in four 16-bit channels, read back
@@ -34,6 +35,14 @@ finding a later agent needs.
     saved. **Left:** the read-back texel lacks the address's low 32 bits, so the camera never recognises an object
     (`HOS_TOTK_PICK_LOG=1`: site totk.pickReadback logs each texel). The same pick likely serves Ultrahand (#5, being
     looked into on fix/ultrahand). The camera is on the ability wheel: hold L, right stick up-right.
+- **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
+  f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
+  136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
+  website/ and assets/branding/ stay deleted; the controller default is upstream's Auto preset (an Xbox pad still A at
+  the bottom; the fork's fixed "Xbox / PC" default dropped: revisit if wanted); the Mods tab's permission texts say
+  TotK NS2E. Builder and game build; run up1 (Continue into Lookout Landing, 200 s): 60 fps, no fatal. The sites
+  check `the_worker_outcome_sites_are_listed` takes every build's sites together now (it failed for TotK-only sites).
+  Not played by hand after it: the Insert menu and Controls page with a real pad, quick save keys, Play time.
 - **In-play stutter: pipelines compiled in play; a release can carry a list** (fix/precache, merged 2026-12-07;
   [branch-precache.md](branch-precache.md)). Lookout Landing to two glides and walks, about 170 s, `-Exclusive`: a
   fresh player (no list, cold driver cache: today's public release) had 54 frames over 50 ms, 27 over 100 ms, worst
