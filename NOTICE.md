@@ -32,6 +32,7 @@ the details and what changed.
 | `host/totk_camera.c` | `runtime/mouse_direct.c`, patch set `mouse_direct` | adapted; the copyright line in its header |
 | `host/totk_display.c` | `runtime/resolution.c`, patch sets `output`, `scene`, `aspect`, `fov`, `mapview` | its method, written anew |
 | `host/totk_layout.c` | `tools/ultrawide_layout.py` | a C port |
+| `host/totk_dynres.c` | `runtime/resolution.c` `res_dynres_live`, patch set `fixres` | its method, written anew; the copyright line in its header |
 | `host/totk_heap.c` | `runtime/resolution.c` (`res_heap_extra_kib`, `res_heapdef_build`, its BYML reader) | the reader copied, the growth after it; the copyright line in its header |
 | `host/totk_frame.c` (`hos_site_totk_audio_drain`) | patch set `audiodrain` (`recomp/patches-v143.txt`) | the Switch 1 finding, found again in the Switch 2 build |
 | `host/totk_quality.c`, `host/totk_quality.h` | `runtime/resolution.c` (`shadow_init`, `res_shadow_range`, `res_grass_range`, `shadow_kib`, `res_grass_heap_extra_kib`), patch sets `shadow`, `cascade`, `grass`, `lightning` (`recomp/patches-v143.txt`) | the Switch 1 findings found again in the Switch 2 build, the method written anew; the copyright line in its header |

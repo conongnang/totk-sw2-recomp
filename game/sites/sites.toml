@@ -3700,6 +3700,30 @@ signature = "f2c0870b"
 builds.6fc84352 = { fn = "f_80d72a28", offset = 0x1104 }
 
 [[site]]
+name = "totk.dynresScale"
+engine = "hos_site_totk_dynres"
+doc = "TotK's dynamic resolution controller moved its tier's scale into w9 at its one epilogue (mov w9, w23; then orr x0, x8, x9), the controller in x19: 1.0 there holds the scene at 100 % (TotK Recomp's set fixres, 1.4.3 main+0x5848a8)"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["w9:u32:scale"]
+signature_offset = 0x60c
+signature = "2a1703e9 a94a4ff4 aa090100"   # (mov w9, w23; ldp x20, x19, [sp, #0xa0]; orr x0, x8, x9)
+builds.6fc84352 = { fn = "f_806d8580", offset = 0x60c }
+
+[[site]]
+name = "totk.sceneLimit"
+engine = "hos_site_totk_scene_limit"
+doc = "TotK's renderer set its render size (f_806db348): the picture's size from the display configuration in w9, w10, the scene buffer's size in w12, w11 (2560x1440 at any picture), before the scene is made the smaller of the two: the buffer's raised to the Render resolution's share of the picture"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w9:u32:pictureW", "w10:u32:pictureH", "w12:u32:bufferW", "w11:u32:bufferH"]
+signature_offset = 0xb0
+signature = "29462d6c 3941100d aa0003e8 360009ed 6b0c013f b9404102 1a8cb128 6b0b015f"   # (ldp w12, w11, [x11, #0x30]; ldrb w13, [x0, #0x44]; mov x8, x0; tbz w13, #0, *; cmp w9, w12; ldr w2, [x8, #0x40]; csel w8, w9, w12, lt; cmp w10, w11)
+builds.6fc84352 = { fn = "f_806db348", offset = 0xc0 }
+
+[[site]]
 name = "totk.windowSize"
 engine = "hos_site_totk_window"
 doc = "nnMain made the window's size {3840, 2160} in x8 (its movk) for the framework's create argument (+0x14): grown to hold the host's picture"

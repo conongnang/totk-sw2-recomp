@@ -97,6 +97,10 @@ site_fns! {
     totk_canvas => hos_site_totk_canvas;
     /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).
     totk_scene => hos_site_totk_scene;
+    /// `totk.dynresScale: the dynamic resolution's tier scale held at 1.0` (host/totk_dynres.c).
+    totk_dynres => hos_site_totk_dynres;
+    /// `totk.sceneLimit: the renderer's render size, the picture and the scene buffer` (host/totk_dynres.c).
+    totk_scene_limit => hos_site_totk_scene_limit;
     /// `totk.windowSize: the window's textures large enough for the picture` (host/totk_display.c).
     totk_window => hos_site_totk_window;
     /// `totk.cameraAspect, totk.cameraAspectSetup, totk.viewportAspect, totk.viewportAspectOther: a 16:9 ratio the picture's` (host/totk_display.c).

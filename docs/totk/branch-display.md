@@ -118,13 +118,13 @@ branch.
 
 ## Left, and where to look
 
-- **Targets still sized 2560x1440 at a 4K picture** (run `display-5`: a 2560x1440 colour target with a 1280x720,
+- **(Solved by fix/dynres: the scene buffer's 2560x1440 limit, site `totk.sceneLimit`.)** **Targets still sized 2560x1440 at a 4K picture** (run `display-5`: a 2560x1440 colour target with a 1280x720,
   640x360, 320x180 chain). Some post-process chain takes its size from another constant than the display settings
   object's; find which pass draws into it (`RX_VK_PASS_TRACE_AT`, `RX_VK_TRACE_TEX=2560x1440`) and the code that sizes it.
 - **150 % (supersampling) was not run** (`HOS_TOTK_SCENE_PCT=150`): the game's own upscaler would take a scene larger than
   its picture; whether it scales down cleanly is not known.
 
-- **The game's dynamic resolution** under a fixed Render resolution: not found (above). With a fixed share the scene
+- **(Found by fix/dynres: `f_806d8580`, held at 1.0 by `totk.dynresScale`.)** **The game's dynamic resolution** under a fixed Render resolution: not found (above). With a fixed share the scene
   (+0xb70) is that share of the picture, but the game may still step it down. Start from the readers of the display
   settings object's +0xb70 together with +0xb68 (`f_804bf244`, `f_80821f8c`, `f_80826100`, `f_808ad5a0`, ...: 28
   functions read both from one base) and look for a scale multiplied into the scene's size per frame; a frame's pass trace

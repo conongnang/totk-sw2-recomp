@@ -132,15 +132,9 @@ finding a later agent needs.
     sends TotK's scene and picture sizes (`HOS_OPT_GAME_SCENE`, `HOS_OPT_GAME_PICTURE`, `HOS_OPT_GAME_SCENE_AUTO`) and
     the footer shows them; TotK reads the row once at its start, so the row now takes a restart and the menu says so.
     Live changes would need the game's targets made again (not done). Not seen in a run (as above).
-  - **No anti-aliasing: diagnosed, not fixed.** TotK's FXAA is the draw that also scales the scene to the picture
-    (TotK Recomp `runtime/vk_dlaa.c`, the comment at FXAA_FS); when the game's dynamic resolution steps below 100 % its
-    copy shader scales the scene with no FXAA (TotK Recomp `runtime/resolution.c` res_dynres_live). The step comes from
-    a cost model made for the Switch that grows with the scene's width squared (on 1.2.1 a scene over about 2,970 wide
-    steps down every frame): this port's 4K scenes (2,576 to 3,840 wide) are past it. Next: port TotK Recomp's set
-    `fixres` (1.4.3 `main+0x5848a8`, the controller `main+0x584300`'s epilogue: the tier's scale made 1.0); the
-    controller was not found yet in the Switch 2 build (no `mov w9, w23` near the scene-size function `f_80d72a28`;
-    1600.0's twelve `movz` uses have no 0.9 / 0.8 near them). A 4K windowed run (`HOS_WINDOW_SIZE=3840x2160`) gives
-    full-size shots to compare edges before and after.
+  - **No anti-aliasing: fixed differently** (fix/dynres, see the entry under "Now" and
+    [branch-dynres.md](branch-dynres.md)). The FXAA ran all along; the soft, stepped edges were a 2560x1440 scene
+    stretched to the 4K picture by the FXAA draw.
   - The test save's Continue is now Lookout Landing (b9c5d2a6, AGENTS.md).
   - **The "Alt+Tab crash": the inventory at a picture over 2560x1440, fixed** (8b742e08). The crash (an access at
     guest 0xa0 on a ModuleSystemWorker, `f_804d40a0+0xa80`: a render target looked up by size, none found, the path that

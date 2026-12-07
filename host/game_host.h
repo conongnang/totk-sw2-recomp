@@ -644,6 +644,10 @@ int hos_site_totk_ability_yaw(Ctx *c);
 int hos_site_totk_canvas(Ctx *c);
 /* `totk.sceneSize: the scene at 100 % in the display settings object`. */
 int hos_site_totk_scene(Ctx *c);
+/* `totk.dynresScale: the dynamic resolution's tier scale held at 1.0` (host/totk_dynres.c). */
+int hos_site_totk_dynres(Ctx *c);
+/* `totk.sceneLimit: the renderer's render size, the picture and the scene buffer` (host/totk_dynres.c). */
+int hos_site_totk_scene_limit(Ctx *c);
 /* `totk.windowSize: the window's textures large enough for the picture`. */
 int hos_site_totk_window(Ctx *c);
 /* `totk.cameraAspect, totk.cameraAspectSetup, totk.viewportAspect, totk.viewportAspectOther: a 16:9 ratio the picture's`. */

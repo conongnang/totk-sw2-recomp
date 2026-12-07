@@ -309,6 +309,8 @@ totk.abilityPitch	core
 totk.abilityYaw	core
 totk.canvasSize	core
 totk.sceneSize	core
+totk.dynresScale	core
+totk.sceneLimit	core
 totk.windowSize	core
 totk.cameraAspect	core
 totk.cameraAspectSetup	core

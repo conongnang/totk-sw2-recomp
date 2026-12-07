@@ -99,3 +99,7 @@ size, the cascade range, the grass range, the lightning chances above 60 fps) fo
 `res_shadow_range`, `res_grass_range`, `shadow_kib`, `res_grass_heap_extra_kib`; MIT, Copyright (c) 2026 Valiantsin
 Dzerakh): their Switch 1 sites found again in the Switch 2 build by their code's shape, the method written anew as
 site callbacks and inline rules, the grass heap's growth added to `totk_heap.c`'s HeapDef rewrite.
+`totk_dynres.c` (TotK's dynamic resolution held at 100 %) follows
+TotK Recomp's patch set `fixres` and `runtime/resolution.c` `res_dynres_live` (MIT, Copyright (c) 2026 Valiantsin
+Dzerakh, after MacNativeGames' `patch_fixed_res`, MIT, Copyright (c) 2026 MacNativeGames contributors): the tier's
+scale made 1.0 at the controller's epilogue, found again in the Switch 2 build; written anew.
