@@ -50,6 +50,11 @@ int game_site_placed(const char *name) {
 int64_t game_movie_seen_ns(void) { return 0; }
 int hos_fast_forward(void) { return 0; }
 void totk_peek_log(void) {}
+/* (fps_refresh's menu pacing at the display's refresh: no menu up and no load here, so the cap alone sets the rate) */
+int game_loading(void) { return 0; }
+int game_menu_up(void) { return 0; }
+int rx_menu_open(void) { return 0; }
+int rx_display_refresh_mhz(void) { return 0; }
 int setting_value(const char *field, int other) {
     return !strcmp(field, "frame_rate_cap") ? chosen : !strcmp(field, "game_speed") ? !per_frame : other;
 }

@@ -162,6 +162,13 @@ static void pointer_update(HWND w, uint32_t pressed, int wheel) {
     CHECK("timer refresh targets game without input edges", w == game && pressed == 0 && wheel == 0);
     pointer_updates++;
 }
+/* (host/display.c mouse_clip_keep: the cursor's clip set again if lost while captured; asked at each timer, forced, and at
+   raw mouse input, which never runs here. Its own rule needs Win32's clip calls: only who asks is checked here) */
+static int clip_keeps;
+static void mouse_clip_keep(HWND w, int force) {
+    CHECK("timer keeps the cursor's clip of the game window, forced", w == game && force == 1);
+    clip_keeps++;
+}
 static int menu_open;
 static BOOL TrackMouseEvent(TRACKMOUSEEVENT *t) { (void)t; unexpected(); return FALSE; }
 static HWND GetCapture(void) { unexpected(); return NULL; }
@@ -249,7 +256,7 @@ int main(void) {
     reset(); foreground = NULL; call("unknown foreground is forwarded", WM_SYSCOMMAND, SC_SCREENSAVE, 0, 0);
     reset(); iconic = 1; call("minimized game is forwarded", WM_SYSCOMMAND, SC_SCREENSAVE, 0, 0);
     /* (#1532) the display kept on: in front, at most once in 30 s, not minimized, not in the background, no ES_CONTINUOUS */
-    reset(); awake_calls = 0; pointer_updates = 0;
+    reset(); awake_calls = 0; pointer_updates = 0; clip_keeps = 0;
     CHECK("timer handled", wndproc(game, WM_TIMER, 1, 0) == 0);
     CHECK("foreground timer keeps the display on", awake_calls == 1 && awake_flags == (ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED));
     wndproc(game, WM_TIMER, 1, 0);
@@ -261,6 +268,7 @@ int main(void) {
     foreground = game; wndproc(game, WM_TIMER, 1, 0);
     CHECK("again after 30 s in front", awake_calls == 2);
     CHECK("every timer still refreshes pointer state", pointer_updates == 5);
+    CHECK("every timer asks for the cursor's clip again", clip_keeps == 5);
     /* the cursor in play: shown, the timer leaves it; hidden by the pads or keys, the timer turns it off, with the game
        in front and the Insert menu closed only */
     CHECK("a cursor shown is left alone", cursor_offs == 0);

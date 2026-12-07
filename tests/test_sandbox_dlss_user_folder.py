@@ -1,4 +1,6 @@
-"""The confined Windows game looks for DLSS's runtimes in the player's own %LOCALAPPDATA%\\Longshot\\ngx.
+"""The confined Windows game looks for DLSS's runtimes in the player's own %LOCALAPPDATA%\\TotK NS2E\\ngx.
+
+(The fork's data folder is TotK NS2E, not Longshot's: the renderer's lists name it, and so do the cases below.)
 
 Inside its AppContainer Windows gives the game another %LOCALAPPDATA% (...\\Packages\\longshot.game\\AC), so a file the player
 or the Launcher put in the real one (DLSS 5's, above all) was not found. The builder, which grants that folder, names it in
@@ -46,12 +48,12 @@ template <class T> static bool holds(const std::vector<T>& v, const std::string&
     return false;
 }
 int main() {
-    env = {{L"LOCALAPPDATA", L"/AC"}, {L"LONGSHOT_SANDBOX_NGX", L"/real/Longshot/ngx"}};
-    expect(holds(runtime_dirs(fs::path("/game")), "/real/Longshot/ngx"), "NGX's folders lack the player's own, confined");
-    expect(holds(dlss_runtime_folders(L"/game"), "/real/Longshot/ngx"), "Streamline's folders lack the player's own, confined");
+    env = {{L"LOCALAPPDATA", L"/AC"}, {L"LONGSHOT_SANDBOX_NGX", L"/real/TotK NS2E/ngx"}};
+    expect(holds(runtime_dirs(fs::path("/game")), "/real/TotK NS2E/ngx"), "NGX's folders lack the player's own, confined");
+    expect(holds(dlss_runtime_folders(L"/game"), "/real/TotK NS2E/ngx"), "Streamline's folders lack the player's own, confined");
     env = {{L"LOCALAPPDATA", L"/home"}};
-    expect(holds(runtime_dirs(fs::path("/game")), "/home/Longshot/ngx"), "NGX's folders lack LOCALAPPDATA's, unconfined");
-    expect(holds(dlss_runtime_folders(L"/game"), "/home/Longshot/ngx"), "Streamline's folders lack LOCALAPPDATA's, unconfined");
+    expect(holds(runtime_dirs(fs::path("/game")), "/home/TotK NS2E/ngx"), "NGX's folders lack LOCALAPPDATA's, unconfined");
+    expect(holds(dlss_runtime_folders(L"/game"), "/home/TotK NS2E/ngx"), "Streamline's folders lack LOCALAPPDATA's, unconfined");
     if (!failed) std::printf("PASS: the player's DLSS folder is found, confined and not\n");
     return failed;
 }

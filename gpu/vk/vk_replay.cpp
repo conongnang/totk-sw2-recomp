@@ -4756,13 +4756,16 @@ void invalidate(uint64_t gpu, uint64_t size) {
 /// on it and queued to get one back, for nothing to wait for. On the console the call is a cache operation and the thread
 /// runs on. It takes no lock but memory_note_cpu_read's (wb_learn_mu, a leaf, only with RX_VK_WB_MAX_KB) and never waits,
 /// so holding the core here cannot keep another guest thread from what it waits for. Not with invalidate's diagnostics on
-/// (RX_VK_LOG_INVALIDATE, RX_VK_LOG_READBACK); ranges past 512 GB (virtual pools, not followed) always go the slow way.
+/// (RX_VK_LOG_INVALIDATE, RX_VK_LOG_READBACK, RX_VK_LOG_READBACK_AFTER: each logs every invalidate, the ones with nothing
+/// there too, and a kept one never reaches invalidate); ranges past 512 GB (virtual pools, not followed) always go the slow way.
 /// RX_VK_INVALIDATE_QUICK=0: never, as before
 int invalidate_quick(uint64_t gpu, uint64_t size) {
     static const bool on = [] {
         const char* q = getenv("RX_VK_INVALIDATE_QUICK");
         const char* rb = getenv("RX_VK_LOG_READBACK");
-        const bool v = (!q || atoi(q) != 0) && !env_on("RX_VK_LOG_INVALIDATE") && !(rb && atoll(rb) >= 0);
+        const char* rba = getenv("RX_VK_LOG_READBACK_AFTER");
+        const bool v = (!q || atoi(q) != 0) && !env_on("RX_VK_LOG_INVALIDATE") && !(rb && atoll(rb) >= 0) &&
+                       !(rba && atoll(rba) >= 0);
         logf("vk: invalidates with nothing to wait for keep their virtual core: %s",
              v ? "on" : "off (RX_VK_INVALIDATE_QUICK=0 or invalidate's logs)");
         return v;

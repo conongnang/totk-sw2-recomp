@@ -118,7 +118,10 @@ int main(void) {
     for (int i = 0; i < HOS_SW_N; i++) pad_bind[i][0] = pad_default[i], pad_bind[i][1] = -1;
     int32_t s[4];
     CHECK(game(s) == 0);
-    pads_down = PAD(SOUTH); CHECK(game(s) == SW(A));   /* (the Xbox / PC layout, the default: the bottom face button is A) */
+    /* (pad_default is game/crates/binds' PAD_DEFAULT, by position: the bottom face button is the Switch's B. The Layout row's
+       Auto, the default since Longshot #3411, binds it for a Switch pad or none; an Xbox pad gets the Xbox / PC preset at
+       its start. The waits checked here do not depend on which) */
+    pads_down = PAD(SOUTH); CHECK(game(s) == SW(B));
     pads_down = 0; CHECK(game(s) == 0);
 
     /* Sprint held through closing the menu waits for release, even while moving. */
@@ -142,8 +145,8 @@ int main(void) {
     CHECK(s[0] == 30000);                   /* the sticks count at once, */
     pads_down = PAD(LTRIGGER); pads_stick[0] = 0;
     CHECK(game(s) == 0);
-    pads_down |= PAD(SOUTH); CHECK(game(s) == SW(A));   /* and another button counts with the trigger still down, */
-    pads_down = PAD(LTRIGGER) | PAD(EAST); CHECK(game(s) == SW(B));   /* also the one that closed it, pressed again */
+    pads_down |= PAD(SOUTH); CHECK(game(s) == SW(B));   /* and another button counts with the trigger still down, */
+    pads_down = PAD(LTRIGGER) | PAD(EAST); CHECK(game(s) == SW(A));   /* also the one that closed it, pressed again */
     pads_down = 0; CHECK(game(s) == 0);
     pads_down = PAD(LTRIGGER); CHECK(game(s) == SW(ZL));   /* the trigger once it was let go */
     pads_down = 0; CHECK(game(s) == 0);
@@ -153,13 +156,13 @@ int main(void) {
     menu_open = 0; pads_down = PAD(EAST); CHECK(game(s) == 0);
     CHECK(game(s) == 0);
     pads_down = 0; CHECK(game(s) == 0);
-    pads_down = PAD(EAST); CHECK(game(s) == SW(B));
+    pads_down = PAD(EAST); CHECK(game(s) == SW(A));
     pads_down = 0; CHECK(game(s) == 0);
 
     /* Something resting on a second pad: its button waits, the first pad's count */
     menu_open = 1; pads_down = PAD(NORTH); CHECK(game(s) == 0);
     menu_open = 0; CHECK(game(s) == 0);
-    pads_down |= PAD(WEST) | PAD(DOWN); CHECK(game(s) == (SW(X) | SW(DOWN)));
+    pads_down |= PAD(WEST) | PAD(DOWN); CHECK(game(s) == (SW(Y) | SW(DOWN)));
     pads_down = 0; CHECK(game(s) == 0);
     puts("PASS: after the Insert menu each pad input waits until let go; the others and the sticks count at once");
     return 0;
