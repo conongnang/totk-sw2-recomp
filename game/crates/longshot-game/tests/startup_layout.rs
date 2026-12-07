@@ -65,7 +65,7 @@ fn places(t: Texts, fraction: f32, fade: f32) -> BTreeMap<&'static str, [f32; 3]
     };
     let mut out = BTreeMap::from([("logo", at(logo.expect("the logo")))]);
     let names = ["version", "run name", "step", "title", "percentage", "left", "right", "hint"];
-    let shown = names.into_iter().zip(t).chain([("wordmark", "LONGSHOT")]);
+    let shown = names.into_iter().zip(t).chain([("wordmark", "TOTK NS2E")]);
     for (name, want) in shown {
         if let Some((id, _)) = texts.iter().find(|(_, t)| !want.is_empty() && t == want) {
             out.insert(name, at(*id));

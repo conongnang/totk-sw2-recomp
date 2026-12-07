@@ -60,7 +60,16 @@ const UNSEEN: &[&str] = &[
 /// than in the schema's namespaces.
 const JS_MEMBERS: &[(&str, &[(&str, &str)])] = &[
     // (useGame reads its selector again at each update of longshot/game, which needs state.read)
-    ("longshot/ui", &[("hideGameHud", "camera.write"), ("project", "state.read"), ("useGame", "state.read")]),
+    (
+        "longshot/ui",
+        &[
+            ("hideGameHud", "camera.write"),
+            ("notify", "ui.hud"),
+            ("project", "state.read"),
+            ("showActionPrompt", "ui.hud"),
+            ("useGame", "state.read"),
+        ],
+    ),
     ("longshot/net", &[("connect", "net"), ("fetch", "net")]),
 ];
 
@@ -839,10 +848,7 @@ mod tests {
     fn an_animation_of_the_authors_is_kept_with_its_gltf() {
         let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/modding/examples/puffed-cucco/anims");
         let gltf = std::fs::read_to_string(ex.join("puff.gltf")).expect("the glTF");
-        // (this fork ships no built animation file: it is made here from the glTF, as `mod anim --loop` makes it)
-        let g = crate::anim::read_gltf(&ex.join("puff.gltf")).expect("the glTF");
-        let anims = crate::anim::sample_gltf(&g, 30.0, "puff.gltf").expect("its animations");
-        let anim = crate::anim::write_anim_file(&anims, "puff", true).expect("written");
+        let anim = std::fs::read(ex.join("puff.anim.bfres")).expect("its file");
         let s = test_mod("lint-anim", json!({}), &[("anims/puff.gltf", &gltf)]);
         s.write("anims/puff.anim.bfres", &anim);
         let l = lint_of(s.path());

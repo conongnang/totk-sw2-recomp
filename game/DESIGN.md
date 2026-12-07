@@ -26,7 +26,7 @@ if the game needs it to run correctly on a PC, it is core.**
 | | What | Where |
 |---|---|---|
 | Core, always on | the heap retry, the job barriers, the high-fps correctness fixes, the damaged files, the texture compaction, the OCB preload hold, the state tap, boot and save plumbing, the site runtime, the mod runtime | `game/crates/*` |
-| System mods, shipped, can be turned off, never deleted | text speed and size, Field of view, Damage taken, sprint and walk, widescreen UI, Skip title and autoload, cheats, heart containers, scene, shadows, grass and simulated turf, Voice language, OCB hold's switch, area names, Discord, the mod inspector, the CRT and colour-vision shaders, the game's settings menu | `game/mods/<name>/` |
+| System mods, shipped, can be turned off, never deleted | text speed and size, Field of view, Damage taken, sprint and walk, widescreen UI, Skip title and autoload, cheats, heart containers, scene, shadows, grass and simulated turf, Voice language, save slots, OCB hold's switch, area names, Discord, the mod inspector, the CRT and colour-vision shaders, the game's settings menu | `game/mods/<name>/` |
 
 A system mod is either native (a Rust crate implementing `api::Mod`) or a script (TypeScript, as `discord`,
 `mod-inspector`, `menu` and `mods-tab` are today). Both kinds use the mod API and only the mod API. (The one
@@ -57,6 +57,7 @@ runtime is `game-sites`, since the builder has a crate `sites` already: the tabl
 |---|---|---|---|
 | `guest` | `game/crates/guest` | `GuestCtx` (a guest thread's registers, borrowed for one call), `GuestPtr<T>` (a checked guest address of a `Pod` type), `GuestAddr`, vector registers. The only crate that touches guest memory. | yes, each block with `// SAFETY:` |
 | `host-sys` | `game/crates/host-sys` | The FFI to `host/game_host.h`: raw `extern "C"` declarations by the header's names, the `Ctx` layout, and thin safe wrappers (log, options, clocks, input, keys and input movies, the menus' mouse, RomFS and `.zs` reads, named locations, the host's features and C site callbacks on game sites, guest ranges, words and marks, a read that cannot fault, system-region allocations, word waits and virtual cores, folders and switches, the trust file's change through the builder, the mods' network engine, the run's switches set and its quit), each with a `fake` branch for tests. The mods' controller (its watch, presses, rumble and pointer capture: `hos_pad_*`, `hos_pointer_*`, `hos_rumble_mod`). The walks hot reload makes of the mods' folders, and the builder's notices' type (`host_sys::watch`, over `host/mod_watch.h`). | yes, FFI only |
+| `binds` | `game/crates/binds` | The controls' bindings: which gamepad inputs and keys press each control, what a rebind takes from the others, Sprint's layout and the Layout presets. Pure: `longshot-game` keeps the table beside the settings and the host copies it. | no |
 | `game-core` | `game/crates/game-core` | The game itself, typed: named addresses and field offsets, `#[repr(C)]` mirrors of the game's structs, `game_call` bindings, and the game services the API reads through (flags, actors, items, camera, pad, player, state, texts, pause, spawn, attach, rays, rewards, watch). Also the core fixes. No raw offset outside `game_core::layout`. | no |
 | `game-sites` | `game/crates/game-sites` | The hook-site runtime: each site's flag and slot (exported to the lifted code), handler chains, data-rule values and tables, outcome sites, retiring and reclaiming, the frame phases and the `MainThread` token. | yes: exports read by the lifted code |
 | `api` | `game/crates/api` | The mod API: the `Mod` trait, the value model, the bindings generated from the schema, every service, permissions, the undo journal, storage, settings, events, claims, the mod registry and loader, hot reload's watch. Without its `runtime` feature (default on), the manifest's reader alone, for `longshot-game`'s build. | no |
@@ -243,6 +244,7 @@ why:
 | `camera-centering` | As `voice-language`: it answers an outcome site (`camera.followYaw`, a jump on a worker thread) from its setting | As `voice-language`'s |
 | `prompts` | The host's events as the game makes and finalizes its NVN memory pools (`game_prompts_pool`, from `host/nvn_native.c`'s HLE), on the game's render threads: the button prompts' textures are GPU data no site sits over, written in place (and the layouts) when the face or the controls change | A host event for a memory pool made, and writes of GPU memory, as public API |
 | `graphics`, `audio`, `controls`, `interface`, `gameplay`, `developer` | The area mods: no code, the declarations of the renderer's and the host's settings (#2434), which the game owns and the renderer and the host read as a snapshot made from them at the build (`game/settings_abi.h`, `schema-gen`); the native readers need it before any script runs | Nothing: their settings' effects are the renderer's and the host's |
+| `save-slots` | Eight of its sites are outcome sites on worker threads (the caption manager made for N slots, the two slot choosers, the refresh after a save, the save list's caption lookup, its Back and New Save, its skipped animation waits), two of them reached as the game boots, before any mod starts; it calls the game's functions (the overlay's guides, a text pane's string, the caption from the pause's picture). Its engine callbacks read the run's counts from the options file as the game side read it at its start (`api::settings::options::early_line`), and only when the loader's scan loads the mod (`api::system::loads_at_start`) | Outcome answers on serial outcome sites and calling game functions as public API; the boot sites stay engine callbacks |
 | `cheats` | Its Atmosphere cheat VM writes the game's memory at once and in the VM's order (`memory_write_now`, a read seeing the run's own writes), reads the bases and the raw controller (`pad_hid`) and other mods' `cheats/*.txt`: none of it a script may do, and the VM runs every cheat's program each frame | Immediate memory writes, the bases and raw HID as public permissions; the VM's cost per frame measured in a script first |
 
 Heart containers is TypeScript: `romfs.load` reads the eight dungeons' map files on Longshot's reader thread (zstd
@@ -411,7 +413,7 @@ and no fixed pass kind of a system mod's.
   nits image, so Expanded and Native HDR are corrected by the same shader the SDR picture is.
 - **The Insert menu's own palette correction** (`vk_paint.cpp`, `gpu/vk/colour_vision.h`'s CPU `correct_srgb`): the
   menu is drawn after every output effect, by the renderer, so no mod's pass can reach it; it reads the colour-vision
-  mod's `colour_vision` setting (`menu_colour_vision_mode`) while that mod's effect runs (`fx_output_ran_of`).
+  mod's `colour_vision` setting (`colour_vision_mode`) while that mod's effect runs (`fx_output_ran_of`).
 - **Bypassing an SDR effect on Native HDR**: an output effect without `hdr` is not run on the game's own PQ codes
   (`unsupported`, saying so); the CRT mod reads `gfx.renderer().nativeHdr` to put its "Bypassed: Native HDR" hint on
   its row (`settings.setHints`, any mod's).
@@ -530,7 +532,9 @@ are ever wanted).
   `"nfr"`, `"auto"`), `gridAutoFlow`, `gridRow`, `gridColumn` (`{start, end}` or `{span}`); a `Window`'s and a
   `Scroll`'s `flexDirection` is `column` unless the style gives one (a `Box`'s is taffy's `row`);
 - parley's text properties (inherited): `color`, `fontSize`, `fontWeight` (100 to 900, `"normal"`, `"bold"`),
-  `fontStyle`, `lineHeight` (a multiple, or `{px}`), `letterSpacing`, `wordSpacing`, `textAlign`, `textWrapMode`;
+  `fontStyle`, `lineHeight` (a multiple, or `{px}`), `letterSpacing`, `wordSpacing`, `font` (`"ui"` or `"game"`:
+  `text::TextFont`, the host's fonts first), `fontVariantNumeric` (`"tabular"`: OpenType `tnum`), `textAlign`,
+  `textWrapMode`;
 - the visual (`game_ui::style::Visual`): `background`, `borderColor` (the widths are taffy's `border`), `borderRadius`
   (one length or `{topLeft, topRight, bottomRight, bottomLeft}`), `boxShadow` (`{x, y, blur, spread, color}`),
   `radialGradient` (`{x, y, radius, color}`: `color` at that fraction of the box fading to its `background` `radius`
@@ -554,15 +558,21 @@ as a root group of its own until it ends; a mod stopped takes them all down at o
 
 A length is virtual px (a number, of the 1920 x 1080 screen), `"n%"`, `"auto"` where it makes sense, or a size token. A
 colour is `"#rrggbb"`, `"#rrggbbaa"` or a colour token. **Theme tokens are sent as tokens** and resolved by the UI
-thread against the theme the player chose (the Menu theme: Modern dark or Classic, `vk_ui_theme.h`'s palettes): the
+thread against the theme the player chose (the Menu theme: Modern dark, Classic, Modern blue or a mod's; each a data
+file, `theme`, docs/modding/themes.md; a `Box`'s `builtinTheme` draws it and what is under it in the compiled-in Modern
+dark): the
 colours `$ink`, `$inkBright`, `$muted`, `$accent`, `$accentInk`, `$danger`, `$warn`, `$good`, `$surface`, `$surfaceRaised`,
 `$surfaceSunken`, `$border`, `$focus`, `$shade`, `$selected`, `$hover`, `$backdrop`, `$backdropGlow`, `$wordmark`; the
 sizes `$text.small`, `$text.body`, `$text.large`, `$text.title`, `$space.0` to `$space.8`, `$radius`, `$radius.pill`,
-`$row`. A theme change resolves every style again; no mod hears of it.
+`$row`. A theme change resolves every style again (the built-in theme's resolutions are kept apart and stay); no mod
+hears of it.
 
 **Events** (`[nodeId, name, payload]` at the mod's next frame, as today): `press`, `change`, `submit`, `focus`,
 `blur`, `reset`, `close`, `move`, `resize`, `pointer`, `layout` (`{width, height}`: the node's laid-out size, when it
-changes), `range` (`{first, last}`), `expire` (a root's lifetime ran out: always posted, the reconciler unmounts it). The UI thread keeps them for the main thread (`UiSink::take_events`), each with
+changes), `range` (`{first, last}`), `reorder` (`{from, to}`) and `grab` (the held item's index, -1 none) of a list the
+player puts in order (a Box with `onReorder`, its children the items, their handles Boxes with `part: "handle"`, none moved across its `reorderSplit`;
+`game_ui::core`'s `reorder`: the hold is the UI thread's alone, painted as an offset an item, the layout untouched),
+`expire` (a root's lifetime ran out: always posted, the reconciler unmounts it). The UI thread keeps them for the main thread (`UiSink::take_events`), each with
 its mod's serial.
 
 **Caps** (`game_ui::caps`): 2,000 nodes, 4,096 styles and 4 KiB a style's definition a mod; 8,192 ops and 1 MiB a

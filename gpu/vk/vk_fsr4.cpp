@@ -39,12 +39,12 @@
 #endif
 
 #include "fsr4_tune.h"
-#include "menu/output.h"
+#include "settings/output.h"
 #include "upscaler_rows.h"
 #include "spirv_unroll.h"
 #include "spirv_unroll_legacy.h"
 #include "vk_gprof.h"
-#include "vk_menu.h"
+#include "settings/options.h"
 #include "vk_paths.h"
 #include "vk_texture.h"
 
@@ -1532,7 +1532,7 @@ bool evaluate(VkCommandBuffer cmd, const TemporalFrame& f) {
     d.motionVectorScale = {1.0f, 1.0f};             // (render pixels already, towards the frame before)
     d.renderSize = {f.render_w, f.render_h};
     d.upscaleSize = {f.output.width, f.output.height};
-    d.enableSharpening = false;   // (the Sharpness row sharpens at the window, after the HUD)
+    d.enableSharpening = false;   // (the Sharpness row is RCAS after every upscaler: vk_sharpen.cpp)
     d.sharpness = 0.0f;
     d.frameTimeDelta = frame_ms;
     d.preExposure = 1.0f;

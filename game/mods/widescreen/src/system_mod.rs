@@ -9,11 +9,13 @@ use api::settings::{Publish, SettingValue};
 use api::{Mod, ModCx, ModError};
 use game_sites::{Handler, SiteFn, SiteId, chain};
 
-use crate::settings::{self, BUTTONS, HEALTH, HUD_LAYOUT, MINIMAP, RESET_HUD_PLACEMENT, ULTRAWIDE_MENUS, packed};
+use crate::settings::{
+    self, BUTTONS, FILL_TITLE_SCREEN, HEALTH, HUD_LAYOUT, MINIMAP, RESET_HUD_PLACEMENT, ULTRAWIDE_MENUS, packed,
+};
 use crate::sides::{self, GRACE, WHEEL};
 use crate::sites::HANDLERS;
-use crate::state::{self, HUD_LAYOUT as HUD_LAYOUT_NOW, PLACEMENTS, RUNNING, WIDE_MENUS};
-use crate::{log, screen};
+use crate::state::{self, HUD_LAYOUT as HUD_LAYOUT_NOW, PLACEMENTS, RUNNING, TITLE_FILL, WIDE_MENUS};
+use crate::{log, picture, screen};
 
 /// The mod's id.
 pub const ID: &str = "system/widescreen";
@@ -103,6 +105,7 @@ fn publish_rows(cx: &mut ModCx<'_>) {
     let menus = setting_i64(cx, ULTRAWIDE_MENUS, 1);
     HUD_LAYOUT_NOW.store(layout, Ordering::Relaxed);
     WIDE_MENUS.store(menus, Ordering::Relaxed);
+    TITLE_FILL.store(setting_i64(cx, FILL_TITLE_SCREEN, 1) != 0, Ordering::Relaxed);
     for (k, group) in [HEALTH, BUTTONS, MINIMAP].into_iter().enumerate() {
         let p = packed(setting_i64(cx, group[0], 0), setting_i64(cx, group[1], 0), setting_i64(cx, group[2], 100));
         PLACEMENTS[k].store(p, Ordering::Relaxed);
@@ -116,6 +119,8 @@ impl Mod for Widescreen {
         for (site, f) in HANDLERS {
             hook(cx, site, f).map_err(|e| ModError::Refused(e.to_string()))?;
         }
+        // (the 16:9 cameras' angle follows the ratio the sites give them: the core's lens, as the field of view's)
+        game_core::camera::lens::set_picture(picture::ratio());
         watch_programs(cx);
         RUNNING.store(true, Ordering::Release);
         cx.journal().live(Live {
@@ -123,6 +128,7 @@ impl Mod for Widescreen {
             undo: Box::new(|_, _| {
                 RUNNING.store(false, Ordering::Release);
                 sides::set_watching(false);
+                game_core::camera::lens::set_picture(0.0);
                 screen::show_hud();
                 state::release();
             }),
@@ -131,6 +137,7 @@ impl Mod for Widescreen {
     }
 
     fn frame(&mut self, cx: &mut ModCx<'_>) {
+        state::remake_changed();
         note_seen(cx);
         write_log(cx);
     }
@@ -167,7 +174,7 @@ mod tests {
         assert_eq!(m.permissions.as_ref(), ["hooks.unsafe", "gfx.seen"]);
         assert_eq!(m.sites.len(), 24);
         assert!(m.sites.iter().all(|s| s.starts_with("wide.") || s.starts_with("ui.")));
-        assert_eq!(m.settings.len(), 12);
+        assert_eq!(m.settings.len(), 13);
         assert_eq!(m.enabled, api::mods::Enabled::Always);
     }
 

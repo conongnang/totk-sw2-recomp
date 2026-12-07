@@ -188,7 +188,7 @@ fn build(from: Arc<Vec<MenuRow>>, every: bool) -> Arc<Built> {
     };
     let mut rows = Vec::with_capacity(from.len());
     // (without `every`, the area mods' settings are left out: the renderer asks this list only for other mods'
-    // settings by key, menu_game_setting)
+    // settings by key, game_setting_value)
     for r in from.iter().filter(|r| every || !api::settings::AREA_MODS.contains(&r.mod_id.as_str())) {
         let (k, lo, mut hi, step) = kind_of(&r.kind);
         let (choice_ptrs, n) = match &r.kind {
@@ -306,13 +306,6 @@ pub fn value_of(k: &SettingKind, v: i32) -> Option<SettingValue> {
 /// Sets the game's setting `key` from the C's int (the menu, an input movie): `false` for no such row, or a kind an
 /// int cannot set. Made at the next acquire phase.
 pub fn set(key: &str, v: i32) -> bool {
-    // (Set up for a weak laptop: the game's own press, a preset of its rules, engine_rules weak_laptop_lines)
-    if key == "weak_laptop"
-        && let Some(doc) = crate::settings_now::opened()
-    {
-        doc.weak_laptop();
-        return true;
-    }
     let Some(h) = HANDLE.get() else { return false };
     let snap = h.rows();
     let Some(r) = row_of(&snap, key) else { return false };

@@ -52,12 +52,21 @@ export interface SettingsHostDecl {
   readonly shownOrder: readonly number[];
   /** The texts of `lo` onwards when they never change (a toggle's Off and On); else empty, and `texts` gives each. */
   readonly choices: readonly string[];
+  /** A choice's hint for each of its values from `lo` (`""` none), whatever the value is now: what a search reads.
+   *  Empty when it declares none. */
+  readonly choiceHints: readonly string[];
   /** The page a link opens. */
   readonly opens: string;
   /** What a button's press does; on a choice, the press beside it acting on the value chosen (`""` none). */
   readonly verb: string;
   /** The question asked before a press acts or a toggle turns on (`""` none). */
   readonly confirm: string;
+  /** On a button, the key of the choice it picks from: its row opens a page of one button a choice, a press setting
+   *  that choice and then pressing the button (`""` none). */
+  readonly picks: string;
+  /** On a choice a button picks from, the headings of that page: each a title and the first value under it, in order
+   *  (empty: none). */
+  readonly headings: readonly { readonly label: string; readonly first: number }[];
   /** A slider's unit when its values' texts are its numbers and it (`"%"`, `"°"`; `""` the number alone); null when
    *  they are texts of their own (Native, Auto). */
   readonly unit: string | null;
@@ -229,6 +238,13 @@ changes and its seconds left), the microphone test's state and levels, the upsca
 open, whether a mod's permission prompt waits. `changed` fires when any of it moves on."""
 returns = { type = "value", doc = "`{ question, previewSeconds, restart, mic: { state, levels }, upscaler, menuOpen, playMinutes, prompt }`: `restart` the labels of the settings a restart applies, while the question is Restart Needed; `prompt` true while a mod's permission prompt waits (the Mods tab draws it)." }
 ts = "status(): SettingsHostStatus"
+
+[[function]]
+name = "open"
+since = "0.1"
+permission = "settings.host"
+contexts = ["mod"]
+doc = """Opens the Insert menu, as its key does. Nothing when it is open already."""
 
 [[function]]
 name = "answer"

@@ -16,6 +16,9 @@ never polls or counts frames. So are the CRT filter (`system/crt`) and Colour vi
 (`store = "options"` and a `"place"`, as any mod's may: [settings](settings.md#the-options-file)). A built-in mod is
 TypeScript unless it truly needs native code ([Built-in Rust mods](#built-in-rust-mods) says which do, and why).
 
+The button on the game's pause menu that opens the Insert menu is `system/menu-button`, an `"always"` mod over
+[`game.pauseMenu`](pause-menu.md) and `settingsHost.open()`; the player may switch it off.
+
 **Contents:** [What is different](#what-is-different) · [Trust](#trust-in-the-program-not-the-manifest) ·
 [System-only permissions](#system-only-permissions) · [System mods only for now](#system-mods-only-for-now) · [On, off and required](#on-off-and-required) ·
 [The longshot/mods API for system mods](#the-longshotmods-api-for-system-mods) · [System mods as libraries](#system-mods-as-libraries) ·
@@ -87,7 +90,7 @@ the player installs, or copies in, passing for one of Longshot's own.
 | `mods.control` | Can restart your other mods and switch them on and off | `restart()`, `setEnabled()`, `reload()` of `longshot/mods` |
 | `ipc` | Can talk to other programs on this PC through the local sockets or pipes it names | [`longshot/ipc`](ipc.md)'s `connect()`, to the endpoints its manifest's `"ipc"` declares |
 | `settings.host` | Can change every setting of the Insert menu | every member of `longshot/settings-host` (the menu, `system/menu`) |
-| `mods.host` | Can switch your mods on and off, change their settings and permissions, and restart the game | every member of `longshot/mods-host` (the Mods tab, `system/mods-tab`) |
+| `mods.host` | Can switch your mods on and off, change their settings and permissions, and restart the game | every member of `longshot/mods-host` (the Mods tab, `system/mods-tab`; the menu, `system/menu`, whose search reads `tab()` and its events and makes no edit) |
 
 They are in the [permission table](permissions.md), marked *system mods only*. A system mod is never asked about them:
 it holds what its manifest lists. The game checks each call: `api::services::net` for `ipc`, and the inspector's
@@ -139,8 +142,9 @@ and played are required:
 
 | Required | Why: what breaks without it |
 |---|---|
-| `system/graphics`, `system/audio`, `system/controls`, `system/interface`, `system/gameplay`, `system/developer` | each declares one of the menu's settings areas, the engine's own settings the renderer and host read from it (`api::settings::AREA_MODS`): without it those settings have no rows and no declared values |
+| `system/graphics`, `system/fog`, `system/audio`, `system/controls`, `system/interface`, `system/gameplay`, `system/developer` | each declares one of the menu's settings areas, the engine's own settings the renderer and host read from it (`api::settings::AREA_MODS`): without it those settings have no rows and no declared values |
 | `system/prompts` | the button prompts' textures the host builds for the player's controller: it alone writes them where the game keeps them while it runs, so without it the prompts show the wrong buttons |
+| `system/reshade-presets` | holds Longshot's own [ReShade presets](reshade.md), which players' saved choices name |
 | `system/menu` | the Insert menu itself: without it there is no menu, so no way back to switch anything on again in the game |
 | `system/mods-tab` | the Mods tab, where the player switches mods and answers permission prompts: without it a mod switched off could only come back through the launcher |
 
@@ -175,6 +179,8 @@ line says "Started without mods (safe start)"; otherwise the line says how to as
 
 ### Working on a system mod: HOS_SYSTEM_MODS_DIR
 
+Whenever you run the game while working on a system mod, turn this on.
+
 `HOS_SYSTEM_MODS_DIR=<dir>` (development only) reads the script system mods from `<dir>/<name>/`, a checkout's
 `game/mods`, instead of the copies embedded in the program. Their sources are run as they are (the table still says
 which names are system mods, so a folder there that is no system mod is not loaded), and the log says so at the start. They then reload as a folder mod does ([hot reload](dev.md)): a saved
@@ -185,6 +191,10 @@ changed by it. It is read from the environment only (`longshot_env.txt` sets no 
 ```sh
 HOS_SYSTEM_MODS_DIR=$PWD/game/mods ./Longshot ...
 ```
+
+The menu system mod's `themes/` holds the three built-in [Menu themes](themes.md). With this switch, saving one shows
+in the running game without a reload (the permission prompt and the warnings stay in the Modern dark compiled into the
+program).
 
 ### A setting for one run: LONGSHOT_SET
 
@@ -279,7 +289,7 @@ the window opens. Three tabs:
 
 It remembers its tab, sort, the mod chosen and the filters, in its own `storage.global` (the key `view`).
 
-Its setting **Mod inspector corner line** (the Debug tab's Developer rows, and its page on the Mods tab) shows `mods: 1.2 ms, 0 faults` in the screen's top right corner, always.
+Its setting **Mod inspector corner line** (the Debug tab's Developer page, and its page on the Mods tab) shows `mods: 1.2 ms, 0 faults` in the screen's top right corner, always.
 
 **What it costs.** With the window closed it costs next to nothing: it is unmounted, nothing of it is fetched or sent,
 and only its key's action runs. While it is open it reads `inspect()` four times a second (the corner line twice a
@@ -317,15 +327,19 @@ the PC itself, over [`longshot/ipc`](ipc.md):
 
 **Its switch** is its switch in the Mods tab (Built in > Discord status), the one every mod has, kept in the profile's `profile.json`:
 off, the mod does not run at all, and tries no connection. It was the Insert menu's Gameplay > Discord status and its
-line `discord_status=`; that line is not read any more.
+line `discord_status=`. The mod does not read that line, but the game reads it once at the start: while the profile's
+`profile.json` has no switch saved for `system/discord`, a `discord_status=0` left from an older build starts the mod
+off, until the player turns it on in the Mods tab (`game/crates/longshot-game/src/runtime.rs`'s `systems_off`, used by
+the loader's `put_systems`), so a player who opted out is not shown again. Once the Mods tab has saved a switch, that
+switch decides and the line is not looked at.
 
 **Its settings** are its page in the Mods tab, scope global:
 
 | Setting | Default | Was |
 |---|---|---|
 | `text`, Status text | the place and age over the hearts; the version on the title | `discord_text=` |
-| `image`, Picture | `longshot` (the application's art): an art asset's key; a link is not taken (`longshot` is sent instead) | `discord_image=` |
-| `imageText`, Picture's text | `Longshot {version} {build}` | `discord_image_text=` |
+| `image`, Picture | `longshot` (the application's art): an art asset's key, taken as written (not a template: a `{field}` in it makes it no key); a link is not taken (`longshot` is sent instead) | `discord_image=` |
+| `imageText`, Picture's text | `Longshot {version} {build}{!version\| {commit}}`: a template as `text`'s, but one line, the first (`src/status.ts` `activity`): what follows a `{break}` is left out | `discord_image_text=` |
 | `appId`, Discord application id | Longshot's application, `1570559772111933578` | `discord_app_id=` |
 | `modsMaySet`, Let mods set my Discord status | off | (new: [other mods](#other-mods-and-the-discord-status)) |
 
@@ -414,11 +428,12 @@ await clearActivity();   // { shown: false }: Longshot's own status (or the next
 
 A system mod's settings and switch are its own, in its store and in `profile.json`, from their defaults: the engine's
 old `longshot_options.ini` lines for them (`discord_*=`, `discord_status=`) and an older list's `"cheats"` are not
-read. (They were carried over once before the mod API's clean break.)
+read, but for one: while `profile.json` has no switch saved for the Discord status, `discord_status=0` starts it off,
+until the player turns it on in the Mods tab ([its switch](#the-discord-status)). (They were carried over once before the mod API's clean break.)
 
 ## Built-in Rust mods
 
-Some of Longshot's built-in mods are Rust: cheats, Camera centering, Scene, Settings, shadows, Grass, HDR,
+Some of Longshot's built-in mods are Rust: cheats, Camera centering, Scene, Settings, Save slots, shadows, Grass, HDR,
 Sprint and walk, Voice language and Widescreen UI. Each is Rust because it
 needs what the public API does not give a script yet, or native code on the same hit (each one's reason:
 [game/DESIGN.md](../../game/DESIGN.md#the-mod-trait)); the rest are TypeScript. The game is built with them (each folder of `game/mods/` with a `Cargo.toml` is one, a crate the

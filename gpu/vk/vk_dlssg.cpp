@@ -50,6 +50,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -61,7 +62,8 @@
 #include "edid_vrr.h"
 #include "vk_dlss.h"
 #include "vk_dlssg_layer.h"
-#include "vk_menu.h"
+#include "settings/options.h"
+#include "vk_ui.h"   // (ui_modal)
 #include "vk_paths.h"
 #include "vk_temporal.h"
 
@@ -149,6 +151,9 @@ struct State {
     int status_told = 0;
     // (the last present's picture in the swapchain image, x y w h, and the image's size: dlssg_backbuffer)
     uint32_t bb[4]{}, bb_full[2]{};
+    // (the HUD-less colour, dlssg_hudless: game presents and those given it while DLSS-G was on, for the 600-present line)
+    uint32_t hudless_presents = 0, hudless_given = 0, hudless_on = 0;
+    bool hudless_told = false;
     std::wstring dir, game_dir, logs_dir;
     std::vector<std::wstring> paths;      // (Preferences::pathsToPlugins: the plugins' folder, then DLSS's runtime's)
     std::vector<const wchar_t*> path_list;
@@ -252,14 +257,16 @@ std::wstring game_folder(const std::wstring& exe_dir) {
 }
 
 /// Where DLSS's runtime (nvngx_dlss.dll) is, as vk_dlss.cpp's ngx_init names the folders: RX_VK_DLSS_DIR when set, the game
-/// folder's ngx, %LOCALAPPDATA%\Longshot\ngx. sl.common starts NGX with the plugins' folder and every one of
+/// folder's ngx, %LOCALAPPDATA%\TotK NS2E\ngx. sl.common starts NGX with the plugins' folder and every one of
 /// Preferences::pathsToPlugins as where its runtimes are (Streamline's commonEntry.cpp), and NGX keeps the folders of its
 /// first start: vk_dlss.cpp's own start comes later and its list is not used
 std::vector<std::wstring> dlss_runtime_folders(const std::wstring& game) {
     std::vector<std::wstring> v;
     if (const wchar_t* e = _wgetenv(L"RX_VK_DLSS_DIR"); e && *e) v.push_back(e);
     v.push_back(game + L"\\ngx");
-    if (const wchar_t* l = _wgetenv(L"LOCALAPPDATA"); l && *l) v.push_back(std::wstring(l) + L"\\TotK NS2E\\ngx");
+    // (confined, the player's own folder as the builder names it: vk_dlss.cpp runtime_dirs)
+    if (const wchar_t* n = _wgetenv(L"LONGSHOT_SANDBOX_NGX"); n && *n) v.push_back(n);
+    else if (const wchar_t* l = _wgetenv(L"LOCALAPPDATA"); l && *l) v.push_back(std::wstring(l) + L"\\TotK NS2E\\ngx");
     return v;
 }
 
@@ -324,7 +331,7 @@ sl::FrameToken* token() {
 /// at 27 ms, where main's FIFO queue reached 133 ms
 uint32_t frame_limit_us(bool on) {
     const double hz = display_refresh_mhz() / 1000.0;
-    if (!on || hz < 30 || menu_vsync() == 2) return 0;
+    if (!on || hz < 30 || vsync_row() == 2) return 0;
     const double out = hz - hz * hz / 3600.0;
     return (uint32_t)(1000000.0 / out + 0.5);
 }
@@ -360,6 +367,66 @@ sl::Result set_dlssg(State& s, sl::DLSSGMode mode, uint32_t frames) {
     o.numFramesToGenerate = std::max(frames, 1u);
     o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
     return s.dlssg_set_options(sl::ViewportHandle(0), o);
+}
+
+/// The name in UTF-8, for the log, whatever its length
+std::string log_name(const std::wstring& name) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, name.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string out(n > 0 ? (size_t)n : 0, '\0');
+    if (n <= 0 || !WideCharToMultiByte(CP_UTF8, 0, name.c_str(), -1, out.data(), n, nullptr, nullptr))
+        return "(a folder whose name cannot be converted)";
+    out.pop_back();   // (the terminator the length counts)
+    return out;
+}
+
+enum class Resolve { yes, not_there, refused };
+
+/// One path as std::filesystem::canonical of Microsoft's library resolves it (CreateFile2, then GetFinalPathNameByHandleW).
+/// A refusal is said with the call and Windows' error, the name last: a log line has a length limit
+Resolve resolve_one(const std::wstring& path) {
+    const auto not_there = [](DWORD e) {   // (what the library takes as no such file)
+        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND || e == ERROR_BAD_NETPATH || e == ERROR_INVALID_NAME ||
+               e == ERROR_BAD_PATHNAME || e == ERROR_DIRECTORY || e == ERROR_NETNAME_DELETED;
+    };
+    CREATEFILE2_EXTENDED_PARAMETERS x{};
+    x.dwSize = sizeof x;
+    x.dwFileFlags = FILE_FLAG_BACKUP_SEMANTICS;
+    const HANDLE h = CreateFile2(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 OPEN_EXISTING, &x);
+    if (h == INVALID_HANDLE_VALUE) {
+        const DWORD e = GetLastError();
+        if (not_there(e)) return Resolve::not_there;
+        logf("vk: Streamline: cannot be opened (CreateFile2, error %lu): %s", e, log_name(path).c_str());
+        return Resolve::refused;
+    }
+    wchar_t out[1024];   // (a longer path's size is returned, and is no refusal)
+    DWORD e = GetFinalPathNameByHandleW(h, out, 1024, VOLUME_NAME_DOS) ? 0 : GetLastError();
+    const DWORD nt = !e || GetFinalPathNameByHandleW(h, out, 1024, VOLUME_NAME_NT) ? 0 : GetLastError();
+    CloseHandle(h);
+    if (e == ERROR_PATH_NOT_FOUND) e = nt;   // (no DOS name: the library takes the NT one)
+    if (!e) return Resolve::yes;
+    if (not_there(e)) return Resolve::not_there;
+    logf("vk: Streamline: has no final path (GetFinalPathNameByHandleW, error %lu; its NT form: %lu): %s", e, nt,
+         log_name(path).c_str());
+    return Resolve::refused;
+}
+
+/// Whether a plugin of Streamline's can resolve this folder, as each does while it loads: its own folder and NVIDIA's
+/// models folder, with std::filesystem::weakly_canonical of Microsoft's library (Streamline's isAppDenylisted). A refusal
+/// throws inside the plugin, which Streamline then takes as half loaded, and the game faults (#3109, the sandboxed game).
+/// A folder that is not there is no refusal, but the library then resolves its parents, and one of those can be
+bool folder_resolves(const wchar_t* folder) {
+    const Resolve whole = resolve_one(folder);
+    if (whole != Resolve::not_there) return whole == Resolve::yes;
+    // (as weakly_canonical goes on: each prefix from the first below the root, up to the first that is not there)
+    const std::filesystem::path normal = std::filesystem::path(folder).lexically_normal();
+    std::filesystem::path prefix = normal.root_path();
+    for (const std::filesystem::path& part : normal.relative_path()) {
+        prefix /= part;
+        const Resolve r = resolve_one(prefix.wstring());
+        if (r != Resolve::yes) return r == Resolve::not_there;
+    }
+    return true;
 }
 
 }  // namespace
@@ -407,6 +474,14 @@ PFN_vkGetInstanceProcAddr dlssg_load() {
     s.signature.store(signature ? 1 : 0, std::memory_order_release);
     if (!signature) {
         logf("vk: Streamline: sl.interposer.dll has no valid NVIDIA signature: not loaded");
+        return nullptr;
+    }
+    // (what each plugin resolves as it loads, asked first: a refusal inside one takes the game down (folder_resolves))
+    const wchar_t* const program_data = _wgetenv(L"ProgramData");
+    const std::wstring models = program_data ? std::wstring(program_data) + L"\\NVIDIA\\NGX\\models" : std::wstring();
+    if (!folder_resolves(s.dir.c_str()) || (!models.empty() && !folder_resolves(models.c_str()))) {
+        logf("vk: Streamline: not started: its plugins could not resolve that folder, and loading them would crash the "
+             "game: DLSS Frame Generation as without it");
         return nullptr;
     }
     s.module = LoadLibraryW(path.c_str());
@@ -640,8 +715,7 @@ bool dlssg_shutdown() {
         logf("vk: Streamline: a present did not end within 2 s: left running for the exit");
         return true;
     }
-    // (the parts handed to the recorder submitted first, as vk_dlss.cpp dlss_fg_close does: QueueMutex::try_lock does not
-    // wait for them)
+    // (the parts handed to the recorder submitted first: QueueMutex::try_lock does not wait for them)
     ::mkwvk::rec::settle_parts(::mkwvk::rec::B_QUEUE_LOCK, 2000000000ull);
     if (!lock_within(dev.present_mu)) {   // (the queue's lock: submits, and device_wait_idle_locked's)
         present_image_mu.unlock();
@@ -764,6 +838,58 @@ void dlssg_backbuffer(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t f
     s.bb[0] = x, s.bb[1] = y, s.bb[2] = w, s.bb[3] = h, s.bb_full[0] = full_w, s.bb_full[1] = full_h;
 }
 
+bool dlssg_hudless_wanted() {
+    static const bool on = env_switch("RX_VK_DLSSG_HUDLESS") != 0;
+    return on;
+}
+
+void dlssg_hudless(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t full_w, uint32_t full_h,
+                   uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    State& s = st();
+    std::lock_guard lk(s.mu);
+    if (!runs(s) || !dlssg_rules::asked(rows_now(s))) return;
+    sl::FrameToken* t = token();
+    if (!t) return;
+    // (every 600 game presents while DLSS-G makes frames: how many of them gave it the picture from before the HUD)
+    const bool on = s.mode == sl::DLSSGMode::eOn;
+    if (on) s.hudless_on++;
+    if (++s.hudless_presents % 600 == 0) {
+        if (s.hudless_on)
+            logf("vk: Streamline DLSS Frame Generation: of the last 600 game presents %u with DLSS-G on, %u of them given the "
+                 "HUD-less picture", s.hudless_on, s.hudless_given);
+        s.hudless_on = s.hudless_given = 0;
+    }
+    const sl::ViewportHandle viewport(0);
+    if (!image || !w || !h || !full_w || !full_h) {   // (none this present: last present's not kept for this one)
+        const sl::ResourceTag none(nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle{}, nullptr);
+        (void)s.set_tag(*t, viewport, &none, 1, nullptr);
+        return;
+    }
+    // (the picture's place in the image, as the back buffer's: kBufferTypeBackbuffer's extent where it is told (bars beside a
+    // picture, RX_VK_DLSSG_RECT), else the whole image. sl::Extent is top, left, w, h. The back buffer's is told again here
+    // with this present's place, as the two must be the same: dlssg_inputs told the last present's, and only with inputs)
+    const bool sub = s.rect && (x || y || w != full_w || h != full_h);
+    const sl::Extent extent = sub ? sl::Extent{y, x, w, h} : sl::Extent{0, 0, full_w, full_h};
+    sl::Resource r(sl::ResourceType::eTex2d, (void*)image, nullptr, (void*)view, VK_IMAGE_LAYOUT_GENERAL);
+    r.width = full_w, r.height = full_h, r.nativeFormat = format, r.mipLevels = 1, r.arrayLayers = 1, r.flags = 0;
+    r.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // (eOnlyValidNow: Streamline copies it in cmd now, as the next present's copy writes the same image again)
+    const sl::ResourceTag tags[] = {sl::ResourceTag(&r, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow,
+                                                    &extent),
+                                    sl::ResourceTag(nullptr, sl::kBufferTypeBackbuffer, sl::ResourceLifecycle{}, &extent)};
+    if (SL_FAILED(res, s.set_tag(*t, viewport, tags, s.rect ? 2 : 1, reinterpret_cast<sl::CommandBuffer*>(cmd)))) {
+        static bool told;
+        if (!told) told = true, logf("vk: Streamline: the HUD-less picture was refused (%d)", (int)res);
+        return;
+    }
+    if (on) s.hudless_given++;
+    if (!s.hudless_told) {
+        s.hudless_told = true;
+        logf("vk: Streamline DLSS Frame Generation: given the picture from before the HUD (HUD-less colour, %ux%u at %u,%u of "
+             "%ux%u, format %d)", extent.width, extent.height, extent.left, extent.top, full_w, full_h, (int)format);
+    }
+}
+
 void dlssg_before_present(bool game_frame) {
     const bool engine = !game_frame || temporal_wanted();   // (the engines' answers, read before s.mu is taken)
     State& s = st();
@@ -777,7 +903,7 @@ void dlssg_before_present(bool game_frame) {
     if (inputs) s.missing = 0;
     else if (game_frame) s.missing++;
     const uint32_t want = (uint32_t)dlssg_rules::frames(rows_now(s), s.frames_max.load(std::memory_order_relaxed));
-    const bool menu = menu_is_open();
+    const bool menu = ui_modal();
     // (the rows ask DLSS FG for frames from a temporal Upscaler whose engine does not run here: its runtime or DLL missing,
     // NGX's answer, FSR 3.1 off the chain. DLSS-G would have no inputs for the session; given up, the renderer's own frame
     // generation makes them, as without Streamline. On a game frame with the menu closed: under it the row may be changing)
@@ -804,7 +930,7 @@ void dlssg_before_present(bool game_frame) {
         if (SL_SUCCEEDED(r, s.dlssg_get_state(sl::ViewportHandle(0), state, nullptr))) {
             s.presented += state.numFramesActuallyPresented, s.own++;
             const int64_t extra = s.presented - s.own - s.noted;
-            if (extra > 0) menu_note_frame(false, (int)extra), s.noted += extra;
+            if (extra > 0) note_shown_frame(false, (int)extra), s.noted += extra;
             else if (extra < 0) s.own += extra;   // (fewer than its own presented, a frame it dropped: no debt carried on)
             if ((uint32_t)state.status != s.status && s.status_told < 16) {   // (DLSS-G's own word on why it makes none)
                 s.status = (uint32_t)state.status, s.status_told++;
@@ -1048,6 +1174,8 @@ void dlssg_marker(DlssgMarker) {}
 void dlssg_sleep() {}
 void dlssg_inputs(VkCommandBuffer, const TemporalFrame&, const float*, const float*, const float*, bool) {}
 void dlssg_backbuffer(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
+bool dlssg_hudless_wanted() { return false; }
+void dlssg_hudless(VkCommandBuffer, VkImage, VkImageView, VkFormat, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
 void dlssg_hold(int64_t, int64_t) {}
 void dlssg_before_present(bool) {}
 bool dlssg_shutdown() { return false; }

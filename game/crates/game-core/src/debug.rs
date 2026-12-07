@@ -11,6 +11,7 @@
 //! sites that read it (player.pose and player.flightRotation) run inside the same update, on the same thread.
 
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
@@ -37,10 +38,18 @@ static FREE_CAMERA: AtomicBool = AtomicBool::new(false);
 static SPEED_PERCENT: AtomicI32 = AtomicI32::new(100);
 /// Heart protection (`HOS_OPT_CHEAT_HEARTS`, or the test runs' switch when the menu has none). Off by default.
 static HEART_PROTECTION: AtomicBool = AtomicBool::new(false);
+/// Invincible (the Cheats mod's row): Link takes no hit at all (`crate::invincible`). Off by default.
+static INVINCIBLE: AtomicBool = AtomicBool::new(false);
 /// The Debug tab's action waiting for Link's next update (`HOS_OPT_CHEAT_ACTION`'s take), 0 none.
 static MENU_ACTION: AtomicI32 = AtomicI32::new(0);
 /// The live input file's `!cheat <action>` waiting (test runs: `game_live_cheat`), 0 none.
 static LIVE_ACTION: AtomicI32 = AtomicI32::new(0);
+
+/// The Debug tab's actions waiting their turn after [`MENU_ACTION`] and [`LIVE_ACTION`], one at each of Link's updates
+/// ([`queue_action`]).
+static QUEUED: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
+/// The most actions waiting in [`QUEUED`].
+const QUEUED_MOST: usize = 512;
 
 /// The Debug tools are on: the Cheats mod's row (a run's LONGSHOT_SET too), the mod itself on. Off by default.
 static TOOLS_ON: AtomicBool = AtomicBool::new(false);
@@ -95,9 +104,25 @@ pub fn hearts_protected() -> bool {
     }
 }
 
-/// Sets whether the Debug tools are on (the Cheats mod, as its rows say; off when it stops).
+/// Sets Invincible (default off): the game turns every hit on Link away, with no damage and no reaction
+/// (`crate::invincible`, at his update).
+pub fn set_invincible(on: bool) {
+    INVINCIBLE.store(on, Ordering::Relaxed);
+}
+
+/// Whether Invincible is on.
+#[must_use]
+pub fn invincible() -> bool {
+    INVINCIBLE.load(Ordering::Relaxed)
+}
+
+/// Sets whether the Debug tools are on (the Cheats mod, as its rows say; off when it stops). Off: the actions waiting
+/// are dropped.
 pub fn set_tools_on(on: bool) {
     TOOLS_ON.store(on, Ordering::Relaxed);
+    if !on {
+        clear_queued_actions();
+    }
 }
 
 /// Whether the Debug tools are on, which the rows under them (Damage taken's too) need.
@@ -163,15 +188,36 @@ pub fn give_action(code: i32) {
     MENU_ACTION.store(code, Ordering::Relaxed);
 }
 
+/// An action after those queued before it, each taken at an update of Link's of its own: none replaces another (an
+/// inventory edit that takes several). Dropped past [`QUEUED_MOST`] waiting.
+pub fn queue_action(code: i32) {
+    let mut q = lock(&QUEUED);
+    if q.len() < QUEUED_MOST {
+        q.push_back(code);
+    }
+}
+
+/// The queued actions not taken yet.
+#[must_use]
+pub fn queued_actions() -> usize {
+    lock(&QUEUED).len()
+}
+
+/// The queued actions dropped (no save to edit).
+pub fn clear_queued_actions() {
+    lock(&QUEUED).clear();
+}
+
 /// The live input file's action (test runs), taken at Link's next update after the Debug tab's.
 pub fn give_live_action(code: i32) {
     LIVE_ACTION.store(code, Ordering::Relaxed);
 }
 
-/// Whether the flight's double-jump shortcut may work: Link is in play (`hos_game_flight_shortcut_ready`).
+/// Whether the flight's double-jump shortcut may work: Link is in play and no event (a cutscene, a map change) plays
+/// (`hos_game_flight_shortcut_ready`).
 #[must_use]
 pub fn flight_shortcut_ready() -> bool {
-    crate::session::player_seen()
+    crate::session::player_seen() && !travel::event_playing()
 }
 
 // ---- the actions ----
@@ -359,6 +405,7 @@ pub fn player_update(g: &mut GuestCtx<'_>, actor: u64) {
     }
     crate::fixes::high_fps::note_link(components);
     crate::spawn::link_update(g);
+    crate::invincible::link_update(g, components);
 
     let mut tools = match TOOLS.try_lock() {
         Ok(t) => t,
@@ -403,6 +450,9 @@ impl Tools {
         let mut code = MENU_ACTION.swap(0, Ordering::Relaxed);
         if code == 0 {
             code = LIVE_ACTION.swap(0, Ordering::Relaxed);
+        }
+        if code == 0 {
+            code = lock(&QUEUED).pop_front().unwrap_or(0);
         }
         // (the control bridge's, the API's or the input movie's teleport or age switch: what came of it is kept for
         // its asker)
@@ -998,17 +1048,39 @@ pub fn inventory_edit(g: &mut GuestCtx<'_>, item: usize, op: u32) {
     let Some(&name) = travel::INVENTORY_ITEMS.get(item) else { return };
     let have = travel::item_count(g, name);
     let n = |v: Option<i32>| v.unwrap_or(-1);
+    if name == travel::RUPEE_ITEM {
+        let Some(have) = have.filter(|_| op < 128) else { return };
+        let Some(cap) = travel::rupee_cap(g) else { return };
+        let delta = op as i32 - 64;
+        if delta == 0 {
+            return;
+        }
+        let target = (have + delta).clamp(0, cap);
+        if target == have {
+            return;
+        }
+        // Queue through the game's Int adder so both live rupees and the save copy update (#2717).
+        if GameData::current()
+            .is_none_or(|m| m.add_int_queued(g, crate::layout::player::FLAG_RUPEES, target - have).is_err())
+        {
+            log::info("cheats: rupees: Int adder unavailable");
+            return;
+        }
+        log::info(&format!("cheats: inventory {name} {delta:+} (had {have}, target {target})"));
+        return;
+    }
     if let Some(song) = travel::song_flag(name) {
         let Some(have) = have.filter(|_| op == INVENTORY_TOGGLE) else { return };
         let mgr = GameData::current();
-        if mgr.is_none_or(|m| m.set_bool(song, have == 0).is_err()) {
+        // the game's own setter alone, which queues the value in play and the save's copy for its next update: with the
+        // value in play written here first, the game would drop the queued change and the save's copy with it
+        if mgr.is_none_or(|m| m.set_bool_queued(g, song, have == 0).is_err()) {
             log::info(&format!("cheats: song {name}: learned flag unavailable"));
             return;
         }
         log::info(&format!(
-            "cheats: song {name} {} (had {have}, now {})",
+            "cheats: song {name} {} (had {have}, from the game's next update)",
             if have != 0 { "relocked" } else { "unlocked" },
-            n(travel::item_count(g, name))
         ));
         return;
     }
@@ -1122,6 +1194,7 @@ pub(crate) fn on_player_speed_set_component(cx: &mut SiteCx<'_, '_>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flags::FlagKind;
     use host_sys::fake;
 
     const MEM: u64 = 0x8000_0000;
@@ -1249,5 +1322,205 @@ mod tests {
         assert_eq!(player_controller(MEM), None, "not a controller");
         fake::write_u64(p, layout::CONTROLLER_VTABLE);
         assert_eq!(player_controller(MEM), Some(p));
+    }
+
+    /// The Inventory page's song game: one song's learned flag as the game's data holds it (the value in play and the
+    /// save's copy after it) and the game's Bool setter, whose change waits for the game's next update.
+    struct SongGame {
+        item: usize,
+        entry: u64,
+        queued: std::rc::Rc<Cell<Option<bool>>>,
+    }
+
+    impl SongGame {
+        const VALUE: u64 = 0x16;
+        const SAVED: u64 = 0x17;
+
+        fn new(name: &str, learned: bool, setter: bool) -> Self {
+            const TABLE: u64 = 0x8001_0000;
+            const ENTRIES: u64 = 0x8002_0000;
+            const HOLDERS: u64 = 0x8003_0000;
+            const SETTER: u64 = 0x8004_0000;
+            fake::reset();
+            crate::locations::fake::reset();
+            for at in [MEM, TABLE, ENTRIES, HOLDERS] {
+                fake::map(at, 0x2000);
+            }
+            fake::map(0x8400_0000, 0x1_0000);
+            fake::write_u64(HOLDERS, HOLDERS + 0x100);
+            fake::write_u64(HOLDERS + 0x100, MEM);
+            crate::locations::fake::set(Location::flags_manager, HOLDERS);
+            let song = travel::song_flag(name).expect("a song");
+            let c = FlagKind::Bool.container();
+            assert_eq!(c.value, Self::VALUE);
+            fake::write_u32(MEM + c.at + 8, 1);
+            fake::write_u64(MEM + c.at + 16, ENTRIES);
+            fake::write_u64(MEM + c.at + 24, TABLE);
+            fake::write_u32(MEM + c.at + 36, 4);
+            fake::write_u32(TABLE + u64::from(song % 4) * 8, song);
+            fake::write(ENTRIES + Self::VALUE, &[u8::from(learned), u8::from(learned)]);
+            let queued = std::rc::Rc::new(Cell::new(None));
+            if setter {
+                let set = std::rc::Rc::clone(&queued);
+                fake::add_function(SETTER, move |a| {
+                    if a[0] == MEM && a[2] == u64::from(song) {
+                        set.set(Some(a[1] & 1 != 0));
+                    }
+                    host_sys::call::CallResult::default()
+                });
+                crate::locations::fake::set(Location::flags_setBool, SETTER);
+            }
+            let item = travel::INVENTORY_ITEMS.iter().position(|n| *n == name).expect("on the Inventory page");
+            SongGame { item, entry: ENTRIES, queued }
+        }
+
+        fn toggle(&self) {
+            let mut raw = guest::Ctx::zeroed();
+            raw.x[31] = 0x8400_8000;
+            inventory_edit(&mut GuestCtx::new(&mut raw), self.item, INVENTORY_TOGGLE);
+        }
+
+        /// The game's update of its data: a waiting change is made, in play and in the save's copy, unless the value
+        /// in play is that already (the game drops such a change whole).
+        fn update(&self) {
+            if let Some(v) = self.queued.take()
+                && fake::read(self.entry + Self::VALUE, 1) != [u8::from(v)]
+            {
+                fake::write(self.entry + Self::VALUE, &[u8::from(v), u8::from(v)]);
+            }
+        }
+
+        /// The song learned: in play, and in the save's copy.
+        fn learned(&self) -> (bool, bool) {
+            (fake::read(self.entry + Self::VALUE, 1) == [1], fake::read(self.entry + Self::SAVED, 1) == [1])
+        }
+    }
+
+    #[test]
+    fn a_song_edit_reaches_the_saves_copy() {
+        for (song, _) in crate::layout::travel::SONG_FLAGS {
+            for learned in [false, true] {
+                let game = SongGame::new(song, learned, true);
+                game.toggle();
+                game.update();
+                assert_eq!(game.learned(), (!learned, !learned), "{song}: in play, and what a save keeps");
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_edit_the_save_would_not_keep_is_refused() {
+        // (a game build without the setter)
+        for learned in [false, true] {
+            let game = SongGame::new("Item_Melody_SunSong", learned, false);
+            game.toggle();
+            game.update();
+            assert_eq!(game.learned(), (learned, learned));
+            assert!(fake::log_lines().iter().any(|(_, l)| l.ends_with("learned flag unavailable")));
+        }
+    }
+
+    struct RupeeGame {
+        item: usize,
+        queued_delta: std::rc::Rc<Cell<Option<i32>>>,
+    }
+
+    impl RupeeGame {
+        fn new(rupees: i32, medium_wallet: Option<i32>, large_wallet: Option<i32>, has_adder: bool) -> Self {
+            const MEM: u64 = 0x8000_0000;
+            const TABLE: u64 = 0x8001_0000;
+            const ENTRIES: u64 = 0x8002_0000;
+            const HOLDERS: u64 = 0x8003_0000;
+            const ADDER: u64 = 0x8004_0000;
+            const POUCH_FN: u64 = 0x8005_0000;
+            const POUCH_MGR: u64 = 0x8006_0000;
+            fake::reset();
+            crate::locations::fake::reset();
+            for at in [MEM, TABLE, ENTRIES, HOLDERS, POUCH_MGR] {
+                fake::map(at, 0x2000);
+            }
+            fake::map(0x8400_0000, 0x1_0000);
+            fake::write_u64(HOLDERS, HOLDERS + 0x100);
+            fake::write_u64(HOLDERS + 0x100, MEM);
+            crate::locations::fake::set(Location::flags_manager, HOLDERS);
+
+            let hash = crate::layout::player::FLAG_RUPEES;
+            let c = FlagKind::Int.container();
+            fake::write_u32(MEM + c.at + 8, 1);
+            fake::write_u64(MEM + c.at + 16, ENTRIES);
+            fake::write_u64(MEM + c.at + 24, TABLE);
+            fake::write_u32(MEM + c.at + 36, 4);
+            fake::write_u32(TABLE + u64::from(hash % 4) * 8, hash);
+            fake::write_u32(ENTRIES + c.value, rupees.cast_unsigned());
+
+            if medium_wallet.is_some() && large_wallet.is_some() {
+                fake::write_u64(HOLDERS + 0x200, POUCH_MGR);
+                crate::locations::fake::set(Location::items_pouchManager, HOLDERS + 0x200);
+                let med = medium_wallet.unwrap_or(0);
+                let lrg = large_wallet.unwrap_or(0);
+                fake::add_function(POUCH_FN, move |a| {
+                    // call::items::pouch_count passes (manager, frame) where [frame..frame+8] holds the name pointer.
+                    let ptr_bytes: [u8; 8] = fake::read(a[1], 8).try_into().unwrap();
+                    let name_ptr = u64::from_le_bytes(ptr_bytes);
+                    let bytes = fake::read(name_ptr, 32);
+                    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                    let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
+                    let count = match s {
+                        "Item_Wallet_Large" => lrg,
+                        "Item_Wallet_Medium" => med,
+                        _ => 0,
+                    };
+                    host_sys::call::CallResult { x0: count as u64, ..Default::default() }
+                });
+                crate::locations::fake::set(Location::items_pouchCount, POUCH_FN);
+            }
+
+            let queued_delta = std::rc::Rc::new(Cell::new(None));
+            if has_adder {
+                let q = std::rc::Rc::clone(&queued_delta);
+                fake::add_function(ADDER, move |a| {
+                    if a[0] == MEM && a[2] == u64::from(hash) {
+                        q.set(Some(a[1] as u32 as i32));
+                    }
+                    host_sys::call::CallResult::default()
+                });
+                crate::locations::fake::set(Location::flags_addInt, ADDER);
+            }
+            let item = travel::INVENTORY_ITEMS
+                .iter()
+                .position(|n| *n == travel::RUPEE_ITEM)
+                .expect("Rupees on the Inventory page");
+            RupeeGame { item, queued_delta }
+        }
+
+        fn edit(&self, delta: i32) {
+            let mut raw = guest::Ctx::zeroed();
+            raw.x[31] = 0x8400_8000;
+            inventory_edit(&mut GuestCtx::new(&mut raw), self.item, (64 + delta) as u32);
+        }
+    }
+
+    #[test]
+    fn rupee_edits_respect_wallet_caps_and_refuse_failed_lookups() {
+        // Failed wallet lookup must return None and refuse the edit without calling flags.addInt.
+        let missing = RupeeGame::new(350, None, None, true);
+        let mut raw = guest::Ctx::zeroed();
+        raw.x[31] = 0x8400_8000;
+        assert_eq!(travel::rupee_cap(&mut GuestCtx::new(&mut raw)), None);
+        assert_eq!(travel::item_count(&mut GuestCtx::new(&mut raw), travel::RUPEE_ITEM), None);
+        missing.edit(10);
+        assert_eq!(missing.queued_delta.get(), None);
+
+        // Wallet caps: 99 (none), 200 (medium), 500 (large), clamped to [0, cap].
+        for (med, lrg, start, delta, expected) in [
+            (0, 0, 80, 50, Some(19)),   // 80 + 50 -> clamped to 99 (+19)
+            (1, 0, 180, 50, Some(20)),  // 180 + 50 -> clamped to 200 (+20)
+            (1, 1, 480, 50, Some(20)),  // 480 + 50 -> clamped to 500 (+20)
+            (1, 1, 10, -50, Some(-10)), // 10 - 50 -> clamped to 0 (-10)
+        ] {
+            let g = RupeeGame::new(start, Some(med), Some(lrg), true);
+            g.edit(delta);
+            assert_eq!(g.queued_delta.get(), expected);
+        }
     }
 }

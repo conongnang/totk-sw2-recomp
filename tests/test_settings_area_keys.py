@@ -32,7 +32,7 @@ def area_mods():
 
 
 AREAS = area_mods()
-CODECS = {"int", "size", "device", "monitor", "mic", "gpu", "aspect", "view", "language", "outputText"}
+CODECS = {"int", "size", "device", "monitor", "mic", "gpu", "aspect", "view", "language", "outputText", "preset", "theme"}
 # (the Controls page's controls, host/nn_hid.c bind_names: each a "binding" bind_<name>, its Toggle saved as toggle_<name>)
 BINDINGS = ["a", "b", "x", "y", "ls", "rs", "l", "r", "zl", "zr", "plus", "minus", "left", "up", "right", "down",
             "move_up", "move_down", "move_left", "move_right", "cam_up", "cam_down", "cam_left", "cam_right", "note_l",
@@ -66,7 +66,10 @@ def declared():
 
 def main():
     decls = declared()
-    renderer_keys = {k for k, v in ini.FROZEN.items() if v.startswith("&") and v not in ini.MOVED}
+    renderer_keys = {
+        k for k, v in ini.FROZEN.items()
+        if v.startswith("&") and v not in ini.MOVED and k not in ini.RETIRED
+    }
     for key in sorted(renderer_keys):
         if key not in decls:
             fail(f"{key}: FROZEN's renderer row has no area mod's declaration")

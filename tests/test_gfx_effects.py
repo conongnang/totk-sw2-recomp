@@ -32,6 +32,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # (tests/srccut.py: python -I leaves this folder off the path)
 from srccut import block   # noqa: E402
 from vk_host_members import host_table  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from menu_model_fixture import renderer_text   # noqa: E402
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}", "--glslang", "{glslang}"]
 
@@ -384,11 +386,11 @@ def check_wiring(c):
            "fx_list::take(l, FX_SPIRV_MAX_WORDS)" in fx and "fx_code" not in fx)
     draw = (vk / "vk_draw.cpp").read_text(encoding="utf-8")
     pic = block(draw, "static Texture* upscale_picture(")
-    c.true("renderer: the upscale's picture is looked for only with frame interpolation, an effect on, a world layer or ReShade",
+    c.true("renderer: the upscale's picture is looked for only with frame interpolation, an effect on, a world layer, Sharpness or ReShade",
            " ".join(pic[pic.index(") {") + 3:].split()).startswith(
-               "if (p.stages.empty() || (!framegen_hud_wanted() && !fx_any() && !world_layer_any() && "
+               "if (p.stages.empty() || (!framegen_hud_wanted() && !fx_any() && !world_layer_any() && !sharpen_on() && "
                "!reshade::enabled.load(std::memory_order_relaxed))) return nullptr;"), pic[:400])
-    written = block(draw, "static void finish_upscale_picture(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool mods = true) {")
+    written = block(draw, "static void finish_upscale_picture(")
     c.true("renderer: the effects after the upscale run before ReShade's and frame generation's HUD-less copy",
            written.index("fx_run(cmd, MKWVK_FX_AFTER_UPSCALE") < written.index("reshade::record") <
            written.index("framegen_hud_before"), written)
@@ -396,7 +398,10 @@ def check_wiring(c):
            draw.index("fx_run(cmd, MKWVK_FX_BEFORE_UPSCALE") <
            draw.index("if (fsr3_stand_in(cmd, s, p)) return finish_upscale_picture"))
     c.eq("renderer: every way the gameplay upscale is written reaches finish_upscale_picture",
-         len(re.findall(r"return finish_upscale_picture\(cmd, picture, picture_level\)", draw)), 3)
+         len(re.findall(r"return finish_upscale_picture\(cmd, picture, picture_level, scene_in, !sharpen_only, !sharpen_only\)", draw)), 3)
+    c.true("renderer: a picture only Sharpness takes is given to no effect",
+           "picture && !sharpen_only && fx_any() && fx_run(cmd, MKWVK_FX_BEFORE_UPSCALE" in draw and
+           "picture && mods && !level && fx_any() && fx_run(cmd, MKWVK_FX_AFTER_UPSCALE" in written, written)
     replay = (vk / "vk_replay.cpp").read_text(encoding="utf-8")
     c.true("renderer: fx_poll once a present, beside temporal_idle (ReShade's tick between them)",
            re.search(r"temporal_idle\(\);[^\n]*\n(?:\s*if \(reshade::[^\n]*\n)?\s*fx_poll\(\);", replay))
@@ -409,7 +414,7 @@ def check_wiring(c):
     backend = (ROOT / "host/rx_backend.c").read_text(encoding="utf-8")
     c.eq("host/rx_backend.c: vk_host sets game_post_report to the game side's", host_table(backend).get("game_post_report"),
          "game_post_report")
-    menu = (vk / "vk_menu.cpp").read_text(encoding="utf-8")
+    menu = renderer_text()
     tab = (ROOT / "game/mods/mods-tab/src/main.tsx").read_text(encoding="utf-8")
     c.true("Mods tab: a mod's page lists its screen effects, each with the player's switch (the renderer's fx_player_set)",
            '<Section title={t("Screen effects")}>' in tab and 'edit("effect", {' in tab and "fx_player_set(" in menu)

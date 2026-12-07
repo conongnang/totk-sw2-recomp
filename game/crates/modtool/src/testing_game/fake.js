@@ -591,7 +591,11 @@
       color: (text) => call("ui.color", text),
       nav: (dir) => { call("ui.nav", dir); },
       type: (text) => { call("ui.type", text); },
-      key: (vk) => { call("ui.key", vk); },
+      key: (vk, held) => { call("ui.key", held?.ctrl ? { vk, ctrl: true } : vk); },
+      /** The player moves the item target is in to place `to` (from 0) of its list, as a grab and a drop do. */
+      reorder: (target, to) => { call("ui.reorder", { target: uiTarget(target), to }); },
+      /** The player presses the left button on target's middle, drags to onto's and lets go. */
+      drag: (target, onto) => { call("ui.drag", { target: uiTarget(target), onto: uiTarget(onto) }); },
       focused: () => call("ui.focused"),
       /** The controls the focus reaches by Up, Down, Left and Right from where it is (Left and Right not on a Slider, a
        *  Choice or a Tabs, which they change): { reached, missed }, each the enabled controls of the roots shown (a
@@ -613,6 +617,8 @@
       pick: (index) => { call("ui.pick", index); },
       /** A Scroll's or List's offset now and where it eases to: { offset, target } (virtual px). */
       scroll: (target) => call("ui.scroll", uiTarget(target)),
+      /** The player's Menu theme from the next present: 0 Modern dark, 1 Classic, 2 Modern blue. */
+      theme: (n) => { call("ui.theme", n); },
       /** The picture as the reference renderer draws it: a PNG's bytes. */
       snapshot: () => new Uint8Array(call("ui.snapshot")),
       /** The windows open, back to front: { mod, root, title, open, focused, x, y, width, height } (target px). */
@@ -993,6 +999,10 @@
         call("playSong", { song, source: source ?? "buttons" });
         return self();
       },
+      setGameDataList(list) {
+        call("setGameDataList", { enums: list?.enums ?? {}, boolExps: list?.boolExps ?? {} });
+        return self();
+      },
       revoke(...permissions) {
         call("revoke", permissions);
         return self();
@@ -1057,8 +1067,10 @@
       setGameHudShown(on) { call("setGameHudShown", !!on); return self(); },
       get paused() { return call("paused"); },
       get hudHidden() { return call("hudHidden"); },
+      get actionPrompt() { return call("actionPrompt"); },
       allowPause(on = true) { call("allowPause", !!on); return self(); },
       allowHideHud(on = true) { call("allowHideHud", !!on); return self(); },
+      allowActionPrompt(on = true) { call("allowActionPrompt", !!on); return self(); },
       get audio() {
         return {
           get plays() { return call("audio").plays; },
@@ -1249,6 +1261,10 @@
       },
       damage(hit) {
         return call("damage", hit ?? {});
+      },
+      guard(block) {
+        call("guard", block ?? {});
+        return self();
       },
     };
     for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(members)))

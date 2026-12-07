@@ -23,12 +23,24 @@
 //! more still ([`BYML_GROWTH`]). Tears of the Kingdom's build takes TotK Recomp's measurements of its 1.4.3 table
 //! instead ([`Estimates::Totk`]): far closer to the sizes.
 //!
-//! **The members of packs** ([`fit_members`]): Ocarina of Time's table sizes its packs as a whole and lists no member,
-//! so nothing changes there. TotK's lists each member of its packs, and a member a mod grew gets its entry grown as a
-//! file's is. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries its Switch 1 1.4.3 table
-//! (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own, which the fit serves;
-//! a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its own mod's files and
-//! pack members.
+//! **Pack members.** The game loads each file inside an actor pack (`Pack/Actor/<name>.pack.zs`) as a resource of its
+//! own, into a heap sized by that file's own entry (its path inside the pack), and the stock entries fit to the byte.
+//! For every `.pack.zs` a mod serves, a layer's copy or one made in the cache from member files or from several mods'
+//! copies, the fit compares it with the game's copy member by member. A member that grew is raised as a grown file is,
+//! one the game's copy lacks gets an estimate, and the others are left alone. The pack's own entry is still raised as
+//! any file's is. A pack that cannot be read, or a game copy that is there but cannot, is named in the log (which copy)
+//! and its members keep their entries. A zstd frame that records no content size cannot be decoded, so such a pack is
+//! one of those; a `.zs` member inside a pack that did decode is sized by the content size its own frame records, or
+//! by four times its bytes when that frame records none. The comparison follows valentderah/totk-pc-recomp
+//! `runtime/restbl.c` (`restbl_pack_raise`), as [`crate::sarc`] follows its archive walk.
+//!
+//! (totk) A member is sized with the build's estimates, and only where the game's table lists the members of that pack
+//! when the game has it (some other member of its copy has an entry): Ocarina of Time's table sizes its packs as a whole
+//! and lists no member, so nothing changes there; TotK's lists each member. A `.mc` member new to a pack is estimated
+//! at eight times its bytes. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries its Switch 1 1.4.3
+//! table (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own, which the fit
+//! serves; a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its own mod's files
+//! and pack members, a floor for those the game has.
 //!
 //! From valentderah/totk-pc-recomp `runtime/restbl.c` and `runtime/mods.c` (MIT):
 //!
@@ -48,10 +60,10 @@
 //! > CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 //! > IN THE SOFTWARE.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::layers::{self, Table};
-use crate::sarc;
 
 /// The header's bytes: magic, version, name length, the two counts.
 const HEADER: usize = 22;
@@ -504,6 +516,146 @@ pub fn grow_by(by: Estimates, key: &str, entry: u32, old: u64, new_size: u64) ->
     clamp32((e + 31) & !31)
 }
 
+// ---- packs
+
+/// Member lines the log names, at most (the rest are still raised).
+const MEMBER_LINES: usize = 16;
+/// Unreadable packs the log names, at most.
+const UNREADABLE_LINES: usize = 4;
+
+/// Which copy of a pack could not be read.
+enum Unread {
+    /// The copy a mod serves (a layer's file, or one made in the cache).
+    Served,
+    /// The game has the pack, and that copy could not be read.
+    Game,
+}
+
+/// Whether a RomFS path is a pack (`*.pack.zs`, any case).
+fn is_pack(rel: &str) -> bool {
+    rel.len() >= 8 && rel.as_bytes()[rel.len() - 8..].eq_ignore_ascii_case(b".pack.zs")
+}
+
+/// The size a member's bytes unpack to. A `.zs` member is a zstd frame: the content size it records, four times its
+/// bytes when the frame records none (as a loose file's size is taken), or its bytes when it is no frame.
+fn unpacked_size(name: &str, data: &[u8]) -> u64 {
+    if name.ends_with(".zs") { frame_size(data) } else { data.len() as u64 }
+}
+
+/// [`unpacked_size`]'s reading of a zstd frame header (the C's `frame_content_size`).
+fn frame_size(p: &[u8]) -> u64 {
+    let n = p.len() as u64;
+    if p.len() < 6 || u32::from_le_bytes([p[0], p[1], p[2], p[3]]) != 0xFD2F_B528 {
+        return n;
+    }
+    let fhd = p[4];
+    let single = (fhd >> 5) & 1;
+    let fcs = fhd >> 6;
+    let at = 5 + usize::from(single == 0) + [0usize, 1, 2, 4][usize::from(fhd & 3)];
+    let len = if fcs == 0 { usize::from(single) } else { 1usize << fcs };
+    if len == 0 || at + len > p.len() {
+        return n.saturating_mul(4);
+    }
+    let mut v = 0u64;
+    for (i, b) in p[at..at + len].iter().enumerate() {
+        v |= u64::from(*b) << (8 * i);
+    }
+    if len == 2 { v + 256 } else { v }
+}
+
+/// The game copy's members by name: the first of a name that occurs twice. [`Unread::Game`] when it is not an archive.
+fn game_members(archive: &[u8]) -> Result<BTreeMap<String, u64>, Unread> {
+    let mut map = BTreeMap::new();
+    for m in crate::sarc::members(archive).map_err(|_| Unread::Game)? {
+        let Some(name) = m.name_str() else { continue };
+        let size = unpacked_size(name, m.data);
+        map.entry(name.to_owned()).or_insert(size);
+    }
+    Ok(map)
+}
+
+/// The entries of `mod_arc`'s members raised in `out` against `base` and the game's copy `orig` (`None`: the game has
+/// no such pack, so each member is estimated). [`Unread::Served`] when the mod's copy is not an archive.
+#[allow(clippy::too_many_arguments, reason = "the fit's state, passed down as the C passes it")]
+fn raise_members(
+    out: &mut Restbl,
+    base: &Restbl,
+    by: Estimates,
+    own: &[&Restbl],
+    rel: &str,
+    who: &str,
+    mod_arc: &[u8],
+    orig: Option<&BTreeMap<String, u64>>,
+    notes: &mut usize,
+) -> Result<usize, Unread> {
+    let members = crate::sarc::members(mod_arc).map_err(|_| Unread::Served)?;
+    // (totk: a member new to a pack the game has is estimated only where the game's table lists that pack's members)
+    let listed = orig.is_none_or(|o| o.keys().any(|n| base.get(key(n)).is_some()));
+    let mut raised = 0usize;
+    for m in members {
+        let Some(name) = m.name_str() else { continue };
+        let size = unpacked_size(name, m.data);
+        let k = key(name);
+        // (the mod's own table of another version: a floor for a member the game has, the entry of one it has not)
+        let shipped = own.iter().filter_map(|t| t.get(k)).max().map_or(0, |s| s.min(MOD_ENTRY_MAX));
+        let want = if let Some(old) = orig.and_then(|o| o.get(name).copied()) {
+            let grown = match base.get(k) {
+                Some(entry) if size > old => grow_by(by, k, entry, old, size),
+                _ => 0,
+            };
+            grown.max(shipped)
+        } else if shipped != 0 {
+            shipped
+        } else if listed {
+            estimate_by(by, k, if name.ends_with(".mc") { size.saturating_mul(8) } else { size })
+        } else {
+            0
+        };
+        if want == 0 {
+            continue;
+        }
+        // (a hash that is another file's gets a named entry, so that file's entry stays; the game's own entry for
+        // this path, from another pack, is raised and never lowered)
+        let before = out.get(k).unwrap_or(0);
+        let other = base.has_hash_of(k) && base.get(k).is_none();
+        let changed = if other { out.raise_named(k, want) } else { out.raise(k, want) };
+        if !changed {
+            continue;
+        }
+        raised += 1;
+        if *notes < MEMBER_LINES {
+            host_sys::log::info(&format!("mods: resource size table: {k} in {rel} ({who}): entry {before} -> {want}"));
+        }
+        *notes += 1;
+    }
+    Ok(raised)
+}
+
+/// `entry`'s pack compared with the game's copy. The served file is what the layers give the game (the last mod's, or
+/// one made in the cache).
+#[allow(clippy::too_many_arguments, reason = "the fit's state, passed down")]
+fn raise_pack(
+    host: &dyn SizeHost,
+    base: &Restbl,
+    by: Estimates,
+    own: &[&Restbl],
+    out: &mut Restbl,
+    entry: &layers::Entry,
+    served: &Path,
+    notes: &mut usize,
+) -> Result<usize, Unread> {
+    let rel = entry.rel();
+    let Some(mod_arc) = host.host_zs(served) else { return Err(Unread::Served) };
+    let orig = if let Some((spelled, _)) = host.game_file(rel) {
+        let Some(bytes) = host.game_zs(&spelled) else { return Err(Unread::Game) };
+        Some(game_members(&bytes)?)
+    } else {
+        None
+    };
+    let who = if entry.made().is_some() { "merged".to_owned() } else { served.to_string_lossy().replace('\\', "/") };
+    raise_members(out, base, by, own, rel, &who, &mod_arc, orig.as_ref(), notes)
+}
+
 // ---- the fit
 
 /// What the fit reads and writes of the host: the game's RomFS, the mods' files, the cache. [`HostSizes`] is the
@@ -611,9 +763,9 @@ pub struct Fit {
     pub raised: usize,
     /// Of those, entries estimated for files the game has not.
     pub estimated: usize,
-    /// Entries raised for the members of the packs the layers serve ([`fit_members`]).
+    /// Entries raised for files inside packs.
     pub members: usize,
-    /// The packs with a member whose entry was raised.
+    /// Packs that had at least one such entry raised.
     pub packs: usize,
 }
 
@@ -645,7 +797,8 @@ impl FitError {
 /// files. Then each file the layers serve (a mod's top copy or a file made of the copies) gets the entry its decoded
 /// size needs: grown in proportion from the game's entry for its own copy (found in the game's case when the mod's
 /// differs), or for a file the game has not, estimated unless a mod's table gives one. A file the game has with no
-/// entry is left alone: the game sizes it without the table (streamed).
+/// entry is left alone: the game sizes it without the table (streamed). A `.pack.zs` is also compared member by member
+/// with the game's copy first (see the module doc): a member that grew, or one the game's copy lacks.
 pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> {
     let shipped: Vec<(&str, &layers::Entry)> = table.iter().filter(|(k, e)| !e.is_dir() && is_size_table(k)).collect();
     let files: Vec<&layers::Entry> =
@@ -713,9 +866,33 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         }
     }
 
+    let mut notes = 0usize;
+    let mut bad_packs = 0usize;
     for f in &files {
         let Some(served) = f.served() else { continue };
         let rel = f.rel();
+        if is_pack(rel) {
+            let layer = f.top().map(|t| t.layer);
+            let own: Vec<&Restbl> = other_tables.iter().filter(|(l, _)| Some(*l) == layer).map(|(_, t)| t).collect();
+            match raise_pack(host, &base, by, &own, &mut out, f, served, &mut notes) {
+                Ok(n) => {
+                    res.members += n;
+                    res.packs += usize::from(n > 0);
+                }
+                Err(which) => {
+                    if bad_packs < UNREADABLE_LINES {
+                        let copy = match which {
+                            Unread::Served => "the mod's copy",
+                            Unread::Game => "the game's copy",
+                        };
+                        host_sys::log::info(&format!(
+                            "mods: {rel}: {copy} cannot be read as a pack: its members keep the game's entries"
+                        ));
+                    }
+                    bad_packs += 1;
+                }
+            }
+        }
         let zs = rel.len() >= 3 && rel.as_bytes()[rel.len() - 3..].eq_ignore_ascii_case(b".zs");
         let now = if zs {
             host.host_zs_size(served)
@@ -758,110 +935,10 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         res.raised += usize::from(want != 0 && out.raise(&k, want));
     }
 
-    for f in &files {
-        let (Some(served), Some(top)) = (f.served(), f.top()) else { continue };
-        if !is_pack(f.rel()) {
-            continue;
-        }
-        let own: Vec<&Restbl> = other_tables.iter().filter(|(l, _)| *l == top.layer).map(|(_, t)| t).collect();
-        if let Some(n) = fit_members(&mut out, &base, by, host, f.rel(), served, &own) {
-            res.members += n;
-            res.packs += usize::from(n > 0);
-        }
-    }
-
     if res.merged > 0 || res.raised > 0 || res.members > 0 {
         res.table = Some(out.to_bytes());
     }
     Ok(Some(res))
-}
-
-/// Whether a RomFS path is a pack (`Pack/**/*.pack.zs`, any case): a SARC archive whose members the game loads each
-/// as a resource of its own.
-fn is_pack(rel: &str) -> bool {
-    rel.len() > 8 && rel.as_bytes()[rel.len() - 8..].eq_ignore_ascii_case(b".pack.zs")
-}
-
-/// The decoded size a zstd frame records (its Frame_Content_Size), `None` when the bytes are no frame or it records
-/// none (TotK Recomp's `frame_content_size`).
-fn frame_content_size(p: &[u8]) -> Option<u64> {
-    if p.len() < 6 || rd32(p, 0) != 0xFD2F_B528 {
-        return None;
-    }
-    let fhd = p[4];
-    let single = usize::from(fhd >> 5 & 1);
-    let fcs = fhd >> 6;
-    let at = 5 + (1 - single) + [0usize, 1, 2, 4][usize::from(fhd & 3)];
-    let len = if fcs > 0 { 1usize << fcs } else { single };
-    if len == 0 || at + len > p.len() {
-        return None;
-    }
-    let v = p[at..at + len].iter().rev().fold(0u64, |v, &b| v << 8 | u64::from(b));
-    Some(if len == 2 { v + 256 } else { v })
-}
-
-/// A pack member's size as the game unpacks it: a `.zs` member's decoded size, else its bytes.
-fn member_size(name: &str, data: &[u8]) -> u64 {
-    if name.ends_with(".zs") { frame_content_size(data).unwrap_or(data.len() as u64 * 4) } else { data.len() as u64 }
-}
-
-/// The entries of the members of a pack the layers serve, raised in `out`; the number raised, `None` when the pack (or
-/// the game's copy of it) cannot be read.
-///
-/// TotK loads each member of a pack as a resource of its own, in a heap its own entry sizes (its table lists the
-/// members' paths: `Component/...`, `AI/...`, `Phive/...`); a member a mod grew, with the game's entry, loads and then
-/// runs its heap out (TotK 1.4.3 writes through a null pointer when an `.ainb` member's object no longer fits). So
-/// each member the game's copy of the pack also has gets its entry grown from the game's entry for it, as a file of
-/// the RomFS does; a member the game has no entry for is left alone (the game sizes it without the table). A member
-/// new to the pack is estimated, but only when the game's table lists the members of that pack (some other member of
-/// its copy has an entry): Ocarina of Time's table sizes its packs as a whole and lists no member, so there nothing
-/// changes. The mod's own table of another version (`own`, a 1.4.3 mod's `...Nin_NX_NVN...` table) gives a floor for
-/// its members, as it does for its files. From TotK Recomp's `restbl_pack_raise` (`runtime/restbl.c`, MIT).
-fn fit_members(
-    out: &mut Restbl,
-    base: &Restbl,
-    by: Estimates,
-    host: &dyn SizeHost,
-    rel: &str,
-    served: &Path,
-    own: &[&Restbl],
-) -> Option<usize> {
-    // (each named member's path and its size as the game unpacks it)
-    fn sized(arc: &[u8]) -> Option<Vec<(String, u64)>> {
-        let members = sarc::members(arc).ok()?;
-        Some(members.into_iter().filter_map(|m| m.name_str().map(|n| (n.to_owned(), member_size(n, m.data)))).collect())
-    }
-    let mine = sized(&host.host_zs(served)?)?;
-    let game = match host.game_file(rel) {
-        Some((spelled, _)) => sized(&host.game_zs(&spelled)?)?,
-        None => Vec::new(),
-    };
-    // (a member's lookup in the game's copy: by name)
-    let game: std::collections::HashMap<&str, u64> = game.iter().map(|(n, s)| (n.as_str(), *s)).collect();
-    let listed = game.keys().any(|n| base.get(key(n)).is_some());
-    let mut raised = 0;
-    for (name, now) in &mine {
-        let k = key(name);
-        // (the mod's own table's entry: a floor for a member the game has, the entry of one it has not)
-        let shipped = own.iter().filter_map(|t| t.get(k)).max().map(|s| s.min(MOD_ENTRY_MAX));
-        let want = match game.get(name.as_str()) {
-            Some(was) => match base.get(k) {
-                Some(entry) => grow_by(by, k, entry, *was, *now).max(shipped.unwrap_or(0)),
-                None => shipped.unwrap_or(0),
-            },
-            None => match shipped {
-                Some(size) => size,
-                None if listed && out.get(k).is_none() => {
-                    estimate_by(by, k, if name.ends_with(".mc") { now.saturating_mul(8) } else { *now })
-                }
-                None => 0,
-            },
-        };
-        if want != 0 && out.raise(k, want) {
-            raised += 1;
-        }
-    }
-    Some(raised)
 }
 
 /// Where the merged table is written: the cache folder's [`MERGED_FILE`].

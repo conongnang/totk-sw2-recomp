@@ -12,7 +12,7 @@ use super::facts::Ctx;
 use super::when::{Names, Rule, Val};
 
 /// The area mods whose rows carry data.
-const MODS: [&str; 6] = ["graphics", "audio", "controls", "developer", "gameplay", "hdr"];
+const MODS: [&str; 7] = ["graphics", "audio", "controls", "developer", "fog", "gameplay", "hdr"];
 
 fn declared() -> HashMap<String, NativeUse> {
     use crate::manifest::{Reader, parse_toml};
@@ -39,7 +39,6 @@ struct At {
     caps: Option<LsCapabilities>,
     settings: HashMap<&'static str, i64>,
     gyro: i32,
-    laptop: bool,
     missing: bool,
     hint: J,
     dynres: Option<bool>,
@@ -52,7 +51,6 @@ impl At {
             caps: None,
             settings: HashMap::new(),
             gyro: 0,
-            laptop: false,
             missing: false,
             hint: J::Null,
             dynres: None,
@@ -65,7 +63,7 @@ impl At {
             value,
             status: Some(&self.s),
             caps: self.caps.as_ref(),
-            laptop: self.laptop,
+            fog_area_loaded: false,
             dynamic_resolution: self.dynres,
             gyro: self.gyro,
             missing: self.missing,
@@ -293,6 +291,10 @@ fn framegen_auto_names_its_maker_and_by_says_why_dlss_fg_cannot_run_or_is_paused
     a.s.dlss_why = 3;
     let off = a.hint(&d, "frame_generation_by", 0).expect("cannot");
     assert_eq!(off, with("DLSS FG cannot run: %s", vec![t("DLSS and DLAA: need an NVIDIA RTX GPU.")]));
+    a.s.dlss_why = 7;
+    let off = a.hint(&d, "frame_generation_by", 0).expect("cannot");
+    let start = "DLSS and DLAA: NVIDIA's NGX could not start DLSS (the log says why).";
+    assert_eq!(off, with("DLSS FG cannot run: %s", vec![t(start)]));
     assert_eq!(a.hint(&d, "frame_generation_by", 1), None, "Built-in FG chosen");
     a.s.fg_unavailable = 1;
     assert_eq!(
@@ -317,7 +319,7 @@ fn dynamic_resolution_says_nothing_before_the_start() {
 }
 
 #[test]
-fn the_nfc_scan_and_the_weak_laptop_say_what_they_did() {
+fn the_nfc_scan_says_what_it_did() {
     let d = declared();
     let mut a = At::new();
     assert_eq!(a.hint(&d, "scan_tag", 0), None);
@@ -331,9 +333,6 @@ fn the_nfc_scan_and_the_weak_laptop_say_what_they_did() {
     let saved = a.hint(&d, "scan_tag", 0).expect("saved");
     assert!(saved["key"].as_str().unwrap().starts_with("Saved as \"%s\""));
     assert_eq!(saved["vars"][0], json!("Epona"));
-    assert_eq!(a.text(&d, "weak_laptop", 0), None);
-    a.laptop = true;
-    assert_eq!(a.text(&d, "weak_laptop", 0), Some(t("Applied")));
 }
 
 #[test]
@@ -362,14 +361,20 @@ fn the_rows_lines_by_value_are_the_old_renderers() {
         Some(t("As soon as it is ready. Frame generation's fixed multipliers show each frame at its own time."))
     );
     assert_eq!(a.hint(&d, "invert_mouse_vertical", 0), None, "no line Off");
-    a.settings.insert("dlss", 2);
-    assert_eq!(
-        a.hint(&d, "sharpness", 40),
-        Some(t("DLSS and DLAA look softer than the game's own upscaler: around 80% suits them."))
-    );
+    // (one line for every upscaler, model and Render resolution)
+    for (dlss, model, resolution) in [(0, 1, 4), (1, 0, 3), (1, 1, 4), (3, 2, 3), (6, 0, 1), (9, 0, 1), (10, 0, 4)] {
+        a.settings.insert("dlss", dlss);
+        a.settings.insert("dlss_model", model);
+        a.settings.insert("resolution", resolution);
+        for value in [0, 60] {
+            assert_eq!(
+                a.hint(&d, "sharpness", value),
+                Some(t("A good start with this upscaler: around 50–80%.")),
+                "{dlss} {model} {resolution}"
+            );
+        }
+    }
     a.settings.insert("dlss", 0);
-    assert_eq!(a.hint(&d, "sharpness", 0), Some(t("Off: the picture as it is.")));
-    assert_eq!(a.hint(&d, "sharpness", 30), None);
     let mult4 = a.hint(&d, "frame_generation_multiplier", 4).unwrap();
     assert_eq!(mult4["key"], "%s\n%s");
     assert_eq!(mult4["vars"][0], with("%d generated frames between each real frame.", vec![json!(3)]));
@@ -532,7 +537,7 @@ fn every_sentence_still_has_its_translation() {
 fn render_resolution_says_each_shares_size() {
     let d = declared();
     let mut a = At::new();
-    // (a 3840x2160 16:9 output under the game's own network, as gpu/vk/vk_menu.cpp menu_renderer_status fills it)
+    // (a 3840x2160 16:9 output under the game's own network, as gpu/vk/settings/ fill_renderer_status fills it)
     for (v, p) in [(1, 12), (2, 9), (3, 8), (4, 6), (5, 7), (6, 4), (7, 5), (8, 10), (9, 11)] {
         a.s.render_size[v] = [u16::try_from((3840 * p + 11) / 12).unwrap(), u16::try_from(2160 * p / 12).unwrap()];
     }

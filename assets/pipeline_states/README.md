@@ -1,5 +1,3 @@
-> **This fork ships no pipeline state lists yet.** Longshot's, recorded from Ocarina of Time, were left out (NOTICE.md).
-
 # The pipeline state list's sources
 
 **These are not Nintendo files, and they hold no game code or game data.** Each is a list of Vulkan pipelines that
@@ -54,7 +52,7 @@ issue: **Save my pipeline list** (the game's menu, Debug tab, or the builders' l
 pipeline list*) zips the game folder's `longshot_pipeline_states.bin` with a filled-in report
 (`longshot_pipeline_report.txt`: the version, OS, GPU and driver, settings and mods), and nothing else. A maintainer then
 adds it as below, with the report's lines as `--gpu`, `--build`, `--settings` and `--route`. The zip is made by
-`gpu/vk/pipeline_share.h` in the game and `longshot-builder share` (build-assets' `share.rs`) in the builder, after the same checks as
+`game/crates/longshot-game/src/pipeline_share.rs` in the game and `longshot-builder share` (build-assets' `share.rs`) in the builder, after the same checks as
 `scripts/pipeline_states.py --check`. The list goes into the zip as the game wrote it, so the compute programs the player's
 game ran are in it, and the report's `Pipelines` line counts them. Lists from builds before the compute records hold
 none and are taken as before.

@@ -180,6 +180,8 @@ pub struct World {
     link_controller: u64,
     /// The actor links' ids handed out.
     link_ids: u32,
+    /// The hit record a fake block is handed in, made once and used again (the guard site reads it at once).
+    guard_hit: u64,
     /// The actors' ids handed out (the engine's, in their handles).
     actor_ids: u32,
     /// The ModelBind component's class (`attach.modelBindVtable`).
@@ -374,6 +376,7 @@ impl World {
             link_controller: 0,
             link_held: false,
             link_ids: 0,
+            guard_hit: 0,
             actor_ids: 1000,
             model_bind_class: 0,
             link_sp: 0,
@@ -393,6 +396,7 @@ impl World {
         };
         // (every hook site of the game's build placed, so a feature is here when the fake game has what it reads)
         host_sys::fake::set_build("fake", game_core::layout::queries::BUILD);
+        game_core::action_prompt::lack_for_tests(false);
         w.make_flags();
         w.make_link();
         w.make_clock();
@@ -558,11 +562,12 @@ impl World {
 
     /// A hit as the game deals it where it writes a life (the site rules.lifeHit, played): the hit the game would
     /// make, through the rules the game was given (the table "rules.life", when one is published), the life written at
-    /// most the maximum and at least 0. `component` is the life component; `from_player` whether Link dealt it. The
-    /// life written.
-    fn hit_life(component: u64, old: i32, max: Option<i32>, hit: i32, from_player: bool) -> i32 {
+    /// most the maximum and at least 0. `component` is the life component. The life written.
+    fn hit_life(component: u64, old: i32, max: Option<i32>, hit: i32) -> i32 {
         use game_core::layout::rules as lr;
-        host_sys::fake::write(component + lr::LIFE_FROM_PLAYER.offset(), &[u8::from(from_player)]);
+        // (a blow or a shot: the external damage's part of the hit, the internal one none)
+        host_sys::fake::write_u32(component + lr::EXTERNAL_HIT.offset(), u32::try_from(hit.max(0)).unwrap_or(0));
+        host_sys::fake::write_u32(component + lr::INTERNAL_HIT.offset(), 0);
         let next = (old - hit).max(0);
         let at = read_u64(component + lr::LIFE_CURRENT.offset()) + lr::PARAM_VALUE_AT;
         let to_u = |n: i32| u32::try_from(n.max(0)).unwrap_or(0);
@@ -585,6 +590,77 @@ impl World {
         self.link_to(component + lr::LIFE_ATTACKER_AT, src);
         if let Some(s) = src {
             self.link_to(s + lr::ACTOR_CREATOR_AT, own.filter(|o| *o != s));
+        }
+    }
+
+    /// A blocked hit handed to the life component of the actor that blocked, as the game's guard function takes it: a hit
+    /// with its guard type and flags and its link to what dealt it (`source`, the key of what hit, `None` none: an
+    /// empty link), that actor's creator link naming `owner` (who threw or wielded it; `None` none: the source owns
+    /// itself), through the core's site (`actors.guard`). The links name the actors' own handles and ids, and the hit
+    /// record is one kept for these calls (the site reads it before this returns).
+    pub fn guard(
+        &mut self,
+        component: u64,
+        guard_type: u32,
+        nayrus_love: bool,
+        source: Option<&str>,
+        owner: Option<&str>,
+    ) {
+        use game_core::layout::guard as gl;
+        use game_core::layout::rules as lr;
+        if self.guard_hit == 0 {
+            self.guard_hit = self.alloc(0x100);
+        }
+        let hit = self.guard_hit;
+        host_sys::fake::write_u32(hit + gl::HIT_GUARD_TYPE.offset(), guard_type);
+        host_sys::fake::write_u32(hit + gl::HIT_GUARDED.offset(), 2);
+        host_sys::fake::write(hit + gl::HIT_GUARD_FLAGS.offset(), &[if nayrus_love { gl::NAYRUS_LOVE } else { 0 }]);
+        let src = source.and_then(|k| self.actor_address(k));
+        let own = owner.and_then(|k| self.actor_address(k));
+        Self::link_to_own(hit + gl::HIT_SOURCE_AT, src);
+        if let Some(s) = src {
+            Self::link_to_own(s + lr::ACTOR_CREATOR_AT, own.filter(|o| *o != s));
+        }
+        game_core::guard::site(component + gl::RECORD_IN_LIFE, hit);
+    }
+
+    /// An actor's address in the fake game's memory, by its key ("Player" is Link, while he is here), `None` for no
+    /// such actor.
+    pub fn actor_address(&self, key: &str) -> Option<u64> {
+        if key == "Player" {
+            return self.link_here.then_some(self.link);
+        }
+        self.actor(key).map(|a| a.address)
+    }
+
+    /// An actor link at `at` naming the actor at `actor` (`None`: empty) by the actor's own handle and id, as the game's
+    /// links do: no handle is made.
+    fn link_to_own(at: u64, actor: Option<u64>) {
+        use game_core::layout::attach as lt;
+        use game_core::layout::rules as lr;
+        let named = actor.and_then(|a| Some((lt::ACTOR_HANDLE.read(a)?, lt::ACTOR_ID.read(a)?)));
+        let Some((handle, id)) = named else {
+            host_sys::fake::write_u32(at + lr::LINK_ID.offset(), u32::MAX);
+            return;
+        };
+        host_sys::fake::write_u64(at + lr::LINK_HANDLE.offset(), handle);
+        host_sys::fake::write_u32(at + lr::LINK_ID.offset(), id);
+    }
+
+    /// What the next hit is dealt with, as the game's external damage records it: its kinds of damage, a bit each
+    /// (game_core::rules::DAMAGE_TYPES; 0 none).
+    pub fn hit_with(&mut self, component: u64, damage_types: u32) {
+        use game_core::layout::rules as lr;
+        host_sys::fake::write_u32(component + lr::EXTERNAL_DAMAGE_TYPES.offset(), damage_types);
+    }
+
+    /// A hit Link dealt with nothing named as its source: his blow, so the component's last attacker is Link, as the
+    /// game records a blow of his (a source already named is kept).
+    fn link_attacks(&mut self, component: u64, from_player: bool) {
+        use game_core::layout::rules as lr;
+        if from_player && game_core::rules::link_actor(component + lr::LIFE_ATTACKER_AT).is_none() {
+            let link = self.link;
+            self.link_to(component + lr::LIFE_ATTACKER_AT, Some(link));
         }
     }
 
@@ -624,7 +700,8 @@ impl World {
         // (the component's parameters as his flags have them)
         host_sys::fake::write(read_u64(lc + la::LIFE_CURRENT.offset()) + 8, &old.to_le_bytes());
         host_sys::fake::write(read_u64(lc + la::LIFE_MAX.offset()) + 8, &max.unwrap_or(old).to_le_bytes());
-        let life = Self::hit_life(lc, old, max, hit, from_player);
+        self.link_attacks(lc, from_player);
+        let life = Self::hit_life(lc, old, max, hit);
         self.set_number(Self::LIFE, i64::from(life));
         Some((old, life))
     }
@@ -639,7 +716,8 @@ impl World {
             let b = host_sys::fake::read(mp + 8, 4);
             i32::from_le_bytes([b[0], b[1], b[2], b[3]])
         });
-        let life = Self::hit_life(lc, old, max, hit, from_player);
+        self.link_attacks(lc, from_player);
+        let life = Self::hit_life(lc, old, max, hit);
         self.set_actor(key, &ActorSpec { life: Some(Some(life)), ..ActorSpec::default() });
         Some((old, life))
     }
@@ -1073,6 +1151,10 @@ impl World {
             host_sys::fake::write(a.address + la::ROT.offset(), &rot);
             host_sys::fake::write_u32(a.address + ls2::ACTOR_STATE.offset(), ls2::STATE_IN_MAP);
             host_sys::fake::write_u32(a.address + ls2::ACTOR_ID.offset(), self.serial);
+            // (its handle names it by the same id, as the game's handles do: a link to it is checked against both)
+            if let Some(handle) = game_core::layout::attach::ACTOR_HANDLE.read(a.address) {
+                host_sys::fake::write_u32(handle + game_core::layout::attach::HANDLE_ID.offset(), self.serial);
+            }
             host_sys::fake::write_u64(ask.request + 0x20, a.address);
             host_sys::fake::write_u32(ask.request + ls2::REQUEST_STATE.offset(), ls2::REQUEST_MADE);
             self.spawns.push((key, ask.name.clone(), None));

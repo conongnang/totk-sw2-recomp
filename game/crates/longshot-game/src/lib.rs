@@ -24,12 +24,15 @@
 //!   exit;
 #![allow(unsafe_code)]
 
+pub mod binds;
 pub mod builder_link;
 pub mod cheats;
 pub mod control;
 pub mod control_mods;
 pub mod engine_rules;
 pub mod engine_text;
+mod fog_palettes;
+mod fog_profiles;
 pub mod game_language;
 pub mod host;
 pub mod hosts;
@@ -38,6 +41,7 @@ pub mod inspect;
 pub mod layout;
 pub mod menu;
 pub mod menu_fallback;
+pub mod menu_input;
 pub mod mod_tests;
 pub mod mods_host;
 pub mod mods_store;
@@ -47,12 +51,14 @@ pub mod options;
 pub mod options_store;
 pub mod pad_routes;
 pub mod perf;
+mod pipeline_share;
 pub mod post;
 pub mod programs;
 pub mod prompts;
 pub mod reader;
 pub mod rebuild;
 pub mod registry;
+pub mod reshade_presets;
 pub mod romfs;
 pub mod run_set;
 pub mod runtime;
@@ -65,6 +71,7 @@ pub mod switches;
 pub mod sysmods;
 pub mod tables;
 pub mod textures;
+pub mod triggers;
 pub mod ui;
 pub mod world;
 
@@ -108,6 +115,7 @@ pub extern "C" fn game_init() -> c_int {
     }
     game_core::engine::install(game_core::engine::Wiring { save_request: save_notes::request });
     install_native_engine();
+    fog_palettes::install();
     // (the vslot sites: a thunk in each one's vtable slot, before the guest's first instruction)
     let hooked = game_sites::vslot::install(&host_sys::locations::resolved());
     if !hooked.is_empty() {
@@ -116,6 +124,8 @@ pub extern "C" fn game_init() -> c_int {
     game_sites::chain::set_clash_handler(Some(hosts::log_clash));
     let game_dir = host_sys::paths::dir(host_sys::paths::Dir::Game).unwrap_or_else(|| std::path::PathBuf::from("."));
     let hosts = hosts::hosts();
+    // (read only, for the built-in mods' engine callbacks the game reaches before the mods start)
+    api::settings::options::set_early(options::early_doc() as std::sync::Arc<dyn api::settings::OptionsFile>);
     let mut loader = api::loader::Loader::new(runtime::loader_config(&game_dir, &hosts));
     // (the builder's channel, held for the run: with it the Mods tab's switches and order are its set_mods)
     if builder_link::start().is_some() {
@@ -123,14 +133,25 @@ pub extern "C" fn game_init() -> c_int {
     }
     loader.scan();
     host_sys::start::mark(c"mods_found");
+    // (read only, for the built-in mods' engine callbacks the game reaches before the mods start)
+    api::system::set_loading(
+        registry::NATIVE_MODS.iter().map(|m| format!("system/{}", m.name)).filter(|id| loader.loads(id)).collect(),
+    );
     // (the game languages the mods add, before the host reads the game's language: the language chosen, a mod's,
     // is played in its base, and its mod's texts go into the base's text archive below)
     game_language::publish(&loader);
     api::game_languages::set_active(&host_sys::info::game_language_id());
+    // (the mods' Menu themes, before the options file is read: a mod's theme chosen is its place in the list)
+    loader.publish_themes();
+    // (the ReShade presets installed, before the options file is read: its reshade_preset line names one of them.
+    // Longshot's own first, then the mods' in load order)
+    let _ = reshade_presets::publish(&mut loader);
     // (the game owns the options file, read here before the renderer starts: the host hands the renderer
     // the first snapshot when it loads it, and the renderer reads its lines from the game's. After the game languages
     // the mods add, so the Game language row's value of one is its place after the game's, at the start too)
-    settings_now::open();
+    // (the host has read it already, at boot, before any of those lists were there: worked out again, else the preset,
+    // theme or language chosen stays as not found, ReShade off, until a setting changes)
+    settings_now::open().lists_made();
     // (the save profile before the game reads a save: a mod's own keeps the player's saves unopened)
     let saves = runtime::choose_saves(&loader);
     // (the title skip before the game reads its title graph: Skip title screen's row, or the launcher's slot)

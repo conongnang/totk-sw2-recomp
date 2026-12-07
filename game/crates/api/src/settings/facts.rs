@@ -7,7 +7,8 @@
 //! - `status.<field>`: the renderer's status ([`STATUS`]); 0 with no renderer.
 //! - `caps`: 1 once the renderer gave its capabilities; `caps.<capability>`: 1 when this PC has it (`CAP_NAMES`).
 //! - `env.<NAME>`: 1 when the environment variable is set.
-//! - `start.laptopApplied`, `start.dynamicResolution`: the start's; `start.known`: 1 once the start's values came.
+//! - `start.dynamicResolution`: the start's; `start.known`: 1 once the start's values came. `start.laptopApplied`:
+//!   always 0 (the button it told of is gone; kept for the declarations that name it).
 //! - `gyro`: the motion controls' gyroscope (2 one found, 1 the pad has none, 0 no controller).
 //! - `missing`: the row's chosen device is not connected (a device list's row).
 //! - `render.w`, `render.h`: the 3D's size the renderer draws at Render resolution value `value` (0 at Auto).
@@ -17,7 +18,7 @@ use host_sys::settings_link::{LsCapabilities, LsRendererStatus, c_text};
 use serde_json::{Value as J, json};
 
 use super::when::{Names, Val};
-use super::{dlss5, sim_turf};
+use super::{dlss5, ray_tracing, sim_turf};
 
 /// The renderer's status fields a row may read, by name.
 pub const STATUS: &[&str] = &[
@@ -40,7 +41,8 @@ pub const STATUS: &[&str] = &[
 ];
 
 /// The computed facts: each a value worked out from others, with the names it reads (its row's dependencies).
-/// `"dlss5_*"` stands for every row of DLSS 5's preset, `"sim_turf_*"` for every row of the turf's.
+/// `"dlss5_*"` stands for every row of DLSS 5's preset, `"sim_turf_*"` for every row of the turf's, `"rt_*"` for every row of
+/// the Ray tracing preset's.
 pub const COMPUTED: &[(&str, &[&str])] = &[
     // (Frame generation as it runs: while a change of it waits for a restart (the replay's queue's priority follows
     // it), the start's; else the row's)
@@ -58,6 +60,8 @@ pub const COMPUTED: &[(&str, &[&str])] = &[
     ("dlss5.noCustom", &["dlss5_*", "dlss5_custom"]),
     // (the turf's preset by its rows, sim_turf::CUSTOM for none)
     ("simTurf.preset", &["sim_turf_*"]),
+    // (the Ray tracing preset by its rows, ray_tracing::CUSTOM for none)
+    ("rayTracing.preset", &["rt_*"]),
     // (the 3D's width and height at Render resolution value `value` under the Upscaler now, at the picture shown:
     // the renderer's own size (LsRendererStatus.render_size), 0 at Auto or a value past the row)
     ("render.w", &["value", "status.renderSize"]),
@@ -113,6 +117,7 @@ pub fn inputs(name: &str) -> Vec<String> {
         .flat_map(|i| match *i {
             "dlss5_*" => dlss5::ROWS.iter().map(|r| r.key.to_owned()).collect::<Vec<_>>(),
             "sim_turf_*" => sim_turf::ROWS.iter().map(|k| (*k).to_owned()).collect(),
+            "rt_*" => ray_tracing::ROWS.iter().map(|k| (*k).to_owned()).collect(),
             i => vec![i.to_owned()],
         })
         .collect()
@@ -138,6 +143,7 @@ pub fn known(name: &str) -> bool {
         || name == "gyro"
         || name == "missing"
         || name == "start.laptopApplied"
+        || name == "fog.areaLoaded"
         || name == "start.dynamicResolution"
         || name == "start.known"
         || name == "game.oot"
@@ -156,8 +162,8 @@ pub struct Ctx<'a> {
     pub status: Option<&'a LsRendererStatus>,
     /// This PC's capabilities.
     pub caps: Option<&'a LsCapabilities>,
-    /// Set up for a weak laptop applied this run.
-    pub laptop: bool,
+    /// A map is loaded, so an area fog profile can be edited.
+    pub fog_area_loaded: bool,
     /// Dynamic resolution's run value.
     pub dynamic_resolution: Option<bool>,
     /// The gyroscope's state.
@@ -266,6 +272,7 @@ impl Ctx<'_> {
                 Val::Str(dlss5::no_custom(&dlss5::values(get), &custom).unwrap_or("").to_owned())
             }
             "simTurf.preset" => Val::Int(sim_turf::preset_of(&sim_turf::values(get))),
+            "rayTracing.preset" => Val::Int(ray_tracing::preset_of(&ray_tracing::values(get))),
             "render.w" | "render.h" => {
                 let axis = usize::from(name == "render.h");
                 let size =
@@ -295,7 +302,14 @@ impl Names for Ctx<'_> {
             return Some(Val::Int(i64::from(std::env::var_os(e).is_some())));
         }
         match name {
-            "start.laptopApplied" => Some(Val::Int(i64::from(self.laptop))),
+            "start.laptopApplied" => Some(Val::Int(0)),
+            "fog.areaLoaded" => Some(Val::Int(i64::from(self.fog_area_loaded))),
+            // These are saved options but have no menu rows of their own.
+            key @ ("fog_ground_scattering" | "fog_ground_emission" | "fog_sky_scattering" | "fog_sky_emission") => {
+                Some(Val::Int(
+                    (self.setting)(key).or_else(|| super::service::options_line(key)?.parse().ok()).unwrap_or(-1),
+                ))
+            }
             "start.dynamicResolution" => self.dynamic_resolution.map(|d| Val::Int(i64::from(d))),
             "start.known" => Some(Val::Int(i64::from(self.dynamic_resolution.is_some()))),
             "game.oot" => Some(Val::Int(i64::from(game_is(OOT_BUILD)))),
@@ -335,13 +349,14 @@ impl Names for Ctx<'_> {
     }
 }
 
-/// The Default of a row a preset sets (DLSS 5's, the turf's), for a row with no value.
+/// The Default of a row a preset sets (DLSS 5's, the turf's, Ray tracing's), for a row with no value.
 fn preset_default(key: &str) -> Option<i64> {
     dlss5::ROWS
         .iter()
         .find(|r| r.key == key)
         .map(|r| r.default)
         .or_else(|| sim_turf::ROWS.iter().position(|k| *k == key).map(|i| sim_turf::DEFAULTS[i]))
+        .or_else(|| ray_tracing::ROWS.iter().position(|k| *k == key).map(|i| ray_tracing::DEFAULTS[i]))
 }
 
 fn text_json(s: &str) -> J {

@@ -16,13 +16,24 @@ system = { enabled = "always" }
 builds = ["e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"]
 
 [[settings]]
+id = "pad_speaker_enabled"
+type = "toggle"
+label = "Controller speaker"
+help = "Plays the chosen game sounds on a DualSense's speaker. Turn off to play all of them on the TV without losing your per-sound choices."
+default = true
+place = { tab = "controller_speaker", order = 0 }
+store = "options"
+presetExempt = true
+
+[[settings]]
 id = "pad_speaker_navi_voice"
 type = "choice"
 label = "Navi's voice"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 100 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -30,10 +41,11 @@ presetExempt = true
 id = "pad_speaker_navi_sound"
 type = "choice"
 label = "Navi's flight sounds"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 2
 place = { tab = "controller_speaker", order = 110 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -41,10 +53,11 @@ presetExempt = true
 id = "pad_speaker_target"
 type = "choice"
 label = "Z-targeting"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 120 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -52,10 +65,11 @@ presetExempt = true
 id = "pad_speaker_ocarina"
 type = "choice"
 label = "Ocarina"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 2
 place = { tab = "controller_speaker", order = 130 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -63,10 +77,11 @@ presetExempt = true
 id = "pad_speaker_pickup"
 type = "choice"
 label = "Pick-ups"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 140 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -74,10 +89,11 @@ presetExempt = true
 id = "pad_speaker_item"
 type = "choice"
 label = "Items"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 2
 place = { tab = "controller_speaker", order = 150 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -85,10 +101,11 @@ presetExempt = true
 id = "pad_speaker_fairy"
 type = "choice"
 label = "Fairies"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 2
 place = { tab = "controller_speaker", order = 160 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -96,10 +113,11 @@ presetExempt = true
 id = "pad_speaker_ui"
 type = "choice"
 label = "Menu sounds"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 170 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -107,10 +125,11 @@ presetExempt = true
 id = "pad_speaker_agony"
 type = "choice"
 label = "Stone of Agony"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 180 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -118,10 +137,11 @@ presetExempt = true
 id = "pad_speaker_low_health"
 type = "choice"
 label = "Low health alarm"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 190 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -129,10 +149,11 @@ presetExempt = true
 id = "pad_speaker_fishing"
 type = "choice"
 label = "Fishing"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 200 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true
 
@@ -140,9 +161,10 @@ presetExempt = true
 id = "pad_speaker_bottle"
 type = "choice"
 label = "Bottles"
-help = "Where this kind of sound plays with a DualSense on a USB cable. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
+help = "Where this kind of sound plays with a DualSense, on a USB cable or over Bluetooth. Off: with the rest of the game's sound. Controller only: on the controller's speaker, and no longer on the TV. Controller + TV: on both."
 options = ["Off", "Controller only", "Controller + TV"]
 default = 1
 place = { tab = "controller_speaker", order = 210 }
+shownIf = "pad_speaker_enabled"
 store = "options"
 presetExempt = true

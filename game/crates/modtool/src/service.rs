@@ -69,6 +69,16 @@ impl Env<'_, '_> {
     }
 }
 
+/// The mods copied into the profile's `mods/` written into its list before the player's tools switch or move it
+/// ([`crate::record_mods`]). What fails here is said by the op that follows, which reads the same file.
+fn record_copied(env: &Env<'_, '_>) {
+    if let Ok(dir) = env.profile_dir()
+        && let Err(e) = crate::record_mods(&dir, &env.cx.cache_dir)
+    {
+        eprintln!("mods: the copied mods are not written into the list: {e}");
+    }
+}
+
 /// The ops this module answers, for `caller`; `set_mods` and `request_trust` are the profile layer's.
 pub fn perform(caller: Caller, op: Op, env: &Env<'_, '_>) -> Result<Value, OpError> {
     let game = caller == Caller::Game;
@@ -122,10 +132,17 @@ pub fn perform(caller: Caller, op: Op, env: &Env<'_, '_>) -> Result<Value, OpErr
         }
         Op::Order(a) => {
             not_game("move a mod")?;
+            record_copied(env);
             order(&a, env)
         }
-        Op::Enable(a) => switch(&a, true, env),
-        Op::Disable(a) => switch(&a, false, env),
+        Op::Enable(a) => {
+            record_copied(env);
+            switch(&a, true, env)
+        }
+        Op::Disable(a) => {
+            record_copied(env);
+            switch(&a, false, env)
+        }
         Op::Unpin(a) => {
             not_game("unpin a mod")?;
             unpin(&a, env)
@@ -640,8 +657,14 @@ fn is_system(id: &str) -> bool {
     id.starts_with("system/")
 }
 
+/// Whether the profile's entry is of a mod that asks to load last (`"order": "last"`).
+fn loads_last(env: &Env<'_, '_>, dir: &Path, e: &profile::Entry) -> bool {
+    profile::files_of(env.cx, dir, e).ok().and_then(|f| profile::manifest_of(&f).ok()).is_some_and(|m| m.loads_last)
+}
+
 /// A mod moved in the load order, in place under the profile's edit lock: `{id, from, to, order}` (places from 1,
-/// `order` the ids as they now are). A system mod is not moved, and nothing goes before one.
+/// `order` the ids as they now are). A system mod is not moved, and nothing goes before one. The mods that ask to load
+/// last are put below the others first, and a move stays on its side of that line.
 fn order(a: &OrderArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
     if usize::from(a.up) + usize::from(a.down) + usize::from(a.to.is_some()) != 1 {
         return Err(OpError::new("bad_args", "order takes one of up, down, to"));
@@ -650,21 +673,31 @@ fn order(a: &OrderArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
         return Err(OpError::new("system_mod", format!("{}: a system mod stays in its place", a.id)));
     }
     let dir = env.profile_dir()?;
+    let last: Vec<String> = profile::Profile::read(&dir)
+        .map(|p| p.mods().iter().filter(|e| loads_last(env, &dir, e)).map(profile::Entry::id).collect())
+        .unwrap_or_default();
     let (from, to, ids) = profile::edit(&dir, |p| {
         let mut list: Vec<(String, bool)> = p.mods().iter().map(|e| (e.id(), e.on())).collect();
+        list.sort_by_key(|(id, _)| last.contains(id));
         let from = list
             .iter()
             .position(|(id, _)| *id == a.id)
             .ok_or_else(|| profile::ProfileError::NotFound(format!("{}: not installed", a.id)))?;
         let first = list.iter().take_while(|(id, _)| is_system(id)).count();
-        let last = list.len() - 1;
+        let behind = list.iter().filter(|(id, _)| last.contains(id)).count();
+        // (the places on the mod's side of the line)
+        let (first, end) = if last.contains(&a.id) {
+            (list.len() - behind, list.len() - 1)
+        } else {
+            (first, (list.len() - behind).saturating_sub(1))
+        };
         let to = match (a.up, a.down, a.to) {
             (true, _, _) => from.saturating_sub(1),
-            (_, true, _) => (from + 1).min(last),
-            (_, _, Some(n)) => n.saturating_sub(1).min(last),
+            (_, true, _) => from + 1,
+            (_, _, Some(n)) => n.saturating_sub(1),
             _ => from,
         }
-        .max(first);
+        .clamp(first, end.max(first));
         let m = list.remove(from);
         list.insert(to, m);
         p.reorder(&list)?;
@@ -709,7 +742,7 @@ pub(crate) fn switch_allowed(
     let Some(e) = entry else {
         return Err(OpError::new("not_found", format!("{id}: not installed")));
     };
-    if on && !id.starts_with("system/") {
+    if on && !id.starts_with("system/") && !emulator_folder(dir, e) {
         let info = profile::files_of(cx, dir, e)
             .and_then(|f| profile::inspect(&f))
             .and_then(|i| Ok((i, profile::trust_from(cx, dir, e)?)));
@@ -738,6 +771,21 @@ pub(crate) fn switch_allowed(
         }
     }
     Ok(())
+}
+
+/// Whether `e` is a mod of the profile's own `mods/` in an emulator's layout (no `mod.toml`): the game builds none of
+/// its code in, so its switch waits for no acceptance.
+fn emulator_folder(dir: &Path, e: &profile::Entry) -> bool {
+    let rel = match e.pin() {
+        Some(Pin::Manual { path }) if profile::check_manual_path(&path).is_ok() => path,
+        None => match e.id().strip_prefix("local/") {
+            Some(rel) if api::disk::rel_ok(rel).is_ok() => format!("mods/{rel}"),
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let at = dir.join(rel);
+    !at.join(api::manifest::file::NAME).exists() && ["romfs", "exefs", "cheats"].iter().any(|p| at.join(p).is_dir())
 }
 
 /// A mod's switch set in profile.json, in place under its edit lock. Whether it changes code: a code mod's
@@ -946,7 +994,8 @@ struct Step {
 /// `{id, needs, range}`, the mod that needs it and the dependency as written.
 fn plan(env: &Env<'_, '_>, first: Step) -> (Vec<Step>, Vec<Value>) {
     use api::manifest::{Dep, Version};
-    let entries = entries_or_none(env);
+    // (a mod of mods/ only written down, off, meets no need)
+    let entries: Vec<_> = entries_or_none(env).into_iter().filter(|e| !e.copied()).collect();
     let has = |id: &str, d: &Dep| {
         entries.iter().find(|e| e.id() == id).is_some_and(|e| match e.pin() {
             Some(Pin::Source { version, .. }) => Version::parse(&version, false).is_some_and(|v| d.takes(v)),
@@ -1009,7 +1058,10 @@ fn install_step(env: &Env<'_, '_>, dir: &Path, s: &Step) -> Result<bool, OpError
     let pin = Pin::Source { version: s.release.version.clone(), hash: s.release.sha256.clone() };
     // (new to the profile: no grant left by an earlier mod of that id)
     forget_trust(dir, &s.id)?;
-    profile::edit(dir, |prof| prof.add(&s.id, &pin, true))?;
+    profile::edit(dir, |prof| {
+        prof.drop_copied(&s.id);
+        prof.add(&s.id, &pin, true)
+    })?;
     Ok(code)
 }
 
@@ -1031,7 +1083,8 @@ fn install(caller: Caller, p: &Pick, env: &Env<'_, '_>, update: bool) -> Result<
         return Err(OpError::refused("the game names the mod's source, version and sha256, as the source lists them"));
     }
     let dir = env.profile_dir()?;
-    let before = Profile::read(&dir)?.entry(&p.id).map(profile::Entry::pin);
+    // (a mod of mods/ only written down is not one installed: an install takes its place)
+    let before = Profile::read(&dir)?.entry(&p.id).filter(|e| !e.copied()).map(profile::Entry::pin);
     let from = match (before, update) {
         (Some(Some(Pin::Source { version, hash })), true) => Some((version, hash)),
         (Some(Some(Pin::Manual { .. })), true) => {
@@ -1108,12 +1161,13 @@ fn install(caller: Caller, p: &Pick, env: &Env<'_, '_>, update: bool) -> Result<
         // (new to the profile: no grant left by an earlier mod of that id)
         forget_trust(&dir, &p.id)?;
     }
-    profile::edit(
-        &dir,
-        |prof| {
-            if update { prof.move_pin(&p.id, &pin).map(|_| ()) } else { prof.add(&p.id, &pin, true) }
-        },
-    )?;
+    profile::edit(&dir, |prof| {
+        if update {
+            return prof.move_pin(&p.id, &pin).map(|_| ());
+        }
+        prof.drop_copied(&p.id);
+        prof.add(&p.id, &pin, true)
+    })?;
     (env.events)(Event::ProfileChanged { code_changed: code });
     match from {
         Some((v, _)) => {
@@ -1197,7 +1251,7 @@ fn remove(a: &RemoveArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
         profile::edit(&d, |p| p.remove(&a.id).map(|_| ()))?;
         // (what the player granted it goes with it: a mod installed later under the same id asks again)
         forget_trust(&d, &a.id)?;
-        if let Some(rel) = manual.filter(|_| !a.keep_files) {
+        if let Some(rel) = manual.filter(|rel| !a.keep_files && !another_mod(&d, &a.id, rel)) {
             delete_own(&d, &rel)?;
             deleted.push(d.join(&rel).to_string_lossy().into_owned());
         }
@@ -1211,6 +1265,33 @@ fn remove(a: &RemoveArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
     }
     (env.events)(Event::ProfileChanged { code_changed: true });
     Ok(json!({"id": a.id, "profiles": removed, "deleted": deleted}))
+}
+
+/// Whether the folder `rel` (`mods/<name>`) of the entry `id` is, or holds, another mod to the game, found as the game
+/// finds them (`code_mods::walk`): one with a `mod.toml` that reads is the id it says, any other is `local/<its folder>`,
+/// whatever the entry calls it (a launcher's entry for its older `mod.json`). It is that mod's only copy, so removing the
+/// entry keeps the folder. A path that is none of a manual mod's is never looked at (it may name another computer):
+/// [`delete_own`] refuses it.
+fn another_mod(dir: &Path, id: &str, rel: &str) -> bool {
+    if profile::check_manual_path(rel).is_err() {
+        return false;
+    }
+    let Some(name) = rel.strip_prefix("mods/") else { return false };
+    let at = dir.join("mods").join(name);
+    std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir())
+        && code_mods::walk(&code_mods::Fs, &at, name, 1).iter().any(|s| {
+            let manifest = match s.what {
+                // (read as the game's loader reads it, at its limit)
+                code_mods::What::Folder { manifest: true, .. } => {
+                    let disk: &dyn api::disk::Disk = &api::disk::OsDisk;
+                    disk.read_inside(&s.path, api::manifest::file::NAME, api::loader::MANIFEST_MAX).ok()
+                }
+                .and_then(|t| api::manifest::parse_toml(&t, api::manifest::Reader::Player).ok())
+                .filter(|m| code_mods::folder_matches(&s.rel, &m.id)),
+                _ => None,
+            };
+            manifest.map_or_else(|| format!("local/{}", s.rel), |m| m.id.clone()) != id
+        })
 }
 
 /// A folder or file of the profile's mods/ that no entry of profile.json names, deleted under the rules of a mod of
@@ -1323,12 +1404,19 @@ fn write_files(files: &[(String, Vec<u8>)], to: &Path) -> Result<(), OpError> {
 /// A manual mod into the profile: added, or its path changed when the profile has it. Added (no entry of that id),
 /// the trust file's grants left of an earlier mod of that id go first: the new one asks again.
 fn add_manual(dir: &Path, id: &str, rel: &str) -> Result<(), OpError> {
-    if Profile::read(dir)?.entry(id).is_none() {
+    if Profile::read(dir)?.entry(id).is_none_or(profile::Entry::copied) {
         forget_trust(dir, id)?;
     }
     let pin = Pin::Manual { path: rel.to_owned() };
     Ok(profile::edit(dir, |p| {
-        if p.entry(id).is_some() { p.move_pin(id, &pin).map(|_| ()) } else { p.add(id, &pin, true) }
+        let Some(e) = p.entry(id) else { return p.add(id, &pin, true) };
+        // (one only written down as copied in: installing it is asking for it)
+        let copied = e.copied();
+        p.move_pin(id, &pin)?;
+        if let Some(e) = p.entry_mut(id).filter(|_| copied) {
+            e.set_on(true);
+        }
+        Ok(())
     })?)
 }
 
@@ -1362,7 +1450,9 @@ fn add_file(a: &PathArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
         None => sources::read_folder(path)?,
         Some(bytes) => sources::read_package(bytes)?,
     };
-    let present = present_hash(env, &dir, &m.id);
+    // (one only written down is not in the profile to the player: added with no --replace)
+    let copied = Profile::read(&dir)?.entry(&m.id).is_some_and(profile::Entry::copied);
+    let present = present_hash(env, &dir, &m.id).filter(|_| !copied);
     let replaces = present.is_some();
     let same = present.as_ref().is_some_and(|h| h.as_deref() == Some(m.sha256.as_str()));
     if a.plan {
@@ -1464,6 +1554,17 @@ fn import(a: &PathArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
     result
 }
 
+/// Whether `src` is a mod of the profile's own `mods/` that the player switched off (not one only written down as
+/// copied in): what it is imported into stays off.
+fn switched_off(dir: &Path, src: &Path) -> Result<bool, OpError> {
+    let canon = |p: &Path| std::fs::canonicalize(p).ok();
+    let (Some(mods), Some(src)) = (canon(&dir.join("mods")), canon(src)) else { return Ok(false) };
+    let Ok(rel) = src.strip_prefix(&mods) else { return Ok(false) };
+    let Some(rel) = rel.to_str() else { return Ok(false) };
+    let id = format!("local/{}", rel.replace('\\', "/"));
+    Ok(Profile::read(dir)?.entry(&id).is_some_and(|e| !e.on() && !e.copied()))
+}
+
 fn import_found(
     env: &Env<'_, '_>,
     found: &[PathBuf],
@@ -1471,24 +1572,49 @@ fn import_found(
 ) -> Result<Value, OpError> {
     let dir = env.profile_dir()?;
     let mods = dir.join("mods");
+    // (every id before anything is written: two mods of one id would leave the last alone, both reported imported)
+    let ids: Vec<String> = found.iter().map(|src| crate::import::id_of(src, name_of(src).as_deref())).collect();
+    for (k, id) in ids.iter().enumerate() {
+        if let Some(j) = ids[..k].iter().position(|o| o == id) {
+            return Err(OpError::refused(format!(
+                "{} and {} would both be the mod {id}: nothing was imported. Import each folder alone, with --name to \
+                 give one another name",
+                found[j].display(),
+                found[k].display()
+            )));
+        }
+    }
     let mut out = Vec::new();
     let mut code = false;
     for src in found {
         env.check()?;
-        let made = crate::import::convert(src, name_of(src).as_deref())?;
+        let mut made = crate::import::convert(src, name_of(src).as_deref())?;
+        // (a patch set found in this mod's folder is a mod of its own: its files are not this one's left out)
+        made.left_out.retain(|l| !found.iter().any(|f| f != src && f.starts_with(src) && src.join(l).starts_with(f)));
         let to = mods.join(&made.folder);
         let before = present_hash(env, &dir, &made.id);
+        let replaced = before.is_some();
+        let off = switched_off(&dir, src)?;
         write_files(&made.files, &to)?;
         let sha256 = crate::hash::of_dir(&to).map_err(|e| OpError::new("failed", e.to_string()))?;
         add_manual(&dir, &made.id, &format!("mods/{}", made.folder))?;
+        if off {
+            profile::edit(&dir, |p| {
+                if let Some(e) = p.entry_mut(&made.id) {
+                    e.set_on(false);
+                }
+                Ok(())
+            })?;
+        }
         // (imported over a mod of that id with other files: what was granted it is not the new one's)
         if before.is_some_and(|h| h.as_deref() != Some(sha256.as_str())) {
             forget_grants(&dir, &made.id)?;
         }
         code |= made.exefs;
-        // (code: ExeFS patches, which the next start builds in; restart: the game running must restart for it)
+        // (code: ExeFS patches, which the next start builds in; restart: the game running must restart for it;
+        // replaced: it took the place of the profile's mod of its id, an earlier import or the folder itself)
         out.push(json!({"id": made.id, "sha256": sha256, "left_out": made.left_out, "code": made.exefs,
-                        "restart": made.exefs}));
+                        "restart": made.exefs, "replaced": replaced}));
     }
     (env.events)(Event::ProfileChanged { code_changed: code });
     Ok(Value::Array(out))

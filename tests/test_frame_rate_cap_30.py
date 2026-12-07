@@ -57,6 +57,11 @@ int64_t game_movie_seen_ns(void) { return movie_seen; }
 static int hos_game_is_totk(void) { return 0; }   /* (another game than TotK: Longshot's caps, host/hos_main.c) */
 int hos_totk_realtime(void) { return 0; }   /* (host/totk_frame.c: no TotK step here) */
 int hos_fast_forward(void) { return 0; }   /* (host/nn_vi.c HOS_FAST_FORWARD: a test run's, off here) */
+/* (no menu, no load, no refresh known: tests/test_pacing_policy.py's) */
+int game_menu_up(void) { return 0; }
+int game_loading(void) { return 0; }
+int rx_menu_open(void) { return 0; }
+int rx_display_refresh_mhz(void) { return 0; }
 SELECTION
 static int present_interval;
 INTERVAL
@@ -77,17 +82,18 @@ int main(int argc, char **argv) {
     } else {
         chosen = 6; fps_refresh(); assert(fps_max() == expected);
     }
-    /* Movies must not defeat an explicit 30 cap. The upstream 60-only assist
-       still boosts to 240 and expires, with no extra environment/ini reads. */
+    /* A movie under any cap, 30 and Uncapped included, raises the game's limiter to 240 and expires, with no extra
+       environment/ini reads. */
     movie_seen = now;
     if (!override) chosen = -1;
     fps_refresh();
     const int row = override ? expected : 30;
-    assert(fps_max() == (row == 60 && !movie_override ? FPS_MOVIE : row));
+    assert(fps_max() == (!movie_override ? FPS_MOVIE : row));
+    assert(movie_raised == !movie_override);
     if (!override) {
         chosen = 0; fps_refresh(); assert(fps_max() == (!movie_override ? FPS_MOVIE : 60));
-        chosen = -1; fps_refresh(); assert(fps_max() == 30);
-        assert(hos_vi_native_interval(NULL, 2) == 2 && present_interval == 1);
+        chosen = -1; fps_refresh(); assert(fps_max() == (!movie_override ? FPS_MOVIE : 30));
+        assert(hos_vi_native_interval(NULL, 2) == 2 && present_interval == (!movie_override ? 2 : 1));
         chosen = 0; now += MOVIE_STALE_NS + 1; fps_refresh(); assert(fps_max() == 60);
         chosen = -1; fps_refresh(); assert(fps_max() == 30);
     }
@@ -121,7 +127,7 @@ int main(int argc, char **argv) {
     replay = (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8")
     assert "next30" not in replay, "the 30 cap must not add a renderer limiter"
     assert 'opts.fps_cap == -1 && !std::getenv("HOS_FPS_MAX")' not in replay
-    print("PASS: single host 30 FPS period, live changes, env precedence/read-once, Per frame interval, 60-only movie boost/expiry, explicit 30 during movies and no renderer limiter")
+    print("PASS: single host 30 FPS period, live changes, env precedence/read-once, Per frame interval, movie boost/expiry under any cap and no renderer limiter")
 
 if __name__ == "__main__":
     main()

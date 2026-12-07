@@ -1,5 +1,5 @@
 """The Insert menu's translations, the menu system mod's strings/<lang>.json (game/mods/menu, keyed by the renderer's English
-texts): every table's texts are the menu's own (vk_menu.cpp and its modules, gpu/vk/menu/, the mods' declarations and
+texts): every table's texts are the menu's own (vk_menu.cpp and its modules, gpu/vk/settings/, the mods' declarations and
 settings-host, game/crates/api, write each English text), every
 translation keeps its text's printf conversions in order and its leading and trailing spaces (the menu joins pieces), and
 the Menu language row's list (vk_menu_i18n.cpp kLangs) has a table for each of its languages but English. The Automatic prompt hint must remain
@@ -66,7 +66,7 @@ def tables():
     for path in sorted(STRINGS.glob("*.json")):
         table = json.loads(path.read_text(encoding="utf-8"))
         out[path.stem] = [(c_escaped(en), c_escaped(tx)) for en, tx in table.items()]
-    src = (VK / "vk_menu_i18n.cpp").read_text(encoding="utf-8")
+    src = (VK / "vk_lang.cpp").read_text(encoding="utf-8")
     block = src[src.index("constexpr Lang kLangs[] = {"):]
     block = block[:block.index("};")]
     langs = re.findall(r'\{"([\w-]+)", "((?:[^"\\]|\\.)*)"\}', block)
@@ -76,7 +76,7 @@ def tables():
 class MenuI18nTests(unittest.TestCase):
     def setUp(self):
         self.tables, self.langs = tables()
-        self.menu = set(c_strings(menu_sources()))   # (vk_menu.cpp's texts and its modules', gpu/vk/menu/: #1633)
+        self.menu = set(c_strings(menu_sources()))   # (vk_menu.cpp's texts and its modules', gpu/vk/settings/: #1633)
         # (the system mods' settings, which the menu system mod draws and translates as
         # its own: their labels, help, choices and hints, as game/mods/*/src writes them, a Rust string's line breaks joined)
         for path in sorted((ROOT / "game" / "mods").glob("*/src/*.rs")):
@@ -105,6 +105,9 @@ class MenuI18nTests(unittest.TestCase):
             self.menu.update(c_strings(re.sub(r'"\s*\+\s*"', "", path.read_text(encoding="utf-8"))))
         # (a text of paragraphs, as a hint and its restart tag or Sprint's help: each a text of its own, "%s\n\n%s")
         self.menu.update(part for text in list(self.menu) if r"\n\n" in text for part in text.split(r"\n\n"))
+        # (the names of Longshot's own ReShade presets, which the preset row shows and translates)
+        for path in sorted((ROOT / "game" / "mods" / "reshade-presets" / "reshade" / "presets").glob("*.ini")):
+            self.menu.update(re.findall(r"^LongshotName=(.+)$", path.read_text(encoding="utf-8"), re.M))
         runtime = set()
         for name in ("fx_runtime.cpp", "fx_preset.cpp"):
             runtime.update(c_strings((VK / "reshade" / name).read_text(encoding="utf-8")))
@@ -137,11 +140,10 @@ class MenuI18nTests(unittest.TestCase):
 
     def test_reshade_texts_are_translated(self):
         texts = (
-            "Post-processing", "ReShade preset", "Compare ReShade Preset", "User preset file",
-            "Rescan ReShade presets", "Enabled · On", "Enabled · Off", "No user presets", "Choose a preset",
+            "Post-processing", "ReShade preset", "User preset file",
+            "Rescan ReShade presets", "Choose a preset",
             "Warm", "Cool", "User", "HDR Vibrance", "Depth View", "Depth Haze",
             "Native HDR supports built-in and LinearHDR presets. Use Expanded HDR for imported SDR presets.",
-            "Preview presets. Back restores your saved selection.",
             "Copy INI files to reshade/presets and FX and FXH files to reshade/shaders, then rescan.",
             *RESHADE_STATUS,
         )
@@ -239,7 +241,7 @@ class MenuI18nTests(unittest.TestCase):
 
     def test_streamline_texts_are_translated(self):
         # (what the Frame generation rows and NVIDIA Reflex say while NVIDIA Streamline makes DLSS FG's frames, or could:
-        # gpu/vk/menu/framegen.cpp. The restart's name keeps the table's own name of the Frame generation row)
+        # gpu/vk/settings/framegen.cpp. The restart's name keeps the table's own name of the Frame generation row)
         texts = (
             "After a restart, NVIDIA Streamline makes DLSS FG's frames and shows them at even times. Until then, NVIDIA's NGX "
             "makes them.",
@@ -288,7 +290,7 @@ class MenuI18nTests(unittest.TestCase):
                 self.assertIn(translated["Custom output size"], hint)
 
     def test_colour_vision_modes_translated(self):
-        texts = ("Colour vision correction", "Protan (red-green)",
+        texts = ("Colour vision", "Protan (red-green)",
                  "Deutan (red-green)", "Tritan (blue-yellow)",
                  "Recolours the picture for red-green or blue-yellow colour vision deficiency. Changes apply immediately.")
         self.assertTrue(set(texts) <= self.menu)

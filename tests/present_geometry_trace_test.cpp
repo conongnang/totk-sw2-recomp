@@ -23,6 +23,7 @@ struct VkImageSubresourceRange { int aspect, mip, levels, layer, layers; };
 struct {
     struct { uint32_t width = 1720, height = 720; } swap_extent;
     bool hdr = false;
+    VkFormat swap_format = VK_FORMAT_UNDEFINED;
     std::vector<VkImageView> swap_views{17};
 } dev;
 std::atomic<bool> present_native_pq{false};
@@ -32,7 +33,7 @@ int aspect_calls = 0;
 float aspect_callback() { ++aspect_calls; return ratio; }
 Host h{aspect_callback}; Host* host = &h;
 struct { int upscale = 0, framegen = 0; } opts;
-struct LsSettings { int sharpness = 0, hdr_contrast = 100; } now_settings;   // (the game's snapshot)
+struct LsSettings { int hdr_contrast = 100; } now_settings;   // (the game's snapshot)
 const LsSettings& settings_now() { return now_settings; }
 int framegen_running() { return opts.framegen; }   // (vk_framegen.cpp: the row's value, no change waiting for a restart)
 std::atomic<uint32_t> present_kind{0};
@@ -49,6 +50,12 @@ void vkCmdClearColorImage(int, VkImage, int, const VkClearColorValue*, int, cons
 void image_barrier(int, VkImage, int, int) {}
 void full_barrier(int) {}
 void dlssg_backbuffer(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}   // (vk_dlssg.cpp: Streamline's, not traced)
+bool dlssg_active() { return false; }   // (vk_dlssg.cpp: Streamline's DLSS-G off here, so no HUD-less copy, #3202)
+bool dlssg_hudless_wanted() { return false; }
+bool framegen_hudless_for_dlssg(int, VkImageView, uint32_t, uint32_t, const int*, bool, bool, const PresentRect&, uint32_t,
+                                uint32_t, VkFormat, VkImage*, VkImageView*) { return false; }
+void dlssg_hudless(int, VkImage, VkImageView, VkFormat, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
+namespace ui { void popouts_fence(uint64_t) {} }   // (vk_paint.cpp: the pop-outs' reads wait for the frame's fence, #3175)
 VkImageView framegen_scaled_view() { return 19; }
 VkImage framegen_hdr(int, VkImageView, uint32_t, uint32_t, const int*, uint32_t, uint32_t, bool, int mode = 0) {
     hdr_colour = mode;
@@ -63,7 +70,7 @@ void blit_crop_to_rect(int, VkImage, uint32_t, uint32_t, const int*, VkImage, in
 void present(VkImage src = 1, uint32_t sw = 3440, uint32_t sh = 1440, const int* crop = nullptr, VkImageView view = 2,
              [[maybe_unused]] bool allow_scale = true, [[maybe_unused]] bool source_srgb = false,
              [[maybe_unused]] VkFormat framegen_format = VK_FORMAT_UNDEFINED) {
-    struct { int cmd = 1; } f; VkImage dst = 3;
+    struct { int cmd = 1; uint64_t done = 4; } f; VkImage dst = 3;
     [[maybe_unused]] const unsigned index = 0;
     /* ACTUAL_DRAW */
     /* ACTUAL_TRACE */
@@ -82,7 +89,7 @@ void unit_state() {
     s.host_aspect(false, 0); CHECK(t.note(s) == PresentTraceDecision::Emit);
     s.host_aspect(true, 43.0/18.0); CHECK(t.note(s) == PresentTraceDecision::Emit);
     for (int i = 0; i < 10000; ++i) {
-        s.filter = i % 3; s.sharpness = i % 101; s.framegen = i % 6;
+        s.filter = i % 3; s.framegen = i % 6;
         CHECK(t.note(s) == PresentTraceDecision::Quiet);
     }
     ++s.output[0]; CHECK(t.note(s) == PresentTraceDecision::Emit);
@@ -108,10 +115,10 @@ int main(int argc, char** argv) {
     const int crop[] = {16, 8, 2560, 1440}; present(1, 4096, 2160, crop);
     if (enabled) CHECK(messages.back().find("crop=supplied:16,8 2560x1440 content=2560x1440") != std::string::npos);
     const size_t before_requests = messages.size();
-    opts.upscale = 2; now_settings.sharpness = 50; present(1, 4096, 2160, crop);
+    opts.upscale = 2; present(1, 4096, 2160, crop);
     CHECK(messages.size() == before_requests);
     scaled = true; present(1, 4096, 2160, crop);
-    if (enabled) CHECK(messages.back().find("route=scaled view=1 filter-request=2 sharpness-request=50") != std::string::npos);
+    if (enabled) CHECK(messages.back().find("route=scaled view=1 filter-request=2 framegen-request=") != std::string::npos);
     dev.hdr = encoded = true; present(1, 4096, 2160, crop);
     if (enabled) CHECK(messages.back().find("route=hdr") != std::string::npos);
     encoded = false; present(1, 4096, 2160, crop);
@@ -144,7 +151,7 @@ int main(int argc, char** argv) {
     host = nullptr; present();
     if (enabled) CHECK(messages.back().find("host-aspect=unavailable:0") != std::string::npos);
     const size_t before_slider = messages.size();
-    for (int i = 0; i < 1000; ++i) { now_settings.sharpness = i % 101; present(); }
+    for (int i = 0; i < 1000; ++i) { opts.upscale = i % 3; present(); }
     CHECK(messages.size() == before_slider);
     ++dev.swap_extent.width; present();
     CHECK(messages.size() == before_slider + size_t(enabled));

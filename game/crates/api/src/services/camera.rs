@@ -279,16 +279,26 @@ impl Override {
     }
 }
 
+/// A prompt a mod holds on the action ring.
+struct HeldPrompt {
+    key: LiveKey,
+    button: String,
+    command: String,
+    seq: u64,
+}
+
 /// The camera's state: the last whole view, the override, the pauses and hides, the frame's projection.
 pub(crate) struct CameraService {
     seen: Option<View>,
     over: Slots<Override>,
     pauses: Slots<LiveKey>,
     hides: Slots<LiveKey>,
+    /// The action ring's prompts the mods hold (`showActionPrompt`): each its live key, its button, its command and
+    /// when it was asked (the newest shows).
+    prompts: Slots<HeldPrompt>,
+    prompt_seq: u64,
     proj: Projection,
     proj_frame: i64,
-    /// The picture's width over its height (the renderer's: 16:9 until it says).
-    pub(crate) aspect: f64,
     /// When the right stick last turned a rig (the host's clock; 0 never).
     turned_ns: i64,
     /// The mods' field-of-view factors (`setFovScale`), in the order they were first set, each a live effect.
@@ -303,9 +313,10 @@ impl Default for CameraService {
             pauses: Slots::new(HandleType::GamePause, HOLDS_MAX),
             // (a hide's handle is the UI's function, not a script's handle: the type only keeps the slots apart)
             hides: Slots::new(HandleType::GamePause, HOLDS_MAX),
+            prompts: Slots::new(HandleType::GamePause, HOLDS_MAX),
+            prompt_seq: 0,
             proj: Projection::default(),
             proj_frame: -1,
-            aspect: 16.0 / 9.0,
             turned_ns: 0,
             fov_scales: Vec::new(),
         }
@@ -321,6 +332,12 @@ struct Projection {
     aspect: f64,
     /// An override's lens ([`NO_LENS`]: none).
     lens: [f64; 3],
+}
+
+/// Half the height, one metre away, that a picture of ratio `picture` shows when the 16:9 frame's vertical angle is
+/// `fov` (radians): what the game's lens draws (`game_core::camera::lens::framed`).
+fn half_height(fov: f64, picture: f32) -> f64 {
+    (fov * 0.5).tan() * f64::from(game_core::camera::lens::taller(picture))
 }
 
 /// A world point through this frame's view.
@@ -530,9 +547,13 @@ impl CameraService {
         };
         self.proj_frame = frame;
         self.proj = Projection::default();
-        if !(c.fov > 0.01 && c.fov < 3.1) || !(self.aspect > 0.1 && self.aspect < 10.0) {
+        // (the angle the 16:9 frame has, recorded, and the picture the game's lens opens it for)
+        let picture = game_core::camera::lens::picture();
+        let aspect = f64::from(picture);
+        if !(c.fov > 0.01 && c.fov < 3.1) || !(aspect > 0.1 && aspect < 10.0) {
             return self.proj;
         }
+        let tan_half = half_height(c.fov, picture);
         // (the matrix recorded with the eye, in the same view build; one older than a frame or two is from before a load)
         let matrix = c.matrix().filter(|_| (c.at_ns - c.matrix_ns).abs() < 100_000_000).map(|m| {
             let mut rows = [[0.0; 4]; 3];
@@ -549,7 +570,7 @@ impl CameraService {
             },
         };
         let lens = self.over.iter().next().map_or(NO_LENS, |(_, _, o)| o.rig.lens);
-        self.proj = Projection { have: true, rows, tan_half: (c.fov * 0.5).tan(), aspect: self.aspect, lens };
+        self.proj = Projection { have: true, rows, tan_half, aspect, lens };
         self.proj
     }
 }
@@ -559,13 +580,6 @@ impl Services {
     #[must_use]
     pub fn pause_held(&self) -> bool {
         self.camera.borrow().pauses.len() > 0
-    }
-
-    /// The picture's ratio, as the renderer draws it (16:9 until told).
-    pub fn set_picture_aspect(&self, aspect: f64) {
-        if aspect.is_finite() && aspect > 0.0 {
-            self.camera.borrow_mut().aspect = aspect;
-        }
     }
 
     /// A world point through this frame's view (read once a frame); `None` while there is no gameplay view.
@@ -690,6 +704,77 @@ impl Services {
             host_sys::log::warn("mods: the game's HUD could not be shown again (not the game's thread)");
         }
         Some(key)
+    }
+
+    /// The action ring shows `command` on the Switch button `button` for a mod (`showActionPrompt`), in place of
+    /// what the game asks, while the handle is held; the newest held prompt shows. The handle goes back with
+    /// [`Services::action_prompt_clear`].
+    pub fn action_prompt_show(&self, main: &MainThread, id: &ModId, button: &str, command: &str) -> ApiResult<Handle> {
+        // (a build without the ring's sites never shows it: refused, so a mod does not take a press for a prompt the
+        // player cannot see)
+        if !game_core::action_prompt::available() {
+            return Err(ApiError::not_available("ui.showActionPrompt"));
+        }
+        if !command.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(ApiError::argument(format!(
+                "longshot/ui showActionPrompt(): a command is a label of {} (letters, digits and _), not {command:?}",
+                game_core::layout::action_prompt::COMMANDS_FILE
+            )));
+        }
+        game_core::action_prompt::show(button, command).map_err(|e| match e {
+            game_core::action_prompt::PromptError::NotAvailable => ApiError::not_available("ui.showActionPrompt"),
+            game_core::action_prompt::PromptError::NoMemory => ApiError::context(e.to_string()),
+            game_core::action_prompt::PromptError::TooManyNames => {
+                ApiError::limit(format!("longshot/ui showActionPrompt(): {e}"))
+            }
+            _ => ApiError::argument(format!("longshot/ui showActionPrompt(): {e}")),
+        })?;
+        let mut c = self.camera.borrow_mut();
+        c.prompt_seq += 1;
+        let seq = c.prompt_seq;
+        let held = HeldPrompt { key: LiveKey::default(), button: button.to_owned(), command: command.to_owned(), seq };
+        let Some(h) = c.prompts.insert(id, held) else {
+            drop(c);
+            self.action_prompt_shown();
+            return Err(ApiError::limit(format!(
+                "{HOLDS_MAX} action prompts are held at once, all mods together: release one first"
+            )));
+        };
+        drop(c);
+        let owner = id.clone();
+        let key = self.live_add(main, id, format!("the action prompt {command} on {button}"), move |s, _main| {
+            s.action_prompt_give(&owner, h);
+        });
+        if let Some(p) = self.camera.borrow_mut().prompts.get_mut(id, h) {
+            p.key = key;
+        }
+        Ok(h)
+    }
+
+    /// A prompt given back: the ring shows the newest one still held, else the game's.
+    pub fn action_prompt_clear(&self, id: &ModId, h: Handle) {
+        if let Some(key) = self.action_prompt_give(id, h) {
+            self.live_end(key);
+        }
+    }
+
+    fn action_prompt_give(&self, id: &ModId, h: Handle) -> Option<LiveKey> {
+        let key = self.camera.borrow_mut().prompts.remove(id, h)?.key;
+        self.action_prompt_shown();
+        Some(key)
+    }
+
+    /// The ring set to the newest prompt held, or given back to the game.
+    fn action_prompt_shown(&self) {
+        let c = self.camera.borrow();
+        match c.prompts.iter().map(|(_, _, p)| p).max_by_key(|p| p.seq) {
+            Some(p) => {
+                if game_core::action_prompt::show(&p.button, &p.command).is_err() {
+                    game_core::action_prompt::clear();
+                }
+            }
+            None => game_core::action_prompt::clear(),
+        }
     }
 
     /// Whether the game's HUD can be hidden in this build.
@@ -1200,6 +1285,32 @@ mod tests {
             lensed.fx
         );
         assert!((lensed.px_per_metre - 2.0 * plain.px_per_metre).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_projected_point_is_where_the_games_lens_draws_it() {
+        use game_core::camera::lens;
+        for picture in [5.0 / 4.0, 4.0 / 3.0, 1.6, 16.0 / 9.0, 21.0 / 9.0, 32.0 / 9.0f32] {
+            for fov in [0.4f32, 45.0f32.to_radians(), 50.0f32.to_radians(), 1.2] {
+                let s = Services::for_tests(Arc::new(MemDisk::new()));
+                s.camera.borrow_mut().proj = Projection {
+                    have: true,
+                    rows: rows_of([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]).expect("rows"),
+                    tan_half: half_height(f64::from(fov), picture),
+                    aspect: f64::from(picture),
+                    lens: NO_LENS,
+                };
+                s.camera.borrow_mut().proj_frame = s.frame_no();
+                // (the game's matrix: the cotangent of the half-angle its lens site leaves, and that over the ratio)
+                let cot = 1.0 / f64::from((lens::framed(fov, lens::taller(picture)) * 0.5).tan());
+                for [x, y, z] in [[0.0, 0.0, -5.0], [1.5, 0.7, -4.0], [-2.0, 1.1, -6.0], [0.3, -0.9, -2.5]] {
+                    let at = s.project([x, y, z]).expect("projected");
+                    let (fx, fy) = (0.5 + 0.5 * x * cot / f64::from(picture) / -z, 0.5 - 0.5 * y * cot / -z);
+                    assert!((at.fx - fx).abs() < 1e-5, "{picture} {fov}: {} for {fx} across", at.fx);
+                    assert!((at.fy - fy).abs() < 1e-5, "{picture} {fov}: {} for {fy} down", at.fy);
+                }
+            }
+        }
     }
 
     #[test]

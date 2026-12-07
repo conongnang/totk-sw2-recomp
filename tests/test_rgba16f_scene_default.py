@@ -41,7 +41,7 @@ int mode=ur::GAME,fg=0;
 bool rgba_scene=false;
 bool scene_rgba16f(){return rgba_scene;}
 int temporal_mode(){return mode;}
-bool temporal_off(){return mode==ur::OFF;}
+bool temporal_spatial(){return mode==ur::OFF || mode==ur::MAKO;}
 namespace fsr3fi {int frames_wanted(){return fg;}}
 /* HDR_CALLBACK */
 /* TEMPORAL */
@@ -53,9 +53,11 @@ int main(){
   rgba_scene=scene;
   assert(chain_hdr()==scene);
   for(mode=0;mode<ur::kUpscalers;++mode)for(int in:{0,44,97,122})for(int out:{0,44,97,122}){
-   const bool rgba=scene && (mode==ur::OFF || ur::takes_rgba16f_scene(mode));
+   const bool rgba=scene && (mode==ur::OFF || mode==ur::MAKO || ur::takes_rgba16f_scene(mode));
    assert(temporal_scene_format(in)==(in==122 || (rgba && in==97)));
    assert(temporal_colour_pair(in,out)==((in==122 && out==122)||(rgba && in==97 && out==97)));
+   // (the Sharpness row: the RGBA16F scene with the game's own upscaler too)
+   assert(temporal_sharpen_pair(in,out)==((in==122 && out==122)||(scene && in==97 && out==97)));
    for(int multiplier:{0,1,2,3,8})for(int wanted:{0,1}){
     opts.framegen=multiplier;fg=wanted;
     // (any multiplier and Auto: frames_wanted says whether Frame generation is on and asks for FSR)
@@ -69,7 +71,7 @@ int main(){
 '''
     code = code.replace('/* HDR_CALLBACK */', function(fsr, 'bool chain_hdr('))
     code = code.replace('/* TEMPORAL */', '\n'.join(function(temporal, s) for s in
-                        ['bool temporal_scene_format(', 'bool temporal_colour_pair(']))
+                        ['bool temporal_scene_format(', 'bool temporal_colour_pair(', 'bool temporal_sharpen_pair(']))
     code = code.replace('/* INDEPENDENT */', '\n'.join(function(independent, s) for s in
                         ['bool scene_format(', 'bool colour_pair(']))
     with tempfile.TemporaryDirectory(prefix='rgba16f-scene-default-') as folder:

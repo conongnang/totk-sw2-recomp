@@ -925,6 +925,72 @@ fn import_names_one_mod_as_asked() {
     assert_eq!(e.unwrap_err().code, "bad_args", "one name, two mods");
 }
 
+/// A pack with a mod at its root (`romfs/`) and an Atmosphere patch set in it: both are imported, the set as a mod of
+/// its own with its patches in `exefs/`, whether the pack or the folder holding it is given. The root mod's left-out
+/// files do not name the set's.
+#[test]
+fn a_pack_with_a_root_romfs_and_a_patch_set_imports_both() {
+    let src = Scratch::new("import-root-set-src");
+    src.write("Pack/romfs/a.bin", "a");
+    src.write("Pack/atmosphere/exefs_patches/fps/e0.ips", "PATCHEOF");
+    src.write("Pack/readme.txt", "hi");
+    for (world, given) in
+        [("import-root-set", src.path().join("Pack")), ("import-root-set-up", src.path().to_path_buf())]
+    {
+        let w = World::new(world);
+        let dir = w.b.profile_dir.clone().unwrap();
+        let r = w.cli(Op::Import(PathArgs { path: given.to_string_lossy().into_owned(), ..PathArgs::default() }));
+        let ids: Vec<&str> = r.as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["local/pack", "local/fps"], "{world}: the set inside the root mod is found");
+        assert_eq!(r[0]["left_out"], json!(["readme.txt"]), "{world}");
+        assert_eq!((r[0]["code"].as_bool(), r[1]["code"].as_bool()), (Some(false), Some(true)), "{world}");
+        assert_eq!(std::fs::read(dir.join("mods/local~fps/exefs/e0.ips")).unwrap(), b"PATCHEOF");
+        assert!(dir.join("mods/local~pack/romfs/a.bin").is_file());
+        assert!(!dir.join("mods/local~pack/atmosphere").exists(), "{world}: the set is not the root mod's too");
+    }
+}
+
+/// Two mods found in one import that would be one id (two packs' patch sets of one name) are refused before anything
+/// is written, naming both; one at a time with `--name`, each is a mod of its own. Imported again, a mod replaces the
+/// profile's mod of its id (an earlier import of it), and the result says so.
+#[test]
+fn two_sets_of_one_name_are_refused_before_anything_is_written() {
+    let w = World::new("import-collide");
+    let dir = w.b.profile_dir.clone().unwrap();
+    let src = Scratch::new("import-collide-src");
+    src.write("A/atmosphere/exefs_patches/fps/e0.ips", "PATCH-A");
+    src.write("B/atmosphere/exefs_patches/FPS/e0.ips", "PATCH-B");
+    src.write("B/contents/0100F2C0115B6000/Grass/romfs/a.bin", "a");
+    let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let r = w.op(Caller::Cli, Op::Import(PathArgs { path: path(src.path()), ..PathArgs::default() }));
+    assert_eq!(r.as_ref().map_err(|e| e.code.as_str()).err(), Some("refused"), "both would be local/fps: {r:?}");
+    let text = r.unwrap_err().text;
+    assert!(text.contains("local/fps") && text.contains("--name"), "{text}");
+    for set in ["A/atmosphere/exefs_patches/fps", "B/atmosphere/exefs_patches/FPS"] {
+        let at = set.split('/').fold(src.path().to_path_buf(), |p, c| p.join(c));
+        assert!(text.contains(&path(&at)), "names {set}: {text}");
+    }
+    assert!(
+        !dir.join("mods").exists() || std::fs::read_dir(dir.join("mods")).unwrap().next().is_none(),
+        "nothing written"
+    );
+    assert!(w.pin("local/fps").is_none() && w.pin("local/grass").is_none());
+    let one = |set: &str, name: Option<&str>| {
+        let path = path(&src.path().join(set));
+        w.cli(Op::Import(PathArgs { path, name: name.map(str::to_owned), ..PathArgs::default() }))
+    };
+    let a = one("A/atmosphere/exefs_patches/fps", None);
+    assert_eq!((a[0]["id"].as_str(), a[0]["replaced"].as_bool()), (Some("local/fps"), Some(false)));
+    let b = one("B/atmosphere/exefs_patches/FPS", Some("fps B"));
+    assert_eq!((b[0]["id"].as_str(), b[0]["replaced"].as_bool()), (Some("local/fps-b"), Some(false)));
+    assert_eq!(std::fs::read(dir.join("mods/local~fps/exefs/e0.ips")).unwrap(), b"PATCH-A");
+    assert_eq!(std::fs::read(dir.join("mods/local~fps-b/exefs/e0.ips")).unwrap(), b"PATCH-B");
+    // (the same id again: the profile's mod of that id is replaced, and the result says so)
+    let again = one("B/atmosphere/exefs_patches/FPS", None);
+    assert_eq!((again[0]["id"].as_str(), again[0]["replaced"].as_bool()), (Some("local/fps"), Some(true)));
+    assert_eq!(std::fs::read(dir.join("mods/local~fps/exefs/e0.ips")).unwrap(), b"PATCH-B");
+}
+
 #[test]
 fn removing_a_mod_of_ones_own_deletes_its_folder_unless_kept() {
     let w = World::new("remove-own");
@@ -946,6 +1012,108 @@ fn removing_a_mod_of_ones_own_deletes_its_folder_unless_kept() {
     assert!(!dir.join("mods/local~a").exists(), "deleted, read-only file and all");
     w.cli(Op::Remove(RemoveArgs { id: "local/b".into(), all_profiles: false, keep_files: true }));
     assert!(dir.join("mods/local~b/romfs/y.bin").is_file());
+}
+
+#[test]
+fn removing_an_entry_keeps_a_folder_that_is_another_mod_to_the_game() {
+    // (a launcher's entry for a folder whose mod.json nothing reads any more: the game lists the folder by its name)
+    let w = World::new("remove-unlabelled");
+    let dir = w.b.profile_dir.clone().unwrap();
+    for n in ["Grass", "trees"] {
+        std::fs::create_dir_all(dir.join("mods").join(n).join("romfs")).unwrap();
+        std::fs::write(dir.join("mods").join(n).join("romfs/x.bin"), "x").unwrap();
+    }
+    std::fs::write(dir.join("mods/Grass/mod.json"), r#"{"id":"local/grass"}"#).unwrap();
+    let add = |id: &str, path: &str| {
+        crate::profile::edit(&dir, |p| p.add(id, &Pin::Manual { path: path.into() }, true)).unwrap();
+    };
+    add("local/grass", "mods/Grass");
+    add("local/trees", "mods/trees");
+    let rm = |id: &str| w.cli(Op::Remove(RemoveArgs { id: id.into(), all_profiles: false, keep_files: false }));
+    let r = rm("local/grass");
+    assert_eq!(r["deleted"], json!([]), "the mod's only copy");
+    assert!(dir.join("mods/Grass/romfs/x.bin").is_file());
+    assert!(Profile::read(&dir).unwrap().entry("local/grass").is_none());
+    // (no entry names the folder now: the row the game lists is removed as any folder is)
+    assert_eq!(rm("mods/Grass")["path"], "mods/Grass");
+    assert!(!dir.join("mods/Grass").exists());
+    // (an entry of the folder's own id still takes its folder with it)
+    assert_eq!(rm("local/trees")["deleted"].as_array().unwrap().len(), 1);
+    assert!(!dir.join("mods/trees").exists());
+}
+
+#[test]
+fn removing_an_entry_keeps_a_folder_that_holds_another_mod() {
+    let w = World::new("remove-nested");
+    let dir = w.b.profile_dir.clone().unwrap();
+    let mods = dir.join("mods");
+    let write = |rel: &str, text: &str| {
+        std::fs::create_dir_all(mods.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(mods.join(rel), text).unwrap();
+    };
+    write("Pack/Grass/romfs/x.bin", "x");
+    write("Set/exefs_patches/fps/a.ips", "PATCHEOF");
+    write("Owned/me/good/mod.toml", "id = \"me/good\"\nname = \"Good\"\nversion = \"1.0.0\"\n");
+    write("Zips/a.lsmod", "a package");
+    write("Empty/readme.txt", "no mod");
+    write("Whole/mod.toml", "id = \"me/whole\"\nname = \"Whole\"\nversion = \"1.0.0\"\n");
+    write("Whole/romfs/x.bin", "x");
+    write("Named/mod.toml", "id = \"me/named\"\nname = \"Named\"\nversion = \"1.0.0\"\n");
+    // (the most bytes the game reads of a mod.toml)
+    let big = "id = \"me/big\"\nname = \"Big\"\nversion = \"1.0.0\"\n#";
+    write("Big/mod.toml", &format!("{big}{}", "x".repeat(api::loader::MANIFEST_MAX - big.len())));
+    write("Broken/mod.toml", "id = ");
+    write("Broken/romfs/x.bin", "x");
+    write("Bad/mod.toml", "id = ");
+    for (id, name) in [
+        ("local/pack", "Pack"),
+        ("local/set", "Set"),
+        ("local/owned", "Owned"),
+        ("local/zips", "Zips"),
+        ("local/empty", "Empty"),
+        ("me/whole", "Whole"),
+        // (its mod.toml is another mod's; one that cannot be read is the game's by its folder's name)
+        ("local/old", "Named"),
+        ("local/Big", "Big"),
+        ("me/broken", "Broken"),
+        ("local/Bad", "Bad"),
+    ] {
+        let pin = Pin::Manual { path: format!("mods/{name}") };
+        crate::profile::edit(&dir, |p| p.add(id, &pin, true)).unwrap();
+        let r = w.cli(Op::Remove(RemoveArgs { id: id.into(), all_profiles: false, keep_files: false }));
+        let kept = !matches!(name, "Empty" | "Whole" | "Bad");
+        assert_eq!(mods.join(name).exists(), kept, "{name}: {r}");
+        assert_eq!(r["deleted"].as_array().unwrap().is_empty(), kept, "{name}: {r}");
+    }
+}
+
+#[test]
+fn removing_an_entry_never_looks_at_a_path_outside_mods() {
+    let w = World::new("remove-outside");
+    let dir = w.b.profile_dir.clone().unwrap();
+    // (a folder that would be another mod, were it looked at: the answer is the refusal, as for a network path)
+    let outside = Scratch::new("remove-outside-src");
+    outside.write("Grass/romfs/x.bin", "x");
+    let there = outside.path().join("Grass");
+    let there_text = there.to_string_lossy().into_owned();
+    let network = r"\\server\share\Grass";
+    for path in [
+        // (joined to mods/, an absolute path replaces it)
+        format!("mods/{there_text}"),
+        there_text,
+        "mods/../mods/Grass".to_owned(),
+        network.to_owned(),
+        format!("mods/{network}"),
+    ] {
+        let doc = json!({"v": 1, "name": "T", "mods": [{"id": "local/grass", "path": path, "on": true}]});
+        std::fs::write(dir.join("profile.json"), doc.to_string()).unwrap();
+        let e = w.op(
+            Caller::Cli,
+            Op::Remove(RemoveArgs { id: "local/grass".into(), all_profiles: false, keep_files: false }),
+        );
+        assert_eq!(e.unwrap_err().code, "refused", "{path}");
+    }
+    assert!(there.join("romfs/x.bin").is_file());
 }
 
 #[test]
@@ -996,6 +1164,29 @@ fn order_moves_a_mod_in_place() {
     );
     let p = Profile::read(w.b.profile_dir.as_ref().unwrap()).unwrap();
     assert_eq!(p.mods().iter().map(crate::profile::Entry::id).collect::<Vec<_>>(), ["local/a", "local/c", "local/b"]);
+}
+
+#[test]
+fn order_keeps_a_mod_that_loads_last_below_the_others() {
+    let w = World::new("order-last");
+    let dir = w.b.profile_dir.clone().unwrap();
+    for (folder, id, order) in [("rando", "r/rando", "order = \"last\"\n"), ("a", "x/a", ""), ("b", "x/b", "")] {
+        let at = dir.join("mods").join(folder);
+        std::fs::create_dir_all(&at).unwrap();
+        let text = format!("id = \"{id}\"\nname = \"{folder}\"\nversion = \"1.0.0\"\n{order}");
+        std::fs::write(at.join("mod.toml"), text).unwrap();
+        let path = format!("mods/{folder}");
+        crate::profile::edit(&dir, |p| p.add(id, &Pin::Manual { path }, true)).unwrap();
+    }
+    let mv = |id: &str, to| {
+        w.op(Caller::Cli, Op::Order(crate::ops::OrderArgs { id: id.into(), up: false, down: false, to: Some(to) }))
+            .unwrap()["order"]
+            .clone()
+    };
+    // (added first, so first in profile.json: put below at the first move; no move crosses the line)
+    assert_eq!(mv("x/b", 1), json!(["x/b", "x/a", "r/rando"]));
+    assert_eq!(mv("x/b", 3), json!(["x/a", "x/b", "r/rando"]));
+    assert_eq!(mv("r/rando", 1), json!(["x/a", "x/b", "r/rando"]));
 }
 
 #[test]
@@ -1085,4 +1276,112 @@ fn a_default_repo_is_there_unasked_its_key_built_in_and_a_removal_is_remembered(
     assert_eq!((r["added"].as_bool(), r["key"].as_str()), (Some(true), Some(key)));
     let list = w.cli(Op::Sources(SourcesArgs::default()));
     assert_eq!(list[1]["url"], url, "{list}");
+}
+
+/// The profile's switch of `id`.
+fn on(w: &World, id: &str) -> Option<bool> {
+    w.profile().entry(id).map(crate::profile::Entry::on)
+}
+
+#[test]
+fn a_copied_mod_is_written_down_off_switched_by_enable_and_on_once_imported_or_added() {
+    let w = World::new("copied");
+    let dir = w.b.profile_dir.clone().unwrap();
+    std::fs::write(dir.join("profile.json"), "{\"mods_recorded\": 1, \"mods\": []}").unwrap();
+    let put = |rel: &str, text: &str| {
+        let p = dir.join("mods").join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    put("grass/romfs/x.bin", "x");
+    put("Big Trees/romfs/y.bin", "y");
+    put("rocks/exefs/z.pchtxt", "z");
+    let record = || crate::record_mods(&dir, &dir.join("cache")).expect("record");
+    record();
+    for id in ["local/grass", "local/Big Trees", "local/rocks"] {
+        assert_eq!(on(&w, id), Some(false), "{id}");
+    }
+    // (an emulator mod's code is not built in: its switch waits for no acceptance)
+    w.cli(Op::Enable(crate::ops::IdArgs { id: "local/rocks".into() }));
+    assert_eq!(on(&w, "local/rocks"), Some(true));
+    // (imported: asked for, on, though it was written down off)
+    let import = |n: &str| {
+        let path = dir.join("mods").join(n).to_string_lossy().into_owned();
+        w.cli(Op::Import(PathArgs { path, ..PathArgs::default() }))
+    };
+    import("grass");
+    assert_eq!(on(&w, "local/grass"), Some(true));
+    assert_eq!(w.pin("local/grass"), Some(Pin::Manual { path: "mods/local~grass".into() }));
+    // (one of another name than its id's: a new entry, on)
+    import("Big Trees");
+    assert_eq!(on(&w, "local/big-trees"), Some(true));
+    // (a Longshot mod copied in, then added: on)
+    let src = Scratch::new("copied-src");
+    src.write("mod.toml", "id = \"me/hand\"\nname = \"Hand\"\nversion = \"1.0.0\"\n");
+    put("me~hand/mod.toml", "id = \"me/hand\"\nname = \"Hand\"\nversion = \"1.0.0\"\n");
+    record();
+    assert_eq!(on(&w, "me/hand"), Some(false));
+    let path = src.path().to_string_lossy().into_owned();
+    w.cli(Op::AddFile(PathArgs { path, replace: true, ..PathArgs::default() }));
+    assert_eq!(on(&w, "me/hand"), Some(true));
+}
+
+#[test]
+fn importing_a_mod_the_player_switched_off_keeps_it_off() {
+    let w = World::new("copied-off");
+    let dir = w.b.profile_dir.clone().unwrap();
+    std::fs::create_dir_all(dir.join("mods/Old Grass/romfs")).unwrap();
+    std::fs::write(dir.join("mods/Old Grass/romfs/x.bin"), "x").unwrap();
+    // (a used profile: the mod already there is on)
+    std::fs::create_dir_all(dir.join("settings")).unwrap();
+    std::fs::write(dir.join("settings/settings.ini"), "vsync=1\n").unwrap();
+    // (disable writes it down first, on as it was)
+    w.cli(Op::Disable(crate::ops::IdArgs { id: "local/Old Grass".into() }));
+    let path = dir.join("mods/Old Grass").to_string_lossy().into_owned();
+    w.cli(Op::Import(PathArgs { path, ..PathArgs::default() }));
+    assert_eq!(on(&w, "local/old-grass"), Some(false));
+}
+
+/// The first writing down of a profile's mods: one written off then is not the player's choice, so installing it is
+/// not refused and switches it on.
+#[test]
+fn a_mod_written_off_the_first_time_is_installed_over_without_replace() {
+    let w = World::new("first-off");
+    let dir = w.b.profile_dir.clone().unwrap();
+    let put = |rel: &str, bytes: &[u8]| {
+        let p = dir.join("mods").join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    };
+    // (the first time each keeps what it did until then: the emulator mod on, the two manifest mods off)
+    put("grass/romfs/x.bin", b"x");
+    for (rel, bytes) in mod_files("me/hand", "1.0.0", "") {
+        put(&format!("hand/{rel}"), &bytes);
+    }
+    for (rel, bytes) in mod_files("o/hud", "1.0.0", "") {
+        put(&format!("hud/{rel}"), &bytes);
+    }
+    crate::record_mods(&dir, &dir.join("cache")).expect("record");
+    assert_eq!(on(&w, "local/grass"), Some(true));
+    for id in ["me/hand", "o/hud"] {
+        assert_eq!(on(&w, id), Some(false), "{id}");
+    }
+    let path = dir.join("mods/grass").to_string_lossy().into_owned();
+    w.cli(Op::Import(PathArgs { path, ..PathArgs::default() }));
+    assert_eq!(on(&w, "local/grass"), Some(true));
+
+    let src = Scratch::new("first-off-src");
+    for (rel, bytes) in mod_files("me/hand", "2.0.0", "") {
+        src.write(&rel, bytes);
+    }
+    let path = src.path().to_string_lossy().into_owned();
+    let r = w.cli(Op::AddFile(PathArgs { path, ..PathArgs::default() }));
+    assert_eq!(r["replaced"], false);
+    assert_eq!(on(&w, "me/hand"), Some(true));
+
+    w.serve_git_mod("https://forge.example/o/hud", "o/hud", &["1.0.0"]);
+    w.add("https://forge.example/o/hud");
+    w.cli(Op::Install(Pick { id: "o/hud".into(), source: None, version: None, sha256: None, plan: false }));
+    assert_eq!(on(&w, "o/hud"), Some(true));
+    assert!(matches!(w.pin("o/hud"), Some(Pin::Source { .. })));
 }

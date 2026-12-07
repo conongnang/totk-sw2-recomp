@@ -253,7 +253,10 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                                             opcode == 0x98e || opcode == 0xb6c || opcode == 0x9a8 || (renameable & (1U << f));
                 if (reg >= 255 || reg + 3 < reserved_base) continue;   // (a quad below may reach up)
                 // A vector load can write reserved registers even when its first destination is below them.
-                const bool load_dest = f == 0 && (opcode == 0x381 || opcode == 0x981);
+                // (longshot) the local and shared loads too (LDL 0x983, LDS 0x984: their size at the same bits): a
+                // 128-bit LDL into R204 with the reserved registers from R206 wrote plain R206-R207 (issue 2243)
+                const bool load_dest =
+                    f == 0 && (opcode == 0x381 || opcode == 0x981 || opcode == 0x983 || opcode == 0x984);
                 const u32 load_size = insn.Bits(73, 3);
                 const u32 width = load_dest && load_size == 6 ? 4U : load_dest && load_size == 5 ? 2U : 1U;
                 if (register_field && reg + width > reserved_base) any_high = true;
@@ -2684,17 +2687,10 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                     address = 250;
                 }
             }
-            // (TotK NS2E, issue #5) A wide load whose address register is one of its destinations (LDL.64 R4, [R4]: TotK's
-            // object pick reduces its candidates through such loads) loads into that register last: loaded first, it was
-            // the address of the words after it, and they came from the first word's value plus 4. The object pick's
-            // address then lost its low half, and Ultrahand and the camera never found an object
-            const u32 last = !store && value != 255 && address >= value && address < value + words ? address - value : words - 1;
-            for (u32 k = 0; k < words; ++k) {
-                const u32 word = k < last ? k : k + 1 < words ? k + 1 : last;
+            for (u32 word = 0; word < words; ++word)
                 emit((store ? 0xef50000000000000ULL : 0xef40000000000000ULL) | predicate |
                      (value == 255 ? 255U : value + word) | (u64{address} << 8) |
                      (u64{offset + 4 * word} << 20) | (u64{4} << 48));
-            }
             break;
         }
         case 0x987: { // (longshot) STL [Ra + URc + immediate], Rb: a uniform base at 64 (bit 91), else as 0x387
@@ -2859,10 +2855,20 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 emit(0x5080000000000000ULL | predicate | 250 | (u64{250} << 8) | (u64{operation} << 20));
                 emit(base(0x5ca8000000000000ULL) | (u64{1} << 8) | (u64{2} << 10) | (u64{250} << 20));
             } else {
-                u32 src = opcode == 0xd08 ? uniform_register(insn.Bits(32, 8)) : operand(1);
+                const bool uniform = opcode == 0xd08;
+                u32 src = uniform ? uniform_register(insn.Bits(32, 8)) : operand(1);
                 if (src == ~0U) return fail(index, "native MUFU uniform source");
+                u64 modifiers = 0;
+                if (uniform) {
+                    const bool absolute = insn.Bits(62, 1);
+                    const bool negate = insn.Bits(63, 1);
+                    // SIN/COS need the modified input before scaling. Other MUFU operations can
+                    // keep their single-word lowering, including when the destination is high.
+                    if (turns) src = materialize(0, src, 251, absolute, negate);
+                    else modifiers = (u64{absolute} << 46) | (u64{negate} << 48);
+                }
                 if (turns) src = to_radians(src);
-                emit(base(0x5080000000000000ULL) | (u64{src} << 8) | (u64{operation} << 20));
+                emit(base(0x5080000000000000ULL) | (u64{src} << 8) | (u64{operation} << 20) | modifiers);
             }
             break;
         }

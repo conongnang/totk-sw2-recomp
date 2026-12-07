@@ -140,7 +140,7 @@ pub fn to_json(m: &ModManifest) -> J {
             json!({"id": f.id, "kind": kind, "default": f.default, "min": f.min, "max": f.max})
         })
         .collect();
-    json!({
+    let mut out = json!({
         "id": m.id,
         "name": m.name,
         "version": m.version.to_string(),
@@ -171,13 +171,19 @@ pub fn to_json(m: &ModManifest) -> J {
             Saves::Shared => "shared",
             Saves::Separate => "separate",
         },
+        "order": if m.loads_last { "last" } else { "normal" },
         "saveFlags": flags,
         "defaultLanguage": m.default_language,
         "gameLanguages": m.game_languages.iter().map(|l| json!({"id": l.id, "name": l.name, "base": l.base})).collect::<Vec<J>>(),
         "sites": m.sites,
         "settings": m.settings.iter().map(setting).collect::<Vec<J>>(),
         "switch": switch,
-    })
+    });
+    // (said when there are some, so the answers about every other mod stay as they were)
+    if !m.themes.is_empty() {
+        out["themes"] = json!(m.themes);
+    }
+    out
 }
 
 /// Why a manifest is refused: `{field, text}`, `field` the top-level key at fault (`""` the file itself).

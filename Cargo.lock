@@ -430,6 +430,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "binds"
+version = "0.1.0"
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -596,8 +600,10 @@ dependencies = [
  "serde_json",
  "sha1_smol",
  "thiserror 2.0.21",
+ "toml 1.2.2+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
+ "windows",
  "windows-sys 0.59.0",
 ]
 
@@ -2010,6 +2016,7 @@ dependencies = [
 name = "game-files"
 version = "0.1.0"
 dependencies = [
+ "a64",
  "build-core",
  "code-mods",
  "host-sys",
@@ -2050,6 +2057,7 @@ dependencies = [
  "skrifa 0.49.0",
  "taffy 0.16.0",
  "thiserror 2.0.21",
+ "toml 1.2.2+spec-1.1.0",
  "zeno",
 ]
 
@@ -2371,6 +2379,7 @@ checksum = "5286b48a73829e3541cd9f533359c01150f7879e2716796eda0631ad5fe7e668"
 name = "host-sys"
 version = "0.1.0"
 dependencies = [
+ "binds",
  "key-names",
 ]
 
@@ -3305,6 +3314,7 @@ name = "longshot-game"
 version = "0.1.0"
 dependencies = [
  "api",
+ "binds",
  "build-core",
  "build-driver",
  "cloth",
@@ -3327,6 +3337,7 @@ dependencies = [
  "sysmod-grass",
  "sysmod-hdr",
  "sysmod-prompts",
+ "sysmod-save-slots",
  "sysmod-scene",
  "sysmod-shadows",
  "sysmod-sprint-walk",
@@ -3358,6 +3369,7 @@ version = "0.1.0"
 dependencies = [
  "game-core",
  "longshot-game",
+ "renhdrum",
 ]
 
 [[package]]
@@ -5450,6 +5462,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
+name = "renhdrum"
+version = "0.7.1"
+
+[[package]]
 name = "resvg"
 version = "0.48.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6541,6 +6557,18 @@ dependencies = [
  "api",
  "guest",
  "host-sys",
+]
+
+[[package]]
+name = "sysmod-save-slots"
+version = "0.1.0"
+dependencies = [
+ "api",
+ "game-core",
+ "game-sites",
+ "guest",
+ "host-sys",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

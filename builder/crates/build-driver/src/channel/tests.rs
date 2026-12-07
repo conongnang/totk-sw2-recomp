@@ -144,6 +144,7 @@ fn hello_answers_the_version_the_builder_and_the_ops() {
             "reconnect",
             "settings_write",
             "message_box",
+            "clip_cursor",
             "install"
         ])
     );
@@ -326,7 +327,7 @@ fn set_mods_changes_the_order_on_and_grants_and_never_the_unsafe_tier() {
     assert_eq!(g.ask(r#"{"id":5,"op":"set_mods","args":{"mods":[{"id":"a","on":true}]}}"#)["code"], "busy");
     drop(held);
     assert_eq!(g.ask(r#"{"id":6,"op":"set_mods","args":{"mods":[{"id":"a","on":true}]}}"#)["ok"], true);
-    assert!(!file.parent().unwrap().join(launcher_profile::EDIT_LOCK).exists(), "the lock is let go");
+    drop(launcher_profile::EditGuard::take(file.parent().unwrap(), Duration::ZERO).expect("the lock is let go"));
     // (the game's own change is not told back to it, an other's is)
     std::fs::write(&file, r#"{"v":1,"name":"Ann B","mods":[]}"#).unwrap();
     let r = g.ask(r#"{"id":7,"op":"profile"}"#);
@@ -699,6 +700,27 @@ fn network_questions_are_queued_and_a_no_holds_for_the_run() {
     }
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(*asked.lock().unwrap(), ["mooki/a", "mooki/b"], "each once, a no for the run");
+    g.end();
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A mod copied into `mods/` while the game runs: the list does not name it, and its switch is kept all the same (the
+/// builder writes it down from its own reading first). One that is not there still is refused.
+#[test]
+fn set_mods_keeps_the_switch_of_a_mod_copied_in_since_the_start() {
+    let (d, cfg) = profile("set-mods-copied");
+    let file = cfg.profile.join("profile.json");
+    let romfs = cfg.profile.join("mods/grass/romfs");
+    let mut g = Game::plain(cfg);
+    g.hello();
+    std::fs::create_dir_all(&romfs).unwrap();
+    std::fs::write(romfs.join("x.bin"), "x").unwrap();
+    let r = g.ask(r#"{"id":2,"op":"set_mods","args":{"mods":[{"id":"local/grass","on":true}]}}"#);
+    assert_eq!(r["ok"], true, "{r}");
+    let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(after["mods"][0], json!({"id":"local/grass","path":"mods/grass","on":true}), "{after}");
+    let r = g.ask(r#"{"id":3,"op":"set_mods","args":{"mods":[{"id":"local/nope","on":true}]}}"#);
+    assert_eq!(r["code"], "not_found", "{r}");
     g.end();
     std::fs::remove_dir_all(d).unwrap();
 }

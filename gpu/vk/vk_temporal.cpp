@@ -34,7 +34,7 @@
 //    bloom row on (off by default for a run).
 // Anything unexpected (no camera this frame, other sizes, the engine not there or failing) leaves the network to run, the
 // reason in the log when it changes.
-// Also takes the RGBA16F scene's input/output (a mod's, vk_menu.h scene_rgba16f) with the supported HDR engines
+// Also takes the RGBA16F scene's input/output (a mod's, settings/options.h scene_rgba16f) with the supported HDR engines
 // (upscaler_rows.h takes_rgba16f_scene: the engines given linear light in an HDR context). The network's perceptual
 // encoding is unchanged: the HDR prep still squares it to linear, and a typed RGBA16F output pass writes it back as is.
 //
@@ -43,9 +43,11 @@
 // that engine out for the run. AMD FSR 3.1
 // (vk_fsr3.cpp, the row's value 3 or RX_VK_FSR=1) is an engine of this chain too (fsr3_engine, slot 2); with
 // RX_VK_FSR3_CHAIN=0 it has inputs of its own (vk_fsr3_inputs.cpp), and while it upscales so, this chain stands aside.
-// The row's Off (temporal_off) takes the same dispatches with no engine: the network's input, stretched to its output with
+// The row's Off (temporal_spatial) takes the same dispatches with no engine: the network's input, stretched to its output with
 // a linear filter and squared back to linear colour (shaders/dlss_out.comp, at the same size a copy). No camera, depth, motion
 // or jitter, nothing kept from frame to frame: the network's cost and its anti-aliasing both gone, the cheapest picture there is.
+// MAKO Scaler is the other spatial choice: the same dispatches and the same rules, its shader (shaders/mako_scale.comp) in
+// the linear stretch's place, sharpening by the Sharpness row itself.
 // RX_VK_DLSS_DEBUG=motion: the motion vectors shown instead of the picture (|x|, |y| over 16 px as red and green, the actors'
 // in it); =alternate: every other frame the game's own upscale (a test's reference beside the engine's). (The names are
 // DLSS's from before FSR came: they apply to every engine of the chain, FSR 3.1 on it too.)
@@ -72,6 +74,7 @@
 #include "hidden_mesh.h"
 #include "pre_bloom.h"
 #include "temporal_jitter.h"
+#include "vk_sgsr2.h"
 #include "upscaler_rows.h"
 #include "vk_dlss.h"
 #include "vk_dlssg.h"   // (NVIDIA DLSS Frame Generation: the chain's depth and motion are its inputs; the Upscaler row as it runs)
@@ -80,13 +83,15 @@
 #include "vk_fsr3.h"   // (fsr3_wanted: AMD FSR 3.1 upscales with inputs of its own; fsr3_engine: on this chain)
 #include "vk_fsr3_inputs.h"   // (longshot: take_motion, this chain's motion for FSR 3.1's frame interpolation)
 #include "vk_fsr3fi.h"        // (frames_wanted: that interpolation is asked for)
+#include "vk_framegen.h"      // (framegen_on: keep the scene camera for 3D-vs-2D frame generation gating)
 #include "vk_fsr4.h"
 #include "vk_xess.h"
 #include "xess_rules.h"
-#include "vk_menu.h"
+#include "settings/options.h"
 #include "vk_texture.h"
 #include "vk_world_depth.h"   // (longshot: the mods' World roots tested against the scene's depth, temporal_world_depth)
 #include "vk_world_layer.h"   // (longshot: the mods' world layer, world_layer_any and temporal_world_scene)
+#include "vk_sharpen.h"       // (longshot: sharpen_depth_wanted)
 #include "vk_effects.h"       // (longshot: fx_depth_wanted, the mods' screen effects that sample the scene's depth)
 
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
@@ -96,12 +101,15 @@
 #include "shaders/dlss_out_rgba_comp_spv.h"
 #include "shaders/dlss_prep_comp_spv.h"
 #include "shaders/dlss_prep_packed_comp_spv.h"
+#include "shaders/mako_scale_comp_spv.h"
+#include "shaders/mako_scale_rgba_comp_spv.h"
 #include "reshade/fx_runtime.h"
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
 namespace mkwvk {
 
 namespace ur = upscaler_rows;
+void checkpoint_mark(VkCommandBuffer cmd, uint64_t key, char kind);   // (vk_draw.cpp, RX_VK_CHECKPOINTS)
 
 namespace {
 int env_switch(const char* name) {   // (-1: unset)
@@ -138,20 +146,21 @@ int temporal_mode() {
     if (fsr3_on_chain() && fsr3_chosen()) return ur::FSR3;
     // (with RX_VK_FSR3_CHAIN=0 FSR 3.1 upscales with its own inputs, vk_fsr3_inputs.cpp: the game's own as far as this chain is
     // concerned. Nor anything while it upscales: one upscaler at a time, and one camera jitter)
-    if (!ur::is_dlss(v) && !ur::is_fsr4(v) && !ur::is_xess(v)) return ur::GAME;
+    if (!ur::is_dlss(v) && !ur::is_fsr4(v) && !ur::is_xess(v) && v != ur::SGSR2) return ur::GAME;
     if (fsr3_wanted()) return ur::GAME;
     if (ur::is_dlss(v) && dlss_why() != DLSS_OK) return ur::GAME;
     if (ur::is_fsr4(v) && fsr4_why() != FSR_OK) return ur::GAME;
     if (ur::is_xess(v) && xess_why() != XESS_OK) return ur::GAME;
+    if (v == ur::SGSR2 && !sgsr2_supported()) return ur::GAME;
     return v;
 }
 bool temporal_wanted() { return temporal_mode() != ur::GAME; }
-bool temporal_off() { return temporal_row() == ur::OFF && temporal_mode() == ur::GAME; }
+bool temporal_spatial() { return (temporal_row() == ur::OFF || temporal_row() == ur::MAKO) && temporal_mode() == ur::GAME; }
 bool temporal_full_scale() { return ur::full_scale(temporal_mode()); }
 
 namespace {
 /// (longshot) DLAA before the game's bloom and tone map (temporal_pre_bloom) now, the mode being DLAA: the Upscaler's DLAA
-/// before the bloom row (opts.dlss_pre_bloom, off by default for a run, vk_menu.cpp). Read at
+/// before the bloom row (opts.dlss_pre_bloom, off by default for a run, gpu/vk/settings/). Read at
 /// each call, the row changing at once; a change is logged
 bool pre_bloom_wanted(int mode) {
     const bool asked = opts.dlss_pre_bloom != 0;
@@ -217,7 +226,7 @@ struct Engine {
 
 struct State {
     std::mutex mu;
-    Engine engines[4];               // (DLSS, FSR 4, FSR 3.1, XeSS: engine_of)
+    Engine engines[5];               // (DLSS, FSR 4, FSR 3.1, XeSS, GSR 2: engine_of)
     const TemporalEngine* drawing = nullptr;   // (the engine that drew last: another one starts a new history)
     int drawn_mode = ur::GAME;
     bool dlaa_waiting = false;
@@ -245,6 +254,13 @@ struct State {
     VkDescriptorSetLayout stretch_rgba_set = VK_NULL_HANDLE;
     VkPipelineLayout stretch_rgba_layout = VK_NULL_HANDLE;
     VkPipeline stretch_rgba = VK_NULL_HANDLE;
+    // (MAKO Scaler, [0] into B10G11R11, [1] into RGBA16F: made when a picture first comes in that format, tried once)
+    VkDescriptorSetLayout mako_set[2]{};
+    VkPipelineLayout mako_layout[2]{};
+    VkPipeline mako[2]{};
+    bool mako_tried[2]{};
+    const Texture* mako_picture = nullptr;   // (what it wrote last, and the frame: temporal_mako_drew)
+    uint64_t mako_frame = 0;
     VkSampler point = VK_NULL_HANDLE, linear = VK_NULL_HANDLE;
     bool rgba_last = false; // A scene format or input encoding change discards temporal history.
     VkFormat history_input = VK_FORMAT_UNDEFINED;
@@ -258,6 +274,7 @@ struct State {
     // temporal_scene_size. Read on the game's draws without the lock)
     std::atomic<uint32_t> out_w{0}, out_h{0};
     std::atomic<uint64_t> last_frame{0};   // (the frame an engine last drew: read on the game's thread too)
+    std::atomic<uint64_t> dlss_frame{0};   // (1 + the frame NVIDIA DLSS or DLAA last drew the game's upscale, 0 never: temporal_dlss_drawing)
     std::atomic<uint64_t> asked_frame{0};  // (longshot: the frame the game last asked for its gameplay upscale, temporal_scene_now)
     float last_jitter[2]{};   // (its camera's jitter: the frame before's, for the next one)
     float last_vp[16]{};      // (its camera's view-projection: the frame before's)
@@ -366,13 +383,13 @@ void note_output(const Texture* out, uint32_t level) {
 }
 
 /// The chain's slot of an Upscaler value's engine (DLSS and DLAA: DLSS's, 0; FSR 4 and its native AA: FSR 4's, 1; FSR 3.1, 2;
-/// Intel XeSS and its Native AA: XeSS's, 3), which temporal_jitter_sample reads too
-int slot_of(int mode) { return ur::is_fsr4(mode) ? 1 : mode == ur::FSR3 ? 2 : ur::is_xess(mode) ? 3 : 0; }
+/// Intel XeSS and its Native AA: XeSS's, 3; Snapdragon GSR 2, 4), which temporal_jitter_sample reads too
+int slot_of(int mode) { return ur::is_fsr4(mode) ? 1 : mode == ur::FSR3 ? 2 : ur::is_xess(mode) ? 3 : mode == ur::SGSR2 ? 4 : 0; }
 Engine& engine_of(int mode) {
     State& s = st();
     const int slot = slot_of(mode);
     Engine& k = s.engines[slot];
-    if (!k.e) k.e = slot == 1 ? fsr4_engine() : slot == 2 ? fsr3_engine() : slot == 3 ? xess_engine() : dlss_engine();
+    if (!k.e) k.e = slot == 1 ? fsr4_engine() : slot == 2 ? fsr3_engine() : slot == 3 ? xess_engine() : slot == 4 ? sgsr2_engine() : dlss_engine();
     return k;
 }
 const char* name_of(int mode) {
@@ -384,6 +401,7 @@ const char* name_of(int mode) {
     case ur::FSR3: return "AMD FSR 3.1";
     case ur::XESS: return "Intel XeSS";
     case ur::XESS_AA: return "Intel XeSS Native AA";
+    case ur::SGSR2: return "Snapdragon GSR 2";
     default: return "the game's own";
     }
 }
@@ -549,6 +567,20 @@ bool make_rgba_stretch() {
     const VkDescriptorType types[2] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
     return make_pipeline(BUILTIN_SPV_ARGS(DLSS_OUT_RGBA_COMP_SPV), types, 2, 8,
                          s.stretch_rgba_set, s.stretch_rgba_layout, s.stretch_rgba);
+}
+
+/// MAKO Scaler's pipeline for a format of picture; false: it was not made (once tried, not again)
+bool make_mako(bool rgba) {
+    State& s = st();
+    if (!s.mako_tried[rgba]) {
+        s.mako_tried[rgba] = true;
+        const VkDescriptorType types[2] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+        if (rgba) make_pipeline(BUILTIN_SPV_ARGS(MAKO_SCALE_RGBA_COMP_SPV), types, 2, 12, s.mako_set[1], s.mako_layout[1], s.mako[1]);
+        else make_pipeline(BUILTIN_SPV_ARGS(MAKO_SCALE_COMP_SPV), types, 2, 12, s.mako_set[0], s.mako_layout[0], s.mako[0]);
+        if (!s.mako[rgba]) logf("vk: upscaler: MAKO: its %s shader was not made: the input is stretched linearly",
+                                rgba ? "RGBA16F" : "packed");
+    }
+    return s.mako[rgba] != VK_NULL_HANDLE;
 }
 
 // 32-bit B10G11R11 temporal targets for SDR FSR 3.1 (halves s.color / s.output VRAM & bandwidth).
@@ -989,17 +1021,28 @@ void drop_all() {
 }  // namespace
 
 void temporal_later(std::function<void()> f) { later(std::move(f)); }
+void temporal_later_unheld(std::function<void()> f) {
+    State& s = st();
+    std::lock_guard lk(s.mu);
+    later(std::move(f));
+    s.holding = true;   // (temporal_idle frees it once its frames are done, with no upscale running too)
+}
 
 bool temporal_scene_format(VkFormat format) {
     if (format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) return true;
     return format == VK_FORMAT_R16G16B16A16_SFLOAT && scene_rgba16f() &&
-           (temporal_off() || ur::takes_rgba16f_scene(temporal_mode()));
+           (temporal_spatial() || ur::takes_rgba16f_scene(temporal_mode()));
 }
 
 bool temporal_colour_pair(VkFormat input, VkFormat output) {
     if (input == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && output == VK_FORMAT_B10G11R11_UFLOAT_PACK32) return true;
     return input == VK_FORMAT_R16G16B16A16_SFLOAT && output == VK_FORMAT_R16G16B16A16_SFLOAT &&
            temporal_scene_format(input);
+}
+
+bool temporal_sharpen_pair(VkFormat input, VkFormat output) {
+    return temporal_colour_pair(input, output) ||
+           (input == VK_FORMAT_R16G16B16A16_SFLOAT && output == VK_FORMAT_R16G16B16A16_SFLOAT && scene_rgba16f());
 }
 
 void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Texture* depth, uint64_t camera,
@@ -1012,25 +1055,33 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     // (and with no engine, for frame generation's inputs: temporal_fg_inputs)
     // (and for the mods' World roots' depth test: temporal_world_depth; and their world layer: temporal_world_scene)
     // (and for the mods' screen effects that sample the depth: temporal_scene_depth)
-    if (!temporal_scene_format(color0->format) ||
-        (!temporal_wanted() && !temporal_off() && !temporal_fg_inputs() && !world_depth_wanted() && !world_layer_any() &&
-         !fx_depth_wanted() && !reshade::depth_requested.load(std::memory_order_relaxed)))
+    // (and for the Sharpness row and the world layer alone: a scene only they take (the RGBA16F scene with the game's own
+    //  upscaler), whose camera nothing else is given)
+    const bool sharpen_only = !temporal_scene_format(color0->format);
+    if (sharpen_only && ((!sharpen_depth_wanted() && !world_layer_any() && !framegen_on()) ||
+                         !temporal_sharpen_pair(color0->format, color0->format)))
+        return;
+    if (!sharpen_only && !temporal_wanted() && !temporal_spatial() && !temporal_fg_inputs() && !framegen_on() &&
+        !world_depth_wanted() && !world_layer_any() && !fx_depth_wanted() && !sharpen_depth_wanted() &&
+        !reshade::depth_requested.load(std::memory_order_relaxed))
         return;
     State& s = st();
     std::lock_guard lk(s.mu);
     const uint64_t now = texture_frame_no();
-    if (s.cam.valid && s.cam.frame == now && (uint64_t)width * height <= (uint64_t)s.cam.width * s.cam.height)
+    if (!sharpen_only && s.cam.valid && s.cam.frame == now &&
+        (uint64_t)width * height <= (uint64_t)s.cam.width * s.cam.height)
         return;   // (the largest one of the frame wins)
     // (and the world layer's: the largest of the frame too, a smaller one after the upscale took cam left out)
     const bool world = !(s.world_cam.valid && s.world_cam.frame == now &&
                          (uint64_t)width * height <= (uint64_t)s.world_cam.width * s.world_cam.height);
+    if (sharpen_only && !world) return;
     float c[0x230 / 4];
     if (!memory_read_as_submitted(camera, c, sizeof c)) return;
     // (the target's size at 0x120; the projection at 0x70, its w row (0, 0, -1, 0) at 0xa0)
     if (c[0x120 / 4] != (float)width || c[0x124 / 4] != (float)height || c[0xa0 / 4] != 0.0f || c[0xa4 / 4] != 0.0f ||
         c[0xa8 / 4] != -1.0f || c[0xac / 4] != 0.0f)
         return;
-    Camera& k = s.cam;
+    Camera& k = sharpen_only ? s.world_cam : s.cam;
     std::memcpy(k.current, c + 0x30 / 4, sizeof k.current);
     std::memcpy(k.projection, c + 0x70 / 4, sizeof k.projection);   // (the block's projection, after the view-projection)
     // (the offset sead's projection gave the frustum, in its third column: 2 * offset, which moves the picture by -that)
@@ -1046,6 +1097,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     k.scene_format = color0->format;
     k.color = color0;
     k.valid = true;
+    if (sharpen_only) return;
     if (world) s.world_cam = k;
     if (reshade::depth_requested.load(std::memory_order_relaxed))
         s.reshade_depth = {depth, width, height, k.depth_gen, now};
@@ -1056,6 +1108,12 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
     s.pre_scene_frame.store(pre ? now : 0, std::memory_order_relaxed);
     s.pre_scene.store(pre ? color0 : nullptr, std::memory_order_relaxed);
+}
+
+bool temporal_dlss_drawing() {
+    // (this frame's upscale comes after the passes that ask, so the frame before's is the newest there is)
+    const uint64_t at = st().dlss_frame.load(std::memory_order_relaxed);
+    return at && ur::is_dlss(temporal_mode()) && texture_frame_no() + 1 - at <= 2;
 }
 
 bool temporal_scene_size(uint32_t width, uint32_t height) {
@@ -1117,7 +1175,31 @@ int temporal_status(char* b, size_t n) {
 
 bool temporal_scene_now() {
     const uint64_t asked = st().asked_frame.load(std::memory_order_relaxed);
-    return asked && texture_frame_no() - asked <= 2;
+    const uint64_t now = texture_frame_no();
+    return asked && now >= asked && now - asked <= 2;
+}
+
+void temporal_note_scene() {
+    st().asked_frame.store(texture_frame_no(), std::memory_order_relaxed);
+}
+
+bool temporal_note_scene_upscale(bool known, const Texture* in, const Texture* out, uint32_t out_level) {
+    if (!in || !out || !temporal_sharpen_pair(in->format, out->format)) return false;
+    const uint32_t ow = std::max(1u, out->width >> out_level), oh = std::max(1u, out->height >> out_level);
+    if (ow < in->width || oh < in->height) return false;
+    if (!known && ow <= in->width) return false;
+    note_output(out, out_level);
+    if (!known) {
+        State& s = st();
+        std::lock_guard lk(s.mu);
+        const uint64_t now = texture_frame_no();
+        const auto match = [&](const Camera& c) {
+            return c.valid && now >= c.frame && now - c.frame <= 1 && in->width == c.width && in->height == c.height;
+        };
+        if (!match(s.cam) && !match(s.world_cam)) return false;
+    }
+    temporal_note_scene();
+    return true;
 }
 
 bool temporal_camera_cut(const float reproject[16], const float projection[16]) {
@@ -1154,11 +1236,13 @@ void temporal_idle() {
     if (!s.holding.load(std::memory_order_relaxed) && !dlss_nr_pending() && !closing) return;
     std::lock_guard lk(s.mu);
     dlss_nr_idle();
-    if (closing) {   // (the exit, dlss_nr_close: what DLSS 5 let go freed once its frames are done, also with no upscale now)
+    if (closing) {   // (the exit, dlss_nr_close: what DLSS 5 and DLSS FG let go freed once its frames are done, also with no upscale now)
+        dlss_fg_let_go();
         free_dead(false);
         return;
     }
     if (!s.holding.load(std::memory_order_relaxed)) return;
+    free_dead(false);   // (what the GPU is done with, at each present: DLSS-G's feature let go at Off or Auto with no upscale)
     const uint64_t now = texture_frame_no();
     if (now - s.asked <= 120) return;   // (in use, or off for under 120 frames (2 s): kept, a row stepped through comes back at once)
     // (longshot, a stutter: kept too while DLSS or FSR 4 is still the Upscaler's choice. Each area change's loading screen has no
@@ -1409,16 +1493,24 @@ void temporal_note_skinned_draw(const SkinnedDraw& k) {
 namespace {
 /// The network's input (in_view: square-root encoded) into its output (out, ow x oh), squared back to linear colour and
 /// stretched with a linear filter, at the same size a copy (shaders/dlss_out.comp). The Upscaler's Off (stretch), and the network
-/// after DLAA ran before the bloom (temporal_upscale). With the chain's lock held; false: its shader was not made
-bool stretch_record(VkCommandBuffer cmd, VkImageView in_view, const Texture* out, VkImageView out_view, uint32_t ow, uint32_t oh) {
+/// after DLAA ran before the bloom (temporal_upscale). mako (the row's MAKO Scaler): its shader in the linear filter's place,
+/// set false when it was not made and the linear one drew. With the chain's lock held; false: no shader was made
+bool stretch_record(VkCommandBuffer cmd, VkImageView in_view, const Texture* out, VkImageView out_view, uint32_t ow, uint32_t oh,
+                    bool* mako = nullptr) {
     State& s = st();
     const bool rgba = out->format == VK_FORMAT_R16G16B16A16_SFLOAT;
-    if (!make_pipelines() || (rgba && !make_rgba_stretch())) return false;
+    if (!make_pipelines()) return false;
+    const bool scaler = mako && *mako && make_mako(rgba);
+    if (mako) *mako = scaler;
+    if (!scaler && rgba && !make_rgba_stretch()) return false;
     struct Disturbed {   // (the program's descriptor pushes are gone from the bind point and are pushed again)
         ~Disturbed() { descriptors_disturbed(); }
     } disturbed;
     full_barrier(cmd);   // (the scene's colour, written before)
-    const int32_t pc[2] = {(int32_t)ow, (int32_t)oh};
+    struct {
+        int32_t size[2];
+        float sharpness;
+    } pc{{(int32_t)ow, (int32_t)oh}, scaler ? (float)std::clamp(settings_now().sharpness, 0, 100) / 100.0f : 0.0f};
     const VkDescriptorImageInfo info[2] = {{s.linear, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                            {VK_NULL_HANDLE, out_view, VK_IMAGE_LAYOUT_GENERAL}};
     VkWriteDescriptorSet w[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
@@ -1426,11 +1518,11 @@ bool stretch_record(VkCommandBuffer cmd, VkImageView in_view, const Texture* out
     w[0].pImageInfo = &info[0];
     w[1].dstBinding = 1, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     w[1].pImageInfo = &info[1];
-    const VkPipeline pipe = rgba ? s.stretch_rgba : s.out;
-    const VkPipelineLayout layout = rgba ? s.stretch_rgba_layout : s.out_layout;
+    const VkPipeline pipe = scaler ? s.mako[rgba] : rgba ? s.stretch_rgba : s.out;
+    const VkPipelineLayout layout = scaler ? s.mako_layout[rgba] : rgba ? s.stretch_rgba_layout : s.out_layout;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, w);
-    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, scaler ? sizeof pc : sizeof pc.size, &pc);
     vkCmdDispatch(cmd, (ow + 7) / 8, (oh + 7) / 8, 1);
     full_barrier(cmd);
     return true;
@@ -1444,7 +1536,7 @@ static void route_drawn(upscale_route::Route route, int engine, uint32_t rw, uin
     upscale_route::publish(r);
 }
 
-/// The Upscaler's Off: the gameplay upscale's input stretched into its output, in place of the network (temporal_upscale's
+/// The Upscaler's Off or MAKO Scaler (temporal_spatial): the gameplay upscale's input scaled into its output, in place of the network (temporal_upscale's
 /// dispatches, found the same way). known: one of the gameplay networks by its key; else a network of that shape, taken only
 /// when its input is this frame's scene (the camera temporal_note_scene_draw took) and its output the picture. true: written
 bool stretch(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, VkImageView in_view, Texture* out, VkImageView out_view,
@@ -1465,21 +1557,26 @@ bool stretch(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in, VkImage
         note_output(out, out_level);
     }
     s.cam.valid = false;   // (each frame's own camera)
-    if (!stretch_record(cmd, in_view, out, out_view, ow, oh)) {
+    bool mako = temporal_row() == ur::MAKO;
+    const char* const name = mako ? "MAKO" : "Off";
+    if (!stretch_record(cmd, in_view, out, out_view, ow, oh, &mako)) {
         static bool told = false;
-        if (!told) told = true, logf("vk: upscaler: Off: its shader was not made: the game's upscale runs");
+        if (!told) told = true, logf("vk: upscaler: %s: its shader was not made: the game's upscale runs", name);
         return false;
     }
+    s.mako_picture = mako ? out : nullptr, s.mako_frame = texture_frame_no();
     // (the log: once, and again at another size, as the dynamic resolution or the Render resolution row moves it)
     static uint64_t told = 0;
     static VkFormat told_format = VK_FORMAT_UNDEFINED;
+    static bool told_mako = false;
     const uint64_t sizes = (uint64_t)in->width << 48 | (uint64_t)in->height << 32 | (uint64_t)ow << 16 | oh;
-    if (told != sizes || told_format != out->format) {
-        told = sizes, told_format = out->format;
-        logf("vk: upscaler: Off: network %016llx left out, its input stretched linearly (%ux%u -> %ux%u), %s output",
-             (unsigned long long)key, in->width, in->height, ow, oh, rgba ? "RGBA16F" : "packed");
+    if (told != sizes || told_format != out->format || told_mako != mako) {
+        told = sizes, told_format = out->format, told_mako = mako;
+        logf("vk: upscaler: %s: network %016llx left out, its input %s (%ux%u -> %ux%u), %s output",
+             temporal_row() == ur::MAKO ? "MAKO" : "Off", (unsigned long long)key,
+             mako ? "scaled by MAKO's shader" : "stretched linearly", in->width, in->height, ow, oh, rgba ? "RGBA16F" : "packed");
     }
-    route_drawn(upscale_route::Route::Stretch, ur::OFF, in->width, in->height, ow, oh);
+    route_drawn(upscale_route::Route::Stretch, mako ? ur::MAKO : ur::OFF, in->width, in->height, ow, oh);
     return true;
 }
 
@@ -1496,7 +1593,7 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
     if (!known && (out->width >> out_level) <= in->width) return;
     note_output(out, out_level);   // (the scene sizes the camera and the skinned draws are taken at follow from it)
     const Camera cam = s.cam;
-    if (!temporal_off()) s.cam.valid = false;   // (each frame's own camera; with Off, the stretch after this takes it)
+    if (!temporal_spatial()) s.cam.valid = false;   // (each frame's own camera; with Off, the stretch after this takes it)
     struct SkinsDone {   // (the skinned draws, each frame's own: actor_motion takes them, or they go here)
         State& s;
         ~SkinsDone() { s.skins.clear(); }
@@ -1640,6 +1737,12 @@ void place_told(const char* name, bool pre, uint64_t now, bool made, uint64_t mo
 /// as it samples it, square-root encoded; out, its output), or before the game's bloom (pre true, temporal_pre_bloom: in and
 /// out the scene's colour, linear light, the picture written back into it). key: the program it runs at, for the log. false:
 /// not this frame, the reason logged (fail: the network runs; pre_fail: it runs at the network instead)
+/// (longshot) For temporal_dlss_drawing: DLSS or DLAA drew this frame's upscale, the input of which the game's own
+/// anti-aliasing makes. Not DLAA before the bloom (pre): that runs before the tone map and the game's pass, which stays
+void dlss_drew_upscale(std::atomic<uint64_t>& frame, int mode, bool pre, uint64_t now) {
+    if (!pre && ur::is_dlss(mode)) frame.store(now + 1, std::memory_order_relaxed);
+}
+
 bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uint64_t key, bool pre, const Texture* in,
                  VkImageView in_view, const Texture* out, VkImageView out_view, uint32_t out_level) {
     const auto no = [pre](const char* why) { return pre ? pre_fail(why) : fail(why); };
@@ -1734,7 +1837,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     if (s.rgba_last != rgba_scene || s.history_input != in->format) {
         if (rgba_scene || s.rgba_last || s.history_input == VK_FORMAT_R16G16B16A16_SFLOAT)
             logf("vk: RGBA16F scene %s: %s route; scene format %u, network input %u, output %u",
-                 ur::is_fsr4(mode) ? "FSR 4" : ur::is_xess(mode) ? "XeSS" : mode == ur::FSR3 ? "FSR 3.1" : "DLSS",
+                 ur::is_fsr4(mode) ? "FSR 4" : ur::is_xess(mode) ? "XeSS" : mode == ur::FSR3 ? "FSR 3.1" : mode == ur::SGSR2 ? "GSR 2" : "DLSS",
                  rgba ? "RGBA16F linear" : "packed", (unsigned)cam.scene_format, (unsigned)in->format, (unsigned)out->format);
         s.rgba_last = rgba_scene;
         s.history_input = in->format;
@@ -1841,6 +1944,9 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
                   VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT |
                       VK_ACCESS_2_TRANSFER_READ_BIT);   // (the scene's colour, depth, and actor buffers, written before)
     texture_transition_layout(cmd, cam.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    // (longshot, issue 2205) markers of their own for the chain's passes, the evaluate and the output: in a device-lost
+    // report they read as the network's draw (key) otherwise, its marker the last one before them
+    checkpoint_mark(cmd, key, 'p');
     prep();
     stage_barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
@@ -1877,6 +1983,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
         logf("vk: upscaler: the scene's camera: near %.3f, far %.1f, vertical field of view %.1f degrees", cam.near_z,
              cam.far_z, cam.fov_y * 57.29578f);
     }
+    checkpoint_mark(cmd, key, 'e');
     if (!engine.e->evaluate(cmd, f)) {
         if (engine.e->retry || (engine.e->retry_evaluation && engine.e->retry_evaluation())) {
             s.last_frame = 0;
@@ -1890,7 +1997,9 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     // shown instead
     f.nr_scale = dlss_nr_scale();
     TemporalImage final_picture = f.output, nr_picture;
+    checkpoint_mark(cmd, key, 'n');
     if (dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
+    checkpoint_mark(cmd, key, 'o');
     {
         const int32_t opc[2] = {(int32_t)ow, (int32_t)oh};
         const VkDescriptorImageInfo info[2] = {{native ? s.linear : s.point, final_picture.view, VK_IMAGE_LAYOUT_GENERAL},
@@ -1917,6 +2026,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     dlssg_inputs(cmd, f, cam.projection, cam.current, cam.jitter, motion);
     s.last_frame = now;
     s.drawn_mode = draw_mode;
+    dlss_drew_upscale(s.dlss_frame, mode, pre, now);
     s.last_jitter[0] = cam.jitter[0], s.last_jitter[1] = cam.jitter[1];
     // (for the status line, temporal_status: the jitter the engine was given, in render pixels)
     s.status_jitter[0] = f.jitter[0], s.status_jitter[1] = f.jitter[1], s.status_motion = motion;
@@ -1965,8 +2075,12 @@ void temporal_world_depth(VkCommandBuffer cmd, bool known, const Texture* in, co
                        c.depth->height, c.width, c.height, c.projection);
 }
 
+void temporal_note_picture(const Texture* picture, uint32_t level) {
+    if (picture) note_output(picture, level);
+}
+
 bool temporal_world_scene(TemporalScene& out) {
-    if (!world_layer_any()) return false;
+    if (!world_layer_any() && !sharpen_depth_wanted()) return false;
     State& s = st();
     std::lock_guard lk(s.mu);
     const Camera& c = s.world_cam;   // (not cam: the upscaler that drew this frame's upscale took it, before the world layer)
@@ -1995,6 +2109,14 @@ bool temporal_scene_depth(const Texture* in, TemporalScene& out) {
     return true;
 }
 
+bool temporal_mako_drew(const Texture* picture) {
+    State& s = st();
+    std::lock_guard lk(s.mu);
+    const bool drew = picture && s.mako_picture == picture && s.mako_frame == texture_frame_no();
+    if (drew) s.mako_picture = nullptr;
+    return drew;
+}
+
 VkImageView temporal_scene_depth_view(VkCommandBuffer cmd, Texture* depth) {
     if (!depth || !depth->image) return VK_NULL_HANDLE;
     State& s = st();
@@ -2014,7 +2136,8 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     // (longshot) no engine, and AMD FSR 3.1's frame interpolation asked for: the chain's motion for it all the same, the
     // network (or Off's stretch) drawing the picture as before
     if (temporal_fg_inputs()) fg_inputs(cmd, known, in, in_view, out, out_level);
-    if (mode == ur::GAME) return temporal_off() && stretch(cmd, key, known, in, in_view, out, out_view, out_level);
+    if (mode == ur::GAME) temporal_note_scene_upscale(known, in, out, out_level);
+    if (mode == ur::GAME) return temporal_spatial() && stretch(cmd, key, known, in, in_view, out, out_view, out_level);
     State& s = st();
     std::lock_guard lk(s.mu);
     if (!known) {   // (another network of the upscale's shape: only the scene into the picture, the rest untouched and unsaid)

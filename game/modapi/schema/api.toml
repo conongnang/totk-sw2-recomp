@@ -14,7 +14,7 @@ version = "0.1"
 # The namespaces, in the order the outputs list them. Each is the file <name>.toml beside this one. A namespace lives
 # in a module (below): its own `module` key, or by default the module of its top-level name ("longshot" is the module
 # "longshot", "game" and "game.flags" are "longshot/game"). A nested namespace is a member of its parent's object.
-namespaces = ["longshot", "log", "game", "game.flags", "player", "storage", "storage.global", "storage.profile",
+namespaces = ["longshot", "log", "game", "game.flags", "game.pauseMenu", "player", "storage", "storage.global", "storage.profile",
               "storage.save", "storage.save.flags", "storage.saves", "items", "settings", "permissions", "dev", "i18n", "time", "input", "input.pad",
               "input.pointer", "camera", "rules", "rules.damageTaken", "rules.damageDealt", "rules.rewards", "rules.skips",
               "rules.actorLife", "rules.prices", "rules.heals", "rules.falls", "rules.rupees", "rules.bottles", "actors",
@@ -70,8 +70,8 @@ name = "longshot/ui/kit"
 js = "modapi/ui/kit.tsx"
 types = "modapi/ui/longshot-ui.d.ts"
 guide = "ui.md"
-doc = """The kit: Button, Toggle, Row, Column, Card, Section, Badge, Progress, SettingRow and the rest, TypeScript \
-Longshot ships over `longshot/ui`'s primitives and styles, compiled by the game at its first import."""
+doc = """The kit, where a mod takes its controls from: Button, Checkbox, Choice, Slider, Keybind, TextInput, Tabs, \
+Row, Column, Card, Section, Badge, Progress, SettingRow and the rest, TypeScript Longshot ships over `longshot/ui`'s primitives and styles, compiled by the game at its first import."""
 
 [[module]]
 name = "longshot/storage"
@@ -608,6 +608,12 @@ since = "0.1"
 host = "longshot/ui's mount() on the HUD (api::services::ui)"
 
 [[permission]]
+name = "ui.pausemenu"
+risk = "low"
+told = "Can add a button to the game's pause menu"
+since = "0.1"
+
+[[permission]]
 name = "ui.window"
 risk = "low"
 told = "Can open its own windows"
@@ -762,7 +768,7 @@ since = "0.1"
 [[permission]]
 name = "hooks.unsafe"
 risk = "unsafe"
-told = "Hooks the game's own code where Longshot never named a place. Full access to the running game: only for mods you trust"
+told = "Hooks the game's own code where TotK NS2E never named a place. Full access to the running game: only for mods you trust"
 since = "0.1"
 
 [[permission]]
@@ -850,7 +856,7 @@ system = true
 [[permission]]
 name = "hooks.observe"
 risk = "low"
-told = "Can see what happens at places in the game's code Longshot names"
+told = "Can see what happens at places in the game's code TotK NS2E names"
 since = "0.1"
 # (The hooks' lowest tier: events, and captures of a core site's arguments, never a change. hooks.change and
 # hooks.unsafe each hold it. Added last with hooks.change, so no permission's number moved: api::services::hooks checks
@@ -859,7 +865,7 @@ since = "0.1"
 [[permission]]
 name = "hooks.change"
 risk = "medium"
-told = "Can change values at places in the game's code Longshot names"
+told = "Can change values at places in the game's code TotK NS2E names"
 since = "0.1"
 host = "api::services::hooks (a filter's listener on one of the game's sites; rules and handlers that change a core site's arguments)"
 # (Rules and handlers that change a core site's vetted scalar arguments, and a serial site's filter. hooks.unsafe holds

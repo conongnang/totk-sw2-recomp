@@ -2,7 +2,7 @@
 //!
 //! To add a face: an entry in [`FACES`], its `HOS_PROMPT_*` in `gpu/vk/vk_api.h` (in this order, after the Switch),
 //! its name in `host/prompts_faces.h` (generated from these tables: [`c_header`]), and the Insert menu's names for it
-//! (`gpu/vk/vk_menu.cpp`).
+//! (`gpu/vk/settings/`).
 //!
 //! Each face has: the Kenney Input Prompts font its icons come from (`third_party/kenney_input`) and its glyph names'
 //! prefix; each pad input's glyph (`/name`: the whole name; one left out keeps the game's icon; no Guide: the makers'
@@ -51,7 +51,7 @@ pub const SWITCH: [u32; 16] = [
     0xE063, 0xE061,
 ];
 
-/// Longshot's default pad input for each Switch button (`host/nn_hid.c pad_default`: by position, A the right face
+/// Longshot's default pad input for each Switch button (`game/crates/binds`: by position, A the right face
 /// button).
 pub const DEFAULT: [&str; 16] = [
     "east",

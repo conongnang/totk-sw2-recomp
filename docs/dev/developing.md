@@ -88,6 +88,9 @@ python -I scripts/dev.py bases            # the bases and when each was last use
 | `disk [--prune]` | What the development data uses on the disk, and what is safe to remove ([below](#disk-what-uses-it-and-what-goes)) |
 | `update ...` | A game folder of yours kept on main ([below](#keep-a-game-on-main)) |
 
+- **Working on a system mod** (`game/mods/`: the Insert menu is one), start the game with
+  `HOS_SYSTEM_MODS_DIR=<checkout>/game/mods`: it runs those mods from your sources and reloads one when you save it, with
+  no rebuild or restart ([working on a system mod](../modding/system-mods.md#working-on-a-system-mod-hos_system_mods_dir)).
 - A checkout far past its base builds much of what lies between: `dev.py rt` says when.
 - A base built from a .nup has no `romfs` folder: it and its runtimes read the romfs from the .nup through
   `longshot_romfs.idx`, so keep the .nup where it is while you use them (`nup_moved` otherwise).
@@ -226,7 +229,7 @@ a `__GL_SHADER_DISK_CACHE_PATH` you set is kept). NVIDIA files its cache by the 
 build's shader preparation and the queue's runs would fill and evict the cache of the game you play on this PC.
 The queue-managed cache allows NVIDIA's cleanup and defaults to a 10 GiB limit (`__GL_SHADER_DISK_CACHE_SIZE` can
 override it). If its folder cannot be created, the job stops instead of using the player's cache. On Windows a game run
-the sandbox confines (a mode with a GPU share, `HOS_SANDBOX` not `0`) gets none: NVIDIA's Windows driver keeps its cache
+the sandbox confines (a mode with a GPU share, `HOS_SANDBOX` on or `strict`) gets none: NVIDIA's Windows driver keeps its cache
 in that folder too, and none at all in one it cannot open, which the game's AppContainer cannot. It keeps its cache in
 the container's own folder instead (`%LOCALAPPDATA%\Packages\longshot.game\AC\NVIDIA\GLCache`), which is also the one
 your sandboxed game uses.
@@ -249,10 +252,11 @@ your sandboxed game uses.
 - `dev.py`'s builds take the game from `LONGSHOT_DEV_GAME`, else `"game"` in `config/dev_build.json` in the
   development folder, else the newest .nup up to two folders under `~/Games`; a dump folder with `romfs/` and
   `exefs/` works too. They build with the checkout's own `longshot-builder` (compiled into the development folder's
-  `cargo/`; `LONGSHOT_CARGO` names the cargo, `LONGSHOT_BUILD` a ready-made `longshot-builder`), pass it `--root <tree>
-  --store <dev folder>/store` (`LONGSHOT_STORE` moves it), and take `tools.lock`'s build tools; a variable you set
-  yourself, such as `LONGSHOT_HEADERS`, wins. DLSS goes in when an NGX SDK is found, FSR 4 with `--fsr`. The queue's settings
-  are `config/job_queue.json`.
+  `cargo/`; `LONGSHOT_CARGO` names the cargo for the game's Rust, `LONGSHOT_DEV_CARGO` the one `dev.py` runs its own
+  crates with, `LONGSHOT_BUILD` a ready-made `longshot-builder`), pass it `--root <tree> --store <dev folder>/store`
+  (`LONGSHOT_STORE` moves it), and take `tools.lock`'s build tools; a variable you set yourself, such as
+  `LONGSHOT_HEADERS`, wins. DLSS goes in when an NGX SDK is found, FSR 4 with `--fsr`. The queue's settings are
+  `config/job_queue.json`.
 
 ### Spend less of the queue
 
@@ -663,7 +667,7 @@ python -I scripts/dev.py ab --env RX_VK_ASYNC=0 --dry-run      # the plan, nothi
 | Render resolution | Auto is the game's dynamic resolution: it sizes the 3D to the GPU's load, so a GPU saving shows as a larger picture, not as frames, and each run settles at a size of its own. One switch came out +6.0 % and then -6.5 % at Auto (Hyrule Field at 4K, RTX 3090), +1.1 % at 67 %. `--dynamic` keeps Auto, to see what a player on Auto gets |
 | Warm-up | `--warmup` seconds at least, then until no frame waited for a pipeline or a shader for 5 s (120 s at most) |
 | Measure | `--seconds` (60) from the frame trace, `--runs` (3) pairs interleaved A, B, A, B. A switch whose reader takes `HOS_AB` is flipped within each run instead ([below](#an-ab-within-one-run); `--separate` to not) |
-| Check | Refuses to write up runs that differ in a menu setting, a switch, the renderer or the window, apart from what is compared (`--allow KEY` for a row the change adds) |
+| Check | Refuses to write up runs that differ in a menu setting, a switch, the renderer or the window, apart from what is compared (`--allow KEY` for a row the change adds). A switch whose value is new in every process (the builder's handles, such as `LONGSHOT_CRASH_BLOCK`, and the control bridge's `HOS_CONTROL`) counts as set or not |
 | Write up | The Measurements section is printed and saved in `runs/ab/` of the development folder (`dev.py paths runs`). Separate runs report each run's fps, 1% low, frame times and hitch count, the medians and observed fps ranges; their verdict cannot distinguish noise with one run a side. In-run comparisons report pooled frame times and hitches per minute of retained steady frames on each side, with a verdict based on an interval across periods; even one launch can provide enough periods. `--threads` is temporarily unavailable because CPU samples cannot yet be matched safely to the measured frames. The timing line reports preparation, the run batch and median run phases, including copy and analysis after stopping; phases (including cleanup on failure) are also in `results.json`. Exit status 1 when a run failed, 3 when the sides differed |
 
 A route that moves: `dev.py ab --route <route>` plays a route of `assets/routes/` in each run and measures while it plays
