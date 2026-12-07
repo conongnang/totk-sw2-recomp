@@ -1038,5 +1038,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Carrega seu salvamento rápido pela opção Carregar do menu de pausa do jogo, que aparece por um instante. Delete a limpa: nenhuma tecla faz isso.",
  "Play time": "Tempo de jogo",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Quanto tempo você jogou neste perfil, somando todas as sessões: o tempo em que o jogo roda com a janela em primeiro plano. Guardado junto com os salvamentos do perfil.",
- "%d h %02d min": "%d h %02d min"
+ "%d h %02d min": "%d h %02d min",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "O tamanho do mapa de sombras do sol, mantido em um tamanho: mais alto desenha sombras mais nítidas perto de você, e um tamanho fixo impede que as sombras de folhas e cercas rastejem quando o jogo redimensiona o mapa com a visão. Aplica-se após reiniciar.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "O do jogo: ele redimensiona o mapa com a visão, de 512 a 2048 pixels por lado.",
+ "1024 pixels a side, held.": "1024 pixels por lado, fixo.",
+ "1536 pixels a side, held.": "1536 pixels por lado, fixo.",
+ "2048 pixels a side, held: the game's largest, all the time.": "2048 pixels por lado, fixo: o maior do jogo, o tempo todo.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "3072 pixels por lado, fixo: o mais nítido, por mais tempo de GPU e cerca de 130 MB a mais de memória.",
+ "Shadow distance": "Distância das sombras",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "Até onde vão as sombras mais nítidas do sol, em porcentagem das do jogo (suas cascatas terminam em 20, 40, 80 e 160 m): mais alto afasta os degraus onde as sombras ficam mais suaves e espalha o mapa de sombras por mais terreno, então as sombras próximas ficam mais suaves. Aplica-se após reiniciar.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "Até onde a grama cresce ao seu redor, em porcentagem da do jogo (seu mapa de grama cobre 62,5 m): mais alto mantém os campos com grama mais longe em vez de fazer a grama crescer só um pouco à sua frente, por mais tempo de GPU. Aplica-se após reiniciar."
 }

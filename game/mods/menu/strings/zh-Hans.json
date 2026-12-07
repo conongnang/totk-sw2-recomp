@@ -1048,5 +1048,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "通过游戏暂停菜单中的“读取”载入你的快速存档，菜单会短暂出现。Delete 清除它：则没有按键执行此功能。",
  "Play time": "游戏时间",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "你在此配置文件中的总游戏时间（所有会话）：游戏窗口位于前台时运行的时间。与配置文件的存档一起保存。",
- "%d h %02d min": "%d 小时 %02d 分钟"
+ "%d h %02d min": "%d 小时 %02d 分钟",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "太阳阴影贴图的大小，固定为一个尺寸：越高，身边的阴影越清晰；固定尺寸还能避免游戏随视角改变贴图大小时树叶和栅栏的阴影爬动。重启后生效。",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "游戏自身的设置：随视角改变贴图大小，每边 512 到 2048 像素。",
+ "1024 pixels a side, held.": "每边 1024 像素，固定。",
+ "1536 pixels a side, held.": "每边 1536 像素，固定。",
+ "2048 pixels a side, held: the game's largest, all the time.": "每边 2048 像素，固定：始终使用游戏的最大尺寸。",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "每边 3072 像素，固定：最清晰，但需要更多 GPU 时间，并多占用约 130 MB 内存。",
+ "Shadow distance": "阴影距离",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "太阳最清晰的阴影能达到多远，以游戏自身数值的百分比表示（其级联在 20、40、80 和 160 米处结束）：越高，阴影变柔和的分界越远，阴影贴图也铺到更大的地面上，因此近处的阴影更柔和。重启后生效。",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "草在你周围生长多远，以游戏自身数值的百分比表示（其草地贴图覆盖 62.5 米）：越高，远处的草地仍保持有草，而不是只在你前方不远处长草，但需要更多 GPU 时间。重启后生效。"
 }

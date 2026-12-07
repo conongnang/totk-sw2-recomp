@@ -50,6 +50,11 @@ int game_site_placed(const char *name) {
 int64_t game_movie_seen_ns(void) { return 0; }
 int hos_fast_forward(void) { return 0; }
 void totk_peek_log(void) {}
+/* (fix/shadowq: host/totk_quality.c, read at each present; the lightning chances' scale follows the step) */
+static int quality_reads;
+static float lightning_seen = -1.0f;
+static const void *hos_totk_quality(void) { quality_reads++; return NULL; }
+static void hos_totk_lightning_step(float vsyncs) { lightning_seen = vsyncs; }
 /* (fps_refresh's menu pacing at the display's refresh: no menu up and no load here, so the cap alone sets the rate) */
 int game_loading(void) { return 0; }
 int game_menu_up(void) { return 0; }
@@ -73,6 +78,7 @@ int main(int argc, char **argv) {
         placed = !strcmp(what, "oot"), totk = !placed;
         present_every(8333333, 20, 120);
         assert(hos_frame_vsyncs_bits == 0 && !hos_totk_realtime() && hos_totk_cooldown_floor_bits == 0 && hos_totk_fade_floor == 0);
+        assert(lightning_seen < 0 && quality_reads > 0);   /* (fix/shadowq: the settings read, no lightning step) */
         chosen = 2;   /* (the cap row's 120) */
         fps_refresh();
         assert(fps_max() == (totk ? 60 : 120));   /* (TotK without its step: whole vsyncs, 60) */
@@ -103,6 +109,7 @@ int main(int argc, char **argv) {
     assert(vsyncs() > 0.5f && vsyncs() < 1.0f);
     present_every(8333333, 5, 120);
     assert(near(vsyncs(), 0.5));
+    assert(near(lightning_seen, 0.5) && quality_reads > 0);   /* (fix/shadowq: the lightning scale told each step) */
     /* (faster than 240: held at 1/240 s; slower than 15: held at 1/15 s) */
     present_every(2000000, 5, 240);
     assert(near(vsyncs(), 0.25));

@@ -1051,5 +1051,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "게임의 일시 정지 메뉴에 있는 불러오기로 빠른 저장을 불러옵니다. 메뉴가 잠깐 보입니다. Delete로 지웁니다: 어떤 키도 하지 않습니다.",
  "Play time": "플레이 시간",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "이 프로필에서 모든 세션 동안 플레이한 시간: 게임 창이 앞에 있는 동안 게임이 실행된 시간입니다. 프로필의 저장 데이터와 함께 보관됩니다.",
- "%d h %02d min": "%d시간 %02d분"
+ "%d h %02d min": "%d시간 %02d분",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "태양 그림자 맵의 크기를 한 크기로 고정합니다. 높을수록 가까운 그림자가 선명해지고, 크기를 고정하면 게임이 시점에 따라 맵 크기를 바꿀 때 나뭇잎과 울타리 그림자가 기어가듯 움직이지 않습니다. 다시 시작한 뒤 적용됩니다.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "게임 기본값: 시점에 따라 맵 크기를 한 변 512~2048픽셀로 바꿉니다.",
+ "1024 pixels a side, held.": "한 변 1024픽셀, 고정.",
+ "1536 pixels a side, held.": "한 변 1536픽셀, 고정.",
+ "2048 pixels a side, held: the game's largest, all the time.": "한 변 2048픽셀, 고정: 게임의 최대 크기를 항상 사용합니다.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "한 변 3072픽셀, 고정: 가장 선명하지만 GPU 시간이 늘고 메모리를 약 130 MB 더 씁니다.",
+ "Shadow distance": "그림자 거리",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "태양의 가장 선명한 그림자가 닿는 거리를 게임 기본값의 백분율로 정합니다(캐스케이드는 20, 40, 80, 160 m에서 끝납니다). 높이면 그림자가 부드러워지는 경계가 멀어지고 그림자 맵이 더 넓은 땅에 펼쳐져 가까운 그림자는 부드러워집니다. 다시 시작한 뒤 적용됩니다.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "주변에 풀이 자라는 거리를 게임 기본값의 백분율로 정합니다(풀 맵은 62.5 m를 덮습니다). 높이면 바로 앞에서만 풀이 자라는 대신 더 멀리까지 초원에 풀이 남지만 GPU 시간이 늘어납니다. 다시 시작한 뒤 적용됩니다."
 }

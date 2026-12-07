@@ -531,6 +531,11 @@ unsafe extern "C" {
     /// `totk.pickReadback`, the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
     pub fn hos_site_totk_pick_readback(c: *mut Ctx) -> c_int;
 
+    // ---- fix/shadowq: TotK's sun shadow map size ----
+    /// `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place
+    /// (host/totk_quality.c).
+    pub fn hos_site_totk_shadow_size(c: *mut Ctx) -> c_int;
+
     // ---- fix/camera: TotK's direct mouse camera ----
     /// `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c).
     pub fn hos_site_totk_camera_input(c: *mut Ctx) -> c_int;

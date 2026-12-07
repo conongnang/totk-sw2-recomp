@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x0daef31b47bc87beull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0x979ffd195bf0b911ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -184,6 +184,9 @@ typedef struct LsSettings {
     int32_t rt_lantern_lights;               /* rt_lantern_lights (graphics: renderer) */
     int32_t rt_reflections;                  /* rt_reflections (graphics: renderer) */
     int32_t rt_reflections_roughness;        /* rt_reflections_roughness (graphics: renderer) */
+    int32_t totk_shadow_resolution;          /* totk_shadow_resolution (graphics: host, at the next start) */
+    int32_t totk_shadow_range;               /* totk_shadow_range (graphics: host, at the next start) */
+    int32_t totk_grass_range;                /* totk_grass_range (graphics: host, at the next start) */
     int32_t game_language;                   /* game_language (interface: renderer, host, at the next start) */
     int32_t menu_language;                   /* menu_language (interface: renderer) */
     int32_t menu_size;                       /* menu_size (interface: renderer) */
@@ -481,6 +484,9 @@ typedef struct LsSettings {
     X(rt_lantern_lights, "rt_lantern_lights") \
     X(rt_reflections, "rt_reflections") \
     X(rt_reflections_roughness, "rt_reflections_roughness") \
+    X(totk_shadow_resolution, "totk_shadow_resolution") \
+    X(totk_shadow_range, "totk_shadow_range") \
+    X(totk_grass_range, "totk_grass_range") \
     X(menu_language, "menu_language") \
     X(menu_size, "menu_size") \
     X(compact_menu, "compact_menu") \

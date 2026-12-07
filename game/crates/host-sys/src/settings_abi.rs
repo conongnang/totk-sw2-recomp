@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x0daef31b47bc87be;
+pub const LAYOUT: u64 = 0x979ffd195bf0b911;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -188,6 +188,9 @@ pub struct LsSettings {
     pub rt_lantern_lights: i32,
     pub rt_reflections: i32,
     pub rt_reflections_roughness: i32,
+    pub totk_shadow_resolution: i32,
+    pub totk_shadow_range: i32,
+    pub totk_grass_range: i32,
     pub game_language: i32,
     pub menu_language: i32,
     pub menu_size: i32,
@@ -339,7 +342,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub static SETTINGS: [(&str, &str, &[&str], bool); 313] = [
+pub static SETTINGS: [(&str, &str, &[&str], bool); 316] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -505,6 +508,9 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 313] = [
     ("rt_lantern_lights", "int", &["renderer"], false),
     ("rt_reflections", "int", &["renderer"], false),
     ("rt_reflections_roughness", "int", &["renderer"], false),
+    ("totk_shadow_resolution", "int", &["host"], true),
+    ("totk_shadow_range", "int", &["host"], true),
+    ("totk_grass_range", "int", &["host"], true),
     ("game_language", "language", &["renderer", "host"], true),
     ("menu_language", "int", &["renderer"], false),
     ("menu_size", "int", &["renderer"], false),
@@ -834,6 +840,9 @@ impl LsSettings {
             rt_lantern_lights: 0,
             rt_reflections: 0,
             rt_reflections_roughness: 0,
+            totk_shadow_resolution: 0,
+            totk_shadow_range: 0,
+            totk_grass_range: 0,
             game_language: 0,
             menu_language: 0,
             menu_size: 0,
@@ -1153,6 +1162,9 @@ impl LsSettings {
             "rt_lantern_lights" => self.rt_lantern_lights = v,
             "rt_reflections" => self.rt_reflections = v,
             "rt_reflections_roughness" => self.rt_reflections_roughness = v,
+            "totk_shadow_resolution" => self.totk_shadow_resolution = v,
+            "totk_shadow_range" => self.totk_shadow_range = v,
+            "totk_grass_range" => self.totk_grass_range = v,
             "game_language" => self.game_language = v,
             "menu_language" => self.menu_language = v,
             "menu_size" => self.menu_size = v,
@@ -1474,6 +1486,9 @@ impl LsSettings {
             "rt_lantern_lights" => self.rt_lantern_lights,
             "rt_reflections" => self.rt_reflections,
             "rt_reflections_roughness" => self.rt_reflections_roughness,
+            "totk_shadow_resolution" => self.totk_shadow_resolution,
+            "totk_shadow_range" => self.totk_shadow_range,
+            "totk_grass_range" => self.totk_grass_range,
             "game_language" => self.game_language,
             "menu_language" => self.menu_language,
             "menu_size" => self.menu_size,

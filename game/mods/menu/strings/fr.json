@@ -1040,5 +1040,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Charge votre sauvegarde rapide par l'option Charger du menu pause du jeu, qui s'affiche un instant. Suppr l'efface : aucune touche ne le fait.",
  "Play time": "Temps de jeu",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Le temps passé à jouer dans ce profil, toutes sessions confondues : le temps où le jeu tourne avec sa fenêtre au premier plan. Conservé avec les sauvegardes du profil.",
- "%d h %02d min": "%d h %02d min"
+ "%d h %02d min": "%d h %02d min",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "La taille de la carte d'ombres du soleil, fixée à une taille : plus haut dessine des ombres plus nettes près de vous, et une taille fixe empêche les ombres des feuilles et des clôtures de ramper quand le jeu redimensionne sa carte avec la vue. S'applique après un redémarrage.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "Celle du jeu : il redimensionne la carte avec la vue, de 512 à 2048 pixels de côté.",
+ "1024 pixels a side, held.": "1024 pixels de côté, fixe.",
+ "1536 pixels a side, held.": "1536 pixels de côté, fixe.",
+ "2048 pixels a side, held: the game's largest, all the time.": "2048 pixels de côté, fixe : la plus grande du jeu, en permanence.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "3072 pixels de côté, fixe : la plus nette, pour plus de temps GPU et environ 130 Mo de mémoire en plus.",
+ "Shadow distance": "Distance des ombres",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "Jusqu'où portent les ombres les plus nettes du soleil, en pourcentage de celles du jeu (ses cascades s'arrêtent à 20, 40, 80 et 160 m) : plus haut éloigne les paliers où les ombres deviennent plus douces et étale la carte d'ombres sur plus de terrain, donc les ombres proches s'adoucissent. S'applique après un redémarrage.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "Jusqu'où l'herbe pousse autour de vous, en pourcentage de celle du jeu (sa carte d'herbe couvre 62,5 m) : plus haut garde les prairies herbeuses plus loin au lieu de faire pousser l'herbe juste devant vous, pour plus de temps GPU. S'applique après un redémarrage."
 }

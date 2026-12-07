@@ -602,6 +602,10 @@ int hos_site_totk_pick_b(Ctx *c);
 int hos_site_totk_pick_c(Ctx *c);
 /* `totk.pickReadback`, the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c). */
 int hos_site_totk_pick_readback(Ctx *c);
+/* ---- fix/shadowq: TotK's sun shadow map size */
+/* `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place
+   (host/totk_quality.c). */
+int hos_site_totk_shadow_size(Ctx *c);
 /* ---- fix/camera: TotK's direct mouse camera */
 /* `totk.cameraInput`, the camera input update took the mouse (host/totk_camera.c). */
 int hos_site_totk_camera_input(Ctx *c);

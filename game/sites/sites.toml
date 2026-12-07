@@ -4312,6 +4312,178 @@ args = ["x21:ptr:texture"]
 signature_offset = 0x1a0
 signature = "910123e1 2a1f03e2 2a1f03e3 94000000/fc000000 294927e8 910163e0"   # (add x1, sp, #0x48; mov w2, wzr; mov w3, wzr; bl *; ldp w8, w9, [sp, #0x48]; add x0, sp, #0x58)
 builds.6fc84352 = { fn = "f_8044d094", offset = 0x1b0 }
+
+# ---- fix/shadowq: TotK's quality sets (host/totk_quality.c): the sun shadow map size and cascade range, the grass
+# range, the lightning above 60 fps. TotK Recomp's sets shadow, cascade, grass and lightning (Switch 1 1.4.3
+# main+0x683604, 0x6836ec, 0x683740; 0xa38e58.., 0x2063454..; 0x62b1fc, 0x62b3d8, 0x62b51c), found again by their code's
+# shape in the Switch 2 main. Each rule leaves the game's value while its value is 0 (or 1.0).
+
+# The sun shadow controller (6fc84352: f_80948d88, Switch 1 1.4.3 main+0x68318c) sizes this frame's cascades in w14
+# (the tier's least and largest sizes from a u16 table, blended by the cascades' cover), then rounds it to 8 and stores
+# it as the map's width and height (+0xf4, +0xf8 and the cascade set's +0x3d8, +0x3f8). Two ways reach the add.
+[[site]]
+name = "totk.shadowSize"
+engine = "hos_site_totk_shadow_size"
+doc = "TotK's sun shadow controller sized this frame's cascades (w14, texels a side), before it rounds the size to 8: the host's fixed size in its place while one is set"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w14:u32:size"]
+signature_offset = 0x474
+signature = "1e2201d2 1e320a32 1e38024e 11001dce 121d71d3 5281760e d343fe70"   # (scvtf s18, w14; fmul s18, s17, s18; fcvtzs w14, s18; add w14, w14, #7; and w19, w14, #0xfffffff8; mov w14, #0xbb0; lsr x16, x19, #3)
+builds.6fc84352 = { fn = "f_80948d88", offset = 0x480 }
+
+# The same controller's cascade boundaries d[1..n-1] (d = [cascade set + 0x308]), each loaded from its stack array for
+# its store at d + 4 * (i + 1) (Switch 1 1.4.3 main+0x6836ec), and the far end d[n] in s7 (main+0x683740).
+[[site]]
+name = "totk.cascadeNear"
+doc = "TotK's sun shadow controller loaded a cascade's end (s16) for its store into the cascade boundaries: scaled by the Shadow distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.cascadeScale"
+args = ["s16:f32:out"]
+signature_offset = 0x558
+signature = "f9400259 91000698 8b140b39 bc747ad0 bd000730"   # (ldr x25, [x18]; add x24, x20, #1; add x25, x25, x20, lsl #2; ldr s16, [x22, x20, lsl #2]; str s16, [x25, #4])
+builds.6fc84352 = { fn = "f_80948d88", offset = 0x564 }
+
+[[site]]
+name = "totk.cascadeFar"
+doc = "TotK's sun shadow controller loaded the cascade boundaries (x13) to store the last cascade's far end (s7): the end scaled by the Shadow distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.cascadeScale"
+args = ["s7:f32:out"]
+signature_offset = 0x5b0
+signature = "52817611 9b3131ac f941858d bc30d9a7 35000061"   # (mov w17, #0xbb0; smaddl x12, w13, w17, x12; ldr x13, [x12, #0x308]; str s7, [x13, w16, sxtw #2]; cbnz w1, *)
+builds.6fc84352 = { fn = "f_80948d88", offset = 0x5b8 }
+
+# The near grass map's constructor (6fc84352: f_80ab9478, Switch 1 1.4.3 main+0xa38e58): its 62.5 m extent and
+# 3.90625 m step (s0, s1 of its init call), its 256 x 256 map and 128 x 128 cut map (w2 of each texture's init).
+[[site]]
+name = "totk.grassExtent"
+doc = "TotK's near grass map made its extent (s0, 62.5 m): scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassScale"
+args = ["s0:f32:out"]
+signature_offset = 0x58
+signature = "52a84f48 f0018055 1e270100 52a80f48"   # (mov w8, #62.5; adrp x21, *; fmov s0, w8; mov w8, #3.90625)
+builds.6fc84352 = { fn = "f_80ab9478", offset = 0x60 }
+
+[[site]]
+name = "totk.grassStep"
+doc = "TotK's near grass map made its step (s1, 3.90625 m): scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassScale"
+args = ["s1:f32:out"]
+signature_offset = 0x64
+signature = "52a80f48 f942ceb5 91006280 1e270101"   # (mov w8, #3.90625; ldr x21, [x21, #0x598]; add x0, x20, #0x18; fmov s1, w8)
+builds.6fc84352 = { fn = "f_80ab9478", offset = 0x70 }
+
+[[site]]
+name = "totk.grassMap"
+doc = "TotK's near grass map made its map's side (w2, 256): the Grass distance's larger side"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.grassMapPx"
+args = ["w2:u32:out"]
+signature_offset = 0x88
+signature = "aa1603e0 aa1303e1 52802002 528003a3"   # (mov x0, x22; mov x1, x19; mov w2, #0x100; mov w3, #0x1d)
+builds.6fc84352 = { fn = "f_80ab9478", offset = 0x90 }
+
+[[site]]
+name = "totk.grassCut"
+doc = "TotK's near grass map made its cut map's side (w2, 128): the Grass distance's larger side"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.grassCutPx"
+args = ["w2:u32:out"]
+signature_offset = 0xe4
+signature = "aa1303e1 f908be94 8b080280 52801002 528003a3 52800024"   # (mov x1, x19; str x20, [x20, #0x1178]; add x0, x20, x8; mov w2, #0x80; mov w3, #0x1d; mov w4, #1)
+builds.6fc84352 = { fn = "f_80ab9478", offset = 0xf0 }
+
+# The grass map's extent set again (6fc84352: f_8211d960, Switch 1 1.4.3 main+0x2063454): 62.5 m, or 31.25 m in its
+# half mode (s0, s1 before an fcsel picks one).
+[[site]]
+name = "totk.grassHalfExtent"
+doc = "TotK set its near grass map's extent again (s0, 62.5 m): scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassScale"
+args = ["s0:f32:out"]
+signature_offset = 0x4c
+signature = "52a84f48 7200029f 1e270100 52a83f48"   # (mov w8, #62.5; tst w20, #1; fmov s0, w8; mov w8, #31.25)
+builds.6fc84352 = { fn = "f_8211d960", offset = 0x54 }
+
+[[site]]
+name = "totk.grassHalfHalf"
+doc = "TotK set its near grass map's half extent (s1, 31.25 m): scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassScale"
+args = ["s1:f32:out"]
+signature_offset = 0x58
+signature = "52a83f48 1e270101 f940bea8 1e201c28"   # (mov w8, #31.25; fmov s1, w8; ldr x8, [x21, #0x178]; fcsel s8, s1, s0, ne)
+builds.6fc84352 = { fn = "f_8211d960", offset = 0x5c }
+
+# Thunderstorm lightning (6fc84352: the world manager's lightning update f_8070d674, Switch 1 1.4.3 main+0x62aac4):
+# each update draws a random float in [0, 1) against a chance per update: a distant bolt's (0.013333 at 0x82e22428),
+# a near strike's pick and the flash flag's (0.01 at 0x82e219bc). Each chance's load for its compare is a site.
+[[site]]
+name = "totk.lightningFar"
+doc = "TotK's lightning update loaded a distant bolt's chance per update (s2) for its compare with the random number: scaled to its rate of 60 fps above 60"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.lightningScale"
+args = ["s2:f32:out"]
+signature_offset = 0x6b0
+signature = "b00138a8 121f7929 1e222821 bd442902 1e222020 1a9f57e8"   # (adrp x8, 0x82e22000; and w9, w9, #0xfffffffe; fadd s1, s1, s2; ldr s2, [x8, #0x428]; fcmp s1, s2; cset w8, mi)
+builds.6fc84352 = { fn = "f_8070d674", offset = 0x6bc }
+
+[[site]]
+name = "totk.lightningNear"
+doc = "TotK's lightning update loaded a near strike's chance per update (s9, which both of its draws compare with): scaled to its rate of 60 fps above 60"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.lightningScale"
+args = ["s9:f32:out"]
+signature_offset = 0x8e4
+signature = "33097c08 1e270100 900138a8 bd49bd09 1e282800 1e292000"   # (bfxil w8, w0, #9, #23; fmov s0, w8; adrp x8, 0x82e21000; ldr s9, [x8, #0x9bc]; fadd s0, s0, s8; fcmp s0, s9)
+builds.6fc84352 = { fn = "f_8070d674", offset = 0x8f0 }
+
+[[site]]
+name = "totk.lightningFlash"
+doc = "TotK's lightning update loaded the flash flag's chance per update (s1) for its compare with the random number: scaled to its rate of 60 fps above 60"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.lightningScale"
+args = ["s1:f32:out"]
+signature_offset = 0xa38
+signature = "1e270100 f0013888 1e212800 bd49bd01 1e212000 54000328"   # (fmov s0, w8; adrp x8, 0x82e21000; fadd s0, s0, s1; ldr s1, [x8, #0x9bc]; fcmp s0, s1; b.hi *)
+builds.6fc84352 = { fn = "f_8070d674", offset = 0xa44 }
 # A layout about to be built from its resource (game_core::layouts, #2642): a part pane a mod asked for copied into it.
 [[site]]
 name = "layout.build"
@@ -4752,6 +4924,31 @@ name = "totk.fadeFloor"
 doc = "(fix/realtime2) The least increment of TotK's mesh and pre-actor fades: 1 while the real-time step is on, 0 the game's (host/totk_frame.c)"
 type = "uint32_t"
 symbol = "hos_totk_fade_floor"
+[[value]]
+name = "totk.cascadeScale"
+doc = "(fix/shadowq) TotK's sun shadow cascade ends' scale, the Shadow distance / 100, a float's bits: 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_cascade_scale_bits"
+[[value]]
+name = "totk.grassScale"
+doc = "(fix/shadowq) TotK's near grass map extents' scale, the Grass distance / 100, a float's bits: 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_grass_scale_bits"
+[[value]]
+name = "totk.grassMapPx"
+doc = "(fix/shadowq) TotK's near grass map's side at the Grass distance: 0 the game's 256 (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_grass_map_px"
+[[value]]
+name = "totk.grassCutPx"
+doc = "(fix/shadowq) TotK's grass cut map's side at the Grass distance: 0 the game's 128 (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_grass_cut_px"
+[[value]]
+name = "totk.lightningScale"
+doc = "(fix/shadowq) TotK's lightning chances' scale, the frame's real time in 60 Hz vsyncs while under 1, a float's bits: 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_lightning_scale_bits"
 [[value]]
 name = "frame.stepObject"
 doc = "The object the step probe saw last (host/nn_vi.c)"

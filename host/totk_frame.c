@@ -21,6 +21,7 @@
    game's own step, paced at its interval. */
 #include "hos.h"
 #include "../game/game.h"
+#include "totk_quality.h"
 #include <stdlib.h>
 #include <string.h>
 #ifndef LONGSHOT_ENV_H
@@ -106,6 +107,7 @@ void totk_peek_log(void);   /* (fix/realtime2: below, a diagnostic) */
 /* The game presented a frame at `now` (host/nn_vi.c realtime_step, the present's thread), paced at `cap`; per_frame:
    the Insert menu's Game speed is Per frame */
 void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
+    (void)hos_totk_quality();   /* (fix/shadowq: the quality rules' values set before the world is made) */
     if (!hos_totk_realtime()) return;
     static TotkStep st;
     static double step_now;   /* (the step the value holds, seconds; 0: the game's own) */
@@ -118,6 +120,7 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
         uint32_t bits;
         memcpy(&bits, &one, 4);
         __atomic_store_n(&hos_frame_vsyncs_bits, bits, __ATOMIC_RELAXED);
+        hos_totk_lightning_step(0);
         step_now = 0;
         st.last = 0, st.count = st.next = 0;
         win_start = 0;
@@ -125,6 +128,7 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
     }
     if (per_frame && cap == 60) {   /* (the game's own step at its interval: Per frame) */
         __atomic_store_n(&hos_frame_vsyncs_bits, 0, __ATOMIC_RELAXED);
+        hos_totk_lightning_step(0);
         step_now = 0;
         st.last = 0, st.count = st.next = 0;
         win_start = 0;
@@ -137,6 +141,7 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
         uint32_t bits;
         memcpy(&bits, &vsyncs, 4);
         __atomic_store_n(&hos_frame_vsyncs_bits, bits, __ATOMIC_RELAXED);
+        hos_totk_lightning_step(vsyncs);
     }
     /* (every 5 s: the game time stepped against the wall time, 1.000 at the right speed) */
     if (!win_start) {

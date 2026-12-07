@@ -59,6 +59,8 @@ site_fns! {
     totk_pick_c => hos_site_totk_pick_c;
     /// `totk.pickReadback`: the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
     totk_pick_readback => hos_site_totk_pick_readback;
+    /// `totk.shadowSize`: TotK's sun shadow map at the fixed Shadow resolution (host/totk_quality.c).
+    totk_shadow_size => hos_site_totk_shadow_size;
     /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).
     totk_camera_input => hos_site_totk_camera_input;
     /// `totk.cameraActivity`: a mouse step counted as camera input (host/totk_camera.c).

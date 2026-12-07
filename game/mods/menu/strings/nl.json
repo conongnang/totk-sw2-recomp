@@ -1031,5 +1031,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Laadt je snelle opslag via Laden in het pauzemenu van het spel, dat even te zien is. Delete wist hem: dan doet geen toets het.",
  "Play time": "Speeltijd",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Hoe lang je in dit profiel hebt gespeeld, over al je sessies: de tijd dat het spel draait met zijn venster vooraan. Bewaard bij de opslagen van het profiel.",
- "%d h %02d min": "%d u %02d min"
+ "%d h %02d min": "%d u %02d min",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "De grootte van de schaduwkaart van de zon, vastgehouden op één grootte: hoger tekent scherpere schaduwen dicht bij je, en een vaste grootte voorkomt dat schaduwen van bladeren en hekken kruipen wanneer het spel zijn kaart met het beeld van grootte verandert. Geldt na een herstart.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "Die van het spel: het past de kaart aan het beeld aan, van 512 tot 2048 pixels per zijde.",
+ "1024 pixels a side, held.": "1024 pixels per zijde, vast.",
+ "1536 pixels a side, held.": "1536 pixels per zijde, vast.",
+ "2048 pixels a side, held: the game's largest, all the time.": "2048 pixels per zijde, vast: de grootste van het spel, de hele tijd.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "3072 pixels per zijde, vast: de scherpste, voor meer GPU-tijd en ongeveer 130 MB meer geheugen.",
+ "Shadow distance": "Schaduwafstand",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "Hoe ver de scherpste schaduwen van de zon reiken, in procenten van die van het spel (zijn cascades eindigen op 20, 40, 80 en 160 m): hoger schuift de stappen waar schaduwen zachter worden verder weg en spreidt de schaduwkaart over meer grond, zodat nabije schaduwen zachter worden. Geldt na een herstart.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "Hoe ver om je heen gras groeit, in procenten van dat van het spel (zijn graskaart beslaat 62,5 m): hoger houdt weiden verder weg grazig in plaats van gras alleen een kort stuk voor je te laten groeien, voor meer GPU-tijd. Geldt na een herstart."
 }

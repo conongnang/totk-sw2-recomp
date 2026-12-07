@@ -17,6 +17,7 @@
 #include "hos.h"
 #include "hos_paths.h"
 #include "../game/game.h"
+#include "totk_quality.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,10 +76,14 @@ uint32_t hos_totk_heap_growth_kib(uint32_t kib, uint32_t pw, uint32_t ph, uint32
     return (uint32_t)ceil(kib * (1.0 + grow) / 1024.0) * 1024 - kib;
 }
 
-/* A HeapDef (the raw table d[0..n)) with DynamicTextureAllocatorMem and Graphics grown for the picture and scene, in
-   place: 1 when changed (their sizes before and after in *was / *now), 0 when it is not such a table or needs no growth */
-int hos_totk_heapdef_grow(uint8_t *d, size_t n, uint32_t pw, uint32_t ph, uint32_t sw, uint32_t sh, int32_t was[2],
-                          int32_t now[2]) {
+/* A HeapDef (the raw table d[0..n)) with DynamicTextureAllocatorMem and Graphics grown for the picture and scene and by
+   `more` KiB (fix/shadowq: a fixed sun shadow map above the game's, hos_totk_shadow_heap_kib), and the grass heap "草"
+   for a grass range of `grass_pct` percent (hos_totk_grass_heap_kib; its sizes before and after in grass[0..1], 0 when
+   not grown), in place: 1 when changed (DynamicTextureAllocatorMem's and Graphics' sizes before and after in *was / *now),
+   0 when it is not such a table or needs no growth */
+uint32_t hos_totk_grass_heap_kib(uint32_t kib, int pct);
+int hos_totk_heapdef_grow(uint8_t *d, size_t n, uint32_t pw, uint32_t ph, uint32_t sw, uint32_t sh, uint32_t more,
+                          int grass_pct, int32_t was[2], int32_t now[2], int32_t grass[2]) {
     Byml b = {d, n, 0};
     uint32_t root, heaps;
     uint16_t ver = 0;
@@ -93,11 +98,19 @@ int hos_totk_heapdef_grow(uint8_t *d, size_t n, uint32_t pw, uint32_t ph, uint32
     memcpy(&was[0], d + dta_at, 4);
     memcpy(&was[1], d + gfx_at, 4);
     if (was[0] <= 0 || was[1] <= 0) return 0;
-    const uint32_t extra = hos_totk_heap_growth_kib((uint32_t)was[0], pw, ph, sw, sh);
-    if (!extra) return 0;
+    grass[0] = grass[1] = 0;
+    const size_t grass_at = grass_pct > 100 ? heap_size_field(&b, heaps, "\xe8\x8d\x89") : 0;   /* (草, the grass heap) */
+    if (grass_at) {
+        memcpy(&grass[0], d + grass_at, 4);
+        const uint32_t g = grass[0] > 0 ? hos_totk_grass_heap_kib((uint32_t)grass[0], grass_pct) : 0;
+        grass[1] = g ? grass[0] + (int32_t)g : 0;
+    }
+    const uint32_t extra = hos_totk_heap_growth_kib((uint32_t)was[0], pw, ph, sw, sh) + more;
     now[0] = was[0] + (int32_t)extra, now[1] = was[1] + (int32_t)extra;
+    if (!extra && !grass[1]) return 0;
     memcpy(d + dta_at, &now[0], 4);
     memcpy(d + gfx_at, &now[1], 4);
+    if (grass[1]) memcpy(d + grass_at, &grass[1], 4);
     return 1;
 }
 
@@ -125,12 +138,14 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
         hos_totk_scene_now(&sw, &sh);
         size_t n = 0;
         uint8_t *d = env_on_or("HOS_TOTK_HEAP", 1) ? hos_zs_read_romfs(rel, &n, 64u << 20) : NULL;
-        int32_t was[2] = {0}, now[2] = {0};
+        int32_t was[2] = {0}, now[2] = {0}, grass[2] = {0};
+        const TotkQuality *q = hos_totk_quality();   /* (fix/shadowq: a larger sun shadow map, a longer grass range) */
+        const uint32_t more = hos_totk_shadow_heap_kib(q->shadow);
         if (!env_on_or("HOS_TOTK_HEAP", 1)) {
             hos_log("totk: heap: the game's own HeapDef (HOS_TOTK_HEAP=0)");
         } else if (!d) {
             hos_log("totk: heap: %s could not be read: the game's own sizes", rel);
-        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, was, now)) {
+        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, more, q->grass_range, was, now, grass)) {
             hos_log("totk: heap: the game's own HeapDef for the %ux%u picture, scene %ux%u%s", pw, ph, sw, sh,
                     was[0] > 0 ? "" : " (its DynamicTextureAllocatorMem and Graphics sizes not found)");
             if (was[0] > 0) hos_log("totk: heap: DynamicTextureAllocatorMem %d KiB, Graphics %d KiB (none grown)", was[0], was[1]);
@@ -143,9 +158,11 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
                 snprintf(path, sizeof path, "%s/%s", sub, strrchr(rel, '/') + 1);
                 if (hos_zs_write(path, d, n)) result = 2;
             }
-            hos_log("totk: heap: HeapDef for the %ux%u picture, scene %ux%u: DynamicTextureAllocatorMem %d -> %d KiB, "
-                    "Graphics %d -> %d KiB%s", pw, ph, sw, sh, was[0], now[0], was[1], now[1],
-                    result == 2 ? "" : " (the file could not be written: the game's own sizes)");
+            hos_log("totk: heap: HeapDef for the %ux%u picture, scene %ux%u%s: DynamicTextureAllocatorMem %d -> %d KiB, "
+                    "Graphics %d -> %d KiB%s", pw, ph, sw, sh, more ? " and the sun shadow map" : "", was[0], now[0], was[1],
+                    now[1], result == 2 ? "" : " (the file could not be written: the game's own sizes)");
+            if (grass[1]) hos_log("totk: heap: the grass heap %d -> %d KiB (Grass distance)", grass[0], grass[1]);
+            else if (q->grass_range > 100) hos_log("totk: heap: no grass heap in the HeapDef: a longer grass range may run out of memory");
         }
         free(d);
         InterlockedExchange(&state, result);

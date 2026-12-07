@@ -1038,5 +1038,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Lädt deinen Schnellspeicherstand über das Laden im Pausenmenü des Spiels, das dabei kurz zu sehen ist. Entf löscht sie: dann tut es keine Taste.",
  "Play time": "Spielzeit",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Wie lange du in diesem Profil gespielt hast, über alle Sitzungen: die Zeit, in der das Spiel mit seinem Fenster im Vordergrund läuft. Wird mit den Spielständen des Profils aufbewahrt.",
- "%d h %02d min": "%d Std. %02d Min."
+ "%d h %02d min": "%d Std. %02d Min.",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "Die Größe der Schattenkarte der Sonne, auf einer Größe gehalten: höher zeichnet schärfere Schatten in deiner Nähe, und eine feste Größe verhindert, dass Blatt- und Zaunschatten wandern, wenn das Spiel seine Karte mit der Ansicht neu bemisst. Gilt nach einem Neustart.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "Die des Spiels: Es passt die Karte der Ansicht an, von 512 bis 2048 Pixel je Seite.",
+ "1024 pixels a side, held.": "1024 Pixel je Seite, fest.",
+ "1536 pixels a side, held.": "1536 Pixel je Seite, fest.",
+ "2048 pixels a side, held: the game's largest, all the time.": "2048 Pixel je Seite, fest: die größte des Spiels, die ganze Zeit.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "3072 Pixel je Seite, fest: die schärfste, für mehr GPU-Zeit und etwa 130 MB mehr Speicher.",
+ "Shadow distance": "Schattenweite",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "Wie weit die schärfsten Schatten der Sonne reichen, in Prozent des Spielwerts (seine Kaskaden enden bei 20, 40, 80 und 160 m): höher verschiebt die Stufen, an denen Schatten weicher werden, weiter weg und verteilt die Schattenkarte über mehr Boden, sodass nahe Schatten weicher werden. Gilt nach einem Neustart.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "Wie weit um dich herum Gras wächst, in Prozent des Spielwerts (seine Graskarte deckt 62,5 m ab): höher hält Wiesen weiter hinaus grün, statt Gras nur ein kurzes Stück vor dir wachsen zu lassen, für mehr GPU-Zeit. Gilt nach einem Neustart."
 }

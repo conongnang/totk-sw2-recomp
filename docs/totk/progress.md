@@ -17,6 +17,15 @@ finding a later agent needs.
 
 ## Now
 
+- **Shadows and TotK Recomp's quality sets: merged** (fix/shadowq, 2026-12-07; [branch-shadowq.md](branch-shadowq.md)).
+  The sun shadow controller (`f_80948d88`) resized its four cascades between 512 and 2048 every few frames, so thin
+  shadows crawled: Graphics > Detail's **Shadow resolution** holds it (Game's, 1024, 1536, **2048** the default, 3072;
+  +0.3 ms at 2048, +0.8 ms at 3072 at Lookout, RX 9070 XT). **Shadow distance** (50-400 %) and **Grass distance**
+  (100-400 %, the grass heap grown with it) default to the game's; the lightning chances keep 60 fps' rates above 60
+  (`HOS_TOTK_LIGHTNING=0` off). Twelve sites, TotK's build only. The five-value TEX lowering now keeps the coordinates
+  in Ra for every list with bit 60 clear, not only depth compares (243 ARRAY_2D.LL / 3D.LL with offsets read the wrong
+  registers; no visible change found at Lookout). Left: Grass and Shadow distance shown on screen, cutting grass at
+  200 %, a real thunderstorm, 3072 over long play.
 - **The game-free checks before 0.2.0, 2026-12-07**: `tests/run_all.py --jobs 8` with llvm-mingw and MSYS2's ucrt64 on
   PATH (without them most C/C++ checks fail to start a compiler): 930 passed, 6 failed, 56 skipped. The merges had left
   18 fixtures behind the code (upstream's own #3343, #3373, #3411 and #3362 among them, failing on longshot/main too);

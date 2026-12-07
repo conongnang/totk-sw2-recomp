@@ -1038,5 +1038,14 @@
  "Loads your quick save through the game's own Load in its pause menu, which shows for a moment. Delete clears it: no key does.": "Wczytuje szybki zapis przez opcję Wczytaj w menu pauzy gry, które pojawia się na chwilę. Delete go czyści: wtedy żaden klawisz tego nie robi.",
  "Play time": "Czas gry",
  "How long you have played in this profile, over all your sessions: the time the game runs with its window in front. Kept with the profile's saves.": "Jak długo grasz w tym profilu, we wszystkich sesjach: czas, gdy gra działa z oknem na pierwszym planie. Przechowywany razem z zapisami profilu.",
- "%d h %02d min": "%d godz. %02d min"
+ "%d h %02d min": "%d godz. %02d min",
+ "The size of the sun's shadow map, held at one size: higher draws sharper shadows near you, and a held size keeps leaf and fence shadows from crawling as the game resizes its map with the view. Applies after a restart.": "Rozmiar mapy cieni słońca, utrzymany na jednym rozmiarze: wyższy rysuje ostrzejsze cienie blisko ciebie, a stały rozmiar sprawia, że cienie liści i płotów nie pełzają, gdy gra zmienia rozmiar mapy wraz z widokiem. Działa po ponownym uruchomieniu.",
+ "The game's own: it resizes the map with the view, from 512 to 2048 pixels a side.": "Rozmiar gry: zmienia rozmiar mapy wraz z widokiem, od 512 do 2048 pikseli na bok.",
+ "1024 pixels a side, held.": "1024 piksele na bok, stałe.",
+ "1536 pixels a side, held.": "1536 pikseli na bok, stałe.",
+ "2048 pixels a side, held: the game's largest, all the time.": "2048 pikseli na bok, stałe: największy rozmiar gry, przez cały czas.",
+ "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "3072 piksele na bok, stałe: najostrzejsze, kosztem większego czasu GPU i około 130 MB więcej pamięci.",
+ "Shadow distance": "Zasięg cieni",
+ "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "Jak daleko sięgają najostrzejsze cienie słońca, w procentach wartości gry (jej kaskady kończą się na 20, 40, 80 i 160 m): wyższy odsuwa progi, za którymi cienie stają się miększe, i rozkłada mapę cieni na większym terenie, więc bliskie cienie stają się miększe. Działa po ponownym uruchomieniu.",
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "Jak daleko wokół ciebie rośnie trawa, w procentach wartości gry (jej mapa trawy obejmuje 62,5 m): wyższy utrzymuje trawę na łąkach dalej, zamiast wyrastać tylko tuż przed tobą, kosztem większego czasu GPU. Działa po ponownym uruchomieniu."
 }

@@ -93,4 +93,9 @@ community TOTK-Ultrawide mod found (only those values, no code). `totk_heap.c` (
 with the picture) copies the BYML reader of TotK Recomp's `runtime/resolution.c` (`u32_at`, `key_name`, `field`,
 `heap_size_field`) and follows its `res_heap_extra_kib` and `res_heapdef_build` (MIT, Copyright (c) 2026 Valiantsin
 Dzerakh, after MacNativeGames' `games/totk/runtime`, MIT, Copyright (c) 2026 MacNativeGames contributors), measured
-against the Switch 2 Edition's own 2560x1440 picture.
+against the Switch 2 Edition's own 2560x1440 picture. `totk_quality.c` (fix/shadowq: the sun shadow map held at one
+size, the cascade range, the grass range, the lightning chances above 60 fps) follows TotK Recomp's patch sets `shadow`,
+`cascade`, `grass` and `lightning` (`recomp/patches-v143.txt`) and `runtime/resolution.c` (`shadow_init`,
+`res_shadow_range`, `res_grass_range`, `shadow_kib`, `res_grass_heap_extra_kib`; MIT, Copyright (c) 2026 Valiantsin
+Dzerakh): their Switch 1 sites found again in the Switch 2 build by their code's shape, the method written anew as
+site callbacks and inline rules, the grass heap's growth added to `totk_heap.c`'s HeapDef rewrite.
