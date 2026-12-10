@@ -1142,6 +1142,32 @@ std::optional<StorageBufferAddr> TrackPointerAddend(const LowAddrInfo& addr,
     return tied || (!legacy_nearest && candidates.size() != 1) ? std::nullopt : result;
 }
 
+/// (TotK NS2E, issue #9) The legacy track's base checked against the address's high half: a 64-bit pointer's low word is
+/// summed into the low half and its high word, the word after it, into the high half. When the word the search took is
+/// not such a pointer (its next word is not in the high half) and exactly one other summed word is, that one is the base.
+/// The Depths terrain's vertex stages (c77578b3eaadee11 and its kin) pull their vertices from c6's 64-bit pointer plus
+/// 32-bit offsets read from c16 (low = c6.lo + c16[0] + i * 4, high = c6.hi + carry): the search, visiting the right-most
+/// addend first, took the offset c16[0] for the base, bound 0xe8000000e4000 (no buffer), read 0 and the terrain drew no
+/// triangle, leaving the ground black. Otherwise the search's own result (c1's words are offsets, never bases).
+std::optional<StorageBufferAddr> PreferPairedPointer(const LowAddrInfo& addr, std::optional<StorageBufferAddr> found) {
+    if (!found) {
+        return found;
+    }
+    StorageBufferSet high_words;
+    ForEachSummedWord(addr.high, [&](StorageBufferAddr word, u32) { high_words.insert(word); });
+    if (high_words.contains({.index = found->index, .offset = found->offset + 4})) {
+        return found;   // (the search's base is a pointer whose high word is in the high half)
+    }
+    StorageBufferSet candidates;
+    ForEachSummedWord(addr.value, [&](StorageBufferAddr word, u32) {
+        if (word.index != 1 && Common::IsAligned(word.offset, 8) &&
+            high_words.contains({.index = word.index, .offset = word.offset + 4})) {
+            candidates.insert(word);
+        }
+    });
+    return candidates.size() == 1 ? std::optional<StorageBufferAddr>{*candidates.begin()} : found;
+}
+
 /// Native programs: every constant buffer pointer the low address can come from, following only
 /// additions, selects and phis. A predicated address assignment becomes a phi whose other input
 /// can point into a different buffer, so the search does not stop at the first pointer.
@@ -1501,6 +1527,9 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info, 
         }
         LOG_DEBUG(Shader, "Storage buffer tracked without bias, index {} offset {}",
                     storage_buffer->index, storage_buffer->offset);
+    }
+    if (!info.pairing) {   // (the legacy search's base, unless another summed word is the pointer the high half pairs with)
+        storage_buffer = PreferPairedPointer(*low_addr_info, storage_buffer);
     }
     {   // (sharkiix, from BernabeCR93 in upstream issue 667) A graphics stage's address tracked to another constant buffer than
         // c0 while part of it comes from memory: the far-foliage and mesh programs (95db514a35353e28, d905f52b7517c681,
