@@ -98,6 +98,17 @@ finding a later agent needs.
     world drawn right. **Left:** a scripted run showing a highlight and a grab (stick aiming is fiddly: a save in
     front of a grabbable object would make it a one-line check); the camera's recognition with `HOS_TOTK_PICK_LOG=1`.
     Other shaders loading a wide local value into their own address register were wrong the same way.
+- **GitHub issues, 2026-12-10** (#7, #9):
+  - **#7, Ultrahand's held object not moving by the mouse in Native: fixed** (fix/handmouse, merged;
+    [branch-handmouse.md](branch-handmouse.md)). In Native the mouse reached only the camera input and the cameras'
+    angle sites; Ultrahand's manipulation controller reads the player's own input through per-axis power curves and
+    never saw it. TotK Recomp's `hand_input` is ported: site `totk.handInput` (`f_81dfb9b0+0x5e4`, x at `[sp + 0x60]`,
+    y in s15, x19 the controller; 1.4.3 `main+0x1d59460`, the same code) adds the mouse's share once a camera sample,
+    0.03 a count vertically and 0.06 sideways times the Mouse sensitivity over the frame ratio (the user's check:
+    TotK Recomp's 0.01 was too slow; `HOS_TOTK_HAND_SCALE`, `HOS_TOTK_HAND_SCALE_X` multiply them). While the
+    controller runs (it does only with an object held) the mouse stays the camera input's even when the camera blocks
+    input. TotK Recomp's mouse shake is ported too (a horizontal shake swings the right stick to detach a fused part;
+    `nn_hid.c`), not yet checked in play. The user checked raising, lowering and swinging a held object by hand.
 - **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
   f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
@@ -388,7 +399,7 @@ finding a later agent needs.
   sites in their own block): the field orbit (run camera-1), the bow's aim (camera-2), the Purah Pad camera, the
   ability camera (placed, not seen in a run); the mouse enters TotK's camera input after the stick's dead zone and
   curve (`totk.cameraInput`, `f_808fd6c4`), so every other camera takes it as a linear stick share. Sensitivity and
-  inversion apply; the stick path with Native off (camera-4). Not ported: Ultrahand's held-object input and shake, the
+  inversion apply; the stick path with Native off (camera-4). Not ported: Ultrahand's held-object input and shake (since ported: fix/handmouse), the
   orbit's distance fix, direct degrees for the scope, horse, lock-on, climbing, surfing and dialogue cameras,
   `camera_speed.c` (it rewrites a RomFS pack).
 - **fix/qa, merged 2026-12-04** ([branch-qa.md](branch-qa.md)): coverage from the test save (runs qa-1 to qa-8): each
