@@ -143,6 +143,12 @@ mod tests {
             if !path.extension().is_some_and(|e| e == "cpp" || e == "h") {
                 continue;
             }
+            // (TotK NS2E: Longshot's ray tracing, vk_rt_*.cpp, anchors its passes on Ocarina of Time's fog composite,
+            // 1a7482c0ec9991ea, by its own constant; that is the ray tracing's, not this mod's programs named in the
+            // renderer, and this fork supports TotK only)
+            if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("vk_rt_")) {
+                continue;
+            }
             let text = std::fs::read_to_string(&path).expect("a source").to_lowercase();
             for needle in [
                 "1a7482c0ec9991ea",
