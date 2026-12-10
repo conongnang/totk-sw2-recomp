@@ -39,23 +39,28 @@ $setup_ps
 
 ## What's new
 
-(Rewritten for each release.) In 0.3.0:
+(Rewritten for each release.) In 0.4.0, most of what TotK Recomp (the Switch 1 port) fixed is now here too
+([docs/totk/recomp-audit.md](https://github.com/$repository/blob/$commit/docs/totk/recomp-audit.md) lists every fix and
+where it stands):
 
-- **The Depths ground draws again** (issue #9): after a teleport into the Depths the ground was a black void with the
-  grass floating over it. The shader translator took the wrong word for the terrain's vertex address, so every terrain
-  draw came out empty. Not only AMD's: any GPU could show it.
-- **Ultrahand follows the mouse** (issue #7): with Mouse camera on Native, moving the mouse now raises, lowers and
-  swings a held object, as the stick does. A quick left-right shake of the mouse detaches a fused part.
-- **Two random crashes guarded** while using Ultrahand, Recall or aiming, the same ones TotK Recomp guards on Switch 1.
-- **Sharper 4K**: the 3D scene is drawn at the full Render resolution, past the game's 2560x1440 scene buffer, and the
-  game's dynamic resolution is held, so edges at 4K are no longer soft and stepped.
-- **Steadier shadows**: the sun's shadow map stays at one size (Graphics > Detail > **Shadow resolution**, 2048 by
-  default) instead of resizing every few frames, which made thin shadows crawl. New **Shadow distance** and **Grass
-  distance** rows.
-- **Temporal anti-aliasing** when the Upscaler row picks an engine (AMD FSR 3.1): smoother edges before the bloom,
-  the HUD untouched. "Game's own" (the default) keeps the game's FXAA.
+- **No shader or pipeline preparation at the first start.** The setup now prepares the pipelines into the driver
+  cache the game really reads, so the first start goes straight to the title (1.2 s on the test PC instead of a
+  rebuild), and a fresh pipeline list of 8,634 pipelines leaves about 40 to compile in a first walk instead of 1,700.
+- **Fewer hitches**: GPU memory is set aside ahead of need on a thread of its own (frames over 22 ms after the world
+  appears: 15-23 a run before, 0-1 now), and the game's zstd decompression runs natively (4x faster).
+- **More crashes guarded**: a charged spear hit above 60 fps, and the renderer's command memory now counted as the
+  console counts it (a heap crash near Zora's Domain on Switch 1), beside 0.3.0's Ultrahand and aiming guards.
+- **The mouse turns every camera directly**: the horse, lock-on, shield surfing, wakeboard, climbing and dialogue
+  cameras take the mouse in degrees as aiming does. A **free camera** is on the Debug tab (off by default).
+- **Above 60 fps**: the Tenbez Shrine launchers keep their reach, and the camera goes back to its distance after
+  aiming with the mouse.
+- **Temporal anti-aliasing before the particles**: with an upscaler engine (AMD FSR 3.1) dust and particles no longer
+  smear or vanish, a reactive mask keeps them sharp, and motion uses the depth before the transparents.
+- **Rendering**: lines are drawn at the game's width, and depth the game reads as data is sampled as the console does.
+- New options: **Steady detail** (Graphics > Detail: keep the level of detail under load) and **Fixed upscaler
+  exposure** (Upscaler: for DLSS, FSR 4 and XeSS, against flashing in the Depths). Both off by default.
 
-The first start after updating translates the game's shaders again (the translator changed), which takes a few minutes.
+The setup prepares the game again after updating (a few minutes): the pipeline records' format changed.
 
 Only display version 1.4.3 of the game is supported; 1.5.0 is not.
 
