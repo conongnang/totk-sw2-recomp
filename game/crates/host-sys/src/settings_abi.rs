@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x979ffd195bf0b911;
+pub const LAYOUT: u64 = 0x2e20f0d4b0139415;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -153,6 +153,7 @@ pub struct LsSettings {
     pub dlss_model: i32,
     pub fsr4_model: i32,
     pub dlss_pre_bloom: i32,
+    pub upscaler_fixed_exposure: i32,
     pub game_aa: i32,
     pub skip_upscaler_wait: i32,
     pub drs_min_scale: i32,
@@ -191,6 +192,7 @@ pub struct LsSettings {
     pub totk_shadow_resolution: i32,
     pub totk_shadow_range: i32,
     pub totk_grass_range: i32,
+    pub totk_lod_steady: i32,
     pub game_language: i32,
     pub menu_language: i32,
     pub menu_size: i32,
@@ -342,7 +344,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub static SETTINGS: [(&str, &str, &[&str], bool); 316] = [
+pub static SETTINGS: [(&str, &str, &[&str], bool); 318] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -473,6 +475,7 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 316] = [
     ("dlss_model", "int", &["renderer"], false),
     ("fsr4_model", "int", &["renderer"], false),
     ("dlss_pre_bloom", "int", &["renderer"], false),
+    ("upscaler_fixed_exposure", "int", &["renderer"], false),
     ("game_aa", "int", &["renderer"], false),
     ("skip_upscaler_wait", "int", &["renderer"], false),
     ("drs_min_scale", "int", &["renderer"], false),
@@ -511,6 +514,7 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 316] = [
     ("totk_shadow_resolution", "int", &["host"], true),
     ("totk_shadow_range", "int", &["host"], true),
     ("totk_grass_range", "int", &["host"], true),
+    ("totk_lod_steady", "int", &["host"], true),
     ("game_language", "language", &["renderer", "host"], true),
     ("menu_language", "int", &["renderer"], false),
     ("menu_size", "int", &["renderer"], false),
@@ -805,6 +809,7 @@ impl LsSettings {
             dlss_model: 0,
             fsr4_model: 0,
             dlss_pre_bloom: 0,
+            upscaler_fixed_exposure: 0,
             game_aa: 0,
             skip_upscaler_wait: 0,
             drs_min_scale: 0,
@@ -843,6 +848,7 @@ impl LsSettings {
             totk_shadow_resolution: 0,
             totk_shadow_range: 0,
             totk_grass_range: 0,
+            totk_lod_steady: 0,
             game_language: 0,
             menu_language: 0,
             menu_size: 0,
@@ -1127,6 +1133,7 @@ impl LsSettings {
             "dlss_model" => self.dlss_model = v,
             "fsr4_model" => self.fsr4_model = v,
             "dlss_pre_bloom" => self.dlss_pre_bloom = v,
+            "upscaler_fixed_exposure" => self.upscaler_fixed_exposure = v,
             "game_aa" => self.game_aa = v,
             "skip_upscaler_wait" => self.skip_upscaler_wait = v,
             "drs_min_scale" => self.drs_min_scale = v,
@@ -1165,6 +1172,7 @@ impl LsSettings {
             "totk_shadow_resolution" => self.totk_shadow_resolution = v,
             "totk_shadow_range" => self.totk_shadow_range = v,
             "totk_grass_range" => self.totk_grass_range = v,
+            "totk_lod_steady" => self.totk_lod_steady = v,
             "game_language" => self.game_language = v,
             "menu_language" => self.menu_language = v,
             "menu_size" => self.menu_size = v,
@@ -1451,6 +1459,7 @@ impl LsSettings {
             "dlss_model" => self.dlss_model,
             "fsr4_model" => self.fsr4_model,
             "dlss_pre_bloom" => self.dlss_pre_bloom,
+            "upscaler_fixed_exposure" => self.upscaler_fixed_exposure,
             "game_aa" => self.game_aa,
             "skip_upscaler_wait" => self.skip_upscaler_wait,
             "drs_min_scale" => self.drs_min_scale,
@@ -1489,6 +1498,7 @@ impl LsSettings {
             "totk_shadow_resolution" => self.totk_shadow_resolution,
             "totk_shadow_range" => self.totk_shadow_range,
             "totk_grass_range" => self.totk_grass_range,
+            "totk_lod_steady" => self.totk_lod_steady,
             "game_language" => self.game_language,
             "menu_language" => self.menu_language,
             "menu_size" => self.menu_size,

@@ -44,6 +44,9 @@ struct Options {
                                   // upscale (vk_replay.cpp skip_tail_on). Saved as skip_upscaler_wait
     int dlss_pre_bloom = 0;   // (longshot) DLAA before the bloom: 0 off (DLAA after the game's bloom and tone map), 1 on
                               // (vk_temporal.cpp pre_bloom_wanted; DLAA only). Saved as dlss_pre_bloom
+    int upscaler_fixed_exposure = 0;   // (TotK NS2E, fix/quality) Fixed upscaler exposure: 1 DLSS, FSR 4 and XeSS made for
+                                       // TotK's linear light before its bloom take the exposure as 1, not their own
+                                       // (upscaler_exposure.h). Saved as upscaler_fixed_exposure
     int anisotropy = 4;   // (longshot) Anisotropic filtering: 0 the game's own (1x or 2x), 1 2x, 2 4x, 3 8x, 4 16x (the
                           // device's limit at most; gpu/vk/vk_draw.cpp aniso_override)
     int fullscreen = 0;   // borderless, at the monitor's size: F11 is the same setting

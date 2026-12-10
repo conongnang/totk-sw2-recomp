@@ -26,11 +26,17 @@
      Far_Lightning 2000 m away; 0.01 a near strike's pick; 0.01 the flash flag), so above 60 fps there are more of them
      a second than the Switch 2 Edition's 60 shows. The rules multiply each chance by the frame's real time in 60 Hz
      vsyncs, at most 1: the rates per second of 60 fps at any frame rate, the game's own chances at 60 and below.
+   - **Steady detail** (value totk.lodSteady, site totk.lodSteady; fix/quality, TotK Recomp's set steady,
+     recomp/patches-v143.txt, 1.4.3 main+0x586954): the graphics settings setup f_806dbc00 reads a level ([entry + 0x38],
+     ldr w10 at +0x68; the getters' slow paths rejoin before +0x8c) and at 8 or under walks a list that lowers the detail
+     by the load (b.gt to the epilogue at +0xabc skips it, and the epilogue does not read w10). The rule raises w10 to 9
+     after the strb at +0x90, just before the cmp w10, #8 that every path reaches: the walk is skipped and the detail
+     stays the top one. Off by default, as in TotK Recomp (TOTK_LOD_STEADY=0).
 
    Settings (read at the start, Graphics > Detail, TotK only; the switches set them for a run): Shadow resolution
    (HOS_TOTK_SHADOW_RES: 0 the game's, or 1024, 1536, 2048, 3072), Shadow distance (HOS_TOTK_SHADOW_RANGE, percent,
    50..400), Grass distance (HOS_TOTK_GRASS_RANGE, percent, 100..400). HOS_TOTK_LIGHTNING=0: the game's chances above
-   60. */
+   60. Steady detail (HOS_TOTK_LOD_STEADY: 0 the game's lowering under load, 1 the top detail held). */
 #include "hos.h"
 #include "game_settings.h"
 #include "../game/game.h"
@@ -48,6 +54,10 @@ volatile uint32_t hos_totk_grass_scale_bits = 0;       /* totk.grassScale: grass
 volatile uint32_t hos_totk_grass_map_px = 0;           /* totk.grassMapPx: the grass map's side (the game's 256) */
 volatile uint32_t hos_totk_grass_cut_px = 0;           /* totk.grassCutPx: the cut map's side (the game's 128) */
 volatile uint32_t hos_totk_lightning_scale_bits = 0;   /* totk.lightningScale: min(vsyncs, 1), a float's bits */
+volatile uint32_t hos_totk_lod_steady = 0;             /* totk.lodSteady: 9 (past the setup's cmp w10, #8) or 0 */
+
+/* The level the steady detail raises the setup's w10 to: above the 8 its cmp tests, so its b.gt skips the walk */
+#define TOTK_LOD_STEADY_LEVEL 9u
 
 enum { RANGE_MIN = 50, RANGE_MAX = 400, GRASS_MAX = 400 };
 /* The largest sun shadow map the game itself makes (run sq-diag: one controller, four cascades, sizes from 512 to 2048
@@ -60,7 +70,7 @@ static const uint32_t shadow_sizes[] = {0, 1024, 1536, 2048, 3072};
 /* What the settings ask, made valid: the Shadow resolution row's choice `res_choice` (0 the game's; another number the
    game's too), the ranges clamped */
 TotkQuality hos_totk_quality_from(int res_choice, int shadow_range, int grass_range, int lightning) {
-    TotkQuality q = {0, 100, 100, lightning != 0};
+    TotkQuality q = {0, 100, 100, lightning != 0, 0};
     if (res_choice > 0 && res_choice < (int)(sizeof shadow_sizes / sizeof shadow_sizes[0])) q.shadow = shadow_sizes[res_choice];
     q.shadow_range = shadow_range < RANGE_MIN ? RANGE_MIN : shadow_range > RANGE_MAX ? RANGE_MAX : shadow_range;
     q.grass_range = grass_range < 100 ? 100 : grass_range > GRASS_MAX ? GRASS_MAX : grass_range;
@@ -123,6 +133,11 @@ const TotkQuality *hos_totk_quality(void) {
             if (!shadow_site) quality.shadow = 0;
             if (!cascade_sites) quality.shadow_range = 100;
             if (!grass_sites) quality.grass_range = 100;
+            const int steady_site = game_site_placed("totk.lodSteady");
+            quality.lod_steady = HOS_SETTING_START(totk_lod_steady, 0) != 0 && steady_site;
+            __atomic_store_n(&hos_totk_lod_steady, quality.lod_steady ? TOTK_LOD_STEADY_LEVEL : 0u, __ATOMIC_RELAXED);
+            if (quality.lod_steady) hos_log("totk: detail held at its top level, not lowered under load (Steady detail)");
+            else if (!steady_site) hos_log("totk: no totk.lodSteady site: the detail is lowered under load as the game does");
             uint32_t cascade, grass, map, cut;
             hos_totk_quality_values(&quality, &cascade, &grass, &map, &cut);
             __atomic_store_n(&hos_totk_cascade_scale_bits, cascade, __ATOMIC_RELAXED);
@@ -138,7 +153,7 @@ const TotkQuality *hos_totk_quality(void) {
                         map, map, cut, cut, quality.grass_range);
             hos_log("totk: lightning above 60 fps %s", quality.lightning ? "at the rates of 60 fps" : "at the game's chances per frame (HOS_TOTK_LIGHTNING=0)");
         } else {
-            quality = (TotkQuality){0, 100, 100, 0};
+            quality = (TotkQuality){0, 100, 100, 0, 0};
         }
         __atomic_store_n(&quality_state, 2, __ATOMIC_RELEASE);
     }

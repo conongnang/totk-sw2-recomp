@@ -187,7 +187,8 @@ def check_fsr4():
             "s.context->hdr != hdr" not in prepare or "make_context(ow, oh, hdr, want)" not in prepare:
         sys.exit("FAIL: FSR 4's context is not made for HDR colour while the game presents PQ (and again when that changes)")
     make = function(fsr4, "std::shared_ptr<Context> make_context(")
-    if "FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE" not in make or \
+    # (TotK NS2E, fix/quality: without AMD's exposure only with the Fixed upscaler exposure row, test_upscaler_exposure.py)
+    if "FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | (fixed ? 0u : (uint32_t)FFX_UPSCALE_ENABLE_AUTO_EXPOSURE)" not in make or \
             "FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE" not in make:
         sys.exit("FAIL: FSR 4's HDR context is not linear HDR with AMD's exposure (or its LDR one is not non-linear)")
     evaluate = function(fsr4, "bool evaluate(")
@@ -230,7 +231,8 @@ def check_dlss():
     if "const bool hdr = present_native_pq.load(std::memory_order_relaxed) || temporal_hdr_input();" not in prepare or \
             "opts.hdr" in prepare or \
             "s.feature_hdr == hdr" not in prepare or \
-            "NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure" not in prepare:
+            "(hdr ? NVSDK_NGX_DLSS_Feature_Flags_IsHDR : 0)" not in prepare or \
+            "(hdr && !fixed ? NVSDK_NGX_DLSS_Feature_Flags_AutoExposure : 0)" not in prepare:   # (fix/quality: the row)
         sys.exit("FAIL: DLSS's feature is not made for HDR colour while the game presents PQ (and again when that changes)")
     if "start, prepare, evaluate, release, memory, hdr" not in dlss:   # (fields may follow it)
         sys.exit("FAIL: vk_dlss.cpp's engine does not tell the chain it takes HDR colour")

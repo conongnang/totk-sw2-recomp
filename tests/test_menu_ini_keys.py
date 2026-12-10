@@ -37,6 +37,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "totk_shadow_resolution": "&opts.totk_shadow_resolution",   # (new with TotK's quality sets, fix/shadowq, 2026-12-07)
     "totk_shadow_range": "&opts.totk_shadow_range",
     "totk_grass_range": "&opts.totk_grass_range",
+    "totk_lod_steady": "&opts.totk_lod_steady",   # (new with the steady detail, fix/quality, 2026-12-10)
     "controller_in_background": "&opts.pad_background",
     "controller_menu_button": "&opts.pad_menu",
     "cpu_and_gpu_lines": "&opts.fps_dev_show[11]",
@@ -74,6 +75,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "dlss5_model": "&opts.dlss5_model",
     "dlss_model": "&opts.dlss_model",
     "dlss_pre_bloom": "&opts.dlss_pre_bloom",
+    "upscaler_fixed_exposure": "&opts.upscaler_fixed_exposure",   # (new with the fixed upscaler exposure, fix/quality, 2026-12-10)
     "draws_line": "&opts.fps_dev_show[2]",
     "draws_skipped_line": "&opts.fps_dev_show[5]",
     "drs_min_scale": "&opts.drs_min_scale",

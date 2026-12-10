@@ -18,6 +18,7 @@ struct TestEngine {
     const char* name = "fixture";
     bool feature = false, feature_aa = false;
     bool feature_hdr = false, requested_hdr = false;
+    bool feature_fixed = false;   // (fix/quality: the Fixed upscaler exposure row, off here)
     uint32_t feature_ow = 0, feature_oh = 0, feature_rw = 0, feature_rh = 0;
     uint32_t min_rw = 0, min_rh = 0;
     unsigned feature_preset = 0, creations = 0;
@@ -27,6 +28,7 @@ struct TestEngine {
         auto& s = *this;
         const unsigned preset = 0;
         const bool hdr = requested_hdr;
+        const bool fixed = false;
         (void)native_aa;
         const bool other_mode = false;   // (the Render resolution row's quality mode: tests/dlss_feature_size_test.cpp)
         /* REUSE */

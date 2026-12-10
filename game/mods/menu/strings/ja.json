@@ -1057,5 +1057,9 @@
  "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "1辺3072ピクセルで固定：最もくっきりしますが、GPU時間が増え、メモリを約130 MB多く使います。",
  "Shadow distance": "影の距離",
  "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "太陽のくっきりした影が届く距離を、ゲーム本来の値に対するパーセントで指定します（カスケードは20、40、80、160 mで終わります）。高くすると影がぼやけ始める段差が遠くなり、影マップがより広い地面に広がるため、近くの影はやわらかくなります。再起動後に反映されます。",
- "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "周りに草が生える距離を、ゲーム本来の値に対するパーセントで指定します（草マップは62.5 mをカバーします）。高くすると、すぐ目の前だけでなく遠くまで草原に草が生えたままになりますが、GPU時間が増えます。再起動後に反映されます。"
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "周りに草が生える距離を、ゲーム本来の値に対するパーセントで指定します（草マップは62.5 mをカバーします）。高くすると、すぐ目の前だけでなく遠くまで草原に草が生えたままになりますが、GPU時間が増えます。再起動後に反映されます。",
+ "Steady detail": "ディテールを固定",
+ "Keeps the game's detail at its top level all the time. Off, the game lowers the detail of the world while it is busy, as on the console. Applies after a restart.": "ゲームのディテールを常に最高レベルに保ちます。オフにすると、本体と同じく、負荷が高いときにゲームが世界のディテールを下げます。再起動後に適用されます。",
+ "Fixed upscaler exposure": "アップスケーラーの露出を固定",
+ "DLSS, FSR 4 and XeSS take the brightness of the game's picture as it is instead of estimating the exposure from each frame: in dark places (the Depths) large fogged areas far off no longer turn darker or lighter for a frame while the camera moves. Off: the upscaler estimates the exposure itself. Changes at once.": "DLSS、FSR 4、XeSS がフレームごとに露出を推定せず、ゲームの画像の明るさをそのまま使います。暗い場所（地底）でカメラを動かしても、霧の中の遠くの広い範囲が1フレームだけ暗くなったり明るくなったりしなくなります。オフ：アップスケーラーが自分で露出を推定します。すぐに反映されます。"
 }

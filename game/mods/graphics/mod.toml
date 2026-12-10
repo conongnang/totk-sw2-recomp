@@ -635,6 +635,22 @@ needs = "dlaa"
 abi = ["renderer"]
 place = { tab = "graphics", after = "handheld_profile", order = 30 }
 
+# (fix/quality: TotK Recomp's dlss_fixed_exposure, gpu/vk/upscaler_exposure.h; TotK only, off as in TotK Recomp)
+[[settings]]
+id = "upscaler_fixed_exposure"
+type = "toggle"
+default = false
+# (DLSS, DLAA, FSR 4, FSR 4 Native AA, XeSS, XeSS Native AA: the engines with an exposure of their own)
+shownIf = "dlss"
+shownIn = [1, 2, 4, 5, 7, 8]
+label = "Fixed upscaler exposure"
+help = "DLSS, FSR 4 and XeSS take the brightness of the game's picture as it is instead of estimating the exposure from each frame: in dark places (the Depths) large fogged areas far off no longer turn darker or lighter for a frame while the camera moves. Off: the upscaler estimates the exposure itself. Changes at once."
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+abi = ["renderer"]
+place = { tab = "graphics", after = "handheld_profile", order = 31 }
+
 [[settings]]
 id = "game_aa"
 type = "choice"
@@ -1439,3 +1455,18 @@ presetExempt = true
 hideWhen = "!game.totk"
 abi = ["host"]
 place = { tab = "graphics", section = "detail", after = "totk_shadow_range", order = 30 }
+
+# (fix/quality: TotK Recomp's set steady, host/totk_quality.c; read at the start, TotK only, off as in TotK Recomp)
+[[settings]]
+id = "totk_lod_steady"
+switch = "HOS_TOTK_LOD_STEADY"
+type = "toggle"
+default = false
+label = "Steady detail"
+help = "Keeps the game's detail at its top level all the time. Off, the game lowers the detail of the world while it is busy, as on the console. Applies after a restart."
+store = "options"
+restart = true
+presetExempt = true
+hideWhen = "!game.totk"
+abi = ["host"]
+place = { tab = "graphics", section = "detail", after = "totk_grass_range", order = 40 }

@@ -1,5 +1,6 @@
 """TotK's quality sets (host/totk_quality.c, fix/shadowq), with no game: the sun shadow map size, the cascade range, the
-grass range and the lightning above 60 fps, ported from TotK Recomp's sets shadow, cascade, grass and lightning.
+grass range, the lightning above 60 fps and the steady detail, ported from TotK Recomp's sets shadow, cascade, grass,
+lightning and steady.
 
 The site rows: each in TotK's build alone, its form, rule, value and registers, its instruction at its offset the one the
 callback or rule is written for (the controller's add w14, w14, #7; the loads of the cascade ends and the lightning
@@ -7,8 +8,9 @@ chances; the grass map's fmov and mov), each value a host symbol, each site in t
 callback named by the engine, the Rust bindings and the C header. Then the callbacks and helpers compiled with stubs: the
 settings made valid (a size outside 512..4096 or not a multiple of 8 is the game's, the ranges clamped), the values the
 rules read (0 at 100 %: the game's own), the grass textures' sides, the heaps' growth, the lightning scale (min(vsyncs,
-1), 0 at or below 60 fps or with it off), the shadow size written in w14 with a fixed size and left alone without, and
-nothing set in another game or where the sites are not placed.
+1), 0 at or below 60 fps or with it off), the shadow size written in w14 with a fixed size and left alone without, the
+steady detail's level 9 with its setting on and 0 by default, and nothing set in another game or where the sites are not
+placed.
 
 Run with python -I -B tests/test_totk_quality.py [--cc clang].
 """
@@ -48,6 +50,8 @@ SITES = {
                            0xBD49BD09),   # ldr s9, [x8, #0x9bc] (0.01)
     "totk.lightningFlash": ("f_8070d674", 0xA44, "after", "scale_f32", "totk.lightningScale", ["s1:f32:out"],
                             0xBD49BD01),   # ldr s1, [x8, #0x9bc] (0.01)
+    "totk.lodSteady": ("f_806dbc00", 0x90, "after", "floor_u32", "totk.lodSteady", ["w10:u32:out"],
+                       0x39063409),   # strb w9, [x0, #0x18d] (then cmp w10, #8)
 }
 VALUES = {
     "totk.cascadeScale": "hos_totk_cascade_scale_bits",
@@ -55,6 +59,7 @@ VALUES = {
     "totk.grassMapPx": "hos_totk_grass_map_px",
     "totk.grassCutPx": "hos_totk_grass_cut_px",
     "totk.lightningScale": "hos_totk_lightning_scale_bits",
+    "totk.lodSteady": "hos_totk_lod_steady",
 }
 
 FIXTURE = r'''
@@ -76,6 +81,7 @@ static int game_site_placed(const char *name) { (void)name; return placed; }
 static void hos_log(const char *fmt, ...) { (void)fmt; logged++; }
 /* (the settings at the start: the rows' values, their defaults unless a case sets them) */
 static int setting_totk_shadow_resolution = 0, setting_totk_shadow_range = 100, setting_totk_grass_range = 100;
+static int setting_totk_lod_steady = 0;
 #define HOS_SETTING_START(field, otherwise) ((void)(otherwise), setting_##field)
 
 CODE
@@ -134,10 +140,10 @@ int main(int argc, char **argv) {
     }
     /* the settings read once */
     int *res = &setting_totk_shadow_resolution, *range = &setting_totk_shadow_range, *grass = &setting_totk_grass_range;
-    if (!strcmp(mode, "set")) *res = 3, *range = 150, *grass = 200;
+    if (!strcmp(mode, "set")) *res = 3, *range = 150, *grass = 200, setting_totk_lod_steady = 1;
     if (!strcmp(mode, "bad")) *res = 7, *range = 1000, *grass = 20;
-    if (!strcmp(mode, "unplaced")) *res = 3, *range = 150, *grass = 200, placed = 0;
-    if (!strcmp(mode, "oot")) *res = 3, *range = 150, *grass = 200, totk = 0;
+    if (!strcmp(mode, "unplaced")) *res = 3, *range = 150, *grass = 200, placed = 0, setting_totk_lod_steady = 1;
+    if (!strcmp(mode, "oot")) *res = 3, *range = 150, *grass = 200, totk = 0, setting_totk_lod_steady = 1;
     if (!strcmp(mode, "nolightning")) lightning_env = "0";
     const TotkQuality *q = hos_totk_quality();
     assert(q == hos_totk_quality());
@@ -152,6 +158,7 @@ int main(int argc, char **argv) {
         assert(f(hos_totk_cascade_scale_bits) == 1.5f && f(hos_totk_grass_scale_bits) == 2.0f);
         assert(hos_totk_grass_map_px == 512 && hos_totk_grass_cut_px == 256);
         assert(hos_totk_lightning_scale_bits == b(0.5f));
+        assert(q->lod_steady == 1 && hos_totk_lod_steady == 9);   /* (past the setup's cmp w10, #8: its walk skipped) */
         hos_totk_lightning_step(1.0f);   /* (back at 60: the game's chances) */
         assert(hos_totk_lightning_scale_bits == 0);
         c.x[14] = 0xffffffff00000400ull;   /* (a W register: the fixed size zero-extended) */
@@ -172,6 +179,7 @@ int main(int argc, char **argv) {
     assert(q->shadow == 0 && c.x[14] == 1136);
     assert(hos_totk_cascade_scale_bits == 0 && hos_totk_grass_scale_bits == 0);
     assert(hos_totk_grass_map_px == 0 && hos_totk_grass_cut_px == 0);
+    assert(q->lod_steady == 0 && hos_totk_lod_steady == 0);   /* (off by default, unplaced or another game: the game's) */
     assert(hos_totk_lightning_scale_bits == (strcmp(mode, "oot") ? b(0.5f) : 0u));   /* (TotK's rule on by default) */
     return 0;
 }
@@ -226,7 +234,7 @@ def main():
             r = subprocess.run([str(exe), mode], capture_output=True, text=True)
             if r.returncode:
                 sys.exit(f"FAIL: {mode}: {r.stdout}{r.stderr}")
-    print("PASS: TotK's shadow size, cascade range, grass range and lightning rules")
+    print("PASS: TotK's shadow size, cascade range, grass range, lightning and steady detail rules")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
 
 #include "vk_internal.h"
 #include "vk_temporal.h"
+#include "upscaler_exposure.h"   // (TotK NS2E, fix/quality: the Fixed upscaler exposure row)
 
 #include "fsr4_models.h"
 #include "compat/longshot_env.h"
@@ -149,6 +150,7 @@ struct Context {
     // the colour clamped to 1, cut every highlight at the paper white. Then it takes linear light, HDR, with AMD's own
     // exposure, and the chain does not clamp it: hdr())
     bool hdr = false;
+    bool fixed = false;   // (TotK NS2E, fix/quality: an HDR context made without AMD's auto exposure, upscaler_exposure.h)
     Fsr4Model model = FSR4_MODEL_AUTO;      // (the requested model: the context key)
     Fsr4Model effective = FSR4_MODEL_AUTO;  // (what AMD made: Auto when Lite fell back)
     bool tuned = false;
@@ -1338,12 +1340,15 @@ std::shared_ptr<Context> make_context(uint32_t w, uint32_t h, bool hdr, Fsr4Mode
     c->legacy_backend.vkDeviceProcAddr = l.device_context.vkDeviceProcAddr;
     c->version.header.pNext = &c->legacy_backend.header;
 #endif
+    // (TotK NS2E, fix/quality: the Fixed upscaler exposure row, upscaler_exposure.h; prepare makes it again when this changes)
+    const bool fixed = upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure);
     c->upscale.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
     c->upscale.header.pNext = &c->backend.header;
     // (the chain's colour is tonemapped and square-root encoded already: LDR, perceptual, no auto exposure; depth not
     // inverted. The render size changes under the one context. With the game's native HDR the chain gives linear light
-    // past 1 (TemporalEngine::hdr): an HDR context, linear, with AMD's auto exposure)
-    c->upscale.flags = (hdr ? FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE
+    // past 1 (TemporalEngine::hdr): an HDR context, linear, with AMD's auto exposure. TotK NS2E: with the Fixed upscaler
+    // exposure row, TotK's linear light before its bloom without it (fixed): no exposure resource, so AMD's default of 1)
+    c->upscale.flags = (hdr ? FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | (fixed ? 0u : (uint32_t)FFX_UPSCALE_ENABLE_AUTO_EXPOSURE)
                             : FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE) |
                        FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION;
     c->upscale.maxRenderSize = {w, h};
@@ -1371,7 +1376,7 @@ std::shared_ptr<Context> make_context(uint32_t w, uint32_t h, bool hdr, Fsr4Mode
         logf("vk: AMD FSR 4: its upscaler was not made (%d) for %ux%u", (int)r, w, h);
         return nullptr;
     }
-    c->width = w, c->height = h, c->hdr = hdr;
+    c->width = w, c->height = h, c->hdr = hdr, c->fixed = fixed;
     FfxApiEffectMemoryUsage usage{};
     ffxQueryDescUpscaleGetGPUMemoryUsage mem{};
     mem.header.type = FFX_API_QUERY_DESC_TYPE_UPSCALE_GPU_MEMORY_USAGE;
@@ -1465,10 +1470,15 @@ int prepare(VkCommandBuffer, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
     // the game's picture not PQ, the scene is LDR. RX_VK_FSR4_HDR=0: the LDR context and the clamped colour with Native too)
     static const bool hdr_allowed = env_switch("RX_VK_FSR4_HDR") != 0;
     const bool hdr = hdr_allowed && present_native_pq.load(std::memory_order_relaxed);
+    // (TotK NS2E, fix/quality: the Fixed upscaler exposure row, upscaler_exposure.h)
+    const bool fixed = upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure);
     if (!s.context || s.context->width != ow || s.context->height != oh || s.context->hdr != hdr ||
-        s.context->model != want) {
+        s.context->fixed != fixed || s.context->model != want) {
         if (s.context && s.context->hdr != hdr) logf("vk: AMD FSR 4: made again: the game's native HDR turned %s", hdr ? "on" : "off");
-        const bool compatible = s.context && s.context->width == ow && s.context->height == oh && s.context->hdr == hdr;
+        else if (s.context && s.context->fixed != fixed)
+            logf("vk: AMD FSR 4: made again: its exposure %s (the Fixed upscaler exposure row)", fixed ? "fixed at 1" : "AMD's own again");
+        const bool compatible = s.context && s.context->width == ow && s.context->height == oh && s.context->hdr == hdr &&
+                                s.context->fixed == fixed;
         auto replacement = make_context(ow, oh, hdr, want);
         if (s.context && replacement && s.context->model != want) {
             const auto reported = [](const Context& c) {

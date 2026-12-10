@@ -4603,6 +4603,24 @@ args = ["s1:f32:out"]
 signature_offset = 0xa38
 signature = "1e270100 f0013888 1e212800 bd49bd01 1e212000 54000328"   # (fmov s0, w8; adrp x8, 0x82e21000; fadd s0, s0, s1; ldr s1, [x8, #0x9bc]; fcmp s0, s1; b.hi *)
 builds.6fc84352 = { fn = "f_8070d674", offset = 0xa44 }
+
+# Load-dependent detail (fix/quality, TotK Recomp's set steady; 6fc84352: the graphics settings setup f_806dbc00,
+# Switch 1 1.4.3 main+0x5868c4): it reads a level (ldr w10, [x10, #0x38] at +0x68; the getters' slow paths rejoin at
+# +0x68, +0x78 and +0x8c), and at cmp w10, #8 (+0x94), which every path reaches, a level of 8 or under walks a list that
+# lowers the detail by the load; b.gt skips to the epilogue (+0xabc), which does not read w10. The site is after the
+# strb just before the cmp (no branch lands between them): w10 raised to 9 there holds the top detail.
+[[site]]
+name = "totk.lodSteady"
+doc = "TotK's graphics settings setup is about to test its level (w10) against 8 to lower the detail under load: raised to 9 with Steady detail, so the lowering is skipped"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "floor_u32"
+value = "totk.lodSteady"
+args = ["w10:u32:out"]
+signature_offset = 0x84
+signature = "39419509 36001769 39418569 39063409 7100215f"   # (ldrb w9, [x8, #0x65]; tbz w9, #0, *; ldrb w9, [x11, #0x61]; strb w9, [x0, #0x18d]; cmp w10, #8)
+builds.6fc84352 = { fn = "f_806dbc00", offset = 0x90 }
 # A layout about to be built from its resource (game_core::layouts, #2642): a part pane a mod asked for copied into it.
 [[site]]
 name = "layout.build"
@@ -5068,6 +5086,11 @@ name = "totk.lightningScale"
 doc = "(fix/shadowq) TotK's lightning chances' scale, the frame's real time in 60 Hz vsyncs while under 1, a float's bits: 0 the game's (host/totk_quality.c)"
 type = "uint32_t"
 symbol = "hos_totk_lightning_scale_bits"
+[[value]]
+name = "totk.lodSteady"
+doc = "(fix/quality) The level TotK's graphics settings setup tests is raised to: 9 with Steady detail (the lowering under load skipped), 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_lod_steady"
 [[value]]
 name = "frame.stepObject"
 doc = "The object the step probe saw last (host/nn_vi.c)"

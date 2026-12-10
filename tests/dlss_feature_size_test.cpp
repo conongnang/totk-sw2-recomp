@@ -8,6 +8,7 @@
 #include <functional>
 #include "dlss_checks.h"
 #include "upscaler_rows.h"
+#include "upscaler_exposure.h"   // (TotK NS2E, fix/quality: the Fixed upscaler exposure row)
 namespace dlss_checks = mkwvk::dlss_checks;
 namespace upscaler_rows = mkwvk::upscaler_rows;
 
@@ -49,6 +50,7 @@ struct State {
     unsigned feature_ow = 0, feature_oh = 0, feature_rw = 0, feature_rh = 0, min_rw = 0, min_rh = 0;
     unsigned feature_preset = 0;
     bool feature_hdr = false, feature_aa = false;
+    bool feature_fixed = false;   // (fix/quality: made without AutoExposure)
     uint64_t features_made = 0;
     dlss_checks::retry::Refusal refusal;
     void* caps = nullptr;
@@ -58,6 +60,7 @@ State state;
 State& st() { return state; }
 std::atomic<bool> present_native_pq{false};
 bool temporal_hdr_input() { return false; }   // (vk_temporal.cpp: DLAA before the bloom, not in this fixture)
+struct { int upscaler_fixed_exposure = 0; } opts;   // (settings/options.h: the Fixed upscaler exposure row, off)
 bool prewarm = true;   // (RX_VK_DLSS_PREWARM, on by default)
 bool temporal_prewarm_on() { return prewarm; }
 namespace perf_report { enum { kDlssRecreated = 4 }; }

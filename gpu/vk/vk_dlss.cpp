@@ -65,6 +65,7 @@
 #include <cfloat>
 #include <deque>
 #include "dlss_math.h"
+#include "upscaler_exposure.h"   // (TotK NS2E, fix/quality: the Fixed upscaler exposure row)
 #endif
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
@@ -227,6 +228,7 @@ struct State {
     // past 1 there, and an LDR feature fed the colour clamped to 1 cut every highlight at the paper white, a flat, SDR-looking
     // picture. Then the feature takes HDR colour, linear, with its own exposure, and the chain does not clamp it: hdr())
     bool feature_hdr = false;
+    bool feature_fixed = false;   // (TotK NS2E, fix/quality: made without AutoExposure, upscaler_exposure.h)
     bool feature_aa = false;
     uint64_t features_made = 0;      // (how many times: a feature made again in play costs a stall, so each says why)
     // (the preset, output and HDR a creation failed for: not tried again each frame, but once any of them changes, so the
@@ -1355,6 +1357,9 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     // (for the log: which of the two it is. Not the game's native HDR: DLAA before the bloom asks for it)
     const char* const hdr_by = present_native_pq.load(std::memory_order_relaxed) ? "the game's native HDR"
                                                                                 : "DLAA before the bloom";
+    // (TotK NS2E, fix/quality) the Fixed upscaler exposure row: the scene's linear light before TotK's bloom taken with an
+    // exposure of 1, not DLSS's own (upscaler_exposure.h)
+    const bool fixed = upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure);
     // (the quality mode the Render resolution row's fixed step asks for: another one makes the feature again though its
     // range still holds the size, once the row has held it half a second, as the preset: not one for each step passed)
     const unsigned wanted = native_aa ? dlss_checks::ModeAny : dlss_checks::mode_wanted(resolution_scale());
@@ -1363,7 +1368,7 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     const bool other_mode = wanted != dlss_checks::ModeAny && settled != s.feature_wanted;
     if (s.feature && s.feature_ow == ow && s.feature_oh == oh && rw <= s.feature_rw && rh <= s.feature_rh &&
         rw >= s.min_rw && rh >= s.min_rh && s.feature_preset == preset && s.feature_hdr == hdr &&
-        (!native_aa || s.feature_aa) && !other_mode)
+        s.feature_fixed == fixed && (!native_aa || s.feature_aa) && !other_mode)
         return *in_w = s.feature_rw, *in_h = s.feature_rh, 1;
     // (why it is made: in the log with its time, so a stall in play can be matched with one)
     char why[160];
@@ -1372,6 +1377,8 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     else if (s.feature_hdr != hdr)
         snprintf(why, sizeof why, "HDR colour %s: %s", hdr ? "on" : "off",
                  hdr ? hdr_by : "neither the game's native HDR nor DLAA before the bloom");
+    else if (s.feature_fixed != fixed)
+        snprintf(why, sizeof why, "its exposure %s (the Fixed upscaler exposure row)", fixed ? "fixed at 1" : "DLSS's own again");
     else if (s.feature_ow != ow || s.feature_oh != oh)
         snprintf(why, sizeof why, "the output went from %ux%u to %ux%u", s.feature_ow, s.feature_oh, ow, oh);
     else if (s.feature_preset != preset)
@@ -1445,7 +1452,7 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     }
     // (the quality mode with them: the Render resolution row asks for another feature of the same output)
     const uint64_t key = (uint64_t)ow << 44 ^ (uint64_t)oh << 24 ^ (uint64_t)((int)mode & 7) << 8 ^ (uint64_t)preset << 1 ^
-                         (hdr ? 1 : 0) ^ 1ull << 63;
+                         (hdr ? 1 : 0) ^ (fixed ? 1ull << 62 : 0) ^ 1ull << 63;
     // (a refusal for this key: kept, unless it was out of video memory and its retry is due)
     const dlss_checks::retry::Verdict refused = dlss_checks::retry::verdict(s.refusal, key, texture_frame_no());
     if (refused == dlss_checks::retry::Verdict::Wait || refused == dlss_checks::retry::Verdict::Ended)
@@ -1473,9 +1480,10 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     cp.Feature.InWidth = create_w, cp.Feature.InHeight = create_h, cp.Feature.InTargetWidth = ow, cp.Feature.InTargetHeight = oh;
     cp.Feature.InPerfQualityValue = mode;
     // (LDR colour, already tonemapped: no exposure; motion at the render size, not jittered; depth not reversed. With the
-    // game's native HDR the colour goes past 1: an HDR feature, given linear light, with DLSS's own exposure)
-    cp.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes |
-                              (hdr ? NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure : 0);
+    // game's native HDR the colour goes past 1: an HDR feature, given linear light, with DLSS's own exposure; with the Fixed
+    // upscaler exposure row, TotK's linear light before its bloom without it: no exposure texture, so DLSS takes 1)
+    cp.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | (hdr ? NVSDK_NGX_DLSS_Feature_Flags_IsHDR : 0) |
+                              (hdr && !fixed ? NVSDK_NGX_DLSS_Feature_Flags_AutoExposure : 0);
     const auto t0 = std::chrono::steady_clock::now();
     ::mkwvk::rec::boundary(::mkwvk::rec::B_DIRECT);   // (NGX records into cmd itself: what this thread recorded through vk_work.h reaches cmd first)
     NVSDK_NGX_Result r = NGX_VULKAN_CREATE_DLSS_EXT(cmd, 1, 1, &s.feature, s.params, &cp);
@@ -1510,6 +1518,7 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     s.feature_preset = preset;
     s.feature_wanted = wanted;
     s.feature_hdr = hdr;
+    s.feature_fixed = fixed;
     dlss_checks::retry::made(s.refusal);
     s.feature_aa = mode == NVSDK_NGX_PerfQuality_Value_DLAA;
     s.features_made++;

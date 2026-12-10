@@ -34,6 +34,8 @@
 
 #include "vk_internal.h"
 #include "vk_temporal.h"
+#include "upscaler_exposure.h"   // (TotK NS2E, fix/quality: the Fixed upscaler exposure row)
+#include "settings/options.h"   // (opts.upscaler_fixed_exposure)
 #include "xess_rules.h"
 
 #if defined(_WIN32) && defined(LONGSHOT_XESS)
@@ -123,6 +125,7 @@ struct Context {
     int preset = -1;                  // (xess_rules::Preset)
     uint32_t min_w = 0, min_h = 0;    // (the smallest render size the preset takes for this output)
     bool hdr = false;                 // (made for the game's native HDR: linear light past 1, XeSS's own exposure)
+    bool fixed = false;               // (TotK NS2E, fix/quality: HDR without XeSS's auto exposure, upscaler_exposure.h)
     uint64_t memory = 0;              // (the temporary storage XeSS says it needs; its history is not counted)
     ~Context() {
         if (context) lib().destroy(context);
@@ -284,7 +287,8 @@ VkPipelineCache own_cache() {
     return cache;
 }
 
-std::shared_ptr<Context> make_context(uint32_t ow, uint32_t oh, int preset, const xess_rules::Range& range, bool hdr) {
+std::shared_ptr<Context> make_context(uint32_t ow, uint32_t oh, int preset, const xess_rules::Range& range, bool hdr,
+                                      bool fixed = false) {
     Library& l = lib();
     auto c = std::make_shared<Context>();
     const auto t0 = std::chrono::steady_clock::now();
@@ -300,7 +304,9 @@ std::shared_ptr<Context> make_context(uint32_t ow, uint32_t oh, int preset, cons
     ip.qualitySetting = (xess_quality_settings_t)xess_rules::kQuality[preset];
     // (LDR: the chain's colour is tonemapped and square-root encoded, exposure 1. HDR: linear light past 1, XeSS's exposure.
     // Depth not inverted, motion at the render size in pixels, the jitter taken off it: the defaults. The file's head says why)
-    ip.initFlags = hdr ? (uint32_t)XESS_INIT_FLAG_ENABLE_AUTOEXPOSURE : (uint32_t)XESS_INIT_FLAG_LDR_INPUT_COLOR;
+    // TotK NS2E: with the Fixed upscaler exposure row, TotK's linear light before its bloom without it (fixed): XeSS's
+    // exposure multiplier, 1 by default)
+    ip.initFlags = hdr ? (fixed ? 0u : (uint32_t)XESS_INIT_FLAG_ENABLE_AUTOEXPOSURE) : (uint32_t)XESS_INIT_FLAG_LDR_INPUT_COLOR;
     ip.tempBufferHeap = VK_NULL_HANDLE, ip.tempTextureHeap = VK_NULL_HANDLE;   // (XeSS's own)
     {
         std::lock_guard lk(own_cache_mu);
@@ -315,7 +321,7 @@ std::shared_ptr<Context> make_context(uint32_t ow, uint32_t oh, int preset, cons
     l.velocity_scale(c->context, 1.0f, 1.0f);   // (render pixels, towards the frame before: XeSS's own units and direction)
     l.jitter_scale(c->context, 1.0f, 1.0f);     // (render pixels, the projection's offset as XeSS's guide writes it)
     const double made_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    c->width = ow, c->height = oh, c->preset = preset, c->hdr = hdr;
+    c->width = ow, c->height = oh, c->preset = preset, c->hdr = hdr, c->fixed = fixed;
     c->min_w = preset == xess_rules::NATIVE_AA ? ow : range.min_w, c->min_h = preset == xess_rules::NATIVE_AA ? oh : range.min_h;
     xess_properties_t props{};
     const xess_2d_t o{ow, oh};
@@ -371,9 +377,11 @@ int prepare(VkCommandBuffer, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
     // clamped colour with Native too)
     static const bool hdr_allowed = xess_rules::env_mode(getenv("RX_VK_XESS_HDR")) != 0;
     const bool hdr = hdr_allowed && present_native_pq.load(std::memory_order_relaxed);
+    // (TotK NS2E, fix/quality: the Fixed upscaler exposure row, upscaler_exposure.h)
+    const bool fixed = upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure);
     const bool native = native_aa;
     Context* c = s.context.get();
-    const bool fits = c && c->width == ow && c->height == oh && c->hdr == hdr &&
+    const bool fits = c && c->width == ow && c->height == oh && c->hdr == hdr && c->fixed == fixed &&
                       (c->preset == xess_rules::NATIVE_AA) == native && rw <= ow && rh <= oh && rw >= c->min_w && rh >= c->min_h;
     int made = 1;
     if (!fits) {
@@ -387,11 +395,13 @@ int prepare(VkCommandBuffer, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
                                              : "no XeSS preset takes this render size (3x smaller at the most)", 0;
         if (c) {
             if (c->hdr != hdr) logf("vk: Intel XeSS: made again: the game's native HDR turned %s", hdr ? "on" : "off");
+            else if (c->fixed != fixed)
+                logf("vk: Intel XeSS: made again: its exposure %s (the Fixed upscaler exposure row)", fixed ? "fixed at 1" : "XeSS's own again");
             else if (c->width != ow || c->height != oh) logf("vk: Intel XeSS: made again: the output is %ux%u", ow, oh);
             else logf("vk: Intel XeSS: made again: the render size %ux%u needs %s", rw, rh, xess_rules::kName[preset]);
         }
         release();
-        s.context = make_context(ow, oh, preset, ranges[preset], hdr);
+        s.context = make_context(ow, oh, preset, ranges[preset], hdr, fixed);
         if (!s.context) return *why = "its context was not made", -1;
         s.in_w = s.in_h = 0;
         made = 2;

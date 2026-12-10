@@ -1057,5 +1057,9 @@
  "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "每边 3072 像素，固定：最清晰，但需要更多 GPU 时间，并多占用约 130 MB 内存。",
  "Shadow distance": "阴影距离",
  "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "太阳最清晰的阴影能达到多远，以游戏自身数值的百分比表示（其级联在 20、40、80 和 160 米处结束）：越高，阴影变柔和的分界越远，阴影贴图也铺到更大的地面上，因此近处的阴影更柔和。重启后生效。",
- "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "草在你周围生长多远，以游戏自身数值的百分比表示（其草地贴图覆盖 62.5 米）：越高，远处的草地仍保持有草，而不是只在你前方不远处长草，但需要更多 GPU 时间。重启后生效。"
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "草在你周围生长多远，以游戏自身数值的百分比表示（其草地贴图覆盖 62.5 米）：越高，远处的草地仍保持有草，而不是只在你前方不远处长草，但需要更多 GPU 时间。重启后生效。",
+ "Steady detail": "固定细节",
+ "Keeps the game's detail at its top level all the time. Off, the game lowers the detail of the world while it is busy, as on the console. Applies after a restart.": "始终将游戏细节保持在最高级别。关闭时，游戏会像在主机上一样，在负载较高时降低世界的细节。重新启动后生效。",
+ "Fixed upscaler exposure": "固定超分辨率曝光",
+ "DLSS, FSR 4 and XeSS take the brightness of the game's picture as it is instead of estimating the exposure from each frame: in dark places (the Depths) large fogged areas far off no longer turn darker or lighter for a frame while the camera moves. Off: the upscaler estimates the exposure itself. Changes at once.": "DLSS、FSR 4 和 XeSS 直接使用游戏画面的亮度，而不是逐帧估算曝光：在黑暗的地方（地底），镜头移动时远处大片雾中区域不再忽暗忽亮一帧。关闭：由超分辨率自行估算曝光。立即生效。"
 }

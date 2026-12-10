@@ -1060,5 +1060,9 @@
  "3072 pixels a side, held: the sharpest, for more GPU time and about 130 MB more memory.": "한 변 3072픽셀, 고정: 가장 선명하지만 GPU 시간이 늘고 메모리를 약 130 MB 더 씁니다.",
  "Shadow distance": "그림자 거리",
  "How far the sun's sharpest shadows reach, in percent of the game's (its cascades end at 20, 40, 80 and 160 m): higher moves the steps where shadows turn softer further away, and spreads the shadow map over more ground, so near shadows get softer. Applies after a restart.": "태양의 가장 선명한 그림자가 닿는 거리를 게임 기본값의 백분율로 정합니다(캐스케이드는 20, 40, 80, 160 m에서 끝납니다). 높이면 그림자가 부드러워지는 경계가 멀어지고 그림자 맵이 더 넓은 땅에 펼쳐져 가까운 그림자는 부드러워집니다. 다시 시작한 뒤 적용됩니다.",
- "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "주변에 풀이 자라는 거리를 게임 기본값의 백분율로 정합니다(풀 맵은 62.5 m를 덮습니다). 높이면 바로 앞에서만 풀이 자라는 대신 더 멀리까지 초원에 풀이 남지만 GPU 시간이 늘어납니다. 다시 시작한 뒤 적용됩니다."
+ "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart.": "주변에 풀이 자라는 거리를 게임 기본값의 백분율로 정합니다(풀 맵은 62.5 m를 덮습니다). 높이면 바로 앞에서만 풀이 자라는 대신 더 멀리까지 초원에 풀이 남지만 GPU 시간이 늘어납니다. 다시 시작한 뒤 적용됩니다.",
+ "Steady detail": "디테일 고정",
+ "Keeps the game's detail at its top level all the time. Off, the game lowers the detail of the world while it is busy, as on the console. Applies after a restart.": "게임의 디테일을 항상 가장 높은 단계로 유지합니다. 끄면 콘솔에서처럼 부하가 클 때 게임이 세계의 디테일을 낮춥니다. 다시 시작한 뒤 적용됩니다.",
+ "Fixed upscaler exposure": "업스케일러 노출 고정",
+ "DLSS, FSR 4 and XeSS take the brightness of the game's picture as it is instead of estimating the exposure from each frame: in dark places (the Depths) large fogged areas far off no longer turn darker or lighter for a frame while the camera moves. Off: the upscaler estimates the exposure itself. Changes at once.": "DLSS, FSR 4, XeSS가 프레임마다 노출을 추정하지 않고 게임 화면의 밝기를 그대로 씁니다. 어두운 곳(지저)에서 카메라가 움직여도 안개 낀 먼 넓은 영역이 한 프레임 동안 어두워지거나 밝아지지 않습니다. 끄면 업스케일러가 직접 노출을 추정합니다. 바로 바뀝니다."
 }

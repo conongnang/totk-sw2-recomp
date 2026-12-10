@@ -374,6 +374,7 @@ totk.grassHalfHalf	core
 totk.lightningFar	core
 totk.lightningNear	core
 totk.lightningFlash	core
+totk.lodSteady	core
 ui.listSetup	system/widescreen
 fog.paletteLinked	system/fog
 layout.build	core

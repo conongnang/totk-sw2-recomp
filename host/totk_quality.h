@@ -1,5 +1,5 @@
 /* (totk) TotK's quality settings: the sun shadow map size, the cascade range, the grass range and the lightning above
-   60 fps (host/totk_quality.c, fix/shadowq). */
+   60 fps (host/totk_quality.c, fix/shadowq), and the steady detail (fix/quality). */
 #ifndef HOS_TOTK_QUALITY_H
 #define HOS_TOTK_QUALITY_H
 #include <stdint.h>
@@ -9,6 +9,7 @@ typedef struct {
     int shadow_range;   /* percent of the game's cascade distances */
     int grass_range;    /* percent of the game's grass map */
     int lightning;      /* the lightning chances scaled above 60 fps */
+    int lod_steady;     /* the graphics settings setup's load-dependent lowering skipped (Steady detail, fix/quality) */
 } TotkQuality;
 
 /* The settings at the start (read once; the rules' values stored with them) */

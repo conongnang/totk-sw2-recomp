@@ -66,8 +66,10 @@ ON_SETTINGS(upscaler, "dlss", "dlss_model", "fsr4_model", "resolution") {
 
 // (#2434: DLAA before the bloom, held while its lock says why it cannot change, and Dynamic resolution minimum floor;
 // Sharpness is read from the snapshot where it is used)
-ON_SETTINGS(upscaler_rows, "dlss_pre_bloom", "drs_min_scale", "skip_upscaler_wait") {
+ON_SETTINGS(upscaler_rows, "dlss_pre_bloom", "drs_min_scale", "skip_upscaler_wait", "upscaler_fixed_exposure") {
     take_setting(opts.skip_upscaler_wait, now.skip_upscaler_wait);
+    // (TotK NS2E, fix/quality: read where DLSS, FSR 4 and XeSS are made; a change makes them again at the next frame)
+    take_setting(opts.upscaler_fixed_exposure, now.upscaler_fixed_exposure);
     skip_tail_want.store(opts.skip_upscaler_wait, std::memory_order_relaxed);   // (the replay's and the limiter's copy)
     take_setting(opts.dlss_pre_bloom, now.dlss_pre_bloom, lock_dlss_pre_bloom);
     if (take_setting(opts.drs_min_scale, now.drs_min_scale)) {
