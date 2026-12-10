@@ -39,26 +39,25 @@ $setup_ps
 
 ## What's new
 
-(Rewritten for each release.) In 0.2.0:
+(Rewritten for each release.) In 0.3.0:
 
-- **Ultrahand grabs objects** (issue #5): the green hand found nothing to pick up, which blocked the first shrine. The
-  shader translator lost half of each object's address in the game's object pick; it keeps it now.
-- **The Purah Pad camera no longer crashes** when it opens (issue #4).
-- **Much less stutter in play**: the setup now prepares each shader's pipeline parts ahead, and the release carries
-  TotK's pipeline list, so a new area no longer freezes while the driver compiles (in a measured stretch: 54 frames
-  over 50 ms down to 9, the worst 2.2 s down to 0.3 s). The setup's preparation takes about 4 minutes longer after an
-  update and about 1 GB more disk.
-- **The menu's language is kept**: a Game language or Menu language picked in the Insert (F1) menu is no longer lost at
-  the next start (issue #2).
-- **Simplified Chinese and Korean** menu text draws every letter (issue #3).
-- **Longshot's latest work** (254 changes): a search in the Insert menu, the menus at your display's refresh rate,
-  texture packs and game-file mods loaded while the game runs, more DualSense and Xbox rumble options, and many
-  renderer and controller fixes. The controller layout now defaults to **Auto**: an Xbox, PlayStation or Steam pad
-  gets A at the bottom, a Switch pad or the keyboard the Nintendo layout.
+- **The Depths ground draws again** (issue #9): after a teleport into the Depths the ground was a black void with the
+  grass floating over it. The shader translator took the wrong word for the terrain's vertex address, so every terrain
+  draw came out empty. Not only AMD's: any GPU could show it.
+- **Ultrahand follows the mouse** (issue #7): with Mouse camera on Native, moving the mouse now raises, lowers and
+  swings a held object, as the stick does. A quick left-right shake of the mouse detaches a fused part.
+- **Two random crashes guarded** while using Ultrahand, Recall or aiming, the same ones TotK Recomp guards on Switch 1.
+- **Sharper 4K**: the 3D scene is drawn at the full Render resolution, past the game's 2560x1440 scene buffer, and the
+  game's dynamic resolution is held, so edges at 4K are no longer soft and stepped.
+- **Steadier shadows**: the sun's shadow map stays at one size (Graphics > Detail > **Shadow resolution**, 2048 by
+  default) instead of resizing every few frames, which made thin shadows crawl. New **Shadow distance** and **Grass
+  distance** rows.
+- **Temporal anti-aliasing** when the Upscaler row picks an engine (AMD FSR 3.1): smoother edges before the bloom,
+  the HUD untouched. "Game's own" (the default) keeps the game's FXAA.
 
 The first start after updating translates the game's shaders again (the translator changed), which takes a few minutes.
 
-Known: the game's own anti-aliasing is missing at high resolutions (its dynamic resolution skips its FXAA); not fixed yet.
+Only display version 1.4.3 of the game is supported; 1.5.0 is not.
 
 The project is early and experimental: what works and what does not is in
 [docs/totk/progress.md](https://github.com/$repository/blob/$commit/docs/totk/progress.md).
