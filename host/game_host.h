@@ -671,6 +671,12 @@ int hos_site_totk_map_w10(Ctx *c);
 /* (fix/realtime2) `totk.climbFactor`, TotK's climb velocity factor raised to its fit above 60 while the real-time step is
    on (host/totk_frame.c). */
 int hos_site_totk_climb(Ctx *c);
+/* (fix/gameplay60) `totk.shutterSpeed`, a Tenbez Shrine launcher's 60 fps speed scaled to the frame above 60 while the
+   real-time step is on (host/totk_frame.c). */
+int hos_site_totk_shutter(Ctx *c);
+/* (fix/gameplay60) `totk.orbitState`, the free orbit's automatic distance state kept while the mouse holds it
+   (host/totk_camera.c). */
+int hos_site_totk_orbit_state(Ctx *c);
 
 /* ---- the mods' controller (host/pad_mods.c, host/pad_sdl.c): the main thread's (the acquire phase), unless a line
    says otherwise. */

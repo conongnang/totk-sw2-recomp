@@ -1491,6 +1491,9 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
         mouse_setup();
         mouse_sens_keys();
         captured = hos_totk_mouse_native((int)((*buttons | *taps | toggles.latched) >> B_L & 1));
+        /* (ZR or R held: the free camera's distance is left to the game, host/totk_camera.c totk.orbitState) */
+        void hos_totk_aim_buttons(int held);
+        hos_totk_aim_buttons(((*buttons | *taps | toggles.latched) & ((1ULL << B_ZR) | (1ULL << B_R))) != 0);
         if (captured < 0) captured = 0, as_stick = 1;
         else if (script_devices) captured = 1;   /* (the script's mouse is captured, as mouse_stick has it) */
     }

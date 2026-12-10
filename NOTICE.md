@@ -35,13 +35,14 @@ the details and what changed.
 | `host/totk_dynres.c` | `runtime/resolution.c` `res_dynres_live`, patch set `fixres` | its method, written anew; the copyright line in its header |
 | `host/totk_heap.c` | `runtime/resolution.c` (`res_heap_extra_kib`, `res_heapdef_build`, its BYML reader) | the reader copied, the growth after it; the copyright line in its header |
 | `host/totk_frame.c` (`hos_site_totk_audio_drain`) | patch set `audiodrain` (`recomp/patches-v143.txt`) | the Switch 1 finding, found again in the Switch 2 build |
+| `host/totk_frame.c` (`hos_site_totk_shutter`) | patch set `shutter` (`recomp/patches-v143.txt`, its fit 1 + 0.065 (1 - r)^2) | the Switch 1 finding and fit, the site found again in the Switch 2 build and scaled from its 60 fps tuning |
 | `host/totk_quality.c`, `host/totk_quality.h` | `runtime/resolution.c` (`shadow_init`, `res_shadow_range`, `res_grass_range`, `shadow_kib`, `res_grass_heap_extra_kib`), patch sets `shadow`, `cascade`, `grass`, `lightning` (`recomp/patches-v143.txt`) | the Switch 1 findings found again in the Switch 2 build, the method written anew; the copyright line in its header |
 | `host/totk_guards.c` | `runtime/ov_ability.c`, patch sets `optref`, `ability` and `report` (`recomp/patches-v143.txt`; `report` after Weeping of the Empire, MIT) | the Switch 1 findings found again in the Switch 2 build, the checks written anew; the copyright line in its header |
 | `host/restbl.c`, `host/restbl.h` | `runtime/restbl.c` | after it; the notice in `restbl.h` |
 | `game/mods/cheats/src/lib.rs` | `runtime/cheats.c` | the VM, the opcodes' lengths and the file's parse |
 | `game/crates/content/src/restbl.rs` | `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`) | the size table's estimates |
 | `builder/crates/game-files/src/patches.rs` | `tools/exefs_patches.py` | the ExeFS patches' parse |
-| `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `fade`, `aspect`, `fov`, `mapview`, `shadow`, `cascade`, `grass`, `lightning`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
+| `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `shutter`, `fade`, `aspect`, `fov`, `mapview`, `shadow`, `cascade`, `grass`, `lightning`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
 
 ## What this repository does not contain
 

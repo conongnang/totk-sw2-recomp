@@ -11,7 +11,8 @@ its base loads the degrees; with Native off nothing changes; the activity flags 
 Ultrahand's held object (totk.handInput): the mouse's share is HAND_PER_COUNT a count times the sensitivity over the
 frame ratio, clamped, turned by the inversions as TotK Recomp's; while the manipulation controller runs the mouse is
 taken even with the camera blocking input, the camera's stick untouched then, and the held object's x ([sp + 0x60]) and
-y (s15) get the share once a sample. A horizontal shake of the mouse while it holds swings the right stick's side
+y (s15) get the share once a sample. The orbit's distance state (totk.orbitState): the manual state 4 becomes the
+automatic 3 only while the mouse holds the orbit with the pad at rest, ZR and R up, no lock-on, override or request. A horizontal shake of the mouse while it holds swings the right stick's side
 (hos_totk_shake_step) and the camera's stick loads take the pad's x as 0 meanwhile.
 
 Run with python -I -B tests/test_totk_camera.py [--cc clang].
@@ -87,6 +88,13 @@ static Ctx input_step(float x, float y, uint32_t flags, int32_t dx, int32_t dy) 
     hos_site_totk_camera_input(&c);
     fset(input, 0x420, s(&c, 9)), fset(input, 0x424, s(&c, 10));   /* (the game's stores after the site) */
     return c;
+}
+/* the free orbit's distance state choice (totk.orbitState): the state it stores */
+static uint32_t orbit_state(uint32_t state) {
+    Ctx c = {0};
+    c.x[20] = (uintptr_t)orbit, c.x[10] = state;
+    hos_site_totk_orbit_state(&c);
+    return (uint32_t)c.x[10];
 }
 /* the free orbit's step: its entry, then its final angles (pitch, yaw) on the stack */
 static void orbit_step_run(float pitch, float yaw) {
@@ -243,12 +251,50 @@ int main(void) {
     input_step(0, 0, 0, 0, 0);
     assert(hos_totk_mouse_shake() == 0);
 
+    /* the orbit's distance state (totk.orbitState): the manual state 4 becomes the automatic 3 while the mouse holds the
+       orbit's pitch, the pad's stick at rest, ZR and R up, no lock-on or override and nothing asked at +0x188 */
+    memset(input + 0x148, 0, 8), input[0x15c] = 0;
+    input_step(0, 0, 0, 10, 0);
+    orbit_step_run(5, 26);   /* (the mouse turns the orbit: it holds its pitch) */
+    assert(orbit_state(4) == 3);
+    assert(orbit_state(2) == 2 && orbit_state(3) == 3 && orbit_state(5) == 5);   /* (only the manual state) */
+    memcpy(orbit + 0x188, &(uint32_t){1}, 4);
+    assert(orbit_state(4) == 4);   /* (the orbit asked for a state itself) */
+    memset(orbit + 0x188, 0, 4);
+    hos_totk_aim_buttons(1);
+    assert(orbit_state(4) == 4);   /* (ZR or R held) */
+    hos_totk_aim_buttons(0);
+    input[0x148] = 0x20;
+    assert(orbit_state(4) == 4);   /* (a lock-on drives the camera) */
+    input[0x148] = 0, input[0x15c] = 0x40;
+    assert(orbit_state(4) == 4);   /* (an override, aiming, drives it) */
+    input[0x15c] = 0;
+    assert(orbit_state(4) == 3);
+    input_step(0.3f, 0, 0, 0, 0);
+    assert(orbit_state(4) == 4);   /* (the pad's stick moves: the game's integrators are in use) */
+    input_step(0, 0, 0, 0, 0);
+    assert(orbit_state(4) == 3);
+    clock_ns += 200000000LL;
+    assert(orbit_state(4) == 4);   /* (no fresh camera input step) */
+    input_step(0, 0, 1, 0, 0);
+    assert(orbit_state(4) == 4);   /* (the camera blocks input) */
+    input_step(0, 0.5f, 0, 0, 0);
+    orbit_step_run(5, 26);         /* (the pad's vertical input gives the pitch back to the game) */
+    input_step(0, 0, 0, 0, 0);
+    assert(orbit_state(4) == 4);   /* (the mouse no longer holds the orbit) */
+    input_step(0, 0, 0, 10, 0);
+    orbit_step_run(5, 26);
+    assert(orbit_state(4) == 3);
+
     /* Native off: the stick stays the pad's, the orbit is the game's */
     native = 0;
     c = input_step(0.3f, 0, 0, 200, 0);
     assert(near(s(&c, 9), 0.3));
     orbit_step_run(1, 2);
     assert(near(fat(stack, 0x34), 1.0) && near(fat(stack, 0x38), 2.0));
+    input_step(0, 0, 0, 10, 0);
+    orbit_step_run(5, 26);
+    assert(orbit_state(4) == 4);   /* (Native off: the game's state) */
     return 0;
 }
 '''

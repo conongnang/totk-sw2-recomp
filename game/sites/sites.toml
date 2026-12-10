@@ -3509,6 +3509,22 @@ signature = "bd4037ec 1e2f0988 1e204100"   # (ldr s12, [sp, #0x34]; fmul s8, s12
 guards = [{ offset = 0x9f0, signature = "bd0037e0" }, { offset = 0xd3c, signature = "bd403be0" }]   # (str s0, [sp, #0x34], the clamped pitch; ldr s0, [sp, #0x38], the yaw)
 builds.6fc84352 = { fn = "f_803551d8", offset = 0xd1c }
 
+# Its distance state (TotK Recomp's orbit_state, 1.4.3 main+0x18ea34, the same code): every way to the store of the state
+# it chose (w10, to +0x180) passes the load of +0x188 before it. Entering the manual state 4 while the mouse holds the
+# orbit latched the close-up's distance after aiming; the callback (host/totk_camera.c) chooses the automatic state 3.
+[[site]]
+name = "totk.orbitState"
+engine = "hos_site_totk_orbit_state"
+doc = "TotK's free orbit chose its distance state (w10; x20 the orbit) and is about to store it at +0x180: the automatic state 3 in place of the manual 4 while the mouse holds the orbit"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x20:ptr:orbit", "x10:u64:state"]
+# 6fc84352: mov w10, w25; ldr w8, [x20, #0x188]; str w10, [x20, #0x180]; cmp w8, #1 (f_803551d8+0x624).
+signature_offset = 0x624
+signature = "2a1903ea b9418a88 b901828a 7100051f"
+builds.6fc84352 = { fn = "f_803551d8", offset = 0x628 }
+
 # The aiming camera, the bow and throwing (ExecutePlayerCameraAiming, 1.4.3 main+0x23be978): per axis the stick's load
 # its turn is made from, and the load of the base angle the turn is added to (1.4.3 main+0x23beb94, +0x23bebc8,
 # +0x23bee2c, +0x23beeec). The camera in x19, its input object in x22.
@@ -4228,6 +4244,25 @@ signature_offset = 0xa0
 signature = "1e201002 1e222020 1e21cc42 1e202020 1e224c00"   # (fmov s2, #2.0; fcmp s1, s2; fcsel s2, s2, s1, gt; fcmp s1, s0; fcsel s0, s0, s2, mi)
 guards = [{ offset = 0x70, signature = "bd400008 1e2e1000 1e202100" }]   # (ldr s8, [x0]; fmov s0, #1.0; fcmp s8, s0)
 builds.6fc84352 = { fn = "f_81ff8e70", offset = 0xb0 }
+
+# The Tenbez Shrine launchers above 60 (TotK Recomp's set shutter, 1.4.3 main+0x25e55d0): the AINB node
+# QueryBlackboardGetF32FromActorForOunce (its inputs BlackboardKeyForOunce and shouldUseOunceKey, named in its setup
+# f_826cd0c8) reads SpeedForOunce, tuned at 60 fps, when its flag is set; the ball lands short above 60. After the
+# value's load the callback (host/totk_frame.c) scales it by TotK Recomp's fit at the frame over the fit at 60.
+[[site]]
+name = "totk.shutterSpeed"
+engine = "hos_site_totk_shutter"
+doc = "TotK's AINB node QueryBlackboardGetF32FromActorForOunce loaded its blackboard float (s0; x19 the node, its shouldUseOunceKey flag behind +0x58): a launcher's 60 fps speed scaled to the frame above 60 while the host's real-time step is on"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:node", "s0:f32:value"]
+# 6fc84352: the node's evaluation f_826cd03c (ldr x8, [x19, #0x58]; ldrb w8, [x8]; cbz to the base key) and its float
+# load from the blackboard's F32 array (+0x120 the count, +0x128 the values).
+signature_offset = 0x20
+signature = "f9402e68 aa0003f4 39400108 340002c8 b9404261 aa1403e0 52800022 2a1f03e3"   # (ldr x8, [x19, #0x58]; mov x20, x0; ldrb w8, [x8]: the flag; cbz w8; ldr w1, [x19, #0x40]: the Ounce key; mov x0, x20; mov w2, #1; mov w3, wzr)
+guards = [{ offset = 0x4c, signature = "b9412288 6b00011f 5400008d f9409688 b4000048 bc605900" }]   # (ldr w8, [x20, #0x120]; cmp w8, w0; b.le; ldr x8, [x20, #0x128]; cbz x8; ldr s0, [x8, w0, uxtw #2]: in 20 functions)
+builds.6fc84352 = { fn = "f_826cd03c", offset = 0x60 }
 
 # Fades that stop above 60 (TotK Recomp's set fade, 1.4.3 main+0x0a7ac4, main+0x95dd24, main+0x6155e4, main+0x615660,
 # after MacNativeGames' patch_fade_increment): the distance/LOD mesh fades and the pre-actor fades add trunc(2.1 * the

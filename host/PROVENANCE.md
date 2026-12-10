@@ -74,7 +74,7 @@ header, with what changed (no window: the answer is a switch, the game's initial
 
 `totk_camera.c` (TotK's direct mouse camera: the mouse after the camera input update's dead zone, clamp and exponent,
 the free orbit's final angles and the aiming camera's stick and base loads, for the site table's `totk.cameraInput`,
-`totk.cameraActivity`, `totk.orbitBegin`, `totk.orbitAngles` and `totk.aim*` sites, and Ultrahand's held-object
+`totk.cameraActivity`, `totk.orbitBegin`, `totk.orbitAngles`, `totk.orbitState` (its `orbit_state`) and `totk.aim*` sites, and Ultrahand's held-object
 input after its manipulation controller's power curves, `totk.handInput`, with the mouse shake that detaches a fused
 part: its `hand_input`, `HAND_PER_COUNT`/`HAND_MAX` and `mouse_shake_step`) is adapted from TotK Recomp's
 `runtime/mouse_direct.c`, its patch set `mouse_direct` (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026

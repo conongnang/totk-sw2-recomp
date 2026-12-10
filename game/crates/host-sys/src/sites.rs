@@ -123,4 +123,8 @@ site_fns! {
     totk_map_w10 => hos_site_totk_map_w10;
     /// (fix/realtime2) `totk.climbFactor`: TotK's climb factor at its fit above 60 (host/totk_frame.c).
     totk_climb => hos_site_totk_climb;
+    /// (fix/gameplay60) `totk.shutterSpeed`: a Tenbez Shrine launcher's speed scaled above 60 (host/totk_frame.c).
+    totk_shutter => hos_site_totk_shutter;
+    /// (fix/gameplay60) `totk.orbitState`: the free orbit's automatic distance kept for the mouse (host/totk_camera.c).
+    totk_orbit_state => hos_site_totk_orbit_state;
 }

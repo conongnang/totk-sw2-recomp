@@ -269,3 +269,52 @@ int hos_site_totk_climb(Ctx *c) {
     c->vreg[0][0] = out, c->vreg[0][1] = 0;   /* (a scalar write clears the rest of the register, as the fcsel did) */
     return 0;
 }
+
+/* ---- fix/gameplay60 ---- */
+
+/* The Tenbez Shrine launchers' factor at the frame's 30 Hz ratio r: TotK Recomp's 1 + 0.065 (1 - r)^2, r clamped to
+   [0, 1], fitted on the Switch 1 so the ball's apex stays 6.2-6.35 from 45 to 144 fps (1 at 30, 1.016 at 60, 1.037 at
+   120) */
+static float totk_shutter_fit(float r) {
+    if (!(r > 0.0f)) r = 0.0f;
+    if (r > 1.0f) r = 1.0f;
+    return 1.0f + 0.065f * (1.0f - r) * (1.0f - r);
+}
+
+/* (the site totk.shutterSpeed, f_826cd03c after its ldr s0, [x8, w0, uxtw #2]) The AINB node
+   QueryBlackboardGetF32FromActorForOunce reads an actor's blackboard float: with its input shouldUseOunceKey (+0x58, a
+   pointer to the flag byte) set it reads BlackboardKeyForOunce's key (+0x40) instead of the base key (+0x20). The
+   Tenbez Shrine's ball launchers set it and carry SpeedForOunce = 1.01, a speed Nintendo tuned for the Switch 2
+   Edition's 60 fps: above 60 the ball lands short, on the rim of the receiving launcher (TotK Recomp's set shutter,
+   Switch 1 1.4.3 main+0x25e55d0, whose build of the node ignores the pair; MIT, Copyright (c) 2026 Valiantsin
+   Dzerakh). Above 60 (the real-time step's frame under one vsync) the value is multiplied by fit(r) / fit(0.5), r the
+   frame's 30 Hz ratio: the launch TotK Recomp's fit gives at that frame rate, over the one it gives at 60, where the
+   Switch 2 Edition is right as shipped (1.020 at 120, 1.012 at 90). At 60 and slower, with the step off or the flag
+   clear (every other user of the node), the game's value. HOS_TOTK_SHUTTER=0: the game's value always. A worker's site:
+   reads x19 (the node) and the frame step, writes s0 */
+int hos_site_totk_shutter(Ctx *c) {
+    static int on = -1;
+    if (on < 0) on = hos_game_is_totk() && env_on_or("HOS_TOTK_SHUTTER", 1);
+    if (!on || !c->x[19]) return 0;
+    uint64_t flag_at = 0;
+    memcpy(&flag_at, GP(c->x[19] + 0x58), 8);
+    if (!flag_at || !*(const uint8_t *)GP(flag_at)) return 0;   /* (the base key's value: not a launcher's) */
+    const uint32_t bits = __atomic_load_n(&hos_frame_vsyncs_bits, __ATOMIC_RELAXED);
+    float vsyncs = 0.0f, value;
+    memcpy(&vsyncs, &bits, 4);
+    memcpy(&value, &c->vreg[0][0], 4);
+    const int faster = bits && vsyncs > 0.0f && vsyncs < 1.0f;
+    const float scale = faster ? totk_shutter_fit(vsyncs * 0.5f) / totk_shutter_fit(0.5f) : 1.0f;
+    {   /* (once, the first time a launcher's value is read: that the site is reached, and what it gave) */
+        static int said;
+        if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
+            hos_log("totk: a Tenbez launcher read its 60 fps speed (SpeedForOunce) %.4f, the frame %.3f vsyncs: x%.4f",
+                    value, vsyncs, scale);
+    }
+    if (!faster) return 0;
+    value *= scale;
+    uint32_t out;
+    memcpy(&out, &value, 4);
+    c->vreg[0][0] = out, c->vreg[0][1] = 0;   /* (a scalar write clears the rest of the register, as the ldr did) */
+    return 0;
+}

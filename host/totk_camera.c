@@ -407,6 +407,49 @@ int hos_site_totk_orbit_angles(Ctx *c) {
     return 0;
 }
 
+/* (nn_hid.c, each read of the controller while Native is on: ZR or R held, the bow's aim or the game's own use of the
+   stick) */
+static volatile int aim_buttons;
+void hos_totk_aim_buttons(int held) { __atomic_store_n(&aim_buttons, held, __ATOMIC_RELAXED); }
+
+/* (totk.orbitState, before f_803551d8's ldr w8, [x20, #0x188], w10 the distance state the orbit chose, which it stores
+   at +0x180 next; every way to that store passes here) The orbit's manual state 4 integrates its pitch and its distance
+   from the stick. The mouse's degrees bypass those integrators, so entering 4 while the camera eases back from aiming
+   (or another close-up) latched the close-up's distance: the camera stayed close behind Link after aiming with the
+   mouse. While the mouse holds this orbit's pitch, the pad's stick is at rest, ZR and R are up, no lock-on (input
+   +0x148 bit 5) or override (+0x15c bit 6) drives it and +0x188 asks for nothing, the automatic-distance state 3 is
+   chosen instead, which keeps the game's own distance curve, its easing and its collision. TotK Recomp's orbit_state
+   (Switch 1 1.4.3 main+0x18ea34, the same code; MIT, as above). HOS_TOTK_ORBIT_STATE=0: the game's state always */
+int hos_site_totk_orbit_state(Ctx *c) {
+    static int on = -1;
+    if (on < 0) on = env_on_or("HOS_TOTK_ORBIT_STATE", 1);
+    const uint64_t object = c->x[20];
+    if (!on || !object || (uint32_t)c->x[10] != 4 || !hos_totk_camera_native()) return 0;
+    uint32_t request;
+    memcpy(&request, GP(object + 0x188), 4);
+    if (request) return 0;
+    const Sample m = sample_read();
+    uint64_t input;
+    memcpy(&input, GP(object + 0x20), 8);
+    if (!input || m.object != input || !m.accept || hos_now_ns() - m.when >= LIVE_NS || m.pad[0] != 0 || m.pad[1] != 0 ||
+        __atomic_load_n(&aim_buttons, __ATOMIC_RELAXED))
+        return 0;
+    uint64_t held;
+    memcpy(&held, GP(input + 0x148), 8);
+    const uint8_t override = *(const uint8_t *)GP(input + 0x15c);
+    if ((held & 0x20) || (override & 0x40)) return 0;
+    lock();
+    const Orbit *t = orbit_track(object);
+    const int owned = t->input == input && t->hold_pitch;
+    unlock();
+    if (!owned) return 0;
+    c->x[10] = 3;   /* (a w register's write: the upper half 0) */
+    static int said;
+    if (!said) said = 1, hos_log("mouse: TotK's free camera keeps its automatic distance (state 3) while the mouse holds it");
+    if (hos_totk_camera_trace()) hos_log("camera trace: orbit state 4 -> 3 (the mouse holds the pitch)");
+    return 0;
+}
+
 /* ---- the cameras that add a stick turn to a base angle (the aiming camera): two loads per axis ---- */
 enum { MODE_AIM, MODE_FINDER, MODE_ABILITY, MODE_COUNT };
 static const char *const mode_names[MODE_COUNT] = {"aiming (bow, throw)", "Purah Pad camera", "ability"};
