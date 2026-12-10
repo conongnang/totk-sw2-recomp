@@ -358,6 +358,7 @@ totk.pickTargetB	core
 totk.pickTargetC	core
 totk.abilityTarget	core
 totk.reportHandle	core
+totk.hitListEmpty	core
 totk.pickReadback	core
 totk.shadowSize	core
 totk.cascadeNear	core

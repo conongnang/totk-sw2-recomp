@@ -61,6 +61,12 @@ catches a planted bad handle and WoE's row index while aiming a bow; without it 
 port (the far read lands in guest space read as zeros). The ability site was not reached by a script (no target under
 Ultrahand) and waits for a hand check.
 
+Batch 2 (ranks 3-7) on `fix/batch2` ([branch-batch2.md](branch-batch2.md)): rank 3 ported with a game-free test (the game
+calls recordings 16.8 million times in 170 s; Zora's Domain left for a hand check); rank 4's site found in the Switch 2
+main (`f_82a039c0`) and guarded, the charged spear left for a hand check; ranks 5 and 6 not reached in a census run
+(`RX_VK_CENSUS=1`: 0 draws); rank 7 reached (6 programs sample depth as data through a linear filter), ported on
+`fix/renderstate`.
+
 ## 1. `docs/agents/symptoms.md`
 
 

@@ -6,6 +6,8 @@ build has in the same code:
   from the holder; the holder can be all ones (players' reports) or reused memory, and the game faults on the holder,
   the actor, the actor's link record, its component or the reference word it updates.
 - gsys::ModelScene::calcGPU_'s per-object loop follows a report handle and the row index it reads with no bound.
+- A charged attack's hit pass hands an empty hit list's stale first item to the hit handler (above 60 fps the pool of
+  10 hit records fills and the list stays empty): site totk.hitListEmpty jumps to the game's count check instead.
 
 This checks both sites' rows (a replace of the load, TotK's build only, the signature's word the load itself), that the
 engine, the Rust bindings, the C header and the owners' list name the callbacks, and the callbacks compiled against a
@@ -87,7 +89,15 @@ static uint64_t handle(uint64_t handles, uint64_t side, uint64_t rows) {
 }
 
 enum { HOLDER = 0x10, ACTOR = 0x100, LINK = 0x800, COMP = 0xa00, REF = 0xc00 };
-enum { HANDLES = 0x2000, ROWS = 0x2100 };
+enum { HANDLES = 0x2000, ROWS = 0x2100, STACK = 0x3000 };
+static int hit(uint32_t count) {
+    Ctx c;
+    memset(&c, 0, sizeof c);
+    c.x[31] = at(STACK);
+    put32(at(STACK), count);
+    put64(at(STACK + 8), at(STACK + 0x100));
+    return hos_site_totk_hit_list_empty(&c);
+}
 static void live_actor(void) {
     memset(heap, 0, sizeof heap);
     put64(at(HOLDER), at(ACTOR));
@@ -174,9 +184,28 @@ int main(int argc, char **argv) {
         assert(handle(at(HANDLES), 1, at(ROWS)) == (uint64_t)(int64_t)(int16_t)0x8001);   /* (as the game reads it) */
         assert(get16(at(HANDLES + 2)) == 0x8001);
     }
+    /* ---- the charged attack's hit list: count at [sp] */
+    memset(heap, 0, sizeof heap);
+    assert(hit(3) == 0);                                /* (hits: the game hands them on) */
+    assert(hit(0) == on);                               /* (empty: to the game's count check, the guard on) */
     return 0;
 }
 '''
+
+
+JUMPS = {   # name: (callback, fn, offset, to)
+    "totk.hitListEmpty": ("hos_site_totk_hit_list_empty", "f_82a039c0", 0x3c4, 0x3d4),
+}
+
+
+def check_bindings(name, callback):
+    short = callback.removeprefix("hos_site_")
+    for path, text in (("game/crates/game-core/src/engine.rs", f'site: "{name}"'),
+                       ("game/crates/host-sys/src/sites.rs", f"{short} => {callback};"),
+                       ("game/crates/host-sys/src/ffi.rs", f"pub fn {callback}(c: *mut Ctx) -> c_int;"),
+                       ("host/game_host.h", f"int {callback}(Ctx *c);"),
+                       ("builder/crates/sites/tests/site_owners.txt", f"{name}\tcore")):
+        assert text in (ROOT / path).read_text(encoding="utf-8"), f"{path} names the site: {text}"
 
 
 def check_rows():
@@ -194,13 +223,19 @@ def check_rows():
         k = (offset - row["signature_offset"]) // 4
         assert 0 <= k < len(words), "the signature covers the load"
         assert int(words[k].split("/")[0], 16) == word, f"{name}: the site is the load {word:#x}"
-        short = callback.removeprefix("hos_site_")
-        for path, text in (("game/crates/game-core/src/engine.rs", f'site: "{name}"'),
-                           ("game/crates/host-sys/src/sites.rs", f"{short} => {callback};"),
-                           ("game/crates/host-sys/src/ffi.rs", f"pub fn {callback}(c: *mut Ctx) -> c_int;"),
-                           ("host/game_host.h", f"int {callback}(Ctx *c);"),
-                           ("builder/crates/sites/tests/site_owners.txt", f"{name}\tcore")):
-            assert text in (ROOT / path).read_text(encoding="utf-8"), f"{path} names the site: {text}"
+        check_bindings(name, callback)
+    for name, (callback, fn, offset, to) in JUMPS.items():
+        rows = [s for s in table["site"] if s["name"] == name]
+        assert len(rows) == 1, f"one {name} row"
+        row = rows[0]
+        assert row["at"] == "jump" and row["engine"] == callback and row["thread"] == "worker", row
+        assert list(row["builds"]) == ["6fc84352"], "TotK's build alone"
+        assert row["builds"]["6fc84352"] == {"fn": fn, "offset": offset, "to": to}, row["builds"]
+        words = row["signature"].split()
+        k = (offset - row["signature_offset"]) // 4
+        assert int(words[k], 16) == 0xF94002A8, f"{name}: the site is ldr x8, [x21], the stale item's read"
+        assert int(words[(to - row["signature_offset"]) // 4], 16) == 0xB98003E8, f"{name}: to is ldrsw x8, [sp]"
+        check_bindings(name, callback)
 
 
 def main():
@@ -220,7 +255,7 @@ def main():
                         str(source), "-o", str(exe)], check=True)
         for case in ("on", "off", "oot"):
             subprocess.run([str(exe), case], check=True)
-    print("PASS: TotK's ability target and report handle are checked where the game loads them")
+    print("PASS: TotK's ability target, report handle and empty hit list are checked where the game reads them")
 
 
 if __name__ == "__main__":

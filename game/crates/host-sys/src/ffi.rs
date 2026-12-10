@@ -537,6 +537,8 @@ unsafe extern "C" {
     /// `totk.reportHandle`, the model scene's report handle loaded, or reset to -1 where the game would follow it out
     /// of its rows (host/totk_guards.c).
     pub fn hos_site_totk_report_handle(c: *mut Ctx) -> c_int;
+    /// `totk.hitListEmpty`, a weapon's empty hit list sent to the game's count check (host/totk_guards.c).
+    pub fn hos_site_totk_hit_list_empty(c: *mut Ctx) -> c_int;
 
     // ---- fix/shadowq: TotK's sun shadow map size ----
     /// `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place

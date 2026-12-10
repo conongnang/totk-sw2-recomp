@@ -29,9 +29,20 @@
    (the game's `str wzr, [x14, #0x9c]` right after the load) and the game asks for a new report, as TotK Recomp's patch
    does by branching to that reset. Row 2h is the same memory the game reads at 0x8049a66c: nothing between writes it.
 
-   HOS_TOTK_GUARDS=0: both loads as shipped. A dropped target or a reset handle is logged (the first 20, then powers of
-   two), and each site's first reach. HOS_TOTK_GUARDS_POISON=<n> (a diagnostic): once, from each site's n-th reach,
-   the value of the crash it guards is planted (below), to show the guard catch it in a run. */
+   The charged attack's empty hit list (site totk.hitListEmpty, f_82a039c0+0x3c4, a `jump`; Switch 1 1.4.3
+   main+0x2906de0, TotK Recomp's set realtime at main+0x2906d98 and main+0x2906dc0, project-snail's f3efc58; the same
+   code here). A weapon's hit pass gathers this frame's hits into a list on the stack (count at [sp], items at
+   [sp+8]) from a pool of 10 records; one charged spear swing above 60 fps fills the pool, the inserts fail and the list
+   stays empty. Both loops over it skip an empty list with `cbz w8` to the code that reads the list's first item
+   (`ldr x8, [x21]`) and hands it to the hit handler before the game's own count check right after: with an empty list
+   that item is stale stack data, and TotK Recomp faulted in the handler reading 0x100000000a. The site is before that
+   read; with the count 0 it jumps to the game's count check (`ldrsw x8, [sp]; cbz w8`), which leaves the hit pass as
+   for no hits. A list with hits goes on unchanged.
+
+   HOS_TOTK_GUARDS=0: the three sites as shipped. A dropped target, a reset handle or a skipped empty hit list is
+   logged (the first 20, then powers of two), and each site's first reach. HOS_TOTK_GUARDS_POISON=<n> (a diagnostic):
+   once, from the ability and report sites' n-th reach, the value of the crash each guards is planted (below), to show
+   the guard catch it in a run. */
 #include "hos.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -161,4 +172,16 @@ int hos_site_totk_report_handle(Ctx *c) {
     memcpy(GP(slot), &none, 2);
     c->x[1] = (uint64_t)-1;
     return 0;
+}
+
+/* (the site totk.hitListEmpty, f_82a039c0+0x3c4, a jump before `ldr x8, [x21]`: the hit list's count the u32 at sp)
+   Non-zero (the jump to the game's count check at +0x3d4) for an empty list. A worker's site. */
+int hos_site_totk_hit_list_empty(Ctx *c) {
+    static GuardReach reach;
+    const uint64_t sp = c->x[31];
+    if (guard_reach(&reach, "hit list", 0) || !guards_on() || !hos_mem_region(sp, 4) || guard_u32(sp)) return 0;
+    static uint64_t skipped;
+    guard_note(&skipped, "empty charged-attack hit list skipped", "its first item is stale stack data", sp,
+               hos_mem_region(sp + 8, 8) ? guard_u64(sp + 8) : 0);
+    return 1;
 }

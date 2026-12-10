@@ -4384,6 +4384,19 @@ signature = "910261d0 39448a6f 78af7a01 b9009ddf b100043f 54000000/ff00001f"   #
 guards = [{ offset = 0x3c4, signature = "782f7a0d" }]   # (strh w13, [x16, x15, lsl #1]: the game's own reset to -1, which the callback does)
 builds.6fc84352 = { fn = "f_8049a2dc", offset = 0x34c }
 
+[[site]]
+name = "totk.hitListEmpty"
+engine = "hos_site_totk_hit_list_empty"
+doc = "A weapon's hit pass is about to hand its hit list's first item to the hit handler (ldr x8, [x21]): non-zero for an empty list, whose item is stale, and the pass goes to the game's own count check instead"
+at = "jump"
+shape = "data"
+thread = "worker"
+args = []
+signature_offset = 0x3c0
+signature = "f94007f5 f94002a8 911303e1 f9400100 94000000/fc000000 b98003e8 34000008/ff00001f"   # (ldr x21, [sp, #8]; ldr x8, [x21]; add x1, sp, #0x4c0; ldr x0, [x8]; bl *; ldrsw x8, [sp]; cbz w8, *)
+guards = [{ offset = 0x37c, signature = "34000248" }, { offset = 0x3a4, signature = "34000108" }]   # (the two loops' cbz w8 to the site: an empty list)
+builds.6fc84352 = { fn = "f_82a039c0", offset = 0x3c4, to = 0x3d4 }   # (ldr x8, [x21]) # (ldrsw x8, [sp]: the game's count check)
+
 # ---- fix/shadowq: TotK's quality sets (host/totk_quality.c): the sun shadow map size and cascade range, the grass
 # range, the lightning above 60 fps. TotK Recomp's sets shadow, cascade, grass and lightning (Switch 1 1.4.3
 # main+0x683604, 0x6836ec, 0x683740; 0xa38e58.., 0x2063454..; 0x62b1fc, 0x62b3d8, 0x62b51c), found again by their code's

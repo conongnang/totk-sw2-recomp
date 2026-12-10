@@ -1588,6 +1588,9 @@ static void hw_fix(nvn_cmd *o, uint64_t bytes) { o->hw_used += bytes; o->hw_used
 NV(nvnCommandBufferAddCommandMemory) {
     nvn_cmd *o = CB(P(0));
     o->game_size = U64(3);
+    /* (TotK Recomp 054390e) memory added while recording (the out-of-memory callback): hw_start moves with hw_used, so
+       hw_used - hw_start stays the whole recording's size at EndRecording (unsigned wrap-around cancels out) */
+    if (o->recording) o->hw_start -= o->hw_used;
     o->cmd_used = o->hw_used = 0;
 }
 
@@ -1609,7 +1612,33 @@ static unsigned rec_bucket(uint64_t ctl) { return (unsigned)(((ctl >> rec_shift)
 static SRWLOCK copy_lock = SRWLOCK_INIT;
 static volatile LONG64 copy_bytes;
 #define COPY_MAGIC 0x59504f43444d43ull   /* "CMDCOPY" */
-typedef struct { uint64_t magic, bytes, cls; } copy_prefix;   /* (cls: its pool class) */
+/* (cls: its pool class; hw: the recording's command memory as the console driver counts it, set at EndRecording: what a
+   CopyCommands of it adds to GetCommandMemoryUsed, rec_account_inline) */
+typedef struct { uint64_t magic, bytes, cls, hw; } copy_prefix;
+/* What GetCommandMemoryUsed and GetControlMemoryUsed report for calls and copies, as the console driver counts them
+   (TotK Recomp 054390e and 7795c0a, after MacNativeGames 6909dbb7): a call puts its handle in control memory, one
+   24-byte entry for each called handle (the game's inline copy of the driver's call, Switch 1 1.4.3 main+0x2d33a4), and
+   adds no command memory; a copy adds the copied recording's hardware size (copy_prefix.hw), not our record bytes.
+   This port added the inlined records' bytes for both. The game measures small command sets it records and sizes
+   renderer memory pools from them: MacNativeGames measured one recording with two uniform buffer binds and one call at
+   40 bytes on the original driver and 88 in their port, whose larger sizes doubled a renderer's pool and ran its private
+   heap dry (a null write near Zora's Domain); TotK Recomp counted 15,700 such queries in 20 s of the field on 1.4.3, up
+   to 14,604 bytes reported where the driver's rule gives 3,204. A buffer that only called recordings must still show
+   control memory: the game reads command and control usage both 0 as an empty buffer. */
+enum { CTL_PER_RECORDING = 64, CTL_PER_CALL = 24 };
+static uint64_t calls_inlined, call_bytes_dropped;
+static void rec_account_end(nvn_cmd *o, copy_prefix *pre) { pre->hw = o->hw_used - o->hw_start; }   /* (BEGIN, END out) */
+static void rec_account_inline(nvn_cmd *o, const copy_prefix *pre, size_t n, int call) {
+    o->cmd_used += n;
+    if (call) {
+        o->ctl_used += CTL_PER_CALL;
+        __atomic_add_fetch(&call_bytes_dropped, n, __ATOMIC_RELAXED);
+    } else {
+        o->hw_used += pre->hw;
+    }
+    o->last_rec = 0;
+}
+
 /* released copies wait until the replay passed every submit made before their release (the replay runs behind) */
 typedef struct { copy_prefix *p; uint64_t after; } dead_copy;
 static dead_copy *dead;
@@ -1826,6 +1855,7 @@ static uint8_t *flatten(const uint8_t *p, size_t n) {
     pre->cls = cls;
     pre->magic = COPY_MAGIC;
     pre->bytes = sizeof(copy_prefix) + n;
+    pre->hw = 0;
     InterlockedAdd64(&copy_bytes, (LONG64)pre->bytes);
     return out + sizeof(copy_prefix);
 }
@@ -1861,9 +1891,10 @@ NV(nvnCommandBufferEndRecording) {
     o->recording = 0;
     const cmd_rec *r = cmd_host(o);
     uint8_t *copy = flatten(r->seg, (size_t)(r->cur - r->seg));
+    rec_account_end(o, (copy_prefix *)copy - 1);
     /* the copy is tied to the control memory position the console driver's descriptor would take */
     const uint64_t at = o->ctl + (o->ctl_used < o->ctl_size ? o->ctl_used : 0);
-    o->ctl_used += 64;
+    o->ctl_used += CTL_PER_RECORDING;
     rec_node *n = (rec_node *)malloc(sizeof *n);
     n->ctl = o->ctl ? at : ~0ull;
     n->copy = copy;
@@ -1928,32 +1959,40 @@ static void check_handle(uint64_t h) {
 }
 /* a called recording is copied into the caller at the call (it is complete now; the game may retire it before the
    caller is submitted) */
-static void inline_recording(nvn_cmd *o, uint64_t h) {
+static void inline_recording(nvn_cmd *o, uint64_t h, int call) {
     check_handle(h);
     const copy_prefix *pre = (const copy_prefix *)(uintptr_t)h - 1;
     const size_t total = (size_t)pre->bytes - sizeof *pre;   /* BEGIN, the records, END: the records in one copy */
-    if (total <= 16) return;
+    if (total <= 16) {
+        if (call) o->ctl_used += CTL_PER_CALL;
+        return;
+    }
     const size_t n = total - 16;
     cmd_rec *r = cmd_host(o);
     cmd_reserve_rec(r, n);
     memcpy(r->cur, (const uint8_t *)(uintptr_t)h + 8, n);
     r->cur += n;
-    o->cmd_used += n;
-    o->hw_used += n;
-    o->last_rec = 0;
+    rec_account_inline(o, pre, n, call);
+    if (call) {
+        const uint64_t k = __atomic_add_fetch(&calls_inlined, 1, __ATOMIC_RELAXED);
+        if (!(k & (k - 1)) && k >= 1024)   /* (powers of two from 1024: whether the game calls, and how much it saves) */
+            hos_log("nvn: %llu recordings called; %llu bytes of their records not counted as command memory (a call "
+                    "takes control memory on the console)", (unsigned long long)k,
+                    (unsigned long long)__atomic_load_n(&call_bytes_dropped, __ATOMIC_RELAXED));
+    }
 }
 NV(nvnCommandBufferCallCommands) {
     const uint64_t *h = (const uint64_t *)PN(2, 8ull * (uint32_t)I(1));
     for (int i = 0; i < I(1); i++) {
         if (nwatch_handles) watch_handle_called(c, h[i], "called");
-        inline_recording(CB(P(0)), h[i]);
+        inline_recording(CB(P(0)), h[i], 1);
     }
 }
 NV(nvnCommandBufferCopyCommands) {
     const uint64_t *h = (const uint64_t *)PN(2, 8ull * (uint32_t)I(1));
     for (int i = 0; i < I(1); i++) {
         if (nwatch_handles) watch_handle_called(c, h[i], "copied");
-        inline_recording(CB(P(0)), h[i]);
+        inline_recording(CB(P(0)), h[i], 0);
     }
 }
 

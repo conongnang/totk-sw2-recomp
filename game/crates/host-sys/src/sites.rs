@@ -64,6 +64,9 @@ site_fns! {
     /// `totk.reportHandle`: the model scene's report handle loaded, or reset to -1 where the game would follow it out
     /// of its rows (host/totk_guards.c).
     totk_report_handle => hos_site_totk_report_handle;
+    /// `totk.hitListEmpty`: a weapon's empty hit list sent to the game's count check, not its stale first item to the
+    /// hit handler (host/totk_guards.c).
+    totk_hit_list_empty => hos_site_totk_hit_list_empty;
     /// `totk.shadowSize`: TotK's sun shadow map at the fixed Shadow resolution (host/totk_quality.c).
     totk_shadow_size => hos_site_totk_shadow_size;
     /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).

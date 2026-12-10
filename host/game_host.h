@@ -608,6 +608,9 @@ int hos_site_totk_ability_target(Ctx *c);
 /* `totk.reportHandle`, the model scene's report handle loaded, or reset to -1 where the game would follow it out of
    its rows (host/totk_guards.c). */
 int hos_site_totk_report_handle(Ctx *c);
+/* `totk.hitListEmpty`, a weapon's empty hit list sent to the game's count check, not its stale first item to the hit
+   handler (host/totk_guards.c). */
+int hos_site_totk_hit_list_empty(Ctx *c);
 /* ---- fix/shadowq: TotK's sun shadow map size */
 /* `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place
    (host/totk_quality.c). */

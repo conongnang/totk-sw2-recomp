@@ -4516,6 +4516,55 @@ VkSampler sampler_for(int id, bool compare, bool one_level) {
     if (made) e = {gen, made, frame};   // (a failed creation is retryable without a new registration)
     return made;
 }
+// (recomp-audit ranks 5-7, RX_VK_CENSUS=1: whether TotK reaches three things TotK Recomp handles on Switch 1 and this
+// renderer does not. Each program (or program and sampler) is told once, 40 at most a kind, with a running count of draws
+// (or bindings) at powers of two. Dual-source blending: a blending target with an SRC1 factor, where Eden is never told
+// (RuntimeInfo.dual_source_blend), so the shader has no second output. Alpha test: the color state's function other than
+// ALWAYS, which never reaches Eden (alpha_test_func) and SetAlphaRef drops. A depth texture sampled as data (no compare)
+// through a linear filter: blended depths at object edges, where TotK Recomp binds a nearest variant)
+static bool census_on() {
+    static const bool on = env_on("RX_VK_CENSUS");
+    return on;
+}
+static void census_note(const char* kind, uint64_t key, const char* fmt, ...) {
+    static std::mutex m;
+    static std::unordered_map<std::string, std::pair<std::unordered_set<uint64_t>, uint64_t>> seen;
+    char detail[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(detail, sizeof detail, fmt, ap);
+    va_end(ap);
+    std::lock_guard g(m);
+    auto& [keys, n] = seen[kind];
+    n++;
+    const bool fresh = keys.size() < 40 && keys.insert(key).second;
+    if (fresh || !(n & (n - 1)))
+        logf("vk: census: %s: %016llx %s (%llu so far, %zu distinct)", kind, (unsigned long long)key, detail,
+             (unsigned long long)n, keys.size());
+}
+static void census_depth_sample(uint64_t prog, uint32_t handle, const Texture* tex) {
+    nvn_samp_par sp{};
+    const int id = (int)(handle >> 20);
+    if (!sampler_of(id, &sp)) return;
+    const bool linear = sp.magf != NVN_MAG_FILTER_NEAREST || !(sp.minf == NVN_MIN_FILTER_NEAREST ||
+        sp.minf == NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST || sp.minf == NVN_MIN_FILTER_NEAREST_MIPMAP_LINEAR);
+    if (!linear || sp.cmp_mode) return;
+    census_note("depth sampled as data through a linear filter", prog ^ (uint64_t)id << 48,
+                "program %016llx sampler %d (min %u mag %u) texture #%u %ux%u", (unsigned long long)prog, id,
+                (unsigned)sp.minf, (unsigned)sp.magf, tex ? tex->id : 0, tex ? tex->width : 0, tex ? tex->height : 0);
+}
+static void census_draw(const Program& p, const NvnState& s, const Targets& at) {
+    for (int i = 0; i < at.n; i++) {
+        if (!(s.color.blend_en >> i & 1) || !at.color_format[i]) continue;
+        const nvn_blend_st& b = s.blend[i];
+        auto src1 = [](uint32_t f) { return f >= NVN_BLEND_FUNC_SRC1_COLOR && f <= NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA; };
+        if (src1(b.src_rgb) || src1(b.dst_rgb) || src1(b.src_a) || src1(b.dst_a))
+            census_note("dual-source blend factor", p.key, "target %d factors %u %u %u %u", i, (unsigned)b.src_rgb,
+                        (unsigned)b.dst_rgb, (unsigned)b.src_a, (unsigned)b.dst_a);
+    }
+    if (s.color.alpha_func && s.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS)
+        census_note("alpha test", p.key, "function %u", (unsigned)s.color.alpha_func);
+}
 VkSampler sampler_make(int id, bool compare, bool one_level) {
     nvn_samp_par p{};
     bool known = false;
@@ -6281,6 +6330,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     const bool depth_img = raw_view && is_depth_texture(tex);
                     if (raw_view && tex && tex->gpu_written) tm_sampled->push_back(tex);
                     if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
+                    if (depth_img && !d.is_depth && census_on()) census_depth_sample(p.key, handle, tex);
                     const VkImageView view = raw_view ? raw_view : (st_dummy_textures += handle != 0, dummy_view);
                     const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1);
                     const VkDescriptorImageInfo img{samp, view,
@@ -6402,6 +6452,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 const bool depth_img = view && is_depth_texture(tex);
                 if (view && tex && tex->gpu_written) draw_sampled().push_back(tex);
                 if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
+                if (depth_img && !d.is_depth && census_on()) census_depth_sample(p.key, handle, tex);
                 if (!view) view = dummy_view, st_dummy_textures += handle != 0;
                 // (an image of one level: no anisotropy of the row's, sampler_make)
                 const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1);
@@ -12166,6 +12217,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     }
     if (p.rt_gi) rt::gi_bind_set(cmd, p, rt_guard.at, (s.color.blend_en & 1) != 0);   // (vk_rt.h: its set 1, once its own set is bound; blended: the water takes none of the surface behind it)
     if (p.rt_refl) rt::refl_bind_set(cmd, p, rt_guard.at);   // (and the traced reflection lookup's set)
+    if (census_on()) census_draw(p, s, at);   // (RX_VK_CENSUS=1: recomp-audit ranks 5-6)
     {
         FINE_SCOPE(FT_PUSHC);
         push_constants(cmd, p, &at);
