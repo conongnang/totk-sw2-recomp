@@ -732,13 +732,17 @@ mod tests {
             r
         };
         let mut log = Vec::new();
-        assert_eq!(gather(&store, &[own.clone()], &game, &mut |l| log.push(l)).unwrap(), (0, 0), "nothing yet");
+        assert_eq!(
+            gather(&store, std::slice::from_ref(&own), &game, &mut |l| log.push(l)).unwrap(),
+            (0, 0),
+            "nothing yet"
+        );
         assert!(!game.join(SHIPPED).exists() && !store.exists());
         // (a game ended while writing: its last record cut short, left out as the game leaves it)
         let (mut data, _) = pack(vec![graphics(1), graphics(2), compute_record(3)]);
         data.extend_from_slice(&[7; 10]);
         std::fs::write(&own, &data).unwrap();
-        assert_eq!(gather(&store, &[own.clone()], &game, &mut |l| log.push(l)).unwrap(), (3, 3));
+        assert_eq!(gather(&store, std::slice::from_ref(&own), &game, &mut |l| log.push(l)).unwrap(), (3, 3));
         assert_eq!(std::fs::read(&store).unwrap(), std::fs::read(game.join(SHIPPED)).unwrap());
         // (a new game folder: its play recorded one pipeline more and one the store has; a damaged list left out)
         let other = d.join("other.bin");
@@ -778,7 +782,7 @@ mod tests {
         let mut log = Vec::new();
         // (no play yet: the carried list alone is shipped, and no store is made)
         assert_eq!(
-            gather_with(&store, Some(&carried), &[own.clone()], &game, &mut |l| log.push(l)).unwrap(),
+            gather_with(&store, Some(&carried), std::slice::from_ref(&own), &game, &mut |l| log.push(l)).unwrap(),
             (3, 0, 3)
         );
         assert!(!store.exists());

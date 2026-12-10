@@ -648,6 +648,7 @@ int hos_site_totk_ability_stick_y(Ctx *c);
 int hos_site_totk_ability_pitch(Ctx *c);
 /* `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c). */
 int hos_site_totk_ability_yaw(Ctx *c);
+/* `totk.handInput`, Ultrahand's held-object input after its power curves plus the mouse's share (host/totk_camera.c). */
 int hos_site_totk_hand_input(Ctx *c);
 /* (fix/cameras) `totk.scopeStickX`, the scope's stick x, the pad's share (host/totk_camera.c). */
 int hos_site_totk_scope_stick_x(Ctx *c);

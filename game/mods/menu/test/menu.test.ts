@@ -117,6 +117,9 @@ const isPicked = (k: string) => system.some((d) => d.picks === k);
 
 const isRecording = (k: string) => k === "stop_playback" || k === "last_recording" || /^recording_\d+$/.test(k);
 
+/** TotK's own rows (`hideWhen = "!game.totk"`): hidden on the fake game, which is not TotK. */
+const totkOnly = (d: Decl): boolean => d.hideWhen === "!game.totk";
+
 /** The focus keys a tab or page of the layout should have, in its order: its rows (each one the renderer has), its
  *  links; the empty recordings line while the fake host has no recordings. */
 function wantKeys(page: string): string[] {
@@ -142,6 +145,8 @@ function wantKeys(page: string): string[] {
       out.push(e.own);
     } else if (typeof e === "string") {
       const d = declOf(e);
+      if (d && totkOnly(d))
+        continue;
       if (d)
         out.push(...keysOfRow(d));
     } else if ("link" in e && (!e.shownWith || e.whateverValue)) {   // (a link shown with a row on: its own test, DLSS 5's)
@@ -391,7 +396,7 @@ function tableRows(page: string, decls: ReadonlyMap<string, Decl>): string[] {
 const PLACED: Record<string, readonly string[]> = {
   graphics: [
     "quality_preset", "# resolution", "ultrawide", "output_res", "custom_output_size", "handheld_profile", "dlss",
-    "dlss_model", "fsr4_model", "dlss_pre_bloom", "game_aa", "dynamic_resolution", "drs_min_scale", "resolution", "sharpness", "dlss5",
+    "dlss_model", "fsr4_model", "dlss_pre_bloom", "upscaler_fixed_exposure", "game_aa", "dynamic_resolution", "drs_min_scale", "resolution", "sharpness", "dlss5",
     "> dlss5_settings", "# framegen", "frame_generation", "frame_generation_multiplier", "frame_generation_target",
     "frame_generation_by", "dlss_fg_through", "frame_rate_cap", "frame_rate_cap_custom", "nvidia_reflex", "amd_anti-lag_2", "# screen",
     "fullscreen",
@@ -409,7 +414,8 @@ const PLACED: Record<string, readonly string[]> = {
   ],
   graphics_detail: [
     "anisotropic_filtering", "grass_distance", "shadow_resolution", "shadow_steady_fit", "tree_shadow_smoothing",
-    "tree_shadow_radius", "character_shadow_bias", "sun_shadow_bias", "> sim_turf_settings", "> fog_settings", "ray_tracing_preset",
+    "tree_shadow_radius", "character_shadow_bias", "sun_shadow_bias", "totk_shadow_resolution", "totk_shadow_range",
+    "totk_grass_range", "totk_lod_steady", "> sim_turf_settings", "> fog_settings", "ray_tracing_preset",
     "> ray_tracing_settings",
   ],
   graphics_accessibility: [
@@ -591,7 +597,7 @@ export default {
       for (const e of panelOf(tab.key).entries) {
         const d = typeof e === "string" ? declOf(e) : undefined;
         if (!d || !INPUT[d.kind] || isPicked(d.key) || d.key === "dlss5" || d.key === "dlss_fg_through" || d.key === "drs_min_scale"
-          || d.key === "restart" || d.key === "quit")
+          || d.key === "restart" || d.key === "quit" || totkOnly(d))
           continue;   // (Restart and Quit: the banner's power menu's)
         const n = input(game, d.key);
         assert.equal(n.kind, INPUT[d.kind], `${d.key}'s input`);

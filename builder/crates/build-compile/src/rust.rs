@@ -507,7 +507,7 @@ mod tests {
             // (a folder with a space, as %LOCALAPPDATA%\TotK NS2E: one flag still)
             let to_cargo = remap_flags(target, Path::new("/a b/src"), &cc);
             let v = to_cargo[0].1.to_string_lossy().into_owned();
-            assert_eq!(v.split('\x1f').last(), Some("--remap-path-prefix=/a b/src=/longshot"), "{v}");
+            assert_eq!(v.split('\x1f').next_back(), Some("--remap-path-prefix=/a b/src=/longshot"), "{v}");
         }
     }
 

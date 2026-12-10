@@ -388,7 +388,8 @@ pub fn error_window(text: &str) -> bool {
                     }
                     Err(e) => format!("The diagnostics could not be saved: {e}."),
                 };
-                let _ = ui.page(&Page { title: "TotK NS2E: diagnostics", text: &said, block: None, buttons: &["Done"] });
+                let _ =
+                    ui.page(&Page { title: "TotK NS2E: diagnostics", text: &said, block: None, buttons: &["Done"] });
             }
             _ => return true,
         }

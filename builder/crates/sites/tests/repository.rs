@@ -29,9 +29,9 @@ fn every_table_reads_and_each_rule_has_its_value() {
     let has_entry = |d: &toml::Table, b: &str| sites::build_entry(d, b).is_some();
     // (a row whose entries are all a [[game]]'s: that other game's alone)
     let theirs = |d: &toml::Table| {
-        d.get("builds").and_then(|v| v.as_table()).is_some_and(|t| {
-            !t.is_empty() && t.keys().all(|k| games.iter().any(|g| sites::names_build(g, k)))
-        })
+        d.get("builds")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| !t.is_empty() && t.keys().all(|k| games.iter().any(|g| sites::names_build(g, k))))
     };
     let mut placed = std::collections::BTreeSet::new();
     for b in &builds {

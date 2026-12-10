@@ -277,9 +277,9 @@ impl Tables {
 /// Whether a row's `builds` entries are all for builds a `[[game]]` declares (and it has one): a site of those games
 /// alone, which any other build leaves out.
 fn of_games_alone(row: &Table, games: &[String]) -> bool {
-    row.get("builds").and_then(toml::Value::as_table).is_some_and(|b| {
-        !b.is_empty() && b.keys().all(|k| games.iter().any(|g| names_build(g, k)))
-    })
+    row.get("builds")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|b| !b.is_empty() && b.keys().all(|k| games.iter().any(|g| names_build(g, k))))
 }
 
 /// The `[[game]]` tables of the core's file: each a build's key (its id's first 8 to 40 hex digits) and what it is.

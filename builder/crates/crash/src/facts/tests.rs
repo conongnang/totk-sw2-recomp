@@ -111,10 +111,7 @@ fn report_automatically_addresses_offers_and_answers() {
     for body in
         ["{\"accepted\": true}", "{\"comment\": \"https://g.example/o/r/issues/81#issuecomment-5\", \"new\": true}", ""]
     {
-        assert_eq!(
-            names::answer(201, body),
-            (true, "Sent. Thank you: the report server has it.".into(), false)
-        );
+        assert_eq!(names::answer(201, body), (true, "Sent. Thank you: the report server has it.".into(), false));
     }
     assert!(names::answer(429, "{}").1.starts_with("Not sent: the crash server is busy") && names::answer(429, "").2);
     assert_eq!(

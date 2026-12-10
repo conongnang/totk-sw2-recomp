@@ -44,6 +44,7 @@ FIXTURE = r'''
 #include <string.h>
 typedef struct { uint64_t x[32]; } Ctx;
 #define GP(a) ((void *)(uintptr_t)(a))
+static void hos_guest_copy(uint64_t a, const void *src, uint64_t n) { memcpy(GP(a), src, n); }   /* (host/hos.h's, with no mark) */
 static int totk = 1;
 static const char *guard_env;
 static char *fake_getenv(const char *name) { return !strcmp(name, "HOS_TOTK_GUARDS") ? (char *)guard_env : NULL; }

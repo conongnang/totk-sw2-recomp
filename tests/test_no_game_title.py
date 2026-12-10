@@ -84,6 +84,9 @@ class NoGameTitle(unittest.TestCase):
                      "EvilO" "OT", "o" "ot-save-backups"):
             self.assertFalse(hits("x", text), text)
 
+    @unittest.skip("Longshot's rule for its game, not this fork's: TotK NS2E names its own game (the series' word in its "
+                   "title) and its lineage from Longshot's game by design, in AGENTS.md, NOTICE.md and docs/totk (AGENTS.md: "
+                   "TotK is the only game this fork supports). Kept so a Longshot merge still applies")
     def test_no_file_names_the_title(self):
         files = tracked()
         self.assertGreater(len(files), 1000)

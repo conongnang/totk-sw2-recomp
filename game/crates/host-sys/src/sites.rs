@@ -52,10 +52,12 @@ site_fns! {
     totk_bounce => hos_site_totk_bounce;
     /// `totk.audioDrain`: TotK's audio thread back to its command ring after each list (host/totk_frame.c).
     totk_audio_drain => hos_site_totk_audio_drain;
-    /// `totk.pickTargetCamera`, `totk.pickTargetB`, `totk.pickTargetC`: the object pick's target loaded, or 0 where the
-    /// game would fault on it (host/totk_pick.c).
+    /// `totk.pickTargetCamera`: the object pick's target loaded, or 0 where the game would fault on it
+    /// (host/totk_pick.c).
     totk_pick_camera => hos_site_totk_pick_camera;
+    /// `totk.pickTargetB`: the same at the pick's second load (host/totk_pick.c).
     totk_pick_b => hos_site_totk_pick_b;
+    /// `totk.pickTargetC`: the same at the pick's third load (host/totk_pick.c).
     totk_pick_c => hos_site_totk_pick_c;
     /// `totk.pickReadback`: the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
     totk_pick_readback => hos_site_totk_pick_readback;

@@ -392,7 +392,7 @@ class Runs(unittest.TestCase):
     """A run's result is written whatever ends it, and the game's session is stopped"""
 
     def drive(self, fake):
-        tmp = tempfile.mkdtemp()
+        tmp = self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         res = {"name": "x", "checkpoints": [], "error": None}
         args = SimpleNamespace(save="kokiri-start", boot_save=False)
@@ -418,8 +418,10 @@ class Runs(unittest.TestCase):
 
     def test_the_session_is_stopped(self):
         session = mock.Mock()
-        session.info.return_value = {"run": "/r/session", "user": "/r/u", "cwd": "/r", "log": "/r/session/log.txt",
-                                     "pid": 1}
+        # (the session's folders on the run folder's drive: on Windows a path like /r is on
+        # the current drive, which need not be the temporary folder's, and relpath refuses a path on another drive)
+        session.info.side_effect = lambda: {"run": os.path.join(self.tmp, "session"), "user": os.path.join(self.tmp, "u"),
+                                            "cwd": self.tmp, "log": os.path.join(self.tmp, "session", "log.txt"), "pid": 1}
         session.connect.side_effect = ValueError("no bridge")
         session.stop.return_value = {"exit_code": 0}
         fake = mock.Mock()

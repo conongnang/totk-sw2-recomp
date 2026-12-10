@@ -46,6 +46,17 @@ def rustc_flags(env):
     return env.get("RUSTFLAGS", "").split()
 
 
+def can_link():
+    """Whether this machine makes symbolic links (the Linux target's clang++ is one): Windows makes them only with a
+    privilege (Developer Mode or an administrator)"""
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            os.symlink(os.path.join(d, "x"), os.path.join(d, "l"))
+        except OSError:
+            return False
+    return True
+
+
 def pairs(flags):
     return [flags[i:i + 2] for i in range(len(flags) - 1)]
 
@@ -93,6 +104,8 @@ class Build(unittest.TestCase):
         return rustc_flags(env), os.path.join(folder, "checkout", "builder"), work, sysroot
 
     def check(self, target, folder):
+        if target == "linux" and not can_link():
+            self.skipTest("the Linux target's clang++ is a link, which needs a privilege on this Windows")
         flags, rust, work, sysroot = self.build(target, folder)
         self.assertIn("--remap-path-prefix=%s=rust" % rust, flags)
         self.assertIn("--remap-path-prefix=%s=crates" % os.path.join(work, "crates"), flags)

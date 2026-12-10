@@ -302,8 +302,10 @@ pub fn write(game: &Path, asked: &Asked, picture: Option<&mut fs::File>, here: &
         };
     let mut logs_text = String::new();
     if now.copied {
-        logs_text +=
-            &format!("totk_ns2e_log.txt: this run's log as it was when the report was made, {}.\n", megabytes(now.size));
+        logs_text += &format!(
+            "totk_ns2e_log.txt: this run's log as it was when the report was made, {}.\n",
+            megabytes(now.size)
+        );
         if now.cut {
             logs_text += &format!(
                 "  Only its first and its last part are in the copy: it is longer than {}.\n",

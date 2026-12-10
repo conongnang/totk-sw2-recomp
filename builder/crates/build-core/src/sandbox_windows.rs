@@ -368,7 +368,9 @@ pub fn wanted(cmd: &std::process::Command) -> bool {
 #[cfg(windows)]
 pub(crate) use os::dump;
 #[cfg(windows)]
-pub use os::{MessageEnd, UnconfinedPipes, container_folder, message_pair, pipe_pair, pipes_unconfined, revoke_all, run};
+pub use os::{
+    MessageEnd, UnconfinedPipes, container_folder, message_pair, pipe_pair, pipes_unconfined, revoke_all, run,
+};
 
 /// The game's `reconnect` of a pads or files connection that dropped (the channel's op, build_driver::channel): the new
 /// end's handle value in the game.

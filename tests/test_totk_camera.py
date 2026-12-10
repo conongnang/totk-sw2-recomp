@@ -438,7 +438,9 @@ def check_rows():
         assert m, name
         assert 'builds.6fc84352 = { fn = "f_' in m.group(1) and "signature = " in m.group(1), name
         assert ("totk.%s\tcore" % name) in files["builder/crates/sites/tests/site_owners.txt"], name
-        assert ('site: "totk.%s", handler: Handler::C(host_sys::sites::totk_%s())' % (name, snake)) in files["game/crates/game-core/src/engine.rs"], name
+        # (one line or, as rustfmt wraps a long one, the site and its handler on lines of their own)
+        assert re.search(r'site: "totk\.%s",\s+handler: Handler::C\(host_sys::sites::totk_%s\(\)\)' % (name, snake),
+                         files["game/crates/game-core/src/engine.rs"]), name
         assert ("totk_%s => %s;" % (snake, fn)) in files["game/crates/host-sys/src/sites.rs"], name
         assert ("pub fn %s(c: *mut Ctx) -> c_int;" % fn) in files["game/crates/host-sys/src/ffi.rs"], name
         assert ("int %s(Ctx *c);" % fn) in files["host/game_host.h"], name

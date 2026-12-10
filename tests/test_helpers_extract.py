@@ -28,6 +28,17 @@ def tar(path, members):
                 t.addfile(info)
 
 
+def can_link():
+    """Whether this machine makes symbolic links: Windows makes them only with a privilege (Developer Mode or an
+    administrator), and without it tarfile logs the link member as unextractable and goes on"""
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            Path(d, "l").symlink_to(".", target_is_directory=True)
+        except OSError:
+            return False
+    return True
+
+
 class InsideFilter(unittest.TestCase):
     def unpack(self, members):
         with tempfile.TemporaryDirectory() as d:
@@ -37,6 +48,7 @@ class InsideFilter(unittest.TestCase):
                 t.extractall(out, filter=helpers.inside_filter)
             return sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
 
+    @unittest.skipUnless(can_link(), "links need a privilege on this Windows")
     def test_a_relative_link_in_a_subfolder_is_kept(self):
         got = self.unpack([("m/generic/include/h.h", None), ("m/arch/include", "../generic/include")])
         self.assertIn("m/arch/include", got)
@@ -101,6 +113,7 @@ class InsideFilter(unittest.TestCase):
             link.type, link.linkname = tarfile.SYMTYPE, "inside"
             self.assertEqual(helpers.inside_filter(link, str(out)).linkname, "inside")
 
+    @unittest.skipUnless(can_link(), "links need a privilege on this Windows")
     def test_extract_unpacks_it(self):
         with tempfile.TemporaryDirectory() as d:
             tar(Path(d, "a.tar"), [("m/generic/include/h.h", None), ("m/arch/include", "../generic/include")])

@@ -33,6 +33,12 @@ def main():
     ap.add_argument("--words", type=int)
     a = ap.parse_args()
     env = dict(os.environ, LLVM_MC=a.llvm_mc)   # (named, it must run: the check fails rather than skips)
+    if os.name == "nt" and not env.get("CARGO_BUILD_TARGET"):
+        # (on Windows the crates are never built for MSVC, rustup's default there: the gnullvm target with the checkout's
+        # llvm-mingw, as `dev.py cargo` gives cargo (scripts/devtools/packs.py windows_cargo_env, docs/dev/setup.md))
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from devtools import packs
+        env.update({k: v for k, v in packs.windows_cargo_env(ROOT).items() if not env.get(k)})
     if a.words:
         env["LIFTER_WORDS"] = str(a.words)
     steps = [

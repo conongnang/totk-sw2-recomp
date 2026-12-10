@@ -161,10 +161,20 @@ mod tests {
         // (each switch alone, with a value its setting takes: that setting, and only it, set for the run)
         for d in crate::registry::NATIVE_MODS.iter().flat_map(|m| m.manifest().settings.iter()) {
             let Some(name) = d.native.switch.clone() else { continue };
-            let tries =
-                ["1", "0", "2", "on"].into_iter().map(str::to_owned).chain(d.native.switch_values.iter().cloned());
+            // (and an unscaled slider's lowest value, for a range that holds none of the others: 50 to 400 %)
+            let lowest = match d.kind {
+                api::settings::decl::SettingKind::Slider { lo, .. } if d.native.switch_scale.unwrap_or(1) == 1 => {
+                    Some((lo - d.native.switch_add).to_string())
+                }
+                _ => None,
+            };
+            let tries = ["1", "0", "2", "on"]
+                .into_iter()
+                .map(str::to_owned)
+                .chain(d.native.switch_values.iter().cloned())
+                .chain(lowest);
             let Some(text) = tries.into_iter().find(|t| api::settings::decl::switch_value(d, t).is_ok()) else {
-                panic!("{name}: no value of 1, 0, 2, on or its switchValues sets {}", d.key);
+                panic!("{name}: no value of 1, 0, 2, on, its switchValues or its lowest sets {}", d.key);
             };
             let got = switches(|n| (n == name).then(|| text.clone()));
             assert_eq!(got.len(), 1, "{name}={text} alone set: {got:?}");

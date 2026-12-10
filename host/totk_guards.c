@@ -154,7 +154,7 @@ int hos_site_totk_report_handle(Ctx *c) {
     if (guard_reach(&reach, "report handle",
                     guard_i16(slot) >= 0 && hos_mem_region(c->x[12] + ((uint64_t)guard_i16(slot) << 5), 4))) {
         const uint32_t bad = 0x3d4ccccd;   /* (Weeping of the Empire's crash: row 2h's n the float 0.05) */
-        memcpy(GP(c->x[12] + ((uint64_t)guard_i16(slot) << 5)), &bad, 4);
+        hos_guest_copy(c->x[12] + ((uint64_t)guard_i16(slot) << 5), &bad, 4);
     }
     const int64_t h = guard_i16(slot);
     c->x[1] = (uint64_t)h;
@@ -169,7 +169,7 @@ int hos_site_totk_report_handle(Ctx *c) {
     if (!why) return 0;
     guard_note(&reset, "model scene report handle reset", why, (uint64_t)h, n);
     const uint16_t none = 0xffff;
-    memcpy(GP(slot), &none, 2);
+    hos_guest_copy(slot, &none, 2);   /* (the write, then its mark) */
     c->x[1] = (uint64_t)-1;
     return 0;
 }

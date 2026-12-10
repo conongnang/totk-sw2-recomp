@@ -226,11 +226,20 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.lockOnYawTurn", handler: Handler::C(host_sys::sites::totk_lock_on_yaw_turn()) },
         EngineCallback { site: "totk.lockOnYaw", handler: Handler::C(host_sys::sites::totk_lock_on_yaw()) },
         EngineCallback { site: "totk.lockOnStickY", handler: Handler::C(host_sys::sites::totk_lock_on_stick_y()) },
-        EngineCallback { site: "totk.lockOnPitchTurn", handler: Handler::C(host_sys::sites::totk_lock_on_pitch_turn()) },
+        EngineCallback {
+            site: "totk.lockOnPitchTurn",
+            handler: Handler::C(host_sys::sites::totk_lock_on_pitch_turn()),
+        },
         EngineCallback { site: "totk.lockOnPitch", handler: Handler::C(host_sys::sites::totk_lock_on_pitch()) },
-        EngineCallback { site: "totk.bowLockOnStickY", handler: Handler::C(host_sys::sites::totk_bow_lock_on_stick_y()) },
+        EngineCallback {
+            site: "totk.bowLockOnStickY",
+            handler: Handler::C(host_sys::sites::totk_bow_lock_on_stick_y()),
+        },
         EngineCallback { site: "totk.bowLockOnPitch", handler: Handler::C(host_sys::sites::totk_bow_lock_on_pitch()) },
-        EngineCallback { site: "totk.bowLockOnStickX", handler: Handler::C(host_sys::sites::totk_bow_lock_on_stick_x()) },
+        EngineCallback {
+            site: "totk.bowLockOnStickX",
+            handler: Handler::C(host_sys::sites::totk_bow_lock_on_stick_x()),
+        },
         EngineCallback { site: "totk.bowLockOnYaw", handler: Handler::C(host_sys::sites::totk_bow_lock_on_yaw()) },
         EngineCallback { site: "totk.shieldStickX", handler: Handler::C(host_sys::sites::totk_shield_stick_x()) },
         EngineCallback { site: "totk.shieldStickY", handler: Handler::C(host_sys::sites::totk_shield_stick_y()) },
@@ -240,7 +249,10 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.wakeboardStickX", handler: Handler::C(host_sys::sites::totk_wakeboard_stick_x()) },
         EngineCallback { site: "totk.wakeboardStickY", handler: Handler::C(host_sys::sites::totk_wakeboard_stick_y()) },
         EngineCallback { site: "totk.wakeboardPitch", handler: Handler::C(host_sys::sites::totk_wakeboard_pitch()) },
-        EngineCallback { site: "totk.wakeboardPitchTurn", handler: Handler::C(host_sys::sites::totk_wakeboard_pitch_turn()) },
+        EngineCallback {
+            site: "totk.wakeboardPitchTurn",
+            handler: Handler::C(host_sys::sites::totk_wakeboard_pitch_turn()),
+        },
         EngineCallback { site: "totk.wakeboardYaw", handler: Handler::C(host_sys::sites::totk_wakeboard_yaw()) },
         EngineCallback { site: "totk.tailStickX", handler: Handler::C(host_sys::sites::totk_tail_stick_x()) },
         EngineCallback { site: "totk.tailStickY", handler: Handler::C(host_sys::sites::totk_tail_stick_y()) },
@@ -256,9 +268,15 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.talkPitch", handler: Handler::C(host_sys::sites::totk_talk_pitch()) },
         EngineCallback { site: "totk.talkStickX", handler: Handler::C(host_sys::sites::totk_talk_stick_x()) },
         EngineCallback { site: "totk.talkYaw", handler: Handler::C(host_sys::sites::totk_talk_yaw()) },
-        EngineCallback { site: "totk.talkManualStickY", handler: Handler::C(host_sys::sites::totk_talk_manual_stick_y()) },
+        EngineCallback {
+            site: "totk.talkManualStickY",
+            handler: Handler::C(host_sys::sites::totk_talk_manual_stick_y()),
+        },
         EngineCallback { site: "totk.talkManualPitch", handler: Handler::C(host_sys::sites::totk_talk_manual_pitch()) },
-        EngineCallback { site: "totk.talkManualStickX", handler: Handler::C(host_sys::sites::totk_talk_manual_stick_x()) },
+        EngineCallback {
+            site: "totk.talkManualStickX",
+            handler: Handler::C(host_sys::sites::totk_talk_manual_stick_x()),
+        },
         EngineCallback { site: "totk.talkManualYaw", handler: Handler::C(host_sys::sites::totk_talk_manual_yaw()) },
         EngineCallback { site: "totk.freeCamera", handler: Handler::C(host_sys::sites::totk_free_camera()) },
         // ---- fix/display: TotK's picture, camera and full map (host/totk_display.c) ----

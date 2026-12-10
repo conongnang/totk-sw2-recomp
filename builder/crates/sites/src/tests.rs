@@ -1001,13 +1001,25 @@ fn a_build_a_game_table_declares_places_its_entries_alone() {
 build = \"fedcba98\"
 doc = \"Another game, version 1\"
 ";
-    let t = TempTables::new("game-entries-only", &format!("format = 1
-{oot}{own}"), game);
+    let t = TempTables::new(
+        "game-entries-only",
+        &format!(
+            "format = 1
+{oot}{own}"
+        ),
+        game,
+    );
     let m = t.0.join("mods").join("m");
     std::fs::create_dir_all(&m).unwrap();
     let theirs = site(&[("name", Some("\"m.a\"")), ("function", None)]);
-    std::fs::write(m.join("sites.toml"), format!("format = 1
-{theirs}")).unwrap();
+    std::fs::write(
+        m.join("sites.toml"),
+        format!(
+            "format = 1
+{theirs}"
+        ),
+    )
+    .unwrap();
     let tables = Tables::new(&t.0);
     assert_eq!(tables.entry_builds().unwrap(), ["fedcba98"]);
     assert_eq!(tables.builds().unwrap(), ["01234567", "fedcba98"]);
@@ -1032,37 +1044,61 @@ doc = \"Another game, version 1\"
     );
     // (a [[game]] holds build and doc alone, a build's key, one per build, and only in the core's file)
     for (bad, why) in [
-        ("
+        (
+            "
 [[game]]
 build = \"fedcba98\"
-", "doc:"),
-        ("
+",
+            "doc:",
+        ),
+        (
+            "
 [[game]]
 build = \"FEDCBA98\"
 doc = \"d\"
-", "build:"),
-        ("
+",
+            "build:",
+        ),
+        (
+            "
 [[game]]
 build = \"fedcba98\"
 doc = \"d\"
 signatures = false
-", "build and doc only"),
-        ("
+",
+            "build and doc only",
+        ),
+        (
+            "
 [[game]]
 build = \"fedcba98\"
 doc = \"d\"
 [[game]]
 build = \"fedcba9876\"
 doc = \"e\"
-", "already"),
+",
+            "already",
+        ),
     ] {
-        let t = TempTables::new("game-bad", &format!("format = 1
-{oot}"), bad);
+        let t = TempTables::new(
+            "game-bad",
+            &format!(
+                "format = 1
+{oot}"
+            ),
+            bad,
+        );
         let e = Tables::new(&t.0).entry_builds().unwrap_err().to_string();
         assert!(e.contains(why), "{bad}: {e}");
     }
-    std::fs::write(m.join("sites.toml"), format!("format = 1
-{theirs}{game}")).unwrap();
+    std::fs::write(
+        m.join("sites.toml"),
+        format!(
+            "format = 1
+{theirs}{game}"
+        ),
+    )
+    .unwrap();
     let e = tables.values().unwrap_err().to_string();
     assert!(e.contains("[[game]]") && e.contains("are the core's"), "{e}");
 }
