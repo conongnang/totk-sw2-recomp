@@ -40,8 +40,17 @@ def main():
     here = lambda markers: [m for m in markers if m not in moved or m in source]
     actual = head + "\n".join(block(source, marker) for marker in here([
         "VkSamplerAddressMode wrap(", "uint32_t aniso_override() {", "VkCompareOp compare_op(",
-        "VkSampler sampler_make(int id, bool compare, bool one_level) {",
-        "VkSampler sampler_for(int id, bool compare, bool one_level) {"]))
+        "VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data) {",
+        "VkSampler sampler_for(int id, bool compare, bool one_level, bool depth_data = false) {"]))
+    # (fix/renderstate: a depth texture read as data gets a nearest sampler, state_rules.h depth_data_nearest; its A/B
+    # switch is the replay's, off here. Declared ahead of sampler_make, whose depth_data defaults to false)
+    if "bool depth_data_nearest(" in source:
+        rules = (a.source / "gpu/vk/state_rules.h").read_text(encoding="utf-8").replace("#pragma once", "")
+        extras = (rules + "\nstatic bool depth_data_ab_linear() { return false; }\n"
+                  "VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data = false);\n"
+                  + block(source, "bool depth_data_nearest(") + "\n")
+        at = actual.index("VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data) {")
+        actual = actual[:at] + extras + actual[at:]
     # Keep standard-container behavior, replacing only the allocator to target an individual cache.
     owner = [
         ("std::unordered_map<SamplerInfo, Made, SamplerInfoHash> made", "FaultMap<SamplerInfo, Made, Owner, SamplerInfoHash> made"),

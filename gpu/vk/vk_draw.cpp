@@ -2631,7 +2631,7 @@ bool note_sane(PipeNote& n) {
 /// after an update then knew nothing of what play had drawn. Stamped now by how a note is laid out: kNotesFormat, raised with any
 /// change to PipeNote, NvnState or the NVN structs NvnState holds (tests/test_notes_format.py holds their fingerprint and fails
 /// until it is). A file of this translator stamped as before (pipelines_stamp_ok) is read too, and stamped anew when read
-constexpr uint32_t kNotesFormat = 1;
+constexpr uint32_t kNotesFormat = 2;
 uint64_t notes_stamp() {
     static const uint64_t stamp = [] {
         uint64_t h = 0xCBF29CE484222325ull;

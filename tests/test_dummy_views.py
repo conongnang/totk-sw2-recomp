@@ -91,7 +91,10 @@ static VkImageView texture_view_of(uint32_t, VkImageViewType, ViewUse, VkFormat,
     return real_view;
 }
 static bool is_depth_texture(const Texture* tex) { return tex && tex->depth; }
-static VkSampler sampler_for(int, bool, bool) { return (VkSampler)0x704; }
+static VkSampler sampler_for(int, bool, bool, bool = false) { return (VkSampler)0x704; }
+// (fix/batch2: the census, RX_VK_CENSUS=1, off here)
+static bool census_on() { return false; }
+static void census_depth_sample(uint64_t, uint32_t, const Texture*) {}
 // (vk_draw.cpp bind_depth_compare with its depth twins off, RX_VK_DEPTH_TWIN=0: the guard alone, which this checks)
 static bool bind_depth_compare(VkImageView& view, Texture*& tex, VkFormat format, bool comparison, bool table, uint64_t program,
                                uint32_t element, uint32_t, VkImageViewType) {

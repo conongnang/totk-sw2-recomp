@@ -365,9 +365,16 @@ START_REAPER = "// ---- (longshot) Images destroyed on a thread of their own"
 END_REAPER = "\nuint64_t allocation_size(VmaAllocation allocation) {"
 
 
+# (fix/perf: the memory headroom's section follows the compaction's; it is not the reaper's and is left out)
+END_HEADROOM_BEFORE = "\n// ---- (TotK NS2E) The memory headroom"
+
+
 def cut(text, start, end):
     i = text.index(start)
-    return text[i:text.index(end, i)]
+    j = text.index(end, i)
+    if end == END_COMPACTION and END_HEADROOM_BEFORE in text[i:j]:
+        j = text.index(END_HEADROOM_BEFORE, i)
+    return text[i:j]
 
 
 def main():

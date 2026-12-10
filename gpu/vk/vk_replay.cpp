@@ -6135,9 +6135,9 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
         full_barrier(r.cmd);
         presents++;
         presents_now = presents;
-        depth_data_ab_tick(presents);   // (RX_VK_DEPTH_DATA_AB: vk_draw.cpp depth_data_nearest's A/B)
         rec::note_frame();   // (RX_VK_RECORDER_PARTS: the recorder's stats line, a frame)
         new_refuse_test(presents);
+        depth_data_ab_tick(presents);   // (RX_VK_DEPTH_DATA_AB: vk_draw.cpp depth_data_nearest's A/B)
         if (ab_running()) st_mc_frames[std::clamp(mesh_conv_mode(), 0, 2)]++;   // (RX_VK_MESH_CONV's A/B: the frame's side)
         wide_sides_tick();
         if (presents == 1) hang_watch_start(), gpu_hang_watch_start();
