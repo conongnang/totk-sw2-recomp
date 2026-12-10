@@ -17,6 +17,24 @@ finding a later agent needs.
 
 ## Now
 
+- **v0.4.0: TotK Recomp's fixes, batches 2-8, merged** (2026-12-10; the gap list and every row's state:
+  [recomp-audit.md](recomp-audit.md)). Each line's page: [branch-batch2.md](branch-batch2.md) (the command memory a
+  call reports, the charged-spear hit list `totk.hitListEmpty`, the `RX_VK_CENSUS=1` counts: dual-source blending and
+  alpha test not reached), [branch-renderstate.md](branch-renderstate.md) (depth read as data sampled nearest, lines at
+  the game's width; points still 1 px), [branch-gameplay60.md](branch-gameplay60.md) (`totk.shutterSpeed`,
+  `totk.orbitState`), [branch-quality.md](branch-quality.md) (Steady detail, Fixed upscaler exposure; grass at 200 %
+  and CJK fonts need nothing), [branch-perf.md](branch-perf.md) (native zstd, the memory headroom thread),
+  [branch-cameras.md](branch-cameras.md) (46 camera sites, the free camera), [branch-taa2.md](branch-taa2.md) (the
+  engine before the particles, the reactive mask, the early depth), [branch-setupprep.md](branch-setupprep.md) (the
+  setup fills the driver cache the unsandboxed game reads and leaves the marker: no pipeline build at the first start;
+  a fresh list of 8,634 pipelines). Integrated on `fix/release040`: the pipeline notes' format raised to 2 (NvnState
+  grew), `switches.def` rows for every new switch, the fixtures the merges broke. Checks on the merged build: run v1
+  (FSR 3.1) and v2 (default), 175 s each, 60 fps, no fatal; a simulated fresh install (`playerR`, setup 486 s): start-up
+  screen 1.2 s, no first-start warm, 48 of 48 driver samples, 39 pipelines compiled in a 200 s walk. **Hand checks
+  left** (each page lists its own): Zora's Domain, a charged spear at 120 fps, Tenbez Shrine at 120, the orbit after
+  aiming in open ground, the horse/lock-on/climbing/dialogue cameras, water flicker by a pond, NVIDIA's driver cache.
+  **Still open**: per-object motion for TAA (R038), point size (needs a program variant), demote vs terminate, spin
+  waits, the save commit, host-visible memory blocks, FSR 4 and XeSS refusing TotK's input in SDR.
 - **main checked after the three picture merges, 2026-12-07** (4K windowed, the test save at Lookout Landing, two
   runs at once, RX 9070 XT). Defaults (run pic-a): the scene 3840x2160, the dynamic resolution held, the sun shadow map
   2048, 58.8-60 fps, GPU 9.7-10 ms a frame, no fatal. AMD FSR 3.1 (`RX_VK_FSR=1`) ran at **20-22 fps** at 4K and at
