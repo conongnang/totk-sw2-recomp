@@ -2618,10 +2618,29 @@ NV(nvnCommandBufferSetCopyImageStride) {
 }
 NV(nvnCommandBufferSetBlendColor) { memcpy(REC(CB(P(0)), NOP_BLEND_COLOR, nvn_p_blend_color)->rgba, PN(1, 16), 16); }
 
-/* hints and state with no effect on the picture here: lines and points come out of the shaders, ZCull and the tiled
-   cache are Tegra hardware; non-default values are reported once */
-NV(nvnCommandBufferSetLineWidth) { if (F(0) != 1.0f) { static int once; if (!once++) hos_log("nvn: SetLineWidth %g: lines are one pixel", F(0)); } }
-NV(nvnCommandBufferSetPointSize) {}
+/* the width of lines and the size of points a program writes none of: recorded (NOP_RASTER_SIZE; recomp-audit rank 13),
+   the replay draws lines that wide where the device has wide lines */
+/* (recomp-audit rank 13) each distinct width or size is told, 8 at most, with the count of calls at powers of two */
+static void size_note(int k, const char *what, float v) {   /* (k: 0 line width, 1 point size; a log, no lock) */
+    static float seen[2][8];
+    static int n_seen[2];
+    static unsigned long long calls[2];
+    calls[k]++;
+    int fresh = 1;
+    for (int i = 0; i < n_seen[k]; i++) if (seen[k][i] == v) fresh = 0;
+    if (fresh && n_seen[k] < 8) seen[k][n_seen[k]++] = v;
+    else fresh = 0;
+    if (fresh || !(calls[k] & (calls[k] - 1)))
+        hos_log("nvn: %s %g (%llu calls so far)", what, v, calls[k]);
+}
+static void raster_size(Ctx *c, int which, const char *what) {
+    size_note(which, what, F(0));
+    nvn_p_raster_size *r = REC(CB(P(0)), NOP_RASTER_SIZE, nvn_p_raster_size);
+    r->which = which;
+    r->value = F(0);
+}
+NV(nvnCommandBufferSetLineWidth) { raster_size(c, 0, "SetLineWidth"); }
+NV(nvnCommandBufferSetPointSize) { raster_size(c, 1, "SetPointSize"); }
 /* colour reduction: a bandwidth hint for blending into compressed render targets, no effect on the result
    (SetColorReductionEnable(cmdbuf, NVNboolean), SetColorReductionThresholds(cmdbuf, NVNformatClass, const int *)) */
 NV(nvnCommandBufferSetColorReductionEnable) {}

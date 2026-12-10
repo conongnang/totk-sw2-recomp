@@ -52,6 +52,7 @@
 #endif
 #include "draw_key.h"     // (the draw path's questions answered from their arguments alone: pipe_same, dyn_same, ...)
 #include "page_table_census.h"
+#include "state_rules.h"
 #include "flat_map.h"
 #include "settings/options.h"          // (opts.anisotropy: the Anisotropic filtering row; resolution_scale)
 #include "settings/settings.h"         // (settings_now().game_aa: the Anti-aliasing row)
@@ -143,6 +144,7 @@ struct PointerEntry { uint64_t addr, size; };
 const PointerEntry* pointer_table(const NvnState& s, int stage);
 uint32_t stage_cbuf_word(const NvnState& s, const Stage& st, uint32_t index, uint32_t offset);   // (vk_shader.cpp)
 uint64_t sampler_registrations_generation();   // (vk_bank.cpp: sampler_for's cache)
+bool depth_data_ab_linear();   // (vk_replay.cpp, RX_VK_DEPTH_DATA_AB: this present's side of depth_data_nearest's A/B)
 namespace {
 // ---- (longshot) this file's per-thread objects that need a constructor or a destructor ----
 // With llvm-mingw every use of such a thread_local calls the file's TLS init function, which saves registers, finds the
@@ -4495,16 +4497,34 @@ float upscale_lod_bias() {
     return upscaler_rows::upscale_lod_bias_for(up, effective_resolution_scale(), offset);   // (share in 1/10000 of the output; 0: Auto)
 }
 /// compare: the shader reads depth with a reference (a sampler without one cannot compare). one_level: the image bound with it
-/// has a single level, and the Anisotropic filtering row's anisotropy is not added (the game's own stays)
-VkSampler sampler_make(int id, bool compare, bool one_level);
+/// has a single level, and the Anisotropic filtering row's anisotropy is not added (the game's own stays). depth_data: the image
+/// is a depth (or stencil) texture the shader reads as data, without a compare: the sampler is made nearest
+/// (depth_data_nearest)
+VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data = false);
+// (recomp-audit rank 7, TotK Recomp 6029719 after MacNativeGames 6283599) A depth texture read without a compare lands on one
+// texel on the console, whatever filter the game's sampler names: TotK binds linear samplers (min LINEAR_MIPMAP_LINEAR, mag
+// LINEAR) to the scene's depth and its 320x180 / 160x90 reductions and reads them as data. Filtered, a pixel at an object's edge
+// gets a depth between the object's and the sky's or the ground's behind it: positions rebuilt from it float in mid-air, and
+// what is masked by depth (shadow masks, fog, the depth-of-field and ambient occlusion passes) gets a halo along the edge. So
+// such a sampler is made nearest (mag, min and between levels) without anisotropy. Not one with a min / max reduction: there
+// the filter's footprint is the point (a reduction that takes the farthest or nearest of four texels). RX_VK_DEPTH_DATA_LINEAR=1:
+// the game's filter as before. RX_VK_DEPTH_DATA_AB=<n>: the two in turn, n presents each, nearest first, turning at n/2 past each
+// multiple of n, so with RX_VK_SHOT_EVERY=<n> the screenshots alternate (nearest, linear, ...) each n/2 presents after its turn:
+// pairs of pictures of one still pose a few game seconds apart (vk_replay.cpp depth_data_ab_tick)
+bool depth_data_nearest(bool depth_data, bool compare, const nvn_samp_par& p) {
+    static const bool off = env_on("RX_VK_DEPTH_DATA_LINEAR");
+    return state_rules::depth_data_nearest(depth_data, compare, p.reduction,
+                                           off || depth_data_ab_linear());
+}
 // (each texture of each draw found its sampler through reg_mu, a copy of the registration, a hash of it and a map lookup:
 // ~48000 times a frame at 3000 draws. Now a thread's table by id and compare, good while no sampler registration's contents
 // changed (sampler_registrations_generation). RX_VK_SAMPLER_CACHE=0 turns off both this table and the parameters' cache inside
 // sampler_make; =1 or the Sampler cache row turns the parameters' cache on (this table stays on, as it is without the option)
 bool sampler_cache_on();   // (longshot, RX_VK_SAMPLER_CACHE and the Sampler cache row: defined below with the descriptor fingerprint's)
-VkSampler sampler_for(int id, bool compare, bool one_level) {
+VkSampler sampler_for(int id, bool compare, bool one_level, bool depth_data = false) {
     static const bool on = !getenv("RX_VK_SAMPLER_CACHE") || atoi(getenv("RX_VK_SAMPLER_CACHE")) != 0;
-    if (!on || id < 0 || id >= 4096) return sampler_make(id, compare, one_level);
+    // (depth read as data: a few bindings a frame, past this table; sampler_make's own table keeps its key)
+    if (!on || id < 0 || id >= 4096 || (depth_data && !compare)) return sampler_make(id, compare, one_level, depth_data);
     struct Entry { uint64_t gen; VkSampler s; uint64_t frame; };
     static thread_local Entry table[2][2][4096];   // (gen 0: never filled; the generation starts at 1)
     const uint64_t gen = sampler_registrations_generation();   // (read first: a registration after it makes the next call miss)
@@ -4550,10 +4570,23 @@ static void census_depth_sample(uint64_t prog, uint32_t handle, const Texture* t
         sp.minf == NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST || sp.minf == NVN_MIN_FILTER_NEAREST_MIPMAP_LINEAR);
     if (!linear || sp.cmp_mode) return;
     census_note("depth sampled as data through a linear filter", prog ^ (uint64_t)id << 48,
-                "program %016llx sampler %d (min %u mag %u) texture #%u %ux%u", (unsigned long long)prog, id,
-                (unsigned)sp.minf, (unsigned)sp.magf, tex ? tex->id : 0, tex ? tex->width : 0, tex ? tex->height : 0);
+                "program %016llx sampler %d (min %u mag %u reduction %u) texture #%u %ux%u format %d levels %u", (unsigned long long)prog,
+                id, (unsigned)sp.minf, (unsigned)sp.magf, (unsigned)sp.reduction, tex ? tex->id : 0, tex ? tex->width : 0,
+                tex ? tex->height : 0, tex ? (int)tex->format : 0, tex ? tex->levels : 0);
 }
-static void census_draw(const Program& p, const NvnState& s, const Targets& at) {
+// (recomp-audit ranks 13-14 as well: lines and points drawn (the width and size the game sets are dropped: SetLineWidth,
+// SetPointSize), a logic op other than COPY (never put in the pipeline), and a factor that reads the destination's alpha on a
+// target the game made without one (RGBX, BGRX: the image here has an alpha the blend reads))
+static bool census_x_format(int nvn) {
+    switch (nvn) {
+    case NVN_FORMAT_RGBX8_SRGB: case NVN_FORMAT_RGBX8: case NVN_FORMAT_RGBX8SN: case NVN_FORMAT_RGBX8UI: case NVN_FORMAT_RGBX8I:
+    case NVN_FORMAT_RGBX16F: case NVN_FORMAT_RGBX16: case NVN_FORMAT_RGBX16SN: case NVN_FORMAT_RGBX16UI: case NVN_FORMAT_RGBX16I:
+    case NVN_FORMAT_RGBX32F: case NVN_FORMAT_RGBX32UI: case NVN_FORMAT_RGBX32I: case NVN_FORMAT_BGRX8: case NVN_FORMAT_BGRX8_SRGB:
+        return true;
+    default: return false;
+    }
+}
+static void census_draw(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo) {
     for (int i = 0; i < at.n; i++) {
         if (!(s.color.blend_en >> i & 1) || !at.color_format[i]) continue;
         const nvn_blend_st& b = s.blend[i];
@@ -4561,11 +4594,39 @@ static void census_draw(const Program& p, const NvnState& s, const Targets& at) 
         if (src1(b.src_rgb) || src1(b.dst_rgb) || src1(b.src_a) || src1(b.dst_a))
             census_note("dual-source blend factor", p.key, "target %d factors %u %u %u %u", i, (unsigned)b.src_rgb,
                         (unsigned)b.dst_rgb, (unsigned)b.src_a, (unsigned)b.dst_a);
+        auto dst_a = [](uint32_t f) {
+            return f == NVN_BLEND_FUNC_DST_ALPHA || f == NVN_BLEND_FUNC_ONE_MINUS_DST_ALPHA || f == NVN_BLEND_FUNC_SRC_ALPHA_SATURATE;
+        };
+        if (census_x_format(at.color_view_nvn[i]) && (dst_a(b.src_rgb) || dst_a(b.dst_rgb) || dst_a(b.src_a) || dst_a(b.dst_a)))
+            census_note("destination alpha read on a target without alpha", p.key ^ (uint64_t)i << 56,
+                        "target %d NVN format %#x factors %u %u %u %u", i, (unsigned)at.color_view_nvn[i], (unsigned)b.src_rgb,
+                        (unsigned)b.dst_rgb, (unsigned)b.src_a, (unsigned)b.dst_a);
     }
     if (s.color.alpha_func && s.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS)
         census_note("alpha test", p.key, "function %u", (unsigned)s.color.alpha_func);
+    if (s.color.logic_op != NVN_LOGIC_OP_COPY) {
+        char fmts[64] = "";
+        for (int i = 0, k = 0; i < at.n && k < 56; i++) k += snprintf(fmts + k, sizeof fmts - k, " %d", (int)at.color_format[i]);
+        census_note("logic op", p.key, "op %u blend_en %#x targets%s", (unsigned)s.color.logic_op, (unsigned)s.color.blend_en, fmts);
+    }
+    const bool lines = topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || topo == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP ||
+                       topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY || topo == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
+    if (lines || (s.poly.mode == 1 && !lines && topo != VK_PRIMITIVE_TOPOLOGY_POINT_LIST))
+        census_note("lines drawn", p.key, "topology %d polygon mode %u, %ux%u targets %d, width %g", (int)topo,
+                    (unsigned)s.poly.mode, at.width, at.height, at.n, (double)s.line_width);
+    if (topo == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || s.poly.mode == 0) {
+        // (a program whose stages before the rasterizer write no point size takes SetPointSize's on the console, 1.0 here)
+        bool writes = false;
+        for (const Stage& st : p.stages)
+            if (st.vk_stage != VK_SHADER_STAGE_FRAGMENT_BIT) writes |= st.info.stores[Shader::IR::Attribute::PointSize];
+        census_note(writes || s.point_size == 1.0f ? "points drawn" : "points drawn at the state's size", p.key,
+                    "topology %d polygon mode %u, %ux%u targets %d, %s, the state's %g", (int)topo, (unsigned)s.poly.mode,
+                    at.width, at.height, at.n,
+                    writes ? "its shader writes the point size" : "its shader writes no point size (the state's)",
+                    (double)s.point_size);
+    }
 }
-VkSampler sampler_make(int id, bool compare, bool one_level) {
+VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data) {
     nvn_samp_par p{};
     bool known = false;
     if (sampler_cache_on()) {   // (longshot: what an id holds stays cached with its version on this thread: resolving an id
@@ -4580,12 +4641,13 @@ VkSampler sampler_make(int id, bool compare, bool one_level) {
     } else
         known = sampler_of(id, &p);
     if (!known) p.minf = NVN_MIN_FILTER_LINEAR, p.magf = NVN_MAG_FILTER_LINEAR, p.lod_max = 1000.0f;
+    const bool point = depth_data_nearest(depth_data, compare, p);   // (depth_data_nearest: one texel, as the console reads it)
     const float up_bias = p.lod_bias < 0.0f ? upscale_lod_bias() : 0.0f;   // (the game's upscaled materials only)
     uint32_t up_bits;
     std::memcpy(&up_bits, &up_bias, sizeof up_bits);
     // (one_level: the row's anisotropy is not added, so it is not part of the key either)
     const uint32_t row_aniso = one_level ? 0u : aniso_override();
-    uint64_t key = mix(mix(compare ? 0xC0 : 0xAB, row_aniso), up_bits);
+    uint64_t key = mix(mix(compare ? 0xC0 : point ? 0xD7 : 0xAB, row_aniso), up_bits);
     const uint8_t* b = reinterpret_cast<const uint8_t*>(&p);
     for (size_t i = 0; i < sizeof p; i += 8) {
         uint64_t w = 0;
@@ -4637,6 +4699,13 @@ VkSampler sampler_make(int id, bool compare, bool one_level) {
             if (force_linear) ci.magFilter = ci.minFilter = VK_FILTER_LINEAR;
         }
     }
+    if (point) {
+        static std::atomic<int> told{0};
+        if (told++ < 8)
+            logf("vk: sampler %d reads a depth texture as data: made nearest (the game's min filter %u, mag filter %u, aniso %g; "
+                 "RX_VK_DEPTH_DATA_LINEAR=1 keeps them)", id, (unsigned)p.minf, (unsigned)p.magf, (double)p.aniso);
+        ci.magFilter = ci.minFilter = VK_FILTER_NEAREST, ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    }
     ci.addressModeU = wrap(p.ws), ci.addressModeV = wrap(p.wt), ci.addressModeW = wrap(p.wr);
     ci.mipLodBias = std::clamp(p.lod_bias + up_bias, -dev.props.limits.maxSamplerLodBias, dev.props.limits.maxSamplerLodBias);
     float aniso = p.aniso;
@@ -4661,6 +4730,7 @@ VkSampler sampler_make(int id, bool compare, bool one_level) {
     // the row's 16x the game's mipmapped sampler did that to the game's composite of its half-size layer)
     if (row_aniso && ci.minFilter == VK_FILTER_LINEAR && p.minf != NVN_MIN_FILTER_LINEAR)
         aniso = std::max(aniso, (float)row_aniso);
+    if (point) aniso = 1.0f;
     ci.anisotropyEnable = aniso > 1.0f && dev.features.samplerAnisotropy;
     ci.maxAnisotropy = std::clamp(aniso, 1.0f, dev.props.limits.maxSamplerAnisotropy);
     ci.compareEnable = compare && p.cmp_mode != 0;
@@ -6332,7 +6402,9 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
                     if (depth_img && !d.is_depth && census_on()) census_depth_sample(p.key, handle, tex);
                     const VkImageView view = raw_view ? raw_view : (st_dummy_textures += handle != 0, dummy_view);
-                    const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1);
+                    // (depth_img without a compare: read as data, one texel: depth_data_nearest)
+                    const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1,
+                                                       depth_img && !d.is_depth);
                     const VkDescriptorImageInfo img{samp, view,
                         depth_img ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL};
                     if (draw_overhead_lean::image_unbindable(img, dev.null_descriptor)) out.unbindable_image = true;
@@ -6454,8 +6526,10 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
                 if (depth_img && !d.is_depth && census_on()) census_depth_sample(p.key, handle, tex);
                 if (!view) view = dummy_view, st_dummy_textures += handle != 0;
-                // (an image of one level: no anisotropy of the row's, sampler_make)
-                const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1);
+                // (an image of one level: no anisotropy of the row's, sampler_make; a depth image without a compare: read as
+                // data, one texel: depth_data_nearest)
+                const VkSampler samp = sampler_for((int)(handle >> 20), d.is_depth, tex && tex->levels <= 1,
+                                                   depth_img && !d.is_depth);
                 const VkDescriptorImageInfo actual_img{samp, view,
                     depth_img ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL};
                 if (draw_overhead_lean::image_unbindable(actual_img, dev.null_descriptor)) out.unbindable_image = true;
@@ -7647,6 +7721,7 @@ struct CmdBound {
     DynState dyn{};
     bool dyn_valid = false;
     DynFast dyn_fast;       // (the inputs dyn was made from; read only while dyn_valid)
+    float line_w = 1.0f;    // (the line width set: dynamic_state sets 1 whenever dyn_valid is not; a line draw its own, line_width_draw)
     DescBound desc;
     VkPipelineLayout push_layout = VK_NULL_HANDLE;
     VkShaderStageFlags push_stages = 0;
@@ -7800,6 +7875,25 @@ int dyn_pack(const NvnState& s, const Targets& at, VkPrimitiveTopology topo, boo
 }
 
 /// p: the draw's program, for its dynamic write masks
+// (recomp-audit rank 13) A draw of lines takes the width the game set (SetLineWidth: 4.5 and 2.25 seen in TotK), within the
+// device's range where it has wide lines (state_rules::line_width), else one pixel as before. Only lines read it, so only a
+// line draw sets it, and only when it differs from what the command buffer has (CmdBound::line_w). RX_VK_LINE_WIDTH_ONE=1:
+// every line one pixel, as before, for the A/B
+void line_width_draw(VkCommandBuffer cmd, const NvnState& s, VkPrimitiveTopology topo) {
+    if (!state_rules::draws_lines((int)topo, s.poly.mode)) return;
+    static const bool one = env_on("RX_VK_LINE_WIDTH_ONE");
+    const float w = state_rules::line_width(s.line_width, !one && dev.features.wideLines, dev.props.limits.lineWidthRange[0],
+                                            dev.props.limits.lineWidthRange[1]);
+    CmdBound& cb = bound();
+    if (w == cb.line_w) return;
+    vkCmdSetLineWidth(cmd, w), cb.line_w = w;
+    static std::atomic<int> told{0};
+    if (told++ < 8)
+        logf("vk: lines drawn %g pixels wide (the game's %g; wide lines %d, the device's range %g..%g)", (double)w,
+             (double)s.line_width, (int)dev.features.wideLines, (double)dev.props.limits.lineWidthRange[0],
+             (double)dev.props.limits.lineWidthRange[1]);
+}
+
 void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool mesh, const Program& p) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
     CmdBound& cb = bound();   // (once, as the pass)
@@ -7956,7 +8050,7 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     }
     if (DYN_CHANGED(bias)) vkCmdSetDepthBias(cmd, d.bias[0], d.bias[1], d.bias[2]);
     if (DYN_CHANGED(bias_en)) vkCmdSetDepthBiasEnable(cmd, d.bias_en);
-    if (!cb.dyn_valid) vkCmdSetLineWidth(cmd, 1.0f), vkCmdSetDepthBoundsTestEnable(cmd, VK_FALSE);
+    if (!cb.dyn_valid) vkCmdSetLineWidth(cmd, 1.0f), cb.line_w = 1.0f, vkCmdSetDepthBoundsTestEnable(cmd, VK_FALSE);
     if (DYN_CHANGED(cull)) vkCmdSetCullMode(cmd, d.cull);
     if (DYN_CHANGED(front)) vkCmdSetFrontFace(cmd, d.front);
     if (!mesh) {
@@ -12217,7 +12311,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     }
     if (p.rt_gi) rt::gi_bind_set(cmd, p, rt_guard.at, (s.color.blend_en & 1) != 0);   // (vk_rt.h: its set 1, once its own set is bound; blended: the water takes none of the surface behind it)
     if (p.rt_refl) rt::refl_bind_set(cmd, p, rt_guard.at);   // (and the traced reflection lookup's set)
-    if (census_on()) census_draw(p, s, at);   // (RX_VK_CENSUS=1: recomp-audit ranks 5-6)
+    if (census_on()) census_draw(p, s, at, topo);   // (RX_VK_CENSUS=1: recomp-audit ranks 5-6, 13-14)
     {
         FINE_SCOPE(FT_PUSHC);
         push_constants(cmd, p, &at);
@@ -12242,6 +12336,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     {
         FINE_SCOPE(FT_DYN);
         dynamic_state(cmd, s, at, topo, d.mesh && !p.fallback, p);
+        line_width_draw(cmd, s, topo);
     }
     if (trace_tex_hit && texture_frame_no() % 30 == 0) {
         static std::atomic<int> told{0};

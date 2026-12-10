@@ -172,6 +172,7 @@ enum {
     NOP_WAIT_EVENT,                             /* (mkw-recomp: a wait for an event another queue's work signals) */
     NOP_PUSH_CONST,                             /* (longshot: nvnCommandBufferPushComputeConstants) */
     NOP_CLEAR_BUF,                              /* (longshot: nvnCommandBufferClearBuffer) */
+    NOP_RASTER_SIZE,                            /* (totk-ns2e: SetLineWidth, SetPointSize) */
     NOP_COUNT_
 };
 typedef struct { int32_t n; const nvn_tex *color[8]; nvn_view cview[8]; uint8_t has_cview[8]; const nvn_tex *depth; nvn_view dview; uint8_t has_dview; } nvn_p_set_rt;
@@ -215,6 +216,7 @@ typedef struct { uint32_t offset, size; /* data follows */ } nvn_p_push_const;
    writes on the CPU in stream order and on the GPU at the end of the render pass it falls in, leaving the pass open */
 typedef struct { uint64_t dst, size; uint32_t value, report; } nvn_p_clear_buf;
 typedef struct { int32_t enable, index; } nvn_p_restart;
+typedef struct { int32_t which; float value; } nvn_p_raster_size;   /* which: 0 line width, 1 point size */
 /* (mkw-recomp) indirect draws: up to max draws of `stride`-byte arguments at `indirect` (indexed: count, instances,
    first index, base vertex, base instance; arrays: count, instances, first, base instance), as many as the 32-bit
    value at count_addr says when there is one; read at replay, after the GPU's writes there reached guest memory */

@@ -88,6 +88,22 @@
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
 namespace mkwvk {
+// (RX_VK_DEPTH_DATA_AB=<n>, vk_draw.cpp depth_data_nearest: a depth texture read as data nearest and linear in turn, n presents
+// each, turning at n/2 past each multiple of n, so with RX_VK_SHOT_EVERY=<n> the screenshots alternate, nearest first)
+static std::atomic<bool> depth_data_ab_side{false};
+bool depth_data_ab_linear() { return depth_data_ab_side.load(std::memory_order_acquire); }
+void samplers_changed();
+static void depth_data_ab_tick(uint64_t presents) {
+    static const uint64_t n = getenv("RX_VK_DEPTH_DATA_AB") ? (uint64_t)std::max(2, atoi(getenv("RX_VK_DEPTH_DATA_AB"))) : 0;
+    if (!n) return;
+    const bool linear = ((presents + n / 2) / n) & 1;
+    if (depth_data_ab_side.exchange(linear, std::memory_order_acq_rel) != linear) {
+        samplers_changed();   // (sampler_for's tables and the descriptors kept by reuse resolve theirs again)
+        static std::atomic<int> told{0};
+        if (told++ < 6) logf("vk: depth read as data: %s from present %llu (RX_VK_DEPTH_DATA_AB)", linear ? "linear" : "nearest",
+                             (unsigned long long)presents);
+    }
+}
 extern std::recursive_mutex settings_mu;
 extern std::atomic<bool> movie_networks_slow;   // (vk_draw.cpp: the movie networks left out)
 int64_t presents_now;   // (the presents so far, for SlowWatch)
@@ -1978,7 +1994,7 @@ void mesh_conv_at_barrier(VkCommandBuffer cmd, const uint8_t* next, const uint8_
                                             NOP_DRAW_IDX, NOP_SET_TEX_POOL, NOP_SET_SAMP_POOL, NOP_COPY_STRIDE, NOP_BLEND_COLOR,
                                             NOP_BIND_IMG, NOP_RESET_COUNTER, NOP_DEPTH_CLAMP, NOP_RENDER_ENABLE,
                                             NOP_RASTER_DISCARD, NOP_RENDER_COND, NOP_PRIMITIVE_RESTART, NOP_BIND_BUFS,
-                                            NOP_DRAW_INDIRECT, NOP_PUSH_CONST};
+                                            NOP_DRAW_INDIRECT, NOP_PUSH_CONST, NOP_RASTER_SIZE};
     // (each op's kind in a table made from the list at compile time: the scan looks an op up, it does not walk the list)
     static_assert(NOP_COUNT_ <= mesh_conv::kOpTable, "mesh_conv.h kOpTable: an op past it would be Stop");
     static constexpr mesh_conv::Ops ops =
@@ -2410,6 +2426,11 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             break;
         }
         case NOP_DEPTH_CLAMP: s.depth_clamp = payload<nvn_p_flag>(a, avail).value != 0; break;
+        case NOP_RASTER_SIZE: {   // (SetLineWidth, SetPointSize: vk_draw.cpp line_width_for, the census)
+            const auto r = payload<nvn_p_raster_size>(a, avail);
+            (r.which ? s.point_size : s.line_width) = r.value;
+            break;
+        }
         case NOP_RASTER_DISCARD: s.raster_discard = payload<nvn_p_flag>(a, avail).value != 0; break;
         case NOP_RENDER_ENABLE:
             s.render_enabled = payload<nvn_p_flag>(a, avail).value != 0;
@@ -6114,6 +6135,7 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
         full_barrier(r.cmd);
         presents++;
         presents_now = presents;
+        depth_data_ab_tick(presents);   // (RX_VK_DEPTH_DATA_AB: vk_draw.cpp depth_data_nearest's A/B)
         rec::note_frame();   // (RX_VK_RECORDER_PARTS: the recorder's stats line, a frame)
         new_refuse_test(presents);
         if (ab_running()) st_mc_frames[std::clamp(mesh_conv_mode(), 0, 2)]++;   // (RX_VK_MESH_CONV's A/B: the frame's side)

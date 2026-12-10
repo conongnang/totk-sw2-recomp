@@ -41,6 +41,7 @@ struct NvnState {
     bool restart = false;
     uint32_t restart_index = 0;
     bool depth_clamp = false, raster_discard = false, render_enabled = true;
+    float line_width = 1.0f, point_size = 1.0f;   // (SetLineWidth, SetPointSize: NOP_RASTER_SIZE)
     int64_t copy_stride = 0;
     uint8_t cs_push[0x400]{};   // (longshot) compute push constants (PushComputeConstants), c0 from 0x10
     uint32_t cs_push_n = 0;
