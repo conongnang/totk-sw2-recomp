@@ -50,4 +50,14 @@ size_t run(size_t n, unsigned threads, Work&& work, Stop&& stop, Tick&& tick) {
 /// out), while what a play process builds is answered from then on. So the preparation's process never leaves the marker,
 /// and the first start of the game after it warms again, itself
 inline bool leaves_marker(bool prepare_only, bool got_to_the_end, bool stopped) { return !prepare_only && got_to_the_end && !stopped; }
+
+/// (TotK NS2E) Whether a --prepare-shaders process withholds that marker (leaves_marker's first argument). It does unless the
+/// builder said its drivers' own shader caches are the ones the game's process will use (LONGSHOT_PREPARE_MARKER=1: Windows,
+/// the game unconfined and the preparation in the user's own driver folders, or confined and the preparation pointed at the
+/// AppContainer's): NVIDIA's pipeline cache answers from its driver's disk cache, so a process with another folder found
+/// nothing (#2869's runs), while with the same folder the preparation's cache is the game's. The marker then lets the first
+/// start load at create calls instead of building every noted pipeline again behind the start-up screen; that start still
+/// samples the notes against the driver (vk_draw.cpp notes_lost_by_driver) and builds them again before the title when they
+/// are not there, as before
+inline bool withholds_marker(bool prepare_only, bool caches_are_the_game_s) { return prepare_only && !caches_are_the_game_s; }
 } // namespace warm_bounded

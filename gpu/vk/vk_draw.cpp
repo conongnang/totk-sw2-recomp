@@ -2564,11 +2564,18 @@ std::string pipe_notes_path() { return cache_path("longshot_pipelines.bin"); }
 /// (its stamp, note count and compute coverage). RX_VK_LOAD=create loads pipelines from the caches alone, and only once this says they are there.
 /// What adds notes without building them (state_list_prepare) removes it; a note play adds was built by play, into its cache
 std::string precompile_built_path() { return pipe_notes_path() + ".built"; }
+/// (TotK NS2E) This process is a --prepare-shaders run that may not leave the marker (warm_bounded::withholds_marker): every one
+/// unless the builder set LONGSHOT_PREPARE_MARKER=1, saying its drivers' caches are the ones the game's process uses
+static bool prepare_withholds_marker() {
+    static const bool withheld = warm_bounded::withholds_marker(env_on("LONGSHOT_PREPARE_ONLY"), env_on("LONGSHOT_PREPARE_MARKER"));
+    return withheld;
+}
 void precompile_built_write(size_t notes, uint64_t compute_coverage) {
     // (not by a --prepare-shaders run: on NVIDIA the pipeline cache that process writes does not answer the play process
     // ("kept 0 of 32"), so the first play after a preparation found none of the noted pipelines in a cache and compiled them
-    // in play with draws left out. Left unwritten, the first play start builds them itself, and its cache does answer)
-    if (env_on("LONGSHOT_PREPARE_ONLY")) return;
+    // in play with draws left out. Left unwritten, the first play start builds them itself, and its cache does answer.
+    // Unless the builder said the preparation's drivers' caches are the game's: warm_bounded::withholds_marker)
+    if (prepare_withholds_marker()) return;
     if (FILE* f = fopen(precompile_built_path().c_str(), "wb")) {
         const uint64_t rec[] = {program_cache_stamp(), (uint64_t)notes, compute_coverage};
         fwrite(rec, sizeof rec, 1, f);
@@ -2578,7 +2585,7 @@ void precompile_built_write(size_t notes, uint64_t compute_coverage) {
 /// The record just written also says the cache's file holds what it counts (pcache_stamp::kBuiltWhole), so that its size can be the
 /// carry's base. Not said by a start that gave up on building them, nor before the file was written
 void precompile_built_whole() {
-    if (env_on("LONGSHOT_PREPARE_ONLY")) return;
+    if (prepare_withholds_marker()) return;
     const std::string path = precompile_built_path();
     std::error_code ec;
     if (std::filesystem::file_size(path, ec) != 3 * sizeof(uint64_t) || ec) return;
@@ -14375,6 +14382,7 @@ void precompile_warm(void (*progress)(size_t done, size_t total)) {
     });
     const bool all = done == total && computes_done == computes.size();
     static const bool prepare_only = env_on("LONGSHOT_PREPARE_ONLY");   // (a --prepare-shaders run: vk_main.cpp)
+    const bool withheld = prepare_withholds_marker();   // (and the builder did not say its drivers' caches are the game's)
     if (all && !prepare_stopped()) {
         // (the whole cache written, a GB and more, with every pipeline counted: the start-up screen says so, not "a few seconds
         // left")
@@ -14385,8 +14393,8 @@ void precompile_warm(void (*progress)(size_t done, size_t total)) {
         logf("vk: precompile: the pipeline cache %s, in %.0f ms", precompile_save::said(pcache_save_outcome).c_str(),
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count());
         // (not by the preparation's own process: warm_bounded.h leaves_marker)
-        if (warm_bounded::leaves_marker(prepare_only, all, prepare_stopped())) precompile_built_write(total, compute_warm_plan().coverage());
-        if (warm_bounded::leaves_marker(prepare_only, all, prepare_stopped()) && precompile_save::in_file(pcache_save_outcome))
+        if (warm_bounded::leaves_marker(withheld, all, prepare_stopped())) precompile_built_write(total, compute_warm_plan().coverage());
+        if (warm_bounded::leaves_marker(withheld, all, prepare_stopped()) && precompile_save::in_file(pcache_save_outcome))
             precompile_built_whole();
         driver_env_note();
         crash_markers::end(warming);
@@ -14398,8 +14406,10 @@ void precompile_warm(void (*progress)(size_t done, size_t total)) {
          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
          std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count(), start_note_refs_kept.walks,
          !all || prepare_stopped() ? "; stopped before the end: the next start goes on"
-         : prepare_only ? "; the preparation's own process: the first start of the game builds them again, from the driver's "
-                          "cache, into the cache it then loads from" : "");
+         : withheld ? "; the preparation's own process: the first start of the game builds them again, from the driver's "
+                      "cache, into the cache it then loads from"
+         : prepare_only ? "; the preparation's own process, in the drivers' caches the game uses: the first start loads at create "
+                          "calls, nothing built before the title" : "");
 }
 
 /// (longshot, RX_VK_LOAD=create) The start with nothing kept ready by a list: each note is only found, by its place in the file,
@@ -14653,7 +14663,9 @@ void precompile_run(void (*progress)(size_t done, size_t total)) {
         const bool then = warms && !env_on("LONGSHOT_PREPARE_ONLY");
         start_steps::begin(progress, then, then ? program_cache_fallback_steps() : 0);
         if (warms) precompile_warm(progress ? start_steps::warm : nullptr);
-        if (precompile_covers_notes()) {
+        // (a preparation whose warm has just left the marker, warm_bounded::withholds_marker, ends here as one that left none: the
+        // loads at create calls are the game's)
+        if (precompile_covers_notes() && !(warms && env_on("LONGSHOT_PREPARE_ONLY"))) {
             precompile_at_create(progress ? start_steps::create : nullptr);
             return start_steps::end();
         }

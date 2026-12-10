@@ -55,6 +55,13 @@ int main() {
     expect(!warm_bounded::leaves_marker(false, false, false), "!warm_bounded::leaves_marker(false, false, false)");  // (not through)
     expect(!warm_bounded::leaves_marker(false, true, true), "!warm_bounded::leaves_marker(false, true, true)");    // (the window was closed)
     expect(!warm_bounded::leaves_marker(true, false, true), "!warm_bounded::leaves_marker(true, false, true)");
+    // a --prepare-shaders run withholds it unless the builder said its drivers' caches are the game's (LONGSHOT_PREPARE_MARKER=1)
+    expect(warm_bounded::withholds_marker(true, false), "warm_bounded::withholds_marker(true, false)");
+    expect(!warm_bounded::withholds_marker(true, true), "!warm_bounded::withholds_marker(true, true)");
+    expect(!warm_bounded::withholds_marker(false, false), "!warm_bounded::withholds_marker(false, false)");   // (a play: never)
+    expect(!warm_bounded::withholds_marker(false, true), "!warm_bounded::withholds_marker(false, true)");
+    expect(warm_bounded::leaves_marker(warm_bounded::withholds_marker(true, true), true, false), "the preparation in the game's caches leaves it");
+    expect(!warm_bounded::leaves_marker(warm_bounded::withholds_marker(true, false), true, false), "the preparation elsewhere does not");
     if (failures) return std::printf("%d checks failed\n", failures), 1;
     std::printf("warm_bounded: ok\n");
     return 0;

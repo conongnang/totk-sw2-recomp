@@ -926,6 +926,8 @@ winning over its variable. Every other variable here is a developer's or a test'
 | `LONGSHOT_MEM_RESERVE_GB=<n>` | Memory the gate keeps free (1.5) |
 | `LONGSHOT_NO_PREPARE=1` | Leave the shader preparation to the game's first start (as `dev build --no-prepare-shaders`, or a profile's `prepare_shaders` off). A preparation that dies or hangs inside the GPU driver's compiler is started again without that shader: [shader preparation](shader-preparation.md) |
 | `LONGSHOT_PREPARE_EARLY=0` | Prepare the shaders after the finish, not beside the compile (a first build's) |
+| `LONGSHOT_PREPARE_DRIVER_CACHE=0` | With the sandbox on (`HOS_SANDBOX=1`), leave the preparation's AMD and NVIDIA driver caches in the user's own folders instead of the AppContainer's (the confined game's); the first start then builds the noted pipelines again. Unconfined (the default) the preparation and the game share the user's folders anyway |
+| `LONGSHOT_PREPARE_MARKER=0` | The preparation leaves no marker that every noted pipeline is in the pipeline cache, so the game's first start builds them again behind its start-up screen (the old way). By default (Windows) the builder sets it to `1` when the preparation's driver caches are the game's: the first start goes to the title and loads at create calls, after sampling 48 notes against the driver (`vk: the driver's shader cache has N of 48`) |
 
 **The compile**
 

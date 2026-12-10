@@ -278,6 +278,13 @@ fn supervised(
     }
 }
 
+/// Whether the builder will start the game confined (Windows' AppContainer): `HOS_SANDBOX` on or strict, as
+/// `build_core::sandbox_windows::wanted` reads it for a start. Unset, the default, the game runs unconfined and its
+/// drivers keep their caches in the user's own folders, the ones the preparation uses.
+pub fn game_confined(get: &impl Fn(&str) -> Option<String>) -> bool {
+    get("HOS_SANDBOX").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes" | "strict"))
+}
+
 /// AMD's Vulkan driver's switch for the folder of its own shader cache (its `.parc` archives, one per program).
 pub const AMD_CACHE_VAR: &str = "AMD_VK_PIPELINE_CACHE_PATH";
 
@@ -292,9 +299,10 @@ pub const AMD_CACHE_VAR: &str = "AMD_VK_PIPELINE_CACHE_PATH";
 /// not by the process's container, so the game finds them as its own. Pointed there, the preparation fills the
 /// cache the game reads; other drivers ignore the switch.
 ///
-/// `None` when the game is not confined (`HOS_SANDBOX` off: it uses the ordinary folder, as the preparation does),
-/// when the player named a folder (theirs is kept: the game gets it too), when
-/// `LONGSHOT_PREPARE_DRIVER_CACHE=0`, or when the container has no folder.
+/// `None` when the game is not confined (`HOS_SANDBOX` unset, the default, or any word but on: the game then uses the
+/// ordinary folder, as the preparation does, and a preparation pointed at the container's folder filled a cache the
+/// game never read: every listed pipeline was compiled again at the first start), when the player named a folder
+/// (theirs is kept: the game gets it too), when `LONGSHOT_PREPARE_DRIVER_CACHE=0`, or when the container has no folder.
 pub fn confined_driver_cache(
     get: impl Fn(&str) -> Option<String>,
     container: impl FnOnce() -> Option<PathBuf>,
@@ -302,7 +310,7 @@ pub fn confined_driver_cache(
     let off = |v: Option<String>| {
         v.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
     };
-    if off(get("HOS_SANDBOX"))
+    if !game_confined(&get)
         || off(get("LONGSHOT_PREPARE_DRIVER_CACHE"))
         || get(AMD_CACHE_VAR).is_some_and(|v| !v.is_empty())
     {
@@ -330,13 +338,32 @@ pub fn confined_nvidia_cache(
     let off = |v: Option<String>| {
         v.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
     };
-    if off(get("HOS_SANDBOX"))
+    if !game_confined(&get)
         || off(get("LONGSHOT_PREPARE_DRIVER_CACHE"))
         || get(NVIDIA_CACHE_VAR).is_some_and(|v| !v.trim().is_empty())
     {
         return None;
     }
     container().map(|ac| ac.join("NVIDIA"))
+}
+
+/// The preparation's word that the drivers' shader caches it compiles into are the ones the game's process uses, so that
+/// its pipeline cache answers the game's asks and it may leave the marker that every noted pipeline is in it
+/// (`gpu/vk/warm_bounded.h` `withholds_marker`): the first start then goes to the title without building them again.
+pub const MARKER_VAR: &str = "LONGSHOT_PREPARE_MARKER";
+
+/// Whether the preparation's run gets [`MARKER_VAR`] (Windows): the game unconfined (the default: both use the user's own
+/// driver folders), or confined with both drivers' folders pointed at the AppContainer's (`amd`, `nvidia`: whether
+/// [`confined_driver_cache`] and [`confined_nvidia_cache`] named them) or named by the player (the game gets theirs too).
+/// Not with `LONGSHOT_PREPARE_DRIVER_CACHE=0` under the sandbox, nor when the container has no folder: the first start
+/// builds the noted pipelines again then, as before. (Linux: the game's drivers get folders of their own at its start,
+/// `build_core::driver_caches`, which the preparation does not: never there.)
+pub fn marker_for_the_game(get: impl Fn(&str) -> Option<String>, amd: bool, nvidia: bool) -> bool {
+    if !game_confined(&get) {
+        return true;
+    }
+    let named = |k: &str| get(k).is_some_and(|v| !v.trim().is_empty());
+    (amd || named(AMD_CACHE_VAR)) && (nvidia || named(NVIDIA_CACHE_VAR))
 }
 
 /// How often a run's waiter looks at the game besides its lines: whether it ended, whether the build stopped it.
@@ -374,19 +401,27 @@ fn run_once(
         cmd.env(SHADER_CACHE_VAR, dir);
     }
     #[cfg(windows)]
-    if let Some(dir) = confined_driver_cache(crate::env, build_core::sandbox_windows::container_folder) {
-        let _ = std::fs::create_dir_all(&dir);
+    let amd = confined_driver_cache(crate::env, build_core::sandbox_windows::container_folder);
+    #[cfg(windows)]
+    if let Some(dir) = &amd {
+        let _ = std::fs::create_dir_all(dir);
         line(None, &format!("shaders: the driver's shader cache is the confined game's, {}", dir.display()));
         cmd.env(AMD_CACHE_VAR, dir);
     }
     #[cfg(windows)]
-    if let Some(dir) = confined_nvidia_cache(crate::env, build_core::sandbox_windows::container_folder) {
+    let nvidia = confined_nvidia_cache(crate::env, build_core::sandbox_windows::container_folder);
+    #[cfg(windows)]
+    if let Some(dir) = &nvidia {
         let _ = std::fs::create_dir_all(dir.join("GLCache"));
         line(
             None,
             &format!("shaders: NVIDIA's shader cache is the confined game's, {}", dir.join("GLCache").display()),
         );
         cmd.env(NVIDIA_CACHE_VAR, dir);
+    }
+    #[cfg(windows)]
+    if crate::env(MARKER_VAR).is_none() && marker_for_the_game(crate::env, amd.is_some(), nvidia.is_some()) {
+        cmd.env(MARKER_VAR, "1");
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // (the game runs only with the builder's channel; this run asks it nothing)
@@ -1521,16 +1556,29 @@ mod tests {
             move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
         };
         assert_eq!(
-            confined_driver_cache(with(&[]), ac),
+            confined_driver_cache(with(&[("HOS_SANDBOX", "1")]), ac),
             Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC").join("AMD").join("VkCache")),
             "the game's own folder, whatever LOCALAPPDATA says"
         );
+        assert_eq!(confined_driver_cache(with(&[]), ac), None, "the default: an unconfined game, the usual folder");
         assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "0")]), ac), None, "an unconfined game: the usual one");
+        assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "maybe")]), ac), None, "a word the sandbox takes as off");
         assert!(confined_driver_cache(with(&[("HOS_SANDBOX", "strict")]), ac).is_some());
-        assert_eq!(confined_driver_cache(with(&[("LONGSHOT_PREPARE_DRIVER_CACHE", "off")]), ac), None);
-        assert_eq!(confined_driver_cache(with(&[(AMD_CACHE_VAR, r"D:\mine")]), ac), None, "the player's folder kept");
-        assert!(confined_driver_cache(with(&[(AMD_CACHE_VAR, "")]), ac).is_some(), "an empty one names none");
-        assert_eq!(confined_driver_cache(with(&[]), || None), None, "no container folder: left alone");
+        assert!(confined_driver_cache(with(&[("HOS_SANDBOX", " On ")]), ac).is_some());
+        assert_eq!(
+            confined_driver_cache(with(&[("HOS_SANDBOX", "1"), ("LONGSHOT_PREPARE_DRIVER_CACHE", "off")]), ac),
+            None
+        );
+        assert_eq!(
+            confined_driver_cache(with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, r"D:\mine")]), ac),
+            None,
+            "the player's folder kept"
+        );
+        assert!(
+            confined_driver_cache(with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, "")]), ac).is_some(),
+            "an empty one names none"
+        );
+        assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "1")]), || None), None, "no container folder: left alone");
     }
 
     #[test]
@@ -1540,19 +1588,42 @@ mod tests {
             move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
         };
         assert_eq!(
-            confined_nvidia_cache(with(&[]), ac),
+            confined_nvidia_cache(with(&[("HOS_SANDBOX", "on")]), ac),
             Some(PathBuf::from(r"C:\Users\u\AppData\Local\Packages\totkns2e.game\AC").join("NVIDIA")),
             "the driver adds GLCache: the confined game's own folder"
         );
+        assert_eq!(confined_nvidia_cache(with(&[]), ac), None, "the default: an unconfined game");
         assert_eq!(confined_nvidia_cache(with(&[("HOS_SANDBOX", "off")]), ac), None, "an unconfined game");
-        assert_eq!(confined_nvidia_cache(with(&[("LONGSHOT_PREPARE_DRIVER_CACHE", "0")]), ac), None);
         assert_eq!(
-            confined_nvidia_cache(with(&[(NVIDIA_CACHE_VAR, r"D:\steam\shadercache")]), ac),
+            confined_nvidia_cache(with(&[("HOS_SANDBOX", "on"), ("LONGSHOT_PREPARE_DRIVER_CACHE", "0")]), ac),
+            None
+        );
+        assert_eq!(
+            confined_nvidia_cache(with(&[("HOS_SANDBOX", "on"), (NVIDIA_CACHE_VAR, r"D:\steam\shadercache")]), ac),
             None,
             "theirs kept"
         );
-        assert!(confined_nvidia_cache(with(&[(NVIDIA_CACHE_VAR, " ")]), ac).is_some(), "a blank one names none");
-        assert_eq!(confined_nvidia_cache(with(&[]), || None), None, "no container folder");
+        assert!(
+            confined_nvidia_cache(with(&[("HOS_SANDBOX", "on"), (NVIDIA_CACHE_VAR, " ")]), ac).is_some(),
+            "a blank one names none"
+        );
+        assert_eq!(confined_nvidia_cache(with(&[("HOS_SANDBOX", "on")]), || None), None, "no container folder");
+    }
+
+    #[test]
+    fn the_preparation_leaves_the_marker_only_in_the_game_s_driver_caches() {
+        let with = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned())
+        };
+        assert!(marker_for_the_game(with(&[]), false, false), "unconfined, the default: the same folders as the game");
+        assert!(marker_for_the_game(with(&[("HOS_SANDBOX", "0")]), false, false));
+        assert!(marker_for_the_game(with(&[("HOS_SANDBOX", "1")]), true, true), "confined, both pointed at the container");
+        assert!(!marker_for_the_game(with(&[("HOS_SANDBOX", "1")]), false, false), "confined, the container unknown");
+        assert!(!marker_for_the_game(with(&[("HOS_SANDBOX", "strict")]), true, false), "NVIDIA's not pointed there");
+        assert!(
+            marker_for_the_game(with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, r"D:\a"), (NVIDIA_CACHE_VAR, r"D:\n")]), false, false),
+            "the player's folders: the game's too"
+        );
     }
 
     #[test]
