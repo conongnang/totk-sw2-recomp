@@ -649,6 +649,100 @@ int hos_site_totk_ability_pitch(Ctx *c);
 /* `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c). */
 int hos_site_totk_ability_yaw(Ctx *c);
 int hos_site_totk_hand_input(Ctx *c);
+/* (fix/cameras) `totk.scopeStickX`, the scope's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_scope_stick_x(Ctx *c);
+/* (fix/cameras) `totk.scopeStickY`, the scope's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_scope_stick_y(Ctx *c);
+/* (fix/cameras) `totk.scopePitch`, the scope's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_scope_pitch(Ctx *c);
+/* (fix/cameras) `totk.scopeYaw`, the scope's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_scope_yaw(Ctx *c);
+/* (fix/cameras) `totk.horseStickX`, the horse camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_horse_stick_x(Ctx *c);
+/* (fix/cameras) `totk.horseYaw`, the horse camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_horse_yaw(Ctx *c);
+/* (fix/cameras) `totk.horseStickY`, the horse camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_horse_stick_y(Ctx *c);
+/* (fix/cameras) `totk.horsePitch`, the horse camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_horse_pitch(Ctx *c);
+/* (fix/cameras) `totk.lockOnStickX`, the lock-on camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_lock_on_stick_x(Ctx *c);
+/* (fix/cameras) `totk.lockOnYawTurn`, the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_lock_on_yaw_turn(Ctx *c);
+/* (fix/cameras) `totk.lockOnYaw`, the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_lock_on_yaw(Ctx *c);
+/* (fix/cameras) `totk.lockOnStickY`, the lock-on camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_lock_on_stick_y(Ctx *c);
+/* (fix/cameras) `totk.lockOnPitchTurn`, the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_lock_on_pitch_turn(Ctx *c);
+/* (fix/cameras) `totk.lockOnPitch`, the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_lock_on_pitch(Ctx *c);
+/* (fix/cameras) `totk.bowLockOnStickY`, the locked-on bow camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_bow_lock_on_stick_y(Ctx *c);
+/* (fix/cameras) `totk.bowLockOnPitch`, the locked-on bow camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_bow_lock_on_pitch(Ctx *c);
+/* (fix/cameras) `totk.bowLockOnStickX`, the locked-on bow camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_bow_lock_on_stick_x(Ctx *c);
+/* (fix/cameras) `totk.bowLockOnYaw`, the locked-on bow camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_bow_lock_on_yaw(Ctx *c);
+/* (fix/cameras) `totk.shieldStickX`, the shield-surfing camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_shield_stick_x(Ctx *c);
+/* (fix/cameras) `totk.shieldStickY`, the shield-surfing camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_shield_stick_y(Ctx *c);
+/* (fix/cameras) `totk.shieldPitch`, the shield-surfing camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_shield_pitch(Ctx *c);
+/* (fix/cameras) `totk.shieldPitchTurn`, the shield-surfing camera's pitch turn, cut to the pad's share (host/totk_camera.c). */
+int hos_site_totk_shield_pitch_turn(Ctx *c);
+/* (fix/cameras) `totk.shieldYaw`, the shield-surfing camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_shield_yaw(Ctx *c);
+/* (fix/cameras) `totk.wakeboardStickX`, the wakeboard camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_wakeboard_stick_x(Ctx *c);
+/* (fix/cameras) `totk.wakeboardStickY`, the wakeboard camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_wakeboard_stick_y(Ctx *c);
+/* (fix/cameras) `totk.wakeboardPitch`, the wakeboard camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_wakeboard_pitch(Ctx *c);
+/* (fix/cameras) `totk.wakeboardPitchTurn`, the wakeboard camera's pitch turn, cut to the pad's share (host/totk_camera.c). */
+int hos_site_totk_wakeboard_pitch_turn(Ctx *c);
+/* (fix/cameras) `totk.wakeboardYaw`, the wakeboard camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_wakeboard_yaw(Ctx *c);
+/* (fix/cameras) `totk.tailStickX`, the climbing camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_tail_stick_x(Ctx *c);
+/* (fix/cameras) `totk.tailStickY`, the climbing camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_tail_stick_y(Ctx *c);
+/* (fix/cameras) `totk.tailYaw`, the climbing camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_tail_yaw(Ctx *c);
+/* (fix/cameras) `totk.tailPitch`, the climbing camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_tail_pitch(Ctx *c);
+/* (fix/cameras) `totk.climbStickY`, the object-climbing camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_climb_stick_y(Ctx *c);
+/* (fix/cameras) `totk.climbPitch`, the object-climbing camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_climb_pitch(Ctx *c);
+/* (fix/cameras) `totk.climbStickX`, the object-climbing camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_climb_stick_x(Ctx *c);
+/* (fix/cameras) `totk.climbYaw`, the object-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_climb_yaw(Ctx *c);
+/* (fix/cameras) `totk.waterfallStickX`, the waterfall-climbing camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_waterfall_stick_x(Ctx *c);
+/* (fix/cameras) `totk.waterfallYaw`, the waterfall-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_waterfall_yaw(Ctx *c);
+/* (fix/cameras) `totk.talkStickY`, the dialogue camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_talk_stick_y(Ctx *c);
+/* (fix/cameras) `totk.talkPitch`, the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_talk_pitch(Ctx *c);
+/* (fix/cameras) `totk.talkStickX`, the dialogue camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_talk_stick_x(Ctx *c);
+/* (fix/cameras) `totk.talkYaw`, the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_talk_yaw(Ctx *c);
+/* (fix/cameras) `totk.talkManualStickY`, the dialogue camera's stick y, the pad's share (host/totk_camera.c). */
+int hos_site_totk_talk_manual_stick_y(Ctx *c);
+/* (fix/cameras) `totk.talkManualPitch`, the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_talk_manual_pitch(Ctx *c);
+/* (fix/cameras) `totk.talkManualStickX`, the dialogue camera's stick x, the pad's share (host/totk_camera.c). */
+int hos_site_totk_talk_manual_stick_x(Ctx *c);
+/* (fix/cameras) `totk.talkManualYaw`, the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c). */
+int hos_site_totk_talk_manual_yaw(Ctx *c);
+/* (fix/cameras) `totk.freeCamera`, the free camera's pose in the camera component's overrides (host/totk_camera.c). */
+int hos_site_totk_free_camera(Ctx *c);
 /* ---- (fix/display) TotK's picture, camera and map sites (host/totk_display.c) */
 /* `totk.canvasSize: the picture in the display settings object`. */
 int hos_site_totk_canvas(Ctx *c);

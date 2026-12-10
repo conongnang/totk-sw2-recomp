@@ -103,6 +103,100 @@ site_fns! {
     totk_ability_yaw => hos_site_totk_ability_yaw;
     /// `totk.handInput`: Ultrahand's held-object input after its power curves plus the mouse's share (host/totk_camera.c).
     totk_hand_input => hos_site_totk_hand_input;
+    /// (fix/cameras) `totk.scopeStickX`: the scope's stick x, the pad's share (host/totk_camera.c).
+    totk_scope_stick_x => hos_site_totk_scope_stick_x;
+    /// (fix/cameras) `totk.scopeStickY`: the scope's stick y, the pad's share (host/totk_camera.c).
+    totk_scope_stick_y => hos_site_totk_scope_stick_y;
+    /// (fix/cameras) `totk.scopePitch`: the scope's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_scope_pitch => hos_site_totk_scope_pitch;
+    /// (fix/cameras) `totk.scopeYaw`: the scope's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_scope_yaw => hos_site_totk_scope_yaw;
+    /// (fix/cameras) `totk.horseStickX`: the horse camera's stick x, the pad's share (host/totk_camera.c).
+    totk_horse_stick_x => hos_site_totk_horse_stick_x;
+    /// (fix/cameras) `totk.horseYaw`: the horse camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_horse_yaw => hos_site_totk_horse_yaw;
+    /// (fix/cameras) `totk.horseStickY`: the horse camera's stick y, the pad's share (host/totk_camera.c).
+    totk_horse_stick_y => hos_site_totk_horse_stick_y;
+    /// (fix/cameras) `totk.horsePitch`: the horse camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_horse_pitch => hos_site_totk_horse_pitch;
+    /// (fix/cameras) `totk.lockOnStickX`: the lock-on camera's stick x, the pad's share (host/totk_camera.c).
+    totk_lock_on_stick_x => hos_site_totk_lock_on_stick_x;
+    /// (fix/cameras) `totk.lockOnYawTurn`: the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_lock_on_yaw_turn => hos_site_totk_lock_on_yaw_turn;
+    /// (fix/cameras) `totk.lockOnYaw`: the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_lock_on_yaw => hos_site_totk_lock_on_yaw;
+    /// (fix/cameras) `totk.lockOnStickY`: the lock-on camera's stick y, the pad's share (host/totk_camera.c).
+    totk_lock_on_stick_y => hos_site_totk_lock_on_stick_y;
+    /// (fix/cameras) `totk.lockOnPitchTurn`: the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_lock_on_pitch_turn => hos_site_totk_lock_on_pitch_turn;
+    /// (fix/cameras) `totk.lockOnPitch`: the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_lock_on_pitch => hos_site_totk_lock_on_pitch;
+    /// (fix/cameras) `totk.bowLockOnStickY`: the locked-on bow camera's stick y, the pad's share (host/totk_camera.c).
+    totk_bow_lock_on_stick_y => hos_site_totk_bow_lock_on_stick_y;
+    /// (fix/cameras) `totk.bowLockOnPitch`: the locked-on bow camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_bow_lock_on_pitch => hos_site_totk_bow_lock_on_pitch;
+    /// (fix/cameras) `totk.bowLockOnStickX`: the locked-on bow camera's stick x, the pad's share (host/totk_camera.c).
+    totk_bow_lock_on_stick_x => hos_site_totk_bow_lock_on_stick_x;
+    /// (fix/cameras) `totk.bowLockOnYaw`: the locked-on bow camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_bow_lock_on_yaw => hos_site_totk_bow_lock_on_yaw;
+    /// (fix/cameras) `totk.shieldStickX`: the shield-surfing camera's stick x, the pad's share (host/totk_camera.c).
+    totk_shield_stick_x => hos_site_totk_shield_stick_x;
+    /// (fix/cameras) `totk.shieldStickY`: the shield-surfing camera's stick y, the pad's share (host/totk_camera.c).
+    totk_shield_stick_y => hos_site_totk_shield_stick_y;
+    /// (fix/cameras) `totk.shieldPitch`: the shield-surfing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_shield_pitch => hos_site_totk_shield_pitch;
+    /// (fix/cameras) `totk.shieldPitchTurn`: the shield-surfing camera's pitch turn, cut to the pad's share (host/totk_camera.c).
+    totk_shield_pitch_turn => hos_site_totk_shield_pitch_turn;
+    /// (fix/cameras) `totk.shieldYaw`: the shield-surfing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_shield_yaw => hos_site_totk_shield_yaw;
+    /// (fix/cameras) `totk.wakeboardStickX`: the wakeboard camera's stick x, the pad's share (host/totk_camera.c).
+    totk_wakeboard_stick_x => hos_site_totk_wakeboard_stick_x;
+    /// (fix/cameras) `totk.wakeboardStickY`: the wakeboard camera's stick y, the pad's share (host/totk_camera.c).
+    totk_wakeboard_stick_y => hos_site_totk_wakeboard_stick_y;
+    /// (fix/cameras) `totk.wakeboardPitch`: the wakeboard camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_wakeboard_pitch => hos_site_totk_wakeboard_pitch;
+    /// (fix/cameras) `totk.wakeboardPitchTurn`: the wakeboard camera's pitch turn, cut to the pad's share (host/totk_camera.c).
+    totk_wakeboard_pitch_turn => hos_site_totk_wakeboard_pitch_turn;
+    /// (fix/cameras) `totk.wakeboardYaw`: the wakeboard camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_wakeboard_yaw => hos_site_totk_wakeboard_yaw;
+    /// (fix/cameras) `totk.tailStickX`: the climbing camera's stick x, the pad's share (host/totk_camera.c).
+    totk_tail_stick_x => hos_site_totk_tail_stick_x;
+    /// (fix/cameras) `totk.tailStickY`: the climbing camera's stick y, the pad's share (host/totk_camera.c).
+    totk_tail_stick_y => hos_site_totk_tail_stick_y;
+    /// (fix/cameras) `totk.tailYaw`: the climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_tail_yaw => hos_site_totk_tail_yaw;
+    /// (fix/cameras) `totk.tailPitch`: the climbing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_tail_pitch => hos_site_totk_tail_pitch;
+    /// (fix/cameras) `totk.climbStickY`: the object-climbing camera's stick y, the pad's share (host/totk_camera.c).
+    totk_climb_stick_y => hos_site_totk_climb_stick_y;
+    /// (fix/cameras) `totk.climbPitch`: the object-climbing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_climb_pitch => hos_site_totk_climb_pitch;
+    /// (fix/cameras) `totk.climbStickX`: the object-climbing camera's stick x, the pad's share (host/totk_camera.c).
+    totk_climb_stick_x => hos_site_totk_climb_stick_x;
+    /// (fix/cameras) `totk.climbYaw`: the object-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_climb_yaw => hos_site_totk_climb_yaw;
+    /// (fix/cameras) `totk.waterfallStickX`: the waterfall-climbing camera's stick x, the pad's share (host/totk_camera.c).
+    totk_waterfall_stick_x => hos_site_totk_waterfall_stick_x;
+    /// (fix/cameras) `totk.waterfallYaw`: the waterfall-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_waterfall_yaw => hos_site_totk_waterfall_yaw;
+    /// (fix/cameras) `totk.talkStickY`: the dialogue camera's stick y, the pad's share (host/totk_camera.c).
+    totk_talk_stick_y => hos_site_totk_talk_stick_y;
+    /// (fix/cameras) `totk.talkPitch`: the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_talk_pitch => hos_site_totk_talk_pitch;
+    /// (fix/cameras) `totk.talkStickX`: the dialogue camera's stick x, the pad's share (host/totk_camera.c).
+    totk_talk_stick_x => hos_site_totk_talk_stick_x;
+    /// (fix/cameras) `totk.talkYaw`: the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_talk_yaw => hos_site_totk_talk_yaw;
+    /// (fix/cameras) `totk.talkManualStickY`: the dialogue camera's stick y, the pad's share (host/totk_camera.c).
+    totk_talk_manual_stick_y => hos_site_totk_talk_manual_stick_y;
+    /// (fix/cameras) `totk.talkManualPitch`: the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    totk_talk_manual_pitch => hos_site_totk_talk_manual_pitch;
+    /// (fix/cameras) `totk.talkManualStickX`: the dialogue camera's stick x, the pad's share (host/totk_camera.c).
+    totk_talk_manual_stick_x => hos_site_totk_talk_manual_stick_x;
+    /// (fix/cameras) `totk.talkManualYaw`: the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    totk_talk_manual_yaw => hos_site_totk_talk_manual_yaw;
+    /// (fix/cameras) `totk.freeCamera`: the free camera's pose in the camera component's overrides (host/totk_camera.c).
+    totk_free_camera => hos_site_totk_free_camera;
     /// `totk.canvasSize: the picture in the display settings object` (host/totk_display.c).
     totk_canvas => hos_site_totk_canvas;
     /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).

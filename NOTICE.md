@@ -29,7 +29,7 @@ the details and what changed.
 | `host/totk_frame.c` | `runtime/frame_rate.c`, patch sets `realtime` and `bounce` | its method, written anew |
 | `host/playtime.c`, `host/playtime.h` | `runtime/playtime.c` | after it; the MIT text in `playtime.c` |
 | `host/swkbd_answer.h` | `runtime/swkbd.c` | ported; the MIT text in the header |
-| `host/totk_camera.c` | `runtime/mouse_direct.c`, patch set `mouse_direct` | adapted; the copyright line in its header |
+| `host/totk_camera.c` | `runtime/mouse_direct.c`, patch set `mouse_direct`; `runtime/freecam.c`, patch set `freecam` | adapted; the copyright line in its header |
 | `host/totk_display.c` | `runtime/resolution.c`, patch sets `output`, `scene`, `aspect`, `fov`, `mapview` | its method, written anew |
 | `host/totk_layout.c` | `tools/ultrawide_layout.py` | a C port |
 | `host/totk_dynres.c` | `runtime/resolution.c` `res_dynres_live`, patch set `fixres` | its method, written anew; the copyright line in its header |

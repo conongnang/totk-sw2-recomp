@@ -580,6 +580,100 @@ unsafe extern "C" {
     pub fn hos_site_totk_ability_yaw(c: *mut Ctx) -> c_int;
     /// `totk.handInput`, Ultrahand's held-object input after its power curves plus the mouse's share (host/totk_camera.c).
     pub fn hos_site_totk_hand_input(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.scopeStickX`, the scope's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_scope_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.scopeStickY`, the scope's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_scope_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.scopePitch`, the scope's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_scope_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.scopeYaw`, the scope's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_scope_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.horseStickX`, the horse camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_horse_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.horseYaw`, the horse camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_horse_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.horseStickY`, the horse camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_horse_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.horsePitch`, the horse camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_horse_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnStickX`, the lock-on camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnYawTurn`, the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_yaw_turn(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnYaw`, the lock-on camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnStickY`, the lock-on camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnPitchTurn`, the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_pitch_turn(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.lockOnPitch`, the lock-on camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_lock_on_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.bowLockOnStickY`, the locked-on bow camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_bow_lock_on_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.bowLockOnPitch`, the locked-on bow camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_bow_lock_on_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.bowLockOnStickX`, the locked-on bow camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_bow_lock_on_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.bowLockOnYaw`, the locked-on bow camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_bow_lock_on_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.shieldStickX`, the shield-surfing camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_shield_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.shieldStickY`, the shield-surfing camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_shield_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.shieldPitch`, the shield-surfing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_shield_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.shieldPitchTurn`, the shield-surfing camera's pitch turn, cut to the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_shield_pitch_turn(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.shieldYaw`, the shield-surfing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_shield_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.wakeboardStickX`, the wakeboard camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_wakeboard_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.wakeboardStickY`, the wakeboard camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_wakeboard_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.wakeboardPitch`, the wakeboard camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_wakeboard_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.wakeboardPitchTurn`, the wakeboard camera's pitch turn, cut to the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_wakeboard_pitch_turn(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.wakeboardYaw`, the wakeboard camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_wakeboard_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.tailStickX`, the climbing camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_tail_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.tailStickY`, the climbing camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_tail_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.tailYaw`, the climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_tail_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.tailPitch`, the climbing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_tail_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.climbStickY`, the object-climbing camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_climb_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.climbPitch`, the object-climbing camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_climb_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.climbStickX`, the object-climbing camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_climb_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.climbYaw`, the object-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_climb_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.waterfallStickX`, the waterfall-climbing camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_waterfall_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.waterfallYaw`, the waterfall-climbing camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_waterfall_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkStickY`, the dialogue camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_talk_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkPitch`, the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_talk_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkStickX`, the dialogue camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_talk_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkYaw`, the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_talk_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkManualStickY`, the dialogue camera's stick y, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_talk_manual_stick_y(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkManualPitch`, the dialogue camera's pitch plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_talk_manual_pitch(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkManualStickX`, the dialogue camera's stick x, the pad's share (host/totk_camera.c).
+    pub fn hos_site_totk_talk_manual_stick_x(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.talkManualYaw`, the dialogue camera's yaw plus the mouse's degrees (host/totk_camera.c).
+    pub fn hos_site_totk_talk_manual_yaw(c: *mut Ctx) -> c_int;
+    /// (fix/cameras) `totk.freeCamera`, the free camera's pose in the camera component's overrides (host/totk_camera.c).
+    pub fn hos_site_totk_free_camera(c: *mut Ctx) -> c_int;
 
     // ---- (fix/display) TotK's picture, camera and map sites (host/totk_display.c) ----
     /// `totk.canvasSize: the picture in the display settings object`.

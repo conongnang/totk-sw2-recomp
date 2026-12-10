@@ -62,13 +62,23 @@ static double sens = 1.0;
 double hos_mouse_sensitivity(void) { return sens; }
 volatile uint32_t hos_frame_vsyncs_bits;
 int hos_totk_camera_trace(void);
+static int debug_tools, free_row, keys_down[256];
+int game_setting_get(const char *key) { return !strcmp(key, "debug_tools") ? debug_tools : !strcmp(key, "free_camera") ? free_row : 0; }
+static uint64_t free_axes;
+static int free_height;
+uint64_t hos_free_camera_input(int *height) { *height = free_height; return free_axes; }
+int hos_key_down(int vk) { return keys_down[vk & 255]; }
 CAMERA
 static int near(float a, double b) { return fabs(a - b) < 1e-4; }
 static float s(const Ctx *c, int n) { float f; uint32_t b = (uint32_t)c->vreg[n][0]; memcpy(&f, &b, 4); return f; }
 static void set_s(Ctx *c, int n, float f) { uint32_t b; memcpy(&b, &f, 4); c->vreg[n][0] = b; }
 static float fat(const uint8_t *p, int off) { float f; memcpy(&f, p + off, 4); return f; }
 static void fset(uint8_t *p, int off, float f) { memcpy(p + off, &f, 4); }
-static uint8_t input[0x600], orbit[0x200], stack[0x100], aim[0x200], hand_stack[0x100];
+static uint8_t input[0x600], orbit[0x200], stack[0x100], aim[0x200], hand_stack[0x100], cam2[0x200], comp[0x300];
+static uint32_t wbits(const Ctx *c, int n) { return (uint32_t)c->x[n]; }
+static float wfloat(const Ctx *c, int n) { float f; uint32_t b = wbits(c, n); memcpy(&f, &b, 4); return f; }
+static double dat(const uint8_t *p, int off) { double d; memcpy(&d, p + off, 8); return d; }
+static void dset(uint8_t *p, int off, double d) { memcpy(p + off, &d, 8); }
 /* one run of Ultrahand's manipulation input (totk.handInput): x at [sp + 0x60], y in s15; the result in out[2] */
 static void hand_step(float x, float y, float out[2]) {
     Ctx c = {0};
@@ -286,6 +296,108 @@ int main(void) {
     orbit_step_run(5, 26);
     assert(orbit_state(4) == 3);
 
+    /* (fix/cameras) the scope: stick x in s0, stick y in s10 (input in x23), pitch +0x160 in s0, yaw in s1 */
+    memset(cam2, 0, sizeof cam2);
+    fset(cam2, 0x160, 0), fset(cam2, 0x1ac, -30), fset(cam2, 0x1b0, 30);
+    c = input_step(0.2f, 0.1f, 0, 50, -25);   /* (4 degrees of yaw, 2 of pitch) */
+    Ctx sc = {0};
+    sc.x[19] = (uintptr_t)cam2, sc.x[23] = (uintptr_t)input;
+    set_s(&sc, 0, fat(input, 0x420)); hos_site_totk_scope_stick_x(&sc); assert(near(s(&sc, 0), 0.2));
+    set_s(&sc, 10, fat(input, 0x424)); hos_site_totk_scope_stick_y(&sc); assert(near(s(&sc, 10), 0.1));
+    set_s(&sc, 0, 0.0f); hos_site_totk_scope_pitch(&sc); assert(near(s(&sc, 0), -2.0));
+    set_s(&sc, 1, 45.0f); hos_site_totk_scope_yaw(&sc); assert(near(s(&sc, 1), 41.0));
+    /* (past its pitch limit the mouse's share past it stays in the stick, the pitch stops at the limit) */
+    fset(cam2, 0x160, 29);
+    c = input_step(0, 0, 0, 0, 50);   /* (+4 pitch: 1 inside the limit, 3 past it) */
+    set_s(&sc, 10, fat(input, 0x424)); hos_site_totk_scope_stick_y(&sc);
+    assert(near(s(&sc, 10), fat(input, 0x424) * 0.75));
+    set_s(&sc, 0, 29.0f); hos_site_totk_scope_pitch(&sc); assert(near(s(&sc, 0), 30.0));
+
+    /* the horse camera: stick x in s8 from x20, stick y in s8 from x21, yaw and pitch in s1 */
+    c = input_step(-0.4f, 0, 0, -25, 0);
+    Ctx h = {0};
+    h.x[19] = (uintptr_t)cam2 + 0x40, h.x[20] = h.x[21] = (uintptr_t)input;
+    set_s(&h, 8, fat(input, 0x420)); hos_site_totk_horse_stick_x(&h); assert(near(s(&h, 8), -0.4));
+    set_s(&h, 1, 10.0f); hos_site_totk_horse_yaw(&h); assert(near(s(&h, 1), 12.0));
+    set_s(&h, 8, fat(input, 0x424)); hos_site_totk_horse_stick_y(&h); assert(near(s(&h, 8), 0.0));
+    set_s(&h, 1, 3.0f); hos_site_totk_horse_pitch(&h); assert(near(s(&h, 1), 3.0));   /* (no vertical motion) */
+
+    /* lock-on: the turn loaded twice per axis, both loads get the degrees */
+    c = input_step(0, 0, 0, 10, 0);
+    Ctx l = {0};
+    l.x[19] = (uintptr_t)cam2 + 0x80, l.x[24] = (uintptr_t)input;
+    set_s(&l, 1, fat(input, 0x420)); hos_site_totk_lock_on_stick_x(&l); assert(near(s(&l, 1), 0.0));
+    set_s(&l, 0, 0.5f); hos_site_totk_lock_on_yaw_turn(&l); assert(near(s(&l, 0), 0.5 - 0.8));
+    set_s(&l, 9, 0.5f); hos_site_totk_lock_on_yaw(&l); assert(near(s(&l, 9), 0.5 - 0.8));
+    set_s(&l, 9, 0.5f); hos_site_totk_lock_on_yaw(&l); assert(near(s(&l, 9), 0.5));   /* (taken) */
+
+    /* shield surfing: stick x the input test (epsilon), stick y kept and its pitch turn cut to the pad's share */
+    c = input_step(0, 0.5f, 0, 20, 30);
+    Ctx sh2 = {0};
+    sh2.x[19] = (uintptr_t)cam2 + 0xc0, sh2.x[22] = (uintptr_t)input;
+    set_s(&sh2, 1, fat(input, 0x420)); hos_site_totk_shield_stick_x(&sh2);
+    assert(s(&sh2, 1) > 0 && s(&sh2, 1) < 1e-9);
+    const float total = fat(input, 0x424);
+    set_s(&sh2, 0, total); hos_site_totk_shield_stick_y(&sh2); assert(s(&sh2, 0) == total);
+    set_s(&sh2, 0, 1.0f); hos_site_totk_shield_pitch(&sh2); assert(near(s(&sh2, 0), 1.0 + 2.4));
+    set_s(&sh2, 0, -total * fabsf(total)); hos_site_totk_shield_pitch_turn(&sh2); assert(near(s(&sh2, 0), -0.25));
+    set_s(&sh2, 10, 100.0f); hos_site_totk_shield_yaw(&sh2); assert(near(s(&sh2, 10), 98.4));
+
+    /* the waterfall's yaw is a w load of a float's bits */
+    c = input_step(0, 0, 0, -50, 0);
+    Ctx w = {0};
+    w.x[19] = (uintptr_t)cam2 + 0x100, w.x[22] = (uintptr_t)input;
+    set_s(&w, 12, fat(input, 0x420)); hos_site_totk_waterfall_stick_x(&w); assert(near(s(&w, 12), 0.0));
+    { float y0 = 20.0f; uint32_t b; memcpy(&b, &y0, 4); w.x[8] = 0xffffffff00000000ULL | b; }
+    hos_site_totk_waterfall_yaw(&w); assert(near(wfloat(&w, 8), 24.0) && (w.x[8] >> 32) == 0);
+
+    /* the dialogue camera: a step without the mouse keeps the game's values */
+    c = input_step(0.3f, 0, 0, 0, 0);
+    Ctx t2 = {0};
+    t2.x[19] = (uintptr_t)cam2 + 0x140, t2.x[23] = (uintptr_t)input;
+    set_s(&t2, 11, 0.7f); hos_site_totk_talk_stick_x(&t2); assert(near(s(&t2, 11), 0.7));
+    set_s(&t2, 1, 5.0f); hos_site_totk_talk_yaw(&t2); assert(near(s(&t2, 1), 5.0));
+
+    /* the free camera: off (the row off) nothing is written; on, the component's eye and target overrides are the
+       free camera's, starting at the game's pose, flying forward with the left stick and turning with the mouse */
+    memset(comp, 0, sizeof comp);
+    dset(comp, 0xe8, 10), dset(comp, 0xf0, 5), dset(comp, 0xf8, 0);      /* (eye) */
+    dset(comp, 0x110, 10), dset(comp, 0x118, 5), dset(comp, 0x120, 10);  /* (target: along +z) */
+    fset(comp, 0x12c, 1.0f);                                              /* (up +y) */
+    Ctx fcx = {0};
+    fcx.x[19] = (uintptr_t)comp;
+    hos_site_totk_free_camera(&fcx);
+    assert(dat(comp, 0x180) == 0 && dat(comp, 0x198) == 0);
+    debug_tools = free_row = 1;
+    hos_site_totk_free_camera(&fcx);   /* (the start: the game's eye, looking at its target) */
+    assert(near(dat(comp, 0x180), 10) && near(dat(comp, 0x188), 5) && near(dat(comp, 0x190), 0));
+    assert(near(dat(comp, 0x1a8), 10) && near(fat(comp, 0x204), 1e-6));
+    free_axes = (uint64_t)(uint16_t)32767 << 16;   /* (the left stick forward) */
+    clock_ns += 50000000LL;
+    hos_site_totk_free_camera(&fcx);   /* (8 m/s for 50 ms: 0.4 m along +z) */
+    assert(near(dat(comp, 0x190), 0.4) && near(dat(comp, 0x180), 10));
+    free_axes = 0, free_height = 1;
+    clock_ns += 50000000LL;
+    hos_site_totk_free_camera(&fcx);   /* (R: up) */
+    assert(near(dat(comp, 0x188), 5.4));
+    free_height = 0;
+    assert(hos_totk_mouse_native(0) == 1);   /* (the mouse is the camera input's while the free camera flies) */
+    c = input_step(0.5f, 0, 0, -1125, 0);    /* (90 degrees to the left: the game's camera stick untouched) */
+    assert(near(s(&c, 9), 0.5));
+    clock_ns += 1000000LL;
+    hos_site_totk_free_camera(&fcx);   /* (yaw +90: looking along +x) */
+    assert(near(dat(comp, 0x198) - dat(comp, 0x180), 10) && fabs(dat(comp, 0x1a8) - dat(comp, 0x190)) < 1e-3);
+    /* (the game's camera jumps 100 m, a load or a warp: the flight starts again at its new pose) */
+    dset(comp, 0xe8, 110), dset(comp, 0x110, 110);
+    clock_ns += 1000000LL;
+    hos_site_totk_free_camera(&fcx);
+    assert(near(dat(comp, 0x180), 110) && near(dat(comp, 0x188), 5) && near(dat(comp, 0x1a8), 10));
+    debug_tools = free_row = 0;
+    fset(comp, 0x200, 7.0f);
+    hos_site_totk_free_camera(&fcx);   /* (the row off: the up offset put back, nothing driven) */
+    assert(fat(comp, 0x200) == 0 && fat(comp, 0x204) == 0);
+    clock_ns += 200000000LL;
+
     /* Native off: the stick stays the pad's, the orbit is the game's */
     native = 0;
     c = input_step(0.3f, 0, 0, 200, 0);
@@ -300,7 +412,41 @@ int main(void) {
 '''
 
 
+SITES = ["scopeStickX", "scopeStickY", "scopePitch", "scopeYaw", "horseStickX", "horseYaw", "horseStickY",
+         "horsePitch", "lockOnStickX", "lockOnYawTurn", "lockOnYaw", "lockOnStickY", "lockOnPitchTurn", "lockOnPitch",
+         "bowLockOnStickY", "bowLockOnPitch", "bowLockOnStickX", "bowLockOnYaw", "shieldStickX", "shieldStickY",
+         "shieldPitch", "shieldPitchTurn", "shieldYaw", "wakeboardStickX", "wakeboardStickY", "wakeboardPitch",
+         "wakeboardPitchTurn", "wakeboardYaw", "tailStickX", "tailStickY", "tailYaw", "tailPitch", "climbStickY",
+         "climbPitch", "climbStickX", "climbYaw", "waterfallStickX", "waterfallYaw", "talkStickY", "talkPitch",
+         "talkStickX", "talkYaw", "talkManualStickY", "talkManualPitch", "talkManualStickX", "talkManualYaw",
+         "freeCamera"]
+
+
+def check_rows():
+    """Each fix/cameras site: a TotK-only row in sites.toml naming its callback, an owner row, the engine's binding, the
+    host-sys declarations, game_host.h's prototype and the callback in host/totk_camera.c."""
+    import re
+    rows = (ROOT / "game/sites/sites.toml").read_text(encoding="utf-8")
+    files = {f: (ROOT / f).read_text(encoding="utf-8") for f in (
+        "builder/crates/sites/tests/site_owners.txt", "game/crates/game-core/src/engine.rs",
+        "game/crates/host-sys/src/sites.rs", "game/crates/host-sys/src/ffi.rs", "host/game_host.h")}
+    c_src = (ROOT / "host/totk_camera.c").read_text(encoding="utf-8")
+    for name in SITES:
+        snake = re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), name)
+        fn = "hos_site_totk_" + snake
+        m = re.search(r'\[\[site\]\]\nname = "totk\.%s"\nengine = "%s"\n(.*?)\n\n' % (name, fn), rows + "\n\n", re.S)
+        assert m, name
+        assert 'builds.6fc84352 = { fn = "f_' in m.group(1) and "signature = " in m.group(1), name
+        assert ("totk.%s\tcore" % name) in files["builder/crates/sites/tests/site_owners.txt"], name
+        assert ('site: "totk.%s", handler: Handler::C(host_sys::sites::totk_%s())' % (name, snake)) in files["game/crates/game-core/src/engine.rs"], name
+        assert ("totk_%s => %s;" % (snake, fn)) in files["game/crates/host-sys/src/sites.rs"], name
+        assert ("pub fn %s(c: *mut Ctx) -> c_int;" % fn) in files["game/crates/host-sys/src/ffi.rs"], name
+        assert ("int %s(Ctx *c);" % fn) in files["host/game_host.h"], name
+        assert ("int %s(Ctx *c)" % fn) in c_src or ("LOAD_SITE(%s," % snake) in c_src, name
+
+
 def main():
+    check_rows()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="clang")
     args = parser.parse_args()

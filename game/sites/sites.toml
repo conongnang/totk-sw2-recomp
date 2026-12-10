@@ -3705,6 +3705,621 @@ signature_offset = 0x5d0
 signature = "3944fa68 3944fe6b 1e21ac0f 3945026a 39450669 b9004be8"
 guards = [{ offset = 0x5b0, signature = "bd0063e0" }]   # (str s0, [sp, #0x60]: x after its curve)
 builds.6fc84352 = { fn = "f_81dfb9b0", offset = 0x5e4 }
+
+# ---- fix/cameras: the other cameras of TotK Recomp's mouse_direct list, each turned by the mouse's degrees as the
+# aiming camera is (host/totk_camera.c camera_load): per axis the stick's load gets the pad's share and the base
+# angle's load the degrees. TotK-only, as the block above. ----
+
+# The scope (ExecutePlayerCameraAimingTelescope, 1.4.3 main+0x23c08ac, its loads main+0x23c0a10, +0x23c0a1c, +0x23c0b00,
+# +0x23c0e80): as the ability camera, yaw = [sp + 0x58] + turn, pitch +0x160 clamped to +0x1ac..+0x1b0 along an eased
+# curve. The camera in x19, its input object in x23.
+[[site]]
+name = "totk.scopeStickX"
+engine = "hos_site_totk_scope_stick_x"
+doc = "TotK's scope loaded the stick's x (s0, from input +0x420) (x23 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s0:f32:stick"]
+signature_offset = 0x168
+signature = "bd4422e0 aa1503e0"   # (ldr s0, [x23, #0x420]; mov x0, x21)
+builds.6fc84352 = { fn = "f_82490c48", offset = 0x168 }
+
+[[site]]
+name = "totk.scopeStickY"
+engine = "hos_site_totk_scope_stick_y"
+doc = "TotK's scope loaded the stick's y (s10, from input +0x424) (x23 the input, x19 the camera): the pad's share only while the mouse turns it, and the mouse's share past the pitch limits"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s10:f32:stick"]
+signature_offset = 0x174
+signature = "bd4426ea bd443aeb"   # (ldr s10, [x23, #0x424]; ldr s11, [x23, #0x438])
+builds.6fc84352 = { fn = "f_82490c48", offset = 0x174 }
+
+[[site]]
+name = "totk.scopePitch"
+engine = "hos_site_totk_scope_pitch"
+doc = "TotK's scope loaded its pitch (s0, +0x160) to clamp and turn (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x258
+signature = "bd416260 1e212000 1e20cc21 1e222000 1e214c40 94000000/fc000000 1e204008 1e2d2120"   # (ldr s0, [x19, #0x160]; fcmp s0, s1; fcsel s1, s1, s0, gt; fcmp s0, s2; fcsel s0, s2, s1, mi; bl *; fmov s8, s0; fcmp s9, s13)
+builds.6fc84352 = { fn = "f_82490c48", offset = 0x258 }
+
+[[site]]
+name = "totk.scopeYaw"
+engine = "hos_site_totk_scope_yaw"
+doc = "TotK's scope loaded its yaw (s1, [sp + 0x58]) to add the stick's turn to (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x5d4
+signature = "bd405be1 1e202820"   # (ldr s1, [sp, #0x58]; fadd s0, s1, s0)
+builds.6fc84352 = { fn = "f_82490c48", offset = 0x5d4 }
+
+
+# The horse camera (ExecutePlayerCameraHorse, 1.4.3 main+0x23ca518, its helpers main+0x23cb1d4 and +0x23cb398, loads
+# main+0x23cb274, +0x23cb2a0, +0x23cb3f8, +0x23cb424): yaw = +0x68 + turn, pitch = +0x64 + turn, clamped. The camera in
+# x19, its input object in x20 (yaw) and x21 (pitch).
+[[site]]
+name = "totk.horseStickX"
+engine = "hos_site_totk_horse_stick_x"
+doc = "TotK's horse camera loaded the stick's x (s8, from input +0x420) (x20 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x20:ptr:input", "s8:f32:stick"]
+signature_offset = 0xa4
+signature = "bd442288 94000000/fc000000"   # (ldr s8, [x20, #0x420]; bl *)
+builds.6fc84352 = { fn = "f_8249b9cc", offset = 0xa4 }
+
+[[site]]
+name = "totk.horseYaw"
+engine = "hos_site_totk_horse_yaw"
+doc = "TotK's horse camera loaded its yaw (s1, +0x68) to add the stick's turn to (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0xd0
+signature = "bd406a61 1e212800 94000000/fc000000"   # (ldr s1, [x19, #0x68]; fadd s0, s0, s1; bl *)
+builds.6fc84352 = { fn = "f_8249b9cc", offset = 0xd0 }
+
+[[site]]
+name = "totk.horseStickY"
+engine = "hos_site_totk_horse_stick_y"
+doc = "TotK's horse camera loaded the stick's y (s8, from input +0x424) (x21 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x21:ptr:input", "s8:f32:stick"]
+signature_offset = 0x64
+signature = "bd4426a8 94000000/fc000000"   # (ldr s8, [x21, #0x424]; bl *)
+builds.6fc84352 = { fn = "f_8249bb94", offset = 0x64 }
+
+[[site]]
+name = "totk.horsePitch"
+engine = "hos_site_totk_horse_pitch"
+doc = "TotK's horse camera loaded its pitch (s1, +0x64) to add the stick's turn to (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x90
+signature = "bd406661 1e212800 94000000/fc000000 bd006660 2d4c0262"   # (ldr s1, [x19, #0x64]; fadd s0, s0, s1; bl *; str s0, [x19, #0x64]; ldp s2, s0, [x19, #0x60])
+builds.6fc84352 = { fn = "f_8249bb94", offset = 0x90 }
+
+
+# Lock-on (ExecutePlayerCameraLockOn / Target, 1.4.3 main+0x23d7140, its loads main+0x23d7594, +0x23d75b4, +0x23d75c4,
+# +0x23d7998, +0x23d79b8, +0x23d79c8): the game points the camera at the target and the stick's turn ([sp + 0x20],
+# loaded twice per axis) moves an offset (+0xbc yaw, +0xa4 pitch) that returns: the turn gets the mouse's degrees. The
+# camera in x19, its input object in x24. (Its input test, main+0x23d756c, keeps the mouse: not a site.)
+[[site]]
+name = "totk.lockOnStickX"
+engine = "hos_site_totk_lock_on_stick_x"
+doc = "TotK's lock-on camera loaded the stick's x (s1, from input +0x420) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s1:f32:stick"]
+signature_offset = 0x45c
+signature = "bd442301 910063e0"   # (ldr s1, [x24, #0x420]; add x0, sp, #0x18)
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x45c }
+
+[[site]]
+name = "totk.lockOnYawTurn"
+engine = "hos_site_totk_lock_on_yaw_turn"
+doc = "TotK's lock-on camera loaded its yaw turn (s0, [sp + 0x20]), its first load (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x47c
+signature = "bd4023e0 bd40be61"   # (ldr s0, [sp, #0x20]; ldr s1, [x19, #0xbc])
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x47c }
+
+[[site]]
+name = "totk.lockOnYaw"
+engine = "hos_site_totk_lock_on_yaw"
+doc = "TotK's lock-on camera loaded its yaw turn (s9, [sp + 0x20]), its second load (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s9:f32:angle"]
+signature_offset = 0x48c
+signature = "bd4023e9 bd00be60"   # (ldr s9, [sp, #0x20]; str s0, [x19, #0xbc])
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x48c }
+
+[[site]]
+name = "totk.lockOnStickY"
+engine = "hos_site_totk_lock_on_stick_y"
+doc = "TotK's lock-on camera loaded the stick's y (s1, from input +0x424) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s1:f32:stick"]
+signature_offset = 0x860
+signature = "bd442701 910063e0"   # (ldr s1, [x24, #0x424]; add x0, sp, #0x18)
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x860 }
+
+[[site]]
+name = "totk.lockOnPitchTurn"
+engine = "hos_site_totk_lock_on_pitch_turn"
+doc = "TotK's lock-on camera loaded its pitch turn (s0, [sp + 0x20]), its first load (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x880
+signature = "bd4023e0 bd40a661"   # (ldr s0, [sp, #0x20]; ldr s1, [x19, #0xa4])
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x880 }
+
+[[site]]
+name = "totk.lockOnPitch"
+engine = "hos_site_totk_lock_on_pitch"
+doc = "TotK's lock-on camera loaded its pitch turn (s10, [sp + 0x20]), its second load (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s10:f32:angle"]
+signature_offset = 0x890
+signature = "bd4023ea bd00a660"   # (ldr s10, [sp, #0x20]; str s0, [x19, #0xa4])
+builds.6fc84352 = { fn = "f_824a7c6c", offset = 0x890 }
+
+
+# The bow drawn while locked on (LockOnAimingAt: BowLockOn, BowLockOn_Horse; its stick step 1.4.3 main+0x23cec74, loads
+# main+0x23cecb4, +0x23cecf8, +0x23ced0c, +0x23ced4c): pitch offset +0x198 and yaw offset +0x19c += turn, clamped. The
+# camera in x19, its input object in x21.
+[[site]]
+name = "totk.bowLockOnStickY"
+engine = "hos_site_totk_bow_lock_on_stick_y"
+doc = "TotK's locked-on bow camera loaded the stick's y (s9, from input +0x424) (x21 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x21:ptr:input", "s9:f32:stick"]
+signature_offset = 0x44
+signature = "bd4426a9 aa1303e0"   # (ldr s9, [x21, #0x424]; mov x0, x19)
+builds.6fc84352 = { fn = "f_8249f594", offset = 0x44 }
+
+[[site]]
+name = "totk.bowLockOnPitch"
+engine = "hos_site_totk_bow_lock_on_pitch"
+doc = "TotK's locked-on bow camera loaded its pitch offset (s1, +0x198) to add the stick's turn to (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x88
+signature = "bd419a61 1e212800"   # (ldr s1, [x19, #0x198]; fadd s0, s0, s1)
+builds.6fc84352 = { fn = "f_8249f594", offset = 0x88 }
+
+[[site]]
+name = "totk.bowLockOnStickX"
+engine = "hos_site_totk_bow_lock_on_stick_x"
+doc = "TotK's locked-on bow camera loaded the stick's x (s9, from input +0x420) (x21 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x21:ptr:input", "s9:f32:stick"]
+signature_offset = 0x9c
+signature = "bd4422a9 94000000/fc000000"   # (ldr s9, [x21, #0x420]; bl *)
+builds.6fc84352 = { fn = "f_8249f594", offset = 0x9c }
+
+[[site]]
+name = "totk.bowLockOnYaw"
+engine = "hos_site_totk_bow_lock_on_yaw"
+doc = "TotK's locked-on bow camera loaded its yaw offset (s1, +0x19c) to add the stick's turn to (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0xdc
+signature = "bd419e61 1e212800"   # (ldr s1, [x19, #0x19c]; fadd s0, s0, s1)
+builds.6fc84352 = { fn = "f_8249f594", offset = 0xdc }
+
+
+# Shield surfing (ExecutePlayerCameraShieldSurfing, 1.4.3 main+0x23d0088, loads main+0x23d0100, +0x23d0104, +0x23d02ac,
+# +0x23d0a34, +0x23d087c): the stick as angle and length; yaw = [sp + 0x3c] - x * speed; pitch +0xdc taken along an
+# eased curve and moved by K * -y|y| ([sp + 0x14]; 1.4.3 [sp + 0x10]). Stick x is also its input test, stick y keeps
+# the mouse (a second parameter follows it), the pitch's turn is cut to the pad's share. The camera in x19, its input
+# object in x22.
+[[site]]
+name = "totk.shieldStickX"
+engine = "hos_site_totk_shield_stick_x"
+doc = "TotK's shield-surfing camera loaded the stick's x (s1, from input +0x420), also its input test (x22 the input, x19 the camera): the pad's share only while the mouse turns it (a mouse step still counts as input)"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s1:f32:stick"]
+signature_offset = 0x98
+signature = "b90033e8 1e21c04d 94000000/fc000000 b9416e68"   # (str w8, [sp, #0x30]; fsqrt s13, s2; bl *; ldr w8, [x19, #0x16c]: the stick's length and the state)
+builds.6fc84352 = { fn = "f_824a0a24", offset = 0x7c }
+
+[[site]]
+name = "totk.shieldStickY"
+engine = "hos_site_totk_shield_stick_y"
+doc = "TotK's shield-surfing camera loaded the stick's y (s0, from input +0x424) (x22 the input, x19 the camera): kept, the mouse's share cut from its pitch turn later"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s0:f32:stick"]
+signature_offset = 0x98
+signature = "b90033e8 1e21c04d 94000000/fc000000 b9416e68"   # (str w8, [sp, #0x30]; fsqrt s13, s2; bl *; ldr w8, [x19, #0x16c]: the stick's length and the state)
+builds.6fc84352 = { fn = "f_824a0a24", offset = 0x80 }
+
+[[site]]
+name = "totk.shieldPitch"
+engine = "hos_site_totk_shield_pitch"
+doc = "TotK's shield-surfing camera loaded its pitch (s0, +0xdc) to take along its curve (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x228
+signature = "bd40de60 aa1303e0 94000000/fc000000"   # (ldr s0, [x19, #0xdc]; mov x0, x19; bl *)
+builds.6fc84352 = { fn = "f_824a0a24", offset = 0x228 }
+
+[[site]]
+name = "totk.shieldPitchTurn"
+engine = "hos_site_totk_shield_pitch_turn"
+doc = "TotK's shield-surfing camera loaded its pitch turn (s0, [sp + 0x14]) made from the stick's y (x19 the camera): cut to the pad's share of the stick"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:turn"]
+signature_offset = 0x9d4
+signature = "bd4017e0 aa1303e0 1e202980 94000000/fc000000 94000000/fc000000 bd00de60"   # (ldr s0, [sp, #0x14]; mov x0, x19; fadd s0, s12, s0; bl *; bl *; str s0, [x19, #0xdc])
+builds.6fc84352 = { fn = "f_824a0a24", offset = 0x9d4 }
+
+[[site]]
+name = "totk.shieldYaw"
+engine = "hos_site_totk_shield_yaw"
+doc = "TotK's shield-surfing camera loaded its yaw (s10, [sp + 0x3c]) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s10:f32:angle"]
+signature_offset = 0x814
+signature = "1a890529 14000000/fc000000 bd403fea"   # (cinc w9, w9, ne; b *; ldr s10, [sp, #0x3c])
+builds.6fc84352 = { fn = "f_824a0a24", offset = 0x81c }
+
+
+# The wakeboard (ExecutePlayerCameraWakeboard, 1.4.3 main+0x23da61c, loads main+0x23da694, +0x23da698, +0x23da840,
+# +0x23da894, +0x23daed8): shield surfing's template, pitch +0xd8. The camera in x19, its input object in x22.
+[[site]]
+name = "totk.wakeboardStickX"
+engine = "hos_site_totk_wakeboard_stick_x"
+doc = "TotK's wakeboard camera loaded the stick's x (s1, from input +0x420), also its input test (x22 the input, x19 the camera): the pad's share only while the mouse turns it (a mouse step still counts as input)"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s1:f32:stick"]
+signature_offset = 0x98
+signature = "b90033e8 1e21c04d 94000000/fc000000 b9418668"   # (str w8, [sp, #0x30]; fsqrt s13, s2; bl *; ldr w8, [x19, #0x184]: the stick's length and the state)
+builds.6fc84352 = { fn = "f_824ab23c", offset = 0x7c }
+
+[[site]]
+name = "totk.wakeboardStickY"
+engine = "hos_site_totk_wakeboard_stick_y"
+doc = "TotK's wakeboard camera loaded the stick's y (s0, from input +0x424) (x22 the input, x19 the camera): kept, the mouse's share cut from its pitch turn later"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s0:f32:stick"]
+signature_offset = 0x98
+signature = "b90033e8 1e21c04d 94000000/fc000000 b9418668"   # (str w8, [sp, #0x30]; fsqrt s13, s2; bl *; ldr w8, [x19, #0x184]: the stick's length and the state)
+builds.6fc84352 = { fn = "f_824ab23c", offset = 0x80 }
+
+[[site]]
+name = "totk.wakeboardPitch"
+engine = "hos_site_totk_wakeboard_pitch"
+doc = "TotK's wakeboard camera loaded its pitch (s0, +0xd8) to take along its curve (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x22c
+signature = "bd40da60 aa1303e0 94000000/fc000000"   # (ldr s0, [x19, #0xd8]; mov x0, x19; bl *)
+builds.6fc84352 = { fn = "f_824ab23c", offset = 0x22c }
+
+[[site]]
+name = "totk.wakeboardPitchTurn"
+engine = "hos_site_totk_wakeboard_pitch_turn"
+doc = "TotK's wakeboard camera loaded its pitch turn (s0, [sp + 0x14]) made from the stick's y (x19 the camera): cut to the pad's share of the stick"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:turn"]
+signature_offset = 0x280
+signature = "bd4017e0 aa1303e0 1e202980 94000000/fc000000 94000000/fc000000 bd00da60"   # (ldr s0, [sp, #0x14]; mov x0, x19; fadd s0, s12, s0; bl *; bl *; str s0, [x19, #0xd8])
+builds.6fc84352 = { fn = "f_824ab23c", offset = 0x280 }
+
+[[site]]
+name = "totk.wakeboardYaw"
+engine = "hos_site_totk_wakeboard_yaw"
+doc = "TotK's wakeboard camera loaded its yaw (s10, [sp + 0x3c]) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s10:f32:angle"]
+signature_offset = 0x8e4
+signature = "1e202980 14000000/fc000000 bd403fea"   # (fadd s0, s12, s0; b *; ldr s10, [sp, #0x3c])
+builds.6fc84352 = { fn = "f_824ab23c", offset = 0x8ec }
+
+
+# Climbing (ExecutePlayerCameraTail, parameter set Climb; 1.4.3 main+0x23d4950, loads main+0x23d4b14, +0x23d4b1c,
+# +0x23d4f34, +0x23d5028): in its manual state yaw +0xc0 and pitch +0xb4 -= stick * speed. The camera in x19, its input
+# object in x20.
+[[site]]
+name = "totk.tailStickX"
+engine = "hos_site_totk_tail_stick_x"
+doc = "TotK's climbing camera loaded the stick's x (s12, from input +0x420) (x20 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x20:ptr:input", "s12:f32:stick"]
+signature_offset = 0x1c8
+signature = "bd44228c 1e204181"   # (ldr s12, [x20, #0x420]; fmov s1, s12)
+builds.6fc84352 = { fn = "f_824a53d8", offset = 0x1c8 }
+
+[[site]]
+name = "totk.tailStickY"
+engine = "hos_site_totk_tail_stick_y"
+doc = "TotK's climbing camera loaded the stick's y (s13, from input +0x424) (x20 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x20:ptr:input", "s13:f32:stick"]
+signature_offset = 0x1d0
+signature = "bd44268d f85b43a8"   # (ldr s13, [x20, #0x424]; ldur x8, [x29, #-0x4c])
+builds.6fc84352 = { fn = "f_824a53d8", offset = 0x1d0 }
+
+[[site]]
+name = "totk.tailYaw"
+engine = "hos_site_totk_tail_yaw"
+doc = "TotK's climbing camera loaded its yaw (s0, +0xc0) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s0:f32:angle"]
+signature_offset = 0x5fc
+signature = "bd40c260 94000000/fc000000 1e293800"   # (ldr s0, [x19, #0xc0]; bl *; fsub s0, s0, s9)
+builds.6fc84352 = { fn = "f_824a53d8", offset = 0x5fc }
+
+[[site]]
+name = "totk.tailPitch"
+engine = "hos_site_totk_tail_pitch"
+doc = "TotK's climbing camera loaded its pitch (s1, +0xb4) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x6f4
+signature = "bd40b661 1e203820"   # (ldr s1, [x19, #0xb4]; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_824a53d8", offset = 0x6f4 }
+
+
+# Climbing an object (ExecutePlayerCameraClimbObj, 1.4.3 main+0x23c3a98, loads main+0x23c3d64, +0x23c3d70, +0x23c3dd0,
+# +0x23c3dd8): pitch +0x88 (a pre-indexed load through x22, which TotK Recomp rewrites; here the site runs after it and
+# changes s1 alone) and yaw +0x90 -= stick * speed. The camera in x19, its input object in x24.
+[[site]]
+name = "totk.climbStickY"
+engine = "hos_site_totk_climb_stick_y"
+doc = "TotK's object-climbing camera loaded the stick's y (s1, from input +0x424) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s1:f32:stick"]
+signature_offset = 0x2d0
+signature = "bd442701 1e210800"   # (ldr s1, [x24, #0x424]; fmul s0, s0, s1)
+builds.6fc84352 = { fn = "f_82493f18", offset = 0x2d0 }
+
+[[site]]
+name = "totk.climbPitch"
+engine = "hos_site_totk_climb_pitch"
+doc = "TotK's object-climbing camera loaded its pitch (s1, [x22, #0x88]!, +0x88) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x2dc
+signature = "bc488ec1 1e203820"   # (ldr s1, [x22, #0x88]!; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_82493f18", offset = 0x2dc }
+
+[[site]]
+name = "totk.climbStickX"
+engine = "hos_site_totk_climb_stick_x"
+doc = "TotK's object-climbing camera loaded the stick's x (s1, from input +0x420) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s1:f32:stick"]
+signature_offset = 0x33c
+signature = "bd442301 1e210800"   # (ldr s1, [x24, #0x420]; fmul s0, s0, s1)
+builds.6fc84352 = { fn = "f_82493f18", offset = 0x33c }
+
+[[site]]
+name = "totk.climbYaw"
+engine = "hos_site_totk_climb_yaw"
+doc = "TotK's object-climbing camera loaded its yaw (s1, +0x90) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x344
+signature = "bd409261 1e200940"   # (ldr s1, [x19, #0x90]; fmul s0, s10, s0)
+builds.6fc84352 = { fn = "f_82493f18", offset = 0x344 }
+
+
+# Climbing a waterfall (ExecutePlayerCameraWaterfallClimb, 1.4.3 main+0x23dce00, loads main+0x23dced8, +0x23dd070):
+# yaw = the camera's yaw - x * speed, kept at [sp + 0x2c] (1.4.3 [x29 - 0x34]) and loaded into w8. Its vertical axis
+# moves the camera's height and keeps the mouse. The camera in x19, its input object in x22.
+[[site]]
+name = "totk.waterfallStickX"
+engine = "hos_site_totk_waterfall_stick_x"
+doc = "TotK's waterfall-climbing camera loaded the stick's x (s12, from input +0x420) (x22 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x22:ptr:input", "s12:f32:stick"]
+signature_offset = 0xd8
+signature = "bd4422cc aa1303e0"   # (ldr s12, [x22, #0x420]; mov x0, x19)
+builds.6fc84352 = { fn = "f_824adaa4", offset = 0xd8 }
+
+[[site]]
+name = "totk.waterfallYaw"
+engine = "hos_site_totk_waterfall_yaw"
+doc = "TotK's waterfall-climbing camera loaded its yaw (w8 as a float's bits, [sp + 0x2c]) made from the stick's turn (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "w8:u32:angle"]
+signature_offset = 0x278
+signature = "b9402fe8 910053e0"   # (ldr w8, [sp, #0x2c]; add x0, sp, #0x14)
+builds.6fc84352 = { fn = "f_824adaa4", offset = 0x278 }
+
+
+# The dialogue cameras (ExecutePlayerCameraEventMultiTalk, 1.4.3 main+0x23c531c, loads main+0x23c542c, +0x23c546c,
+# +0x23c54d4, +0x23c5554; EventTalkManual, main+0x23c8ffc, loads main+0x23c90ac, +0x23c90d8, +0x23c9140, +0x23c9170):
+# pitch and yaw fields -= stick * speed. MultiTalk's x load is also its input test. The camera in x19, the input object
+# in x23 (MultiTalk) and x24 (TalkManual).
+[[site]]
+name = "totk.talkStickY"
+engine = "hos_site_totk_talk_stick_y"
+doc = "TotK's dialogue camera loaded the stick's y (s11, from input +0x424) (x23 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s11:f32:stick"]
+signature_offset = 0x114
+signature = "bd4426eb aa0003f5"   # (ldr s11, [x23, #0x424]; mov x21, x0)
+builds.6fc84352 = { fn = "f_8249589c", offset = 0x114 }
+
+[[site]]
+name = "totk.talkPitch"
+engine = "hos_site_totk_talk_pitch"
+doc = "TotK's dialogue camera loaded its pitch (s1, +0x5c) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x154
+signature = "bd405e61 1e203820"   # (ldr s1, [x19, #0x5c]; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_8249589c", offset = 0x154 }
+
+[[site]]
+name = "totk.talkStickX"
+engine = "hos_site_totk_talk_stick_x"
+doc = "TotK's dialogue camera loaded the stick's x (s11, from input +0x420), also its input test (x23 the input, x19 the camera): the pad's share only while the mouse turns it (a mouse step still counts as input)"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x23:ptr:input", "s11:f32:stick"]
+signature_offset = 0x1bc
+signature = "bd4422eb bc1d83a0"   # (ldr s11, [x23, #0x420]; stur s0, [x29, #-0x28])
+builds.6fc84352 = { fn = "f_8249589c", offset = 0x1bc }
+
+[[site]]
+name = "totk.talkYaw"
+engine = "hos_site_totk_talk_yaw"
+doc = "TotK's dialogue camera loaded its yaw (s1, +0x64) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x240
+signature = "bd406661 1e203820 94000000/fc000000 bd006660"   # (ldr s1, [x19, #0x64]; fsub s0, s1, s0; bl *; str s0, [x19, #0x64])
+builds.6fc84352 = { fn = "f_8249589c", offset = 0x240 }
+
+[[site]]
+name = "totk.talkManualStickY"
+engine = "hos_site_totk_talk_manual_stick_y"
+doc = "TotK's dialogue camera loaded the stick's y (s9, from input +0x424) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s9:f32:stick"]
+signature_offset = 0xb4
+signature = "bd442709 aa1603e0"   # (ldr s9, [x24, #0x424]; mov x0, x22)
+builds.6fc84352 = { fn = "f_82499730", offset = 0xb4 }
+
+[[site]]
+name = "totk.talkManualPitch"
+engine = "hos_site_totk_talk_manual_pitch"
+doc = "TotK's dialogue camera loaded its pitch (s1, +0x74) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0xe0
+signature = "bd407661 1e203820 94000000/fc000000"   # (ldr s1, [x19, #0x74]; fsub s0, s1, s0; bl *)
+builds.6fc84352 = { fn = "f_82499730", offset = 0xe0 }
+
+[[site]]
+name = "totk.talkManualStickX"
+engine = "hos_site_totk_talk_manual_stick_x"
+doc = "TotK's dialogue camera loaded the stick's x (s9, from input +0x420) (x24 the input, x19 the camera): the pad's share only while the mouse turns it"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "x24:ptr:input", "s9:f32:stick"]
+signature_offset = 0x148
+signature = "bd442309 aa1603e0"   # (ldr s9, [x24, #0x420]; mov x0, x22)
+builds.6fc84352 = { fn = "f_82499730", offset = 0x148 }
+
+[[site]]
+name = "totk.talkManualYaw"
+engine = "hos_site_totk_talk_manual_yaw"
+doc = "TotK's dialogue camera loaded its yaw (s1, +0x7c) to take the stick's turn from (x19 the camera): plus the mouse's degrees"
+at = "after"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:camera", "s1:f32:angle"]
+signature_offset = 0x178
+signature = "bd407e61 1e203820"   # (ldr s1, [x19, #0x7c]; fsub s0, s1, s0)
+builds.6fc84352 = { fn = "f_82499730", offset = 0x178 }
+
+
+# The free camera (TotK Recomp's freecam set, 1.4.3 main+0x6286d4): the camera component update copies the component's
+# eye, target and up into its sead camera; every way to that copy runs this load of the component's link first. While
+# the Debug tab's Free camera is on, the callback writes the component's one-shot eye and target overrides (+0x180,
+# +0x198) and levels its up offset (+0x200). x19 the component.
+[[site]]
+name = "totk.freeCamera"
+engine = "hos_site_totk_free_camera"
+doc = "TotK's camera component update is about to copy its pose into its camera (x19 the component): with the free camera on, its eye and target overrides and up offset are the free camera's"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:component"]
+signature_offset = 0x274
+signature = "f9400e68 6d580a61"   # (ldr x8, [x19, #0x18]; ldp d1, d2, [x19, #0x180])
+builds.6fc84352 = { fn = "f_80700120", offset = 0x274 }
 # ---- fix/display: TotK's screen shape and resolution (host/totk_display.c). The picture (the display settings
 # object's canvas and scene sizes, the window's textures) takes the Output resolution and the screen's shape; the
 # camera's aspect ratio and field of view follow (TotK Recomp's sets aspect and fov, Switch 1 1.4.3 main+0x628c74,
