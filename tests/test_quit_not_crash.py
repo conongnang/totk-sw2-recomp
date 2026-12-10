@@ -132,6 +132,7 @@ void warm() {
     work();
     const bool all = !prepare_stopped();
     static const bool prepare_only = false;
+    const bool withheld = prepare_only;   // (fix/setupprep: prepare_withholds_marker, a played run here)
     const size_t total = refs.size();
 @WARM_TAIL@
 }

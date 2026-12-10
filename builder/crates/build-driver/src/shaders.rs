@@ -282,7 +282,8 @@ fn supervised(
 /// `build_core::sandbox_windows::wanted` reads it for a start. Unset, the default, the game runs unconfined and its
 /// drivers keep their caches in the user's own folders, the ones the preparation uses.
 pub fn game_confined(get: &impl Fn(&str) -> Option<String>) -> bool {
-    get("HOS_SANDBOX").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes" | "strict"))
+    get("HOS_SANDBOX")
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes" | "strict"))
 }
 
 /// AMD's Vulkan driver's switch for the folder of its own shader cache (its `.parc` archives, one per program).
@@ -1562,7 +1563,11 @@ mod tests {
         );
         assert_eq!(confined_driver_cache(with(&[]), ac), None, "the default: an unconfined game, the usual folder");
         assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "0")]), ac), None, "an unconfined game: the usual one");
-        assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "maybe")]), ac), None, "a word the sandbox takes as off");
+        assert_eq!(
+            confined_driver_cache(with(&[("HOS_SANDBOX", "maybe")]), ac),
+            None,
+            "a word the sandbox takes as off"
+        );
         assert!(confined_driver_cache(with(&[("HOS_SANDBOX", "strict")]), ac).is_some());
         assert!(confined_driver_cache(with(&[("HOS_SANDBOX", " On ")]), ac).is_some());
         assert_eq!(
@@ -1578,7 +1583,11 @@ mod tests {
             confined_driver_cache(with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, "")]), ac).is_some(),
             "an empty one names none"
         );
-        assert_eq!(confined_driver_cache(with(&[("HOS_SANDBOX", "1")]), || None), None, "no container folder: left alone");
+        assert_eq!(
+            confined_driver_cache(with(&[("HOS_SANDBOX", "1")]), || None),
+            None,
+            "no container folder: left alone"
+        );
     }
 
     #[test]
@@ -1617,11 +1626,18 @@ mod tests {
         };
         assert!(marker_for_the_game(with(&[]), false, false), "unconfined, the default: the same folders as the game");
         assert!(marker_for_the_game(with(&[("HOS_SANDBOX", "0")]), false, false));
-        assert!(marker_for_the_game(with(&[("HOS_SANDBOX", "1")]), true, true), "confined, both pointed at the container");
+        assert!(
+            marker_for_the_game(with(&[("HOS_SANDBOX", "1")]), true, true),
+            "confined, both pointed at the container"
+        );
         assert!(!marker_for_the_game(with(&[("HOS_SANDBOX", "1")]), false, false), "confined, the container unknown");
         assert!(!marker_for_the_game(with(&[("HOS_SANDBOX", "strict")]), true, false), "NVIDIA's not pointed there");
         assert!(
-            marker_for_the_game(with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, r"D:\a"), (NVIDIA_CACHE_VAR, r"D:\n")]), false, false),
+            marker_for_the_game(
+                with(&[("HOS_SANDBOX", "1"), (AMD_CACHE_VAR, r"D:\a"), (NVIDIA_CACHE_VAR, r"D:\n")]),
+                false,
+                false
+            ),
             "the player's folders: the game's too"
         );
     }

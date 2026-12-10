@@ -46,6 +46,8 @@ static uint64_t program_cache_stamp() { return 42; }
 static bool pipelines_stamp_ok(uint64_t stamp) { return stamp == 42; }
 static std::string precompile_built_path() { return "notes.built"; }
 static bool env_on(const char*) { return preparing; }
+// (fix/setupprep: a --prepare-shaders run that withholds the marker; a played run here, so no)
+static bool prepare_withholds_marker() { return false; }
 @WRITE@
 @READ@
 std::vector<uint64_t> program_cache_compute_keys() { return {11, 22, 33, 44}; }
