@@ -94,6 +94,96 @@ inline bool bloom_start(bool ran, uint32_t scene_w, uint32_t target_w, int n) {
     return !ran && n >= 1 && scene_w && target_w && (uint64_t)target_w * 4 <= scene_w;
 }
 
+// ---- the effects point (fix/taa2) ----
+//
+// At the bloom's start the light target also holds what the game draws over the lit scene: the fog and cloud layers, the
+// transparents and the particles. They have no motion of their own and the engine took them with the motion of the surface
+// behind: dust and sparks smeared or vanished (TotK Recomp, docs/agents/symptoms.md; its runtime/vk_dlaa.c effects_point,
+// commits 40c0071 and 7bd579d). So the engine runs earlier, on the solid lit scene with the fog and cloud composites in it,
+// and the particles are drawn over its picture without jitter, as the game draws them without an engine.
+//
+// The Switch 2 frame (docs/totk/branch-taa2.md, "TotK's frame after the G-buffer", run taa2-trace at Lookout Landing):
+// after the G-buffer and the decals (6 and 8 targets with the scene depth, the light target among them), the deferred
+// lighting draws into the light target alone with a depth of its own (2e0a30a50e6f8447..ba57878e05b59317, 12 draws, clearing
+// it); then the sky and fog with the scene depth (df43944113cd86f1); a half-size layer (clouds and fog, RGBA16F) composited
+// back by one full-screen draw without depth (c5b47348a747cb7a); a half-size copy of the light target (90306011afccad39, a
+// reader); then the transparents and particles with the scene depth (64d2638b9957bc92.., 7 draws); then the bloom. The
+// effects point is the first single-target draw into the scene with the scene depth after a single-target draw into it
+// without depth (the composite, TotK Recomp's FX_COMPOSITE: the layers decide per pixel from the scene depth whether a pixel
+// is sky, and run after the engine they left bright dots along ridges that flickered with the jitter). Point::Lighting takes
+// the first single-target draw with the scene depth after the lighting's (a single-target draw with another depth) instead:
+// 40c0071 without the composite wait, for comparison.
+//
+// TotK Recomp's safety net is kept: a frame's passes change with what is on screen, and an engine that ran before the
+// particles in one frame and after them in the next would make the picture flicker. The early point is taken only once it
+// has held kSteady frames in a row (seen, and no G-buffer pass drawn into the scene after it); a frame it does not fit runs
+// the engine at the bloom's start and starts the count again.
+
+/// Where the engine runs in TotK's frame (RX_VK_TOTK_TAA_POINT: bloom, effects (the default), lighting)
+enum class Point { Bloom = 0, Effects = 1, Lighting = 2 };
+
+/// RX_VK_TOTK_TAA_POINT's value as a Point (unset or unknown: Effects)
+inline Point point_from(const char* v) {
+    if (!v || !*v) return Point::Effects;
+    if (!std::strcmp(v, "bloom") || !std::strcmp(v, "0")) return Point::Bloom;
+    if (!std::strcmp(v, "lighting") || !std::strcmp(v, "2")) return Point::Lighting;
+    return Point::Effects;
+}
+
+/// Frames in a row the early point must hold before the engine runs there (TotK Recomp's FX_STEADY)
+constexpr uint32_t kSteady = 60;
+
+/// A draw's depth target, as the effects point tells them: none, the scene's (the scene camera's), another one
+enum class Depth { None = 0, Scene = 1, Other = 2 };
+
+/// One frame's draws into the scene's light target, in stream order, from the frame's first scene camera on
+struct EffectsPoint {
+    uint64_t frame = 0;
+    bool started = false;     // (a draw into the scene this frame)
+    bool lit = false;         // (a single-target draw into the scene with another depth than the scene's: the lighting)
+    bool composite = false;   // (a single-target draw into the scene without a depth since the last multi-target one)
+    bool waiting = false;     // (the point's condition holds (the composite, or the lighting, came) and no draw came yet)
+    bool seen = false;        // (the point came this frame)
+    bool broken = false;      // (a multi-target pass drew into the scene after it)
+    uint32_t steady = 0;      // (frames in a row, before this one, in which the point came and held)
+    uint64_t missed = 0, broke = 0, empty = 0;   // (frames with a scene in which the point's condition never held / the point
+                                                 // came and broke / the condition held and nothing was drawn after it: the
+                                                 // status line)
+};
+
+/// The frame turn: the frame before counted (its point came and held: one more; else none), this frame begun
+inline void effects_frame(EffectsPoint& e, uint64_t frame) {
+    if (e.frame == frame) return;
+    // (a frame whose composite came with nothing of the scene drawn after it, no particles in view, held too: its engine ran
+    // at the bloom's start, on the same picture the point would have given it)
+    const bool held = e.started && (e.seen || e.waiting) && !e.broken && frame == e.frame + 1;
+    if (e.started && !e.seen && !e.waiting) e.missed++;
+    if (e.started && !e.seen && e.waiting) e.empty++;
+    if (e.started && e.seen && e.broken) e.broke++;
+    e.steady = held ? (e.steady < 0xffffffu ? e.steady + 1 : e.steady) : 0;
+    e.frame = frame, e.started = e.lit = e.composite = e.waiting = e.seen = e.broken = false;
+}
+
+/// A draw into the scene's light target (n colour targets, one of them the scene's; its depth target): whether the engine
+/// runs before it (the point, it has held kSteady frames, and the mode is not Bloom). The point is noted (seen) whatever the
+/// mode and whether or not the engine runs there
+inline bool effects_draw(EffectsPoint& e, Point mode, uint64_t frame, int n, Depth depth) {
+    effects_frame(e, frame);
+    e.started = true;
+    if (n != 1) {   // (a G-buffer or decal pass: before the point, the scene still being drawn; after it, the point broke)
+        if (e.seen) e.broken = true;
+        e.lit = e.composite = e.waiting = false;
+        return false;
+    }
+    if (e.seen) return false;
+    if (depth == Depth::Other) e.lit = true;
+    if (depth == Depth::None) e.composite = true;
+    e.waiting = mode == Point::Lighting ? e.lit : e.composite;
+    if (depth != Depth::Scene || !e.waiting) return false;
+    e.seen = true, e.waiting = false;   // (=bloom too: the reactive mask is taken from here, temporal_totk_reactive_copy)
+    return mode != Point::Bloom && e.steady >= kSteady;
+}
+
 /// Whether a draw is TotK's scale to the picture (its FXAA, 3970ec707e5e4bec: branch-dynres.md): one colour target, not the
 /// scene's own, wider than the scene (scene_w). At a scene as large as the picture it writes in place, and is not this
 inline bool scale_draw(int n, bool not_scene, uint32_t scene_w, uint32_t target_w) {

@@ -8431,6 +8431,9 @@ void clear_after_draws(VkCommandBuffer cmd) {
 /// the frame chain: neither is given a mask, so nothing is copied for it
 void reactive_scene_draw(VkCommandBuffer cmd, const Program& p, const NvnState& s, const Targets& at) {
     if (!reactive::wanted()) return;
+    // (TotK NS2E, fix/taa2: only the transparents after the fog and cloud composite, while the engine has not run yet:
+    // vk_temporal.h temporal_totk_reactive_copy)
+    if (!temporal_totk_reactive_copy()) return;
     if (!at.n || !at.color[0] || !at.depth || !temporal_scene_format(at.color_format[0])) return;
     const uint64_t now = texture_frame_no();
     struct Seen { uint64_t frame; uint32_t w, h; };
@@ -12136,7 +12139,12 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     // (dynamic_state) and draw the 3D upside down
     // (RX_VK_DRAW_OVERHEAD_LEAN=1: asked only while a temporal engine or frame generation can run, skin_check_needed)
     bool pre_skip = false;   // (TotK NS2E: the engine wrote its scale draw's picture: the draw is left out)
-    const bool pre_recorded = (lean_mode != 1 || skin_on) && temporal_pre_bloom(cmd, p.key, gfx_sampled(), at.color, at.n, at.width, at.height, &pre_skip);
+    // (TotK NS2E, fix/taa2: the draw's depth target tells TotK's effects point; its state, RX_VK_TOTK_TAA_TRACE's lines alone)
+    static const bool kTotkTaaTrace = getenv("RX_VK_TOTK_TAA_TRACE") != nullptr;
+    const unsigned pre_state = kTotkTaaTrace ? ((s.color.blend_en & 1) ? 1u : 0u) | (s.ds.dt ? 2u : 0u) | (s.ds.dw ? 4u : 0u) |
+                                                   (at.n && target_write_mask(p, s, 0) ? 8u : 0u)
+                                             : 0u;
+    const bool pre_recorded = (lean_mode != 1 || skin_on) && temporal_pre_bloom(cmd, p.key, gfx_sampled(), at.color, at.n, at.width, at.height, &pre_skip, at.depth, pre_state);
     if (lean_mode == 2 && !skin_on) [[unlikely]] {
         const bool after = draw_overhead_lean::skin_check_needed(
             kEnvTemporalOrFg, upscaler_row, opts.framegen, upscaler_rows::OFF, upscaler_rows::MAKO);

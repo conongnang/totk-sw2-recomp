@@ -100,8 +100,11 @@ VkImageView temporal_reshade_depth(VkCommandBuffer cmd, uint32_t width, uint32_t
 /// (TotK NS2E) target_w, target_h: the draw's target size (the pass's), by which TotK's bloom start and its scale to the
 /// picture are told (totk_taa.h bloom_start, scale_draw); *skip set: the engine wrote the scale draw's picture, the draw is
 /// to be left out
+/// (TotK NS2E, fix/taa2) depth: the draw's depth target (TotK's effects point is told by it: totk_taa.h effects_draw); state:
+/// bit 0 target 0 blends, bit 1 the depth test, bit 2 the depth write, bit 3 target 0 written (RX_VK_TOTK_TAA_TRACE's lines)
 bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<const Texture*>& sampled, Texture* const* colors,
-                        int n, uint32_t target_w = 0, uint32_t target_h = 0, bool* skip = nullptr);
+                        int n, uint32_t target_w = 0, uint32_t target_h = 0, bool* skip = nullptr,
+                        const Texture* depth = nullptr, unsigned state = 0);
 /// (longshot) The engine takes the scene's linear colour before the tone map (temporal_pre_bloom wanted for this run and
 /// mode): DLSS makes its feature for HDR colour then, with its own exposure (vk_dlss.cpp prepare)
 bool temporal_hdr_input();
@@ -198,6 +201,13 @@ bool temporal_totk_viewport_jitter(const Texture* depth, float px[2]);
 /// took, before this frame), an engine runs before TotK's bloom, and it has not run yet in this frame (RX_VK_TOTK_JITTER: the
 /// default, camera; viewport: temporal_totk_viewport_jitter instead; 0: none). Any thread, without the lock
 bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]);
+/// (TotK NS2E, fix/taa2) The reactive mask's copy of the scene may be taken before a draw now (vk_draw.cpp reactive_scene_draw):
+/// in TotK only after the effects point came in this frame and before the engine ran (totk_taa.h effects_draw). The mask is
+/// then of the transparents and particles the engine takes at the bloom's start (a frame the point has not held for, or
+/// RX_VK_TOTK_TAA_POINT=bloom); before the point the sky and fog layers are blended over the whole scene and a mask of them
+/// would cover it (TotK Recomp ad3ecd8: "its mask covers sky and fog too"); after the engine ran a copy would be the next
+/// frame's. Another game: always. Any thread, without the lock
+bool temporal_totk_reactive_copy();
 /// One completed sample shared by DLSS, FSR 4 and FSR 3.1 on the chain; all zero while inactive.
 MkwVkJitter temporal_jitter_sample();
 

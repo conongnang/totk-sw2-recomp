@@ -102,9 +102,19 @@ def check_sources():
     if dyn.index("totk_taa::jitter_viewport") < dyn.index("d.vp = {vx, vy + vh"):
         raise SystemExit("dynamic_state: the jitter is applied before the viewport is made")
 
+    # (fix/taa2: the effects point, before the particles: the draw's depth told against the scene camera's, the engine run
+    # before the draw into the scene at the point, and the bloom's start kept for the frames the point does not hold)
+    need(pre, ["totk_taa::effects_draw(s.totk_fx, totk_point(), now, n, kind) && !s.pre.ran",
+               "depth == s.cam.depth ? totk_taa::Depth::Scene",
+               "if (!effects) return s.pre.scene_draw(), copied;", "if (totk && effects) s.totk_fx_ran++;"],
+         "temporal_pre_bloom")
+    need(chain, ['totk_taa::point_from(getenv("RX_VK_TOTK_TAA_POINT"))'], "vk_temporal.cpp")
+    if pre.index("totk_taa::effects_draw(") > pre.index("end_pass(cmd);"):
+        raise SystemExit("temporal_pre_bloom: TotK's effects point is decided after the pass is ended")
+    need(draw, ["at.height, &pre_skip, at.depth, pre_state);"], "vk_draw.cpp")
     need(fsr3, ["bool chain_hdr() { return scene_rgba16f() || temporal_hdr_input(); }"], "vk_fsr3.cpp")
     need(pre, ['env_switch("RX_VK_TOTK_UPSCALE") == 1'], "temporal_pre_bloom")
-    for name in ("RX_VK_TOTK_TAA", "RX_VK_TOTK_JITTER", "RX_VK_TOTK_UPSCALE"):
+    for name in ("RX_VK_TOTK_TAA", "RX_VK_TOTK_JITTER", "RX_VK_TOTK_UPSCALE", "RX_VK_TOTK_TAA_POINT", "RX_VK_TOTK_TAA_TRACE"):
         if f"SW({name}," not in switches:
             raise SystemExit(f"switches.def lacks {name}")
 

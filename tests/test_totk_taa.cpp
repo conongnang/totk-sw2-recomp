@@ -136,6 +136,58 @@ int main() {
     jitter_viewport(vx, vy, px);
     check(vx == px[0] && vy == 1440.0f + px[1], "the viewport moves by the pixels");
 
+    // (fix/taa2: the effects point, before the particles after the fog and cloud composite; held kSteady frames first)
+    check(point_from(nullptr) == Point::Effects && point_from("") == Point::Effects && point_from("effects") == Point::Effects,
+          "the effects point by default");
+    check(point_from("bloom") == Point::Bloom && point_from("0") == Point::Bloom, "=bloom: fix/taa's place");
+    check(point_from("lighting") == Point::Lighting && point_from("2") == Point::Lighting, "=lighting: right after the lighting");
+    // (one frame as the Switch 2 frame draws it after the G-buffer (run taa2-trace): the lighting with a depth of its own, the
+    // sky and fog with the scene depth, the half-size layer's composite without depth, then the transparents with the scene
+    // depth. The return: the draw the engine runs before)
+    const auto frame = [](EffectsPoint& e, Point mode, uint64_t f, bool composite = true, bool gbuffer_after = false,
+                          bool transparents = true) {
+        int at = -1, i = 0;
+        const auto d = [&](int n, Depth depth) {
+            if (effects_draw(e, mode, f, n, depth) && at < 0) at = i;
+            i++;
+        };
+        d(1, Depth::Scene), d(6, Depth::Scene);           // 0, 1: the depth prepass into the light target, the G-buffer
+        d(1, Depth::Other);                               // 2: the lighting
+        d(1, Depth::Scene);                               // 3: the sky and fog
+        if (composite) d(1, Depth::None);                 // 4: the composite of the half-size layer
+        if (transparents) d(1, Depth::Scene), d(1, Depth::Scene);   // 5, 6 (4, 5 without the composite): the transparents
+        if (gbuffer_after) d(6, Depth::Scene);            // a G-buffer pass after them
+        return at;
+    };
+    EffectsPoint e;
+    uint64_t f = 100;
+    for (uint32_t k = 0; k < kSteady; k++, f++)
+        check(frame(e, Point::Effects, f) < 0, "not before the point has held kSteady frames");
+    check(frame(e, Point::Effects, f++) == 5, "then before the first draw with the scene depth after the composite");
+    check(frame(e, Point::Effects, f++) == 5, "and every frame after");
+    check(frame(e, Point::Effects, f++, false) < 0, "a frame without a composite: at the bloom's start");
+    effects_frame(e, f);
+    check(e.steady == 0, "which starts the count again");
+    for (uint32_t k = 0; k < kSteady; k++, f++) frame(e, Point::Effects, f);
+    check(frame(e, Point::Effects, f++, true, true) == 5, "a frame with a G-buffer pass after the point ran there");
+    check(frame(e, Point::Effects, f++) < 0 && e.steady == 0, "but it broke the point: the bloom's start again");
+    for (uint32_t k = 0; k < kSteady; k++, f++) frame(e, Point::Effects, f);
+    check(frame(e, Point::Effects, f++, true, false, false) < 0, "a frame with the composite and no transparents: nothing to run before");
+    check(frame(e, Point::Effects, f++) == 5, "and it kept the count (its engine at the bloom's start took the same picture)");
+    f += 5;
+    check(frame(e, Point::Effects, f++) < 0, "frames without a scene (a menu) start the count again");
+    EffectsPoint l;
+    for (uint32_t k = 0; k < kSteady; k++, f++) frame(l, Point::Lighting, f);
+    check(frame(l, Point::Lighting, f++) == 3, "=lighting: before the sky and fog, right after the lighting");
+    EffectsPoint bl;
+    for (uint32_t k = 0; k < kSteady + 5; k++, f++) check(frame(bl, Point::Bloom, f) < 0, "=bloom: never before it");
+    EffectsPoint m;
+    for (uint32_t k = 0; k < kSteady; k++, f++) frame(m, Point::Effects, f);
+    check(!effects_draw(m, Point::Effects, f, 1, Depth::None), "the composite itself is not the point");
+    check(!effects_draw(m, Point::Effects, f, 1, Depth::Other), "nor a draw with another depth");
+    check(effects_draw(m, Point::Effects, f, 1, Depth::Scene), "the draw with the scene depth after it is");
+    check(!effects_draw(m, Point::Effects, f, 1, Depth::Scene), "once a frame");
+
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::printf("test_totk_taa: all passed\n");
     return 0;

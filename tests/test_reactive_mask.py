@@ -53,8 +53,9 @@ def main():
 
     reactive = (VK / "vk_reactive.cpp").read_text(encoding="utf-8")
     wanted = function(reactive, "bool wanted() {")
-    if 'getenv("RX_VK_REACTIVE")' not in wanted or "atoi(e) <= 0) return false;" not in wanted:
-        raise SystemExit("reactive::wanted: the mask is on without RX_VK_REACTIVE=1")
+    # (TotK NS2E, fix/taa2: on by default in TotK alone, where its copy is taken after the fog and cloud composite only)
+    if 'getenv("RX_VK_REACTIVE")' not in wanted or "if (e ? atoi(e) <= 0 : !temporal_totk()) return false;" not in wanted:
+        raise SystemExit("reactive::wanted: the mask is on without RX_VK_REACTIVE=1 in another game than TotK")
     gsr = (VK / "vk_sgsr2.cpp").read_text(encoding="utf-8")
     convert = (VK / "shaders" / "sgsr2_convert.comp").read_text(encoding="utf-8")
     if "reactive::mask(cmd, s.rw, s.rh" not in gsr or "VkImageView blended = s.no_reactive.view;" not in gsr or \

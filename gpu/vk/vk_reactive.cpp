@@ -201,7 +201,9 @@ VkImageView scene_view(const Texture* t, uint32_t level, uint32_t layer) {
 bool wanted() {
     static const bool on = [] {
         const char* e = getenv("RX_VK_REACTIVE");
-        if (!e || atoi(e) <= 0) return false;
+        // (TotK NS2E, fix/taa2: on by default in TotK, where the copy is taken only after the fog and cloud composite, for
+        // the frames its engine runs at the bloom's start: vk_temporal.h temporal_totk_reactive_copy. =0 turns it off)
+        if (e ? atoi(e) <= 0 : !temporal_totk()) return false;
         // (the mask is written by a compute pass: R8 is not one of the formats every device stores into)
         VkFormatProperties fp{};
         vkGetPhysicalDeviceFormatProperties(dev.physical, VK_FORMAT_R8_UNORM, &fp);
@@ -210,8 +212,8 @@ bool wanted() {
                  dev.push_descriptor ? "no R8 storage images" : "no push descriptors");
             return false;
         }
-        logf("vk: reactive mask: on (RX_VK_REACTIVE): the scene's blended draws without depth writes are masked for DLSS, "
-             "FSR 3.1 and Snapdragon GSR 2");
+        logf("vk: reactive mask: on (%s): the scene's blended draws without depth writes are masked for DLSS, FSR 3.1 and "
+             "Snapdragon GSR 2", e ? "RX_VK_REACTIVE" : "TotK's default, while its engine runs at the bloom's start");
         return true;
     }();
     return on;

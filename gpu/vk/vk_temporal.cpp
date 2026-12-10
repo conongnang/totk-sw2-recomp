@@ -306,6 +306,24 @@ struct State {
     std::atomic<uint32_t> totk_w{0}, totk_h{0};
     std::atomic<uint32_t> totk_pic_w{0}, totk_pic_h{0};   // (the picture, as TotK's scale draw writes it: 0 until one is seen)
     std::atomic<uint64_t> totk_pre_frame{0};
+    // (fix/taa2: the frame's draws into the scene, for the effects point, totk_taa.h effects_draw; and the frames the engine
+    // ran there, at the bloom's start and with the point seen but not yet steady, for the status line)
+    totk_taa::EffectsPoint totk_fx;
+    uint64_t totk_fx_ran = 0;
+    bool totk_fx_told = false;   // (the place last logged was the effects point)
+    // (fix/taa2: the scene depth as it was at the effects point, for an engine that runs at the bloom's start in the same
+    // frame: totk_depth_copy)
+    struct TotkDepth {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation memory = nullptr;
+        VkImageView view = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        uint32_t width = 0, height = 0;
+        uint64_t frame = 0;
+        const Texture* src = nullptr;
+    } totk_z;
+    uint64_t totk_z_used = 0;   // (frames an engine read it, for the status line)
+    std::atomic<uint64_t> totk_fx_seen{0};   // (the frame the point last came in: temporal_totk_reactive_copy, without the lock)
     float last_jitter[2]{};   // (its camera's jitter: the frame before's, for the next one)
     float last_vp[16]{};      // (its camera's view-projection: the frame before's)
     TemporalJitter jitter;    // (one completed scene size, sequence and frame)
@@ -1038,6 +1056,14 @@ void drop_all() {
             }
     s.poses.clear(), s.skins.clear(), s.model_bones.clear();
     s.pose_bytes = {}, s.poses_time = {};
+    if (s.totk_z.image) {   // (TotK NS2E, fix/taa2: the scene depth's copy at the effects point)
+        const State::TotkDepth gone = s.totk_z;
+        later([gone] {
+            vkDestroyImageView(dev.device, gone.view, nullptr);
+            destroy_image(gone.image, gone.memory);
+        });
+        s.totk_z = {};
+    }
     for (auto* views : {&s.depth_views, &s.color_views})   // (longshot: the scene's colour views too)
         if (!views->empty()) {
             auto old = std::move(*views);
@@ -1236,6 +1262,13 @@ bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {
     return true;
 }
 
+bool temporal_totk_reactive_copy() {
+    if (!temporal_totk()) return true;
+    const State& s = st();
+    const uint64_t now = texture_frame_no();
+    return s.totk_fx_seen.load(std::memory_order_relaxed) == now && s.totk_pre_frame.load(std::memory_order_relaxed) != now;
+}
+
 bool temporal_totk_viewport_jitter(const Texture* depth, float px[2]) {
     if (!depth || !temporal_totk() || totk_jitter_mode() != 2) return false;
     State& s = st();
@@ -1274,8 +1307,15 @@ int temporal_status(char* b, size_t n) {
     if (engine) snprintf(feature, sizeof feature, ", its own %llu MB", (unsigned long long)(engine >> 20));
     char passed[64] = "";
     if (s.status_passed) snprintf(passed, sizeof passed, ", %llu left to the game's network", (unsigned long long)s.status_passed);
-    char pre[64] = "";   // (longshot: DLAA before the game's bloom and tone map, temporal_pre_bloom)
+    char pre[192] = "";   // (longshot: DLAA before the game's bloom and tone map, temporal_pre_bloom)
     if (s.status_pre) snprintf(pre, sizeof pre, " (%llu before the bloom)", (unsigned long long)s.status_pre);
+    // (TotK NS2E, fix/taa2: of those, the frames it ran at the effects point, before the particles: totk_taa.h effects_draw)
+    if (s.status_pre && temporal_totk())
+        snprintf(pre, sizeof pre, " (%llu before the bloom, %llu before the particles, %llu with the early depth; point "
+                 "missing %llu, broken %llu, with nothing after it %llu)", (unsigned long long)s.status_pre,
+                 (unsigned long long)s.totk_fx_ran, (unsigned long long)s.totk_z_used, (unsigned long long)s.totk_fx.missed,
+                 (unsigned long long)s.totk_fx.broke, (unsigned long long)s.totk_fx.empty);
+    s.totk_fx_ran = 0, s.totk_z_used = 0, s.totk_fx.missed = s.totk_fx.broke = s.totk_fx.empty = 0;
     snprintf(b, n, "; %s: %llu frames drawn%s%s, %llu made, jitter %+.3f %+.3f px%s, actor motion %llu draws in %llu "
              "frames (%.3f ms CPU a frame; poses %llu read at the draw, %llu copied later), its images %llu MB%s",
              name_of(mode), (unsigned long long)s.status_drawn, pre, passed, (unsigned long long)s.engines_made,
@@ -1890,7 +1930,12 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
         engine.failed = true;
         return no("its shaders were not made");
     }
-    const VkImageView dview = depth_view(cam.depth);
+    // (TotK NS2E, fix/taa2: before the bloom, the scene depth as the effects point copied it in this frame, when it did:
+    // totk_depth_copy. Its own image, in the general layout)
+    const auto& tz = s.totk_z;
+    const bool zcopy = pre && tz.image && tz.frame == texture_frame_no() && tz.src == cam.depth && tz.width == rw &&
+                       tz.height == rh;
+    const VkImageView dview = zcopy ? tz.view : depth_view(cam.depth);
     if (!dview) return no("no view of the scene depth");
     // Give queued small scenes three frames to reach the requested native size.
     // Some games keep a smaller scene even at full scale: then use native AA at that size.
@@ -2033,7 +2078,8 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
 
     const auto prep = [&] {
         const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
-                                               {s.point, dview, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
+                                               {s.point, dview, zcopy ? VK_IMAGE_LAYOUT_GENERAL
+                                                                      : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
                                                {VK_NULL_HANDLE, s.color.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, s.depth.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, s.motion.view, VK_IMAGE_LAYOUT_GENERAL}};
@@ -2150,6 +2196,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     // (for the status line, temporal_status: the jitter the engine was given, in render pixels)
     s.status_jitter[0] = f.jitter[0], s.status_jitter[1] = f.jitter[1], s.status_motion = motion;
     s.status_drawn++;
+    if (zcopy) s.totk_z_used++;   // (TotK NS2E, fix/taa2: drawn with the effects point's depth, totk_depth_copy)
 
     std::memcpy(s.last_vp, cam.current, sizeof s.last_vp);
     s.jitter.publish(rw, rh, (uint32_t)dlss_jitter_phases(rw, rh, dw, dh), now);
@@ -2306,6 +2353,69 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     return draw_engine(cmd, s, mode, cam, key, false, in, in_view, out, out_view, out_level);
 }
 
+/// (TotK NS2E, fix/taa2) The scene depth copied at the effects point (TotK Recomp 777def6: the scene depth as it was before
+/// the first pass into the lit scene, for the motion and the engine). The draws into the light target after that point (the
+/// transparents, and in a forest the foliage the camera stands in, faded out and blended, which still writes depth) can lay
+/// an invisible near layer into the scene depth; an engine at the bloom's start (a frame the effects point has not held for,
+/// or RX_VK_TOTK_TAA_POINT=bloom) then reprojected it and held history behind it. An engine at the effects point reads the
+/// depth at that point anyway. RX_VK_TOTK_MV_DEPTH=0 takes no copy. True: commands were recorded (the pass ended)
+static bool totk_depth_copy(VkCommandBuffer cmd, State& s, Texture* depth, uint64_t now) {
+    static const bool on = env_switch("RX_VK_TOTK_MV_DEPTH") != 0;
+    if (!on || !depth || !depth->image || !(depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT)) return false;
+    if (!(depth->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || depth->samples != VK_SAMPLE_COUNT_1_BIT) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true)) logf("vk: TotK: the scene depth cannot be copied at the effects point (usage %#x)", (unsigned)depth->usage);
+        return false;
+    }
+    auto& z = s.totk_z;
+    if (!z.image || z.format != depth->format || z.width != depth->width || z.height != depth->height) {
+        if (z.image) {
+            const State::TotkDepth old = z;
+            later([old] {
+                vkDestroyImageView(dev.device, old.view, nullptr);
+                destroy_image(old.image, old.memory);
+            });
+            z = {};
+        }
+        VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ic.imageType = VK_IMAGE_TYPE_2D, ic.format = depth->format, ic.extent = {depth->width, depth->height, 1};
+        ic.mipLevels = 1, ic.arrayLayers = 1, ic.samples = VK_SAMPLE_COUNT_1_BIT, ic.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ic.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!create_image(ic, z.image, z.memory)) return z = {}, false;
+        VkImageViewCreateInfo vc{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vc.image = z.image, vc.viewType = VK_IMAGE_VIEW_TYPE_2D, vc.format = depth->format;
+        vc.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        if (vkCreateImageView(dev.device, &vc, nullptr, &z.view) != VK_SUCCESS) {
+            destroy_image(z.image, z.memory);
+            return z = {}, false;
+        }
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};   // (UNDEFINED -> GENERAL, once)
+        b.srcStageMask = VK_PIPELINE_STAGE_2_NONE, b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = z.image, b.subresourceRange = {depth->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT), 0, 1, 0, 1};
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.imageMemoryBarrierCount = 1, di.pImageMemoryBarriers = &b;
+        end_pass(cmd);
+        vkCmdPipelineBarrier2(cmd, &di);
+        z.format = depth->format, z.width = depth->width, z.height = depth->height;
+    }
+    end_pass(cmd);
+    texture_transition_layout(cmd, depth, VK_IMAGE_LAYOUT_GENERAL);
+    stage_barrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                  VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy r{};
+    r.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    r.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    r.extent = {depth->width, depth->height, 1};
+    vkCmdCopyImage(cmd, depth->image, VK_IMAGE_LAYOUT_GENERAL, z.image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    stage_barrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                  VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    z.frame = now, z.src = depth;
+    return true;
+}
+
 /// (TotK NS2E) TotK's scale to the picture, its FXAA draw (3970ec707e5e4bec, branch-dynres.md): one draw into a target larger
 /// than the scene (totk_taa.h scale_draw). Below 100 % the engine upscales there, from the scene-sized copy the draw reads,
 /// into the draw's target, and the draw is left out (*skip). The picture's size is learned from it: the next frames then run
@@ -2336,8 +2446,22 @@ static bool totk_scale_draw(VkCommandBuffer cmd, State& s, uint64_t now, uint64_
     return true;
 }
 
+/// (TotK NS2E, fix/taa2) RX_VK_TOTK_TAA_POINT, read and logged once
+static totk_taa::Point totk_point() {
+    static const totk_taa::Point point = [] {
+        const totk_taa::Point p = totk_taa::point_from(getenv("RX_VK_TOTK_TAA_POINT"));
+        logf("vk: TotK: the engine runs %s", p == totk_taa::Point::Bloom      ? "at the bloom's start (RX_VK_TOTK_TAA_POINT=bloom)"
+                                             : p == totk_taa::Point::Lighting ? "right after the lighting, when that holds "
+                                                                                "(RX_VK_TOTK_TAA_POINT=lighting)"
+                                                                              : "before the particles, after the fog and "
+                                                                                "cloud composite, when that holds");
+        return p;
+    }();
+    return point;
+}
+
 bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<const Texture*>& sampled, Texture* const* colors,
-                        int n, uint32_t target_w, uint32_t target_h, bool* skip) {
+                        int n, uint32_t target_w, uint32_t target_h, bool* skip, const Texture* depth, unsigned state) {
     State& s = st();
     const uint64_t now = texture_frame_no();
     const Texture* scene = s.pre_scene.load(std::memory_order_relaxed);
@@ -2353,16 +2477,60 @@ bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<con
     if (!writes && std::find(sampled.begin(), sampled.end(), scene) == sampled.end()) return false;
     std::lock_guard lk(s.mu);
     if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
-    if (writes) return s.pre.scene_draw(), false;   // (a draw into the scene, reading it too or not: the scene's own)
-    // (TotK NS2E: the place is the bloom's first pass itself, the first reader of the scene drawing into a target a quarter
-    // of its width or less (totk_taa.h bloom_start): TotK draws the bloom's composite, its tone map, post passes and HUD back
-    // into the scene's own target, so the frame's last draw into it is the HUD's and OoT's learned place would come after it)
-    if (temporal_totk() ? !totk_taa::bloom_start(s.pre.ran, scene->width, target_w, n) ||
-                              !totk_taa::native_scene(scene->width, scene->height, s.totk_pic_w.load(std::memory_order_relaxed),
-                                                      s.totk_pic_h.load(std::memory_order_relaxed)) ||
-                              !(s.pre.ran = true)
-                        : !s.pre.sampler(key, s.pre_trigger))
-        return false;
+    const bool totk = temporal_totk();
+    // (TotK NS2E, fix/taa2: RX_VK_TOTK_TAA_TRACE=<frame>, a diagnostic: the draws into and from the scene of that frame and
+    // the next, with their state, and where the engine ran; how docs/totk/branch-taa2.md's frame was read)
+    static const uint64_t trace_at = getenv("RX_VK_TOTK_TAA_TRACE") ? strtoull(getenv("RX_VK_TOTK_TAA_TRACE"), nullptr, 10) : 0;
+    const bool trace = trace_at && totk && now >= trace_at && now <= trace_at + 1;
+    // (the G-buffer's and the lighting's draws, several targets, are counted and named once a run of them: thousands)
+    static uint64_t multi = 0, multi_first = 0;
+    const auto trace_draw = [&](const char* what) {
+        if (n > 1) {
+            if (!multi++) multi_first = key;
+            return;
+        }
+        static std::atomic<int> lines{0};
+        if (lines.fetch_add(1, std::memory_order_relaxed) >= 3000) return;
+        if (multi) logf("vk: TotK trace %llu: (%llu draws into several targets, the scene's among them, from %016llx)",
+                        (unsigned long long)now, (unsigned long long)multi, (unsigned long long)multi_first);
+        multi = 0;
+        logf("vk: TotK trace %llu: %016llx %s %dc %ux%u, depth %s %ux%u f%d, %s%s%s%s, point %s (steady %u)",
+             (unsigned long long)now, (unsigned long long)key, what, n, target_w, target_h, depth ? "yes" : "none",
+             depth ? depth->width : 0, depth ? depth->height : 0, depth ? (int)depth->format : 0, state & 1 ? "blend " : "",
+             state & 2 ? "ztest " : "", state & 4 ? "zwrite " : "", state & 8 ? "colour" : "no colour",
+             s.totk_fx.seen ? "seen" : s.totk_fx.composite ? "composite" : "-", s.totk_fx.steady);
+    };
+    // (TotK NS2E, fix/taa2: the engine before this draw into the scene, at the effects point: totk_taa.h effects_draw)
+    bool effects = false, copied = false;
+    if (writes) {
+        if (totk) {
+            const totk_taa::Depth kind = !depth                                  ? totk_taa::Depth::None
+                                         : s.cam.valid && s.cam.frame == now && depth == s.cam.depth ? totk_taa::Depth::Scene
+                                                                                                   : totk_taa::Depth::Other;
+            const bool seen_before = s.totk_fx.frame == now && s.totk_fx.seen;
+            effects = totk_taa::effects_draw(s.totk_fx, totk_point(), now, n, kind) && !s.pre.ran;
+            if (s.totk_fx.seen) s.totk_fx_seen.store(now, std::memory_order_relaxed);
+            // (the point came, and the engine waits for the bloom's start: the scene depth as it is here, for it)
+            if (s.totk_fx.seen && !seen_before && !effects && !s.pre.ran && kind == totk_taa::Depth::Scene)
+                copied = totk_depth_copy(cmd, s, s.cam.depth, now);
+        }
+        if (trace) trace_draw(effects ? "writes the scene: THE ENGINE RUNS BEFORE IT" : "writes the scene");
+        if (!effects) return s.pre.scene_draw(), copied;   // (a draw into the scene, reading it too or not: the scene's own)
+        s.pre.ran = true;
+    } else {
+        // (TotK NS2E: the place is the bloom's first pass itself, the first reader of the scene drawing into a target a quarter
+        // of its width or less (totk_taa.h bloom_start): TotK draws the bloom's composite, its tone map, post passes and HUD
+        // back into the scene's own target, so the frame's last draw into it is the HUD's and OoT's learned place would come
+        // after it)
+        const bool bloom = totk && totk_taa::bloom_start(s.pre.ran, scene->width, target_w, n);
+        if (trace) trace_draw(bloom ? "reads the scene: the bloom's start" : "reads the scene");
+        if (totk ? !bloom ||
+                       !totk_taa::native_scene(scene->width, scene->height, s.totk_pic_w.load(std::memory_order_relaxed),
+                                               s.totk_pic_h.load(std::memory_order_relaxed)) ||
+                       !(s.pre.ran = true)
+                 : !s.pre.sampler(key, s.pre_trigger))
+            return false;
+    }
     // (the learned place: DLAA on the scene as it is now, its picture written back before this draw reads it)
     const int mode = temporal_mode();
     const Camera cam = s.cam;
@@ -2380,6 +2548,18 @@ bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<con
     if (!draw_engine(cmd, s, mode, cam, key, true, scene, view, scene, view, 0)) return s.pre.ran = false, true;
     s.skins.clear();     // (actor_motion took them: the frame's own)
     full_barrier(cmd);   // (the draw then reads the scene as DLAA wrote it)
+    if (totk && effects) s.totk_fx_ran++;
+    // (each change between the effects point and the safety net's bloom's start, logged; a frame whose composite had nothing
+    // drawn after it ran at the bloom's start on the same picture, and is not one)
+    const bool held = effects || (totk_point() != totk_taa::Point::Bloom && s.totk_fx.steady >= totk_taa::kSteady);
+    if (totk && held != s.totk_fx_told) {
+        static std::atomic<int> told{0};
+        if (told.fetch_add(1, std::memory_order_relaxed) < 40)
+            logf("vk: TotK: the engine runs %s from frame %llu (program %016llx)",
+                 held ? "before the particles" : "at the bloom's start (the effects point has not held 60 frames)",
+                 (unsigned long long)now, (unsigned long long)key);
+        s.totk_fx_told = held;
+    }
     return true;
 }
 
