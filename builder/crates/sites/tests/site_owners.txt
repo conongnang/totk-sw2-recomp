@@ -307,6 +307,7 @@ totk.abilityStickX	core
 totk.abilityStickY	core
 totk.abilityPitch	core
 totk.abilityYaw	core
+totk.handInput	core
 totk.canvasSize	core
 totk.sceneSize	core
 totk.dynresScale	core
@@ -355,6 +356,8 @@ totk.fadeActorB	core
 totk.pickTargetCamera	core
 totk.pickTargetB	core
 totk.pickTargetC	core
+totk.abilityTarget	core
+totk.reportHandle	core
 totk.pickReadback	core
 totk.shadowSize	core
 totk.cascadeNear	core

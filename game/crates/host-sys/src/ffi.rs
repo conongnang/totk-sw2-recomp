@@ -531,6 +531,13 @@ unsafe extern "C" {
     /// `totk.pickReadback`, the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
     pub fn hos_site_totk_pick_readback(c: *mut Ctx) -> c_int;
 
+    // ---- fix/guards: TotK Recomp's crash guards ----
+    /// `totk.abilityTarget`, an ability's target loaded, or 0 where the game would fault on it (host/totk_guards.c).
+    pub fn hos_site_totk_ability_target(c: *mut Ctx) -> c_int;
+    /// `totk.reportHandle`, the model scene's report handle loaded, or reset to -1 where the game would follow it out
+    /// of its rows (host/totk_guards.c).
+    pub fn hos_site_totk_report_handle(c: *mut Ctx) -> c_int;
+
     // ---- fix/shadowq: TotK's sun shadow map size ----
     /// `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place
     /// (host/totk_quality.c).

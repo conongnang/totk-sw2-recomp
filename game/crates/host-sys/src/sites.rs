@@ -59,6 +59,11 @@ site_fns! {
     totk_pick_c => hos_site_totk_pick_c;
     /// `totk.pickReadback`: the object pick's read-back texel logged with HOS_TOTK_PICK_LOG=1 (host/totk_pick.c).
     totk_pick_readback => hos_site_totk_pick_readback;
+    /// `totk.abilityTarget`: an ability's target loaded, or 0 where the game would fault on it (host/totk_guards.c).
+    totk_ability_target => hos_site_totk_ability_target;
+    /// `totk.reportHandle`: the model scene's report handle loaded, or reset to -1 where the game would follow it out
+    /// of its rows (host/totk_guards.c).
+    totk_report_handle => hos_site_totk_report_handle;
     /// `totk.shadowSize`: TotK's sun shadow map at the fixed Shadow resolution (host/totk_quality.c).
     totk_shadow_size => hos_site_totk_shadow_size;
     /// `totk.cameraInput`: the camera input update took the mouse (host/totk_camera.c).

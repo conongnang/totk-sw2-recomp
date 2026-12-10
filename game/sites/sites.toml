@@ -4355,6 +4355,35 @@ signature_offset = 0x1a0
 signature = "910123e1 2a1f03e2 2a1f03e3 94000000/fc000000 294927e8 910163e0"   # (add x1, sp, #0x48; mov w2, wzr; mov w3, wzr; bl *; ldp w8, w9, [sp, #0x48]; add x0, sp, #0x58)
 builds.6fc84352 = { fn = "f_8044d094", offset = 0x1b0 }
 
+# ---- fix/guards: two random crashes TotK Recomp guards on Switch 1, guarded here (host/totk_guards.c; its sets optref,
+# ability and report, Switch 1 1.4.3 main+0x1bd01c0..0x1bd01c8 and main+0xa22d8, 0xa2310; the same code in the Switch 2
+# main). Each site replaces the load the crash starts from: the callback loads it, or gives what the game's own code
+# skips (an empty target, the handle -1) where the game would fault.
+[[site]]
+name = "totk.abilityTarget"
+engine = "hos_site_totk_ability_target"
+doc = "An ability's target pick (Recall, Ultrahand) loads the target actor from its result holder (ldr x21, [x8]): the callback loads it, or 0 where the game would fault on the holder or the actor"
+at = "replace"
+shape = "data"
+thread = "worker"
+args = ["x8:ptr:holder"]
+signature_offset = 0x88
+signature = "f9435a68 b4000008/ff00001f f9400115 b4000015/ff00001f 37000015/fff8001f"   # (ldr x8, [x19, #0x6b0]; cbz x8, *; ldr x21, [x8]; cbz x21, *; tbnz w21, #0, *)
+builds.6fc84352 = { fn = "f_81c69a2c", offset = 0x90 }
+
+[[site]]
+name = "totk.reportHandle"
+engine = "hos_site_totk_report_handle"
+doc = "The model scene's per-object loop (gsys::ModelScene::calcGPU_) loads an object's report handle (ldrsh x1, [x16, x15, lsl #1]): the callback loads it, or resets it to -1 for a handle or row index the game would follow out of its rows"
+at = "replace"
+shape = "data"
+thread = "worker"
+args = ["x16:ptr:handles", "x15:u64:side", "x12:ptr:rows"]
+signature_offset = 0x344
+signature = "910261d0 39448a6f 78af7a01 b9009ddf b100043f 54000000/ff00001f"   # (add x16, x14, #0x98; ldrb w15, [x19, #0x122]; ldrsh x1, [x16, x15, lsl #1]; str wzr, [x14, #0x9c]; cmn x1, #1; b.eq *)
+guards = [{ offset = 0x3c4, signature = "782f7a0d" }]   # (strh w13, [x16, x15, lsl #1]: the game's own reset to -1, which the callback does)
+builds.6fc84352 = { fn = "f_8049a2dc", offset = 0x34c }
+
 # ---- fix/shadowq: TotK's quality sets (host/totk_quality.c): the sun shadow map size and cascade range, the grass
 # range, the lightning above 60 fps. TotK Recomp's sets shadow, cascade, grass and lightning (Switch 1 1.4.3
 # main+0x683604, 0x6836ec, 0x683740; 0xa38e58.., 0x2063454..; 0x62b1fc, 0x62b3d8, 0x62b51c), found again by their code's
