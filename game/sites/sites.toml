@@ -411,10 +411,14 @@ doc = "The game's whole-buffer zstd decode is about to run; a callback that answ
 can_return = true
 shape = "data"
 thread = "worker"
-args = ["x0:ptr:dctx", "x1:ptr:dst", "x2:u64:room", "x3:ptr:src", "x4:u64:size", "x7:ptr:ddict"]
+args = ["x0:ptr:dctx", "x1:ptr:dst", "x2:u64:room", "x3:ptr:src", "x4:u64:size", "x7:ptr:ddict", "x30:u64:lr"]
 signature_offset = 0x20
 signature = "d11a43ff f9005be2"   # (sub sp, sp, #0x690; str x2, [sp, #0xb0])
 builds.e0f3ccfa = { fn = "f_8010b380" }
+# 6fc84352 (TotK): ZSTD_decompressMultiFrame at f_803a8de0, the same arguments (zstd 1.4.x, its DCtx and DDict laid out as
+# above); ZSTD_decompress_usingDDict (f_803a8dc0) tail-branches to it, so this entry takes the game's eight calls, as TotK
+# Recomp's patches do in 1.4.3. host/hos_zstd.c leaves its static-context caller to the game's decoder (by its return address).
+builds.6fc84352 = { fn = "f_803a8de0", signature_offset = 0x20, signature = "d10903ff aa0303f4 aa0003fe f90087e2 f90053e7" }   # (sub sp, sp, #0x240; mov x20, x3; mov x30, x0; str x2, [sp, #0x108]; str x7, [sp, #0xa0])
 
 # Above 60 fps with HOS_FPS_CLOTH_60=1, Havok cloth solved at most 60 times a second (game_core::fixes::high_fps).
 [[site]]

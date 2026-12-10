@@ -42,6 +42,8 @@ the details and what changed.
 | `host/restbl.c`, `host/restbl.h` | `runtime/restbl.c` | after it; the notice in `restbl.h` |
 | `game/mods/cheats/src/lib.rs` | `runtime/cheats.c` | the VM, the opcodes' lengths and the file's parse |
 | `game/crates/content/src/restbl.rs` | `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`) | the size table's estimates |
+| `gpu/vk/vram_headroom.h`, `gpu/vk/vk_vma.cpp` (the memory headroom) | `runtime/vk_headroom.c` (commit d1149e5) | its method, written anew for Longshot's pools; the copyright line in the header |
+| `host/hos_zstd.c` (TotK's whole-buffer decode: the callers left to the game's decoder, `HOS_ZSTD_CHECK`) | `runtime/ov_zstd.c`, patch set `zstd` (`recomp/patches-v143.txt`) | the Switch 1 findings found again in the Switch 2 build, written anew |
 | `builder/crates/game-files/src/patches.rs` | `tools/exefs_patches.py` | the ExeFS patches' parse |
 | `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `shutter`, `fade`, `aspect`, `fov`, `mapview`, `shadow`, `cascade`, `grass`, `lightning`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
 

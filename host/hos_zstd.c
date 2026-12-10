@@ -128,10 +128,10 @@ static int zs_mode(void) {
 }
 
 static void zs_note(const char *why) {   /* (each kind of fallback logged once; called without zs_lock) */
-    static const char *seen[8];
+    static const char *seen[16];
     int first = 0;
     zs_lock();
-    for (int i = 0; i < 8 && seen[i] != why; i++)
+    for (int i = 0; i < 16 && seen[i] != why; i++)
         if (!seen[i]) {
             seen[i] = why, first = 1;
             break;
@@ -382,6 +382,26 @@ int hos_zstd_stream(Ctx *c) {
 /* ---------------------------------------------------------------- f_8010b380, the whole-buffer decode */
 #define D_FORMAT 0x7110   /* the game's context: its frame format (0 zstd1, 1 magicless) */
 
+/* TotK (build 6fc84352, hos_game_is_totk): the same decoder (zstd 1.4.x, the DCtx and DDict laid out as Ocarina of Time's:
+   the format at +0x7110, the DDict's dictID at +0x6840) is ZSTD_decompressMultiFrame at f_803a8de0 (x0-x7 as above), and
+   ZSTD_decompress_usingDDict (f_803a8dc0: x5 to x7, x5 and x6 0) tail-branches to it, so the site at its entry takes both;
+   eight calls in main (TotK Recomp patches the same eight in 1.4.3 at their bl, recomp/patches-v143.txt). Three things
+   differ from the generic path, as TotK Recomp's runtime/ov_zstd.c does them:
+     - one caller keeps the game's decoder: f_8071a228 (1.4.3 main+0x547964) decodes with a static context of its own, with
+       which the game's zstd rejects some valid frames (corruption_detected on a 473 KB frame libzstd decodes), and the
+       game relies on that answer. Told by its return address (ZF_TOTK_KEEP_LR);
+     - a call whose input lies in its output room (in place) keeps the game's decoder: the result depends on how the
+       decoder's writes overtake its reads;
+     - a frame libzstd refuses goes to the game's decoder, which writes its own answer (one the game's older copy accepts
+       still decodes).
+   HOS_ZSTD_CHECK=1 (TotK only) decodes each call both ways: libzstd into a buffer of its own, then the game's decoder (the
+   function itself, through game_call, the site answering 0 inside it); the game's result is kept and every call where
+   the two differ is logged (the first 8). */
+#define ZF_TOTK_FN 0x803a8de0ull        /* f_803a8de0, ZSTD_decompressMultiFrame */
+#define ZF_TOTK_KEEP_LR 0x8071a2ccull   /* the return address of f_8071a228's call: its static context */
+#include "game_call.h"
+static __thread int zf_inside;   /* (the check mode's call of the game's decoder: the site inside it answers 0) */
+
 static int zf_mode(void) {
     static int mode = -1;
     int m = __atomic_load_n(&mode, __ATOMIC_RELAXED);
@@ -391,12 +411,47 @@ static int zf_mode(void) {
     }
     return m;
 }
+static int zf_check(void) {
+    static int mode = -1;
+    int m = __atomic_load_n(&mode, __ATOMIC_RELAXED);
+    if (m < 0) {
+        m = env_on("HOS_ZSTD_CHECK");
+        if (zs_publish(&mode, m) && m) hos_log("zstd: HOS_ZSTD_CHECK: each whole-buffer decode both ways, the game's result kept");
+    }
+    return m;
+}
 
-/* (the site zstd.frames: f_8010b380's entry) 1 when the call was done here, x0 its result */
+/* what the whole-buffer decode did on the host: logged at the first call and every 4096th */
+static struct { uint64_t calls, in, out, ns, game_ns, to_game, mismatches; } zf_stat;
+static void zf_count(uint64_t in, uint64_t out, int64_t ns, int64_t game_ns) {
+    const uint64_t n = __atomic_add_fetch(&zf_stat.calls, 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&zf_stat.in, in, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&zf_stat.out, out, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&zf_stat.ns, (uint64_t)ns, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&zf_stat.game_ns, (uint64_t)game_ns, __ATOMIC_RELAXED);
+    if (n == 1 || !(n & 4095))
+        hos_log("zstd: %llu whole-buffer decodes on the host, %.1f MiB in, %.1f MiB out, %.0f ms (the game's decoder: %llu "
+                "calls; check mode: it took %.0f ms, %llu differed)", (unsigned long long)n, zf_stat.in / 1048576.0,
+                zf_stat.out / 1048576.0, zf_stat.ns / 1e6, (unsigned long long)__atomic_load_n(&zf_stat.to_game, __ATOMIC_RELAXED),
+                zf_stat.game_ns / 1e6, (unsigned long long)__atomic_load_n(&zf_stat.mismatches, __ATOMIC_RELAXED));
+}
+static int zf_to_game(const char *why) {   /* (TotK: the game's decoder does the call) */
+    __atomic_add_fetch(&zf_stat.to_game, 1, __ATOMIC_RELAXED);
+    zs_note(why);
+    return 0;
+}
+
+/* (the site zstd.frames: f_8010b380's entry, TotK's f_803a8de0) 1 when the call was done here, x0 its result */
 int hos_zstd_frames(Ctx *c) {
     if (!zf_mode()) return 0;
     const uint64_t dctx = c->x[0], dst = c->x[1], src = c->x[3], ddict = c->x[7];
     const size_t room = (size_t)c->x[2], n = (size_t)c->x[4];
+    const int totk = hos_game_is_totk();
+    if (totk) {
+        if (zf_inside) return 0;
+        if (c->x[30] == ZF_TOTK_KEEP_LR) return zf_to_game("whole-buffer decode with the static context the game relies on");
+        if (room && src < dst + room && dst < src + n) return zf_to_game("whole-buffer decode in place");
+    }
     if (c->x[5] || c->x[6] || G32(dctx + D_FORMAT)) {
         zs_note(c->x[5] || c->x[6] ? "whole-buffer decode with a raw dictionary" : "whole-buffer decode of another format");
         return 0;
@@ -416,18 +471,48 @@ int hos_zstd_frames(Ctx *c) {
         zs_note(!ok ? "a dictionary libzstd does not take as the game's" : "no libzstd context");
         return 0;
     }
+    uint8_t *mine = NULL;   /* (the check mode's own output; no room for one: this call is not checked) */
+    const int check = totk && zf_check() && (!room || (mine = malloc(room)) != NULL);
+    void *const out = check ? (void *)mine : GP(dst);
     /* z and d are held exclusively or by reference until the call completes. No guest
        registers or dictionary-table locks are needed while libzstd fills the output. */
+    const int64_t t0 = hos_now_ns();
     const int away = (room >= ZSTD_BLOCKSIZE_MAX || n >= ZSTD_BLOCKSIZE_MAX) && hos_vcore_away();
-    const size_t r = d ? ZSTD_decompress_usingDDict(z, GP(dst), room, GP(src), n, d->dd)
-                       : ZSTD_decompress_usingDict(z, GP(dst), room, GP(src), n, NULL, 0);
-    HOS_WRITTEN(GP(dst), room);   /* (the whole room: libzstd may keep literals in its far end while it decodes) */
+    const size_t r = d ? ZSTD_decompress_usingDDict(z, out, room, GP(src), n, d->dd)
+                       : ZSTD_decompress_usingDict(z, out, room, GP(src), n, NULL, 0);
+    if (!check) HOS_WRITTEN(GP(dst), room);   /* (the whole room: libzstd may keep literals in its far end while it decodes) */
     if (away) hos_vcore_back();
+    const int64_t t1 = hos_now_ns();
     zs_lock();
     zs_dict_put(d);
     if (zs_nspare < ZS_STREAMS) zs_spare[zs_nspare++] = z, z = NULL;
     zs_unlock();
     ZSTD_freeDCtx(z);
+    if (check) {
+        const uint64_t a[8] = {c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7]};
+        const GameCallMore more = {.set_lr = 1, .lr = c->x[30]};
+        uint64_t g = 0;
+        zf_inside = 1;
+        const int ran = game_call_more(c, ZF_TOTK_FN, 0, 8, a, &g, &more);
+        zf_inside = 0;
+        const int64_t t2 = hos_now_ns();
+        const int differs = ran && (ZSTD_isError(r) ? !ZSTD_isError(g) : g != r || (r && memcmp(mine, GP(dst), r)));
+        if (differs) {
+            const uint64_t k = __atomic_fetch_add(&zf_stat.mismatches, 1, __ATOMIC_RELAXED);
+            if (k < 8)
+                hos_log("zstd check: MISMATCH %llu bytes at %#llx into %llu (ddict %#llx, lr %#llx): libzstd %s %llu, the game's "
+                        "decoder %s %llu", (unsigned long long)n, (unsigned long long)src, (unsigned long long)room,
+                        (unsigned long long)ddict, (unsigned long long)c->x[30], ZSTD_isError(r) ? ZSTD_getErrorName(r) : "decoded",
+                        (unsigned long long)(ZSTD_isError(r) ? 0 : r), ZSTD_isError(g) ? "error" : "decoded", (unsigned long long)g);
+        }
+        free(mine);
+        if (!ran) return 0;   /* (nothing of the game's written: its decoder runs as the lifted code) */
+        zf_count(n, ZSTD_isError(g) ? 0 : g, t1 - t0, t2 - t1);
+        c->x[0] = g;
+        return 1;
+    }
+    if (totk && ZSTD_isError(r)) return zf_to_game("a frame libzstd refuses (the game's decoder answers)");
+    if (totk) zf_count(n, r, t1 - t0, 0);
     c->x[0] = r;
     return 1;
 }

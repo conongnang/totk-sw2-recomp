@@ -22,6 +22,7 @@
 #endif
 #include "vram_compact.h"
 #include "vram_size_class.h"
+#include "vram_headroom.h"
 #include "memory_priority.h"
 #include "target_pool.h"
 #include "settings/settings.h"   // (settings_start: image_block_mb, image_prealloc_blocks)
@@ -47,10 +48,15 @@ static const memory_priority::Tiers& memory_tiers() {
     return t;
 }
 
+static void headroom_wrap(VmaVulkanFunctions& f);   // (the memory headroom, below: "the next block ahead of need")
+static void headroom_start(uint64_t default_block);
+static void headroom_pool(VmaPool pool, uint32_t type, uint64_t block);
+
 bool vma_init(PFN_vkGetInstanceProcAddr gipa) {
     VmaVulkanFunctions f{};
     f.vkGetInstanceProcAddr = gipa;
     f.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
+    headroom_wrap(f);
     VmaAllocatorCreateInfo ci{};
     ci.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT |
                (dev.memory_budget ? VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0);
@@ -70,7 +76,9 @@ bool vma_init(PFN_vkGetInstanceProcAddr gipa) {
     ci.pVulkanFunctions = &f;
     // (64 MB blocks on > 8 GB cards; 32 MB on <= 8 GB cards to halve fragmentation in default heap 0 blocks)
     ci.preferredLargeHeapBlockSize = device_local_heap_bytes() <= vram_compact::GLOBAL_MIN_GRAPHICS_REQ ? (32ull << 20) : (64ull << 20);
-    return vmaCreateAllocator(&ci, &vma) == VK_SUCCESS;
+    if (vmaCreateAllocator(&ci, &vma) != VK_SUCCESS) return false;
+    headroom_start(ci.preferredLargeHeapBlockSize);
+    return true;
 }
 
 // Images come from a pool of 128 MB blocks: on their own, VMA gave most of them dedicated memory (the driver prefers it
@@ -205,6 +213,8 @@ VmaPool textures_pool() {
     spi.blockSize = vram_size_class::kSmallBlockBytes;
     spi.priority = memory_tiers().textures;
     make_pool(spi, 0, texture_small_pool);
+    if (texture_pool) headroom_pool(texture_pool, type, image_block());   // (their next blocks made ahead of need)
+    if (texture_small_pool) headroom_pool(texture_small_pool, type, vram_size_class::kSmallBlockBytes);
     logf("vk: textures from size-class pools: large %llu MB blocks (%llu at start), small <=%llu KB in %llu MB blocks%s",
          (unsigned long long)(image_block() >> 20), (unsigned long long)(texture_pool_kept / image_block()),
          (unsigned long long)(vram_size_class::kSmallMaxBytes >> 10),
@@ -325,6 +335,206 @@ bool image_compact_pass_end(uint64_t* freed_bytes, uint32_t* freed_blocks) {
     }
     reap_cv.notify_one();
     return more || compact_over(freed_bytes, freed_blocks);
+}
+
+// ---- (TotK NS2E) The memory headroom: the next block ahead of need ----
+// Past the blocks made at the start (blocks_at_start), a pool's next block is a vkAllocateMemory on the thread whose image or
+// buffer did not fit, the replay thread: ~170 ms for 128 MB on AMD's driver, and the frame waits. Here a thread of its own
+// makes it before it is needed, as TotK Recomp's runtime/vk_headroom.c does (vram_headroom.h has its rules and the credit):
+// a block made by any other thread (the vkAllocateMemory VMA calls, timed below) wakes it for its memory type, which it then
+// looks at every 500 ms. A look asks the textures' pools (large and small) and VMA's default pool of that memory type, where
+// device-local, for half a block (vram_headroom::probe_bytes): with room somewhere it lands there and is freed at once;
+// with none VMA makes a new block here, and it stays as that block's anchor (an empty block lasts only until the pool's next
+// free), the pool's anchor before it freed, so at most half a block a pool is held back. None is kept while the heap's use
+// with two blocks more passes 85% of the driver's budget, or for 30 s after an allocation failed: the anchors go then.
+// The textures' pools are compacted (vk_texture.cpp compact_step): an anchor is no texture, so a pass leaves it where it is
+// (image_compact_ignore), and nothing of theirs is freed while a pass is open (VMA's rule for the allocations it offered),
+// so a free waits for the pass's end as the reaper's do. RX_VK_HEADROOM=0 turns it off; never on an integrated GPU.
+// The blocks VMA makes are counted either way: "vk: memory blocks" lines say how many each side made and how long they took.
+namespace {
+PFN_vkAllocateMemory hr_real_allocate = nullptr;
+thread_local bool hr_on_thread = false;   // (the headroom thread itself)
+std::atomic<bool> hr_on{false};
+uint64_t hr_default_block = 64ull << 20;   // (VMA's preferredLargeHeapBlockSize, set at vma_init; a heap of 1 GB or less: an eighth of it)
+struct HrSide { std::atomic<uint64_t> n{0}, ns{0}, max_ns{0}; };
+HrSide hr_other, hr_ahead;   // (blocks of kWakeBytes and more made by the game's threads, and by the headroom thread)
+std::atomic<uint32_t> hr_other_type[8]{};   // (the game's threads' blocks by memory type, the first 8; ns below)
+std::atomic<uint64_t> hr_other_type_ns[8]{};
+std::atomic<uint64_t> hr_types{0};   // (memory types another thread made a block of since the last look)
+std::atomic<int64_t> hr_hold_until{0};   // (steady clock ns before which no spare block is kept)
+std::mutex hr_mu;   // (hr_pools, hr_woken)
+std::condition_variable hr_cv;
+bool hr_woken = false;
+struct HrPool { VmaPool pool; uint32_t type; uint64_t block; VmaAllocation anchor; };
+std::vector<HrPool> hr_pools;   // (the textures' pools; VMA's default pool of each memory type is pool VK_NULL_HANDLE, below)
+VmaAllocation hr_default_anchor[VK_MAX_MEMORY_TYPES] = {};
+std::vector<VmaAllocation> hr_to_free;   // (the headroom thread's: frees that wait for a compaction pass to end)
+
+int64_t hr_now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+void hr_wake() {
+    {
+        std::lock_guard lk(hr_mu);
+        hr_woken = true;
+    }
+    hr_cv.notify_one();
+}
+void hr_tell(const char* why) {
+    const uint64_t on = hr_other.n.load(std::memory_order_relaxed), ah = hr_ahead.n.load(std::memory_order_relaxed);
+    char by[160];
+    int k = 0;
+    by[0] = 0;
+    for (int t = 0; t < 8; t++)
+        if (const uint32_t c = hr_other_type[t].load(std::memory_order_relaxed); c && k < (int)sizeof by - 32)
+            k += snprintf(by + k, sizeof by - k, " type %d: %u (%.0f ms);", t, c, hr_other_type_ns[t].load(std::memory_order_relaxed) / 1e6);
+    logf("vk: memory blocks (%s): %llu made on the game's threads, %.0f ms in all, the slowest %.1f ms;%s %llu made ahead on the "
+         "headroom thread, %.0f ms", why, (unsigned long long)on, hr_other.ns.load(std::memory_order_relaxed) / 1e6,
+         hr_other.max_ns.load(std::memory_order_relaxed) / 1e6, by, (unsigned long long)ah, hr_ahead.ns.load(std::memory_order_relaxed) / 1e6);
+}
+
+// (VMA's vkAllocateMemory) timed; a block another thread made wakes the headroom thread for its memory type
+VKAPI_ATTR VkResult VKAPI_CALL hr_allocate(VkDevice device, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks* cb,
+                                           VkDeviceMemory* memory) {
+    const int64_t t0 = hr_now_ns();
+    const VkResult r = hr_real_allocate(device, info, cb, memory);
+    if (info->allocationSize < vram_headroom::kWakeBytes) return r;
+    if (r != VK_SUCCESS) {
+        if (!hr_on_thread && hr_on.load(std::memory_order_relaxed)) {   // (the spare blocks go, and none is kept for a while)
+            hr_hold_until.store(hr_now_ns() + vram_headroom::kHoldMs * 1000000ll, std::memory_order_relaxed);
+            hr_wake();
+        }
+        return r;
+    }
+    const uint64_t ns = (uint64_t)(hr_now_ns() - t0);
+    HrSide& side = hr_on_thread ? hr_ahead : hr_other;
+    const uint64_t n = side.n.fetch_add(1, std::memory_order_relaxed) + 1;
+    side.ns.fetch_add(ns, std::memory_order_relaxed);
+    for (uint64_t m = side.max_ns.load(std::memory_order_relaxed); ns > m && !side.max_ns.compare_exchange_weak(m, ns);) {
+    }
+    if (!hr_on_thread && info->memoryTypeIndex < 8) {
+        hr_other_type[info->memoryTypeIndex].fetch_add(1, std::memory_order_relaxed);
+        hr_other_type_ns[info->memoryTypeIndex].fetch_add(ns, std::memory_order_relaxed);
+    }
+    if (!hr_on_thread) {
+        static std::atomic<int> told{0};
+        if (ns >= 10000000 && told.fetch_add(1, std::memory_order_relaxed) < 24)
+            logf("vk: memory block of %llu MB (memory type %u) made on a game thread: %.1f ms", (unsigned long long)(info->allocationSize >> 20),
+                 info->memoryTypeIndex, ns / 1e6);
+        if (n % 16 == 0) hr_tell("every 16th on the game's threads");
+        if (hr_on.load(std::memory_order_relaxed) && info->memoryTypeIndex < 64) {
+            hr_types.fetch_or(1ull << info->memoryTypeIndex, std::memory_order_relaxed);
+            hr_wake();
+        }
+    } else if (n % 16 == 0) {
+        hr_tell("every 16th ahead");
+    }
+    return r;
+}
+
+// (the headroom thread) frees what a compaction pass may have offered only while none is open, as the reaper does
+void hr_free(VmaAllocation a) {
+    if (a) hr_to_free.push_back(a);
+    std::lock_guard rk(reap_mu);
+    if (compact_in_pass) return;
+    for (VmaAllocation x : hr_to_free) vmaFreeMemory(vma, x);
+    hr_to_free.clear();
+}
+bool hr_room(uint32_t type, uint64_t block) {
+    if (hr_now_ns() < hr_hold_until.load(std::memory_order_relaxed)) return false;
+    VmaBudget b[VK_MAX_MEMORY_HEAPS] = {};
+    vmaGetHeapBudgets(vma, b);
+    const VmaBudget& h = b[dev.memory.memoryTypes[type].heapIndex];
+    return vram_headroom::keep(h.usage, h.budget, block);
+}
+// pool VK_NULL_HANDLE: VMA's default pool of the memory type
+void hr_top_up(VmaPool pool, uint32_t type, uint64_t block, VmaAllocation& anchor) {
+    if (!hr_room(type, block)) {
+        if (anchor) hr_free(anchor), anchor = nullptr;
+        return;
+    }
+    VkMemoryRequirements req{};
+    req.size = vram_headroom::probe_bytes(block);
+    req.alignment = 256;
+    req.memoryTypeBits = 1u << type;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_UNKNOWN;
+    ai.pool = pool;
+    if (!pool) ai.priority = memory_tiers().rest;
+    const uint64_t before = hr_ahead.n.load(std::memory_order_relaxed);
+    VmaAllocation a = nullptr;
+    if (vmaAllocateMemory(vma, &req, &ai, &a, nullptr) != VK_SUCCESS) return;
+    if (hr_ahead.n.load(std::memory_order_relaxed) == before) {   // (there was room: nothing made)
+        hr_free(a);
+        return;
+    }
+    if (anchor) hr_free(anchor);
+    anchor = a;
+    static int told = 0;
+    if (told++ < 32)
+        logf("vk: headroom: a %llu MB block of memory type %u%s made ahead of need (%llu so far)", (unsigned long long)(block >> 20), type,
+             pool ? " (the textures' pool)" : "", (unsigned long long)hr_ahead.n.load(std::memory_order_relaxed));
+}
+void hr_main() {
+    SetThreadDescription(GetCurrentThread(), L"mkw_vk headroom");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    hr_on_thread = true;
+    uint64_t watch = 0;   // (memory types seen so far)
+    std::vector<HrPool> pools;
+    for (;;) {
+        {
+            std::unique_lock lk(hr_mu);
+            if (watch) hr_cv.wait_for(lk, std::chrono::milliseconds(vram_headroom::kPeriodMs), [] { return hr_woken; });
+            else hr_cv.wait(lk, [] { return hr_woken; });
+            hr_woken = false;
+            pools = hr_pools;
+        }
+        watch |= hr_types.exchange(0, std::memory_order_relaxed);
+        for (uint32_t t = 0; t < dev.memory.memoryTypeCount && t < 64; t++) {
+            if (!(watch >> t & 1) || !(dev.memory.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) continue;
+            const VkDeviceSize heap = dev.memory.memoryHeaps[dev.memory.memoryTypes[t].heapIndex].size;
+            hr_top_up(VK_NULL_HANDLE, t, heap <= (1ull << 30) ? heap / 8 : hr_default_block, hr_default_anchor[t]);
+            for (HrPool& p : pools)
+                if (p.type == t) hr_top_up(p.pool, t, p.block, p.anchor);
+        }
+        {
+            std::lock_guard lk(hr_mu);   // (the anchors back: only this thread changes them)
+            for (const HrPool& p : pools)
+                for (HrPool& q : hr_pools)
+                    if (q.pool == p.pool) q.anchor = p.anchor;
+        }
+        if (!hr_to_free.empty()) hr_free(nullptr);
+    }
+}
+}  // namespace
+
+static void headroom_wrap(VmaVulkanFunctions& f) {
+    hr_real_allocate = (PFN_vkAllocateMemory)vkGetDeviceProcAddr(dev.device, "vkAllocateMemory");
+    if (hr_real_allocate) f.vkAllocateMemory = hr_allocate;   // (VMA fetches the rest itself: VMA_DYNAMIC_VULKAN_FUNCTIONS)
+}
+static void headroom_start(uint64_t default_block) {
+    hr_default_block = default_block;
+    for (uint32_t t = 0; t < dev.memory.memoryTypeCount; t++)   // (what the "memory blocks" lines' types are)
+        logf("vk: memory type %u: heap %u, flags %#x", t, dev.memory.memoryTypes[t].heapIndex, dev.memory.memoryTypes[t].propertyFlags);
+    const bool integrated = dev.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+    if (!hr_real_allocate || !vram_headroom::on(env_on_or("RX_VK_HEADROOM", 1), integrated)) {
+        logf("vk: headroom: off (%s): a pool's next block is made by the thread that needs it", integrated ? "an integrated GPU" : "RX_VK_HEADROOM=0");
+        return;
+    }
+    try {
+        std::thread(hr_main).detach();   // (the device lives as long as the process: nothing to join)
+    } catch (...) {
+        logf("vk: headroom: no thread, a pool's next block is made by the thread that needs it");
+        return;
+    }
+    hr_on.store(true, std::memory_order_relaxed);
+    logf("vk: headroom: the next block of the textures' pools and of each device-local memory type in use is made ahead of need, "
+         "on a thread of its own (RX_VK_HEADROOM=0 turns it off)");
+}
+static void headroom_pool(VmaPool pool, uint32_t type, uint64_t block) {
+    if (!hr_on.load(std::memory_order_relaxed)) return;
+    std::lock_guard lk(hr_mu);
+    hr_pools.push_back({pool, type, block, nullptr});
 }
 
 // (mem_account.h) what every image made here takes, by its allocation: the textures', the render targets', the upscalers', the

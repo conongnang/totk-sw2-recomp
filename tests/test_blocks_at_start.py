@@ -106,6 +106,10 @@ VmaPool image_pool{}, texture_pool{}, texture_small_pool{};
 bool image_pool_tried{}, texture_pool_tried{};
 uint64_t texture_pool_kept{};
 uint64_t image_block() { return 128ull << 20; }
+VmaPool headroom_seen[4]{};   // (the pools whose next blocks the memory headroom makes ahead: vk_vma.cpp headroom_pool)
+uint64_t headroom_block[4]{};
+int headroom_n;
+void headroom_pool(VmaPool pool, uint32_t, uint64_t block) { headroom_seen[headroom_n] = pool, headroom_block[headroom_n++] = block; }
 const char* compact_env;
 const char* prealloc_env;   // (RX_VK_IMAGE_PREALLOC's text: the image_prealloc_blocks setting is it plus one)
 struct { int image_prealloc_blocks; } settings;
@@ -168,6 +172,10 @@ int main(int argc, char** argv) {
         if (compact) CHECK(texture_small_pool->info.memoryTypeIndex == 7 && texture_small_pool->info.minBlockCount == 0 &&
                            texture_small_pool->info.blockSize == vram_size_class::kSmallBlockBytes &&
                            texture_small_pool->info.priority == sampled->info.priority);
+        // (both textures' pools handed to the memory headroom with their block sizes; the images' pool is not)
+        if (compact) CHECK(headroom_n == 2 && headroom_seen[0] == sampled && headroom_block[0] == image_block() &&
+                           headroom_seen[1] == texture_small_pool && headroom_block[1] == vram_size_class::kSmallBlockBytes);
+        else CHECK(headroom_n == 0);
     }
     const int before = calls;
     CHECK(images_pool() == utility);

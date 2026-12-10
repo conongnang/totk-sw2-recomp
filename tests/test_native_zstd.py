@@ -39,10 +39,45 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import zstandard
+try:
+    import zstandard
+except ImportError:   # (Python 3.14's own compression.zstd, as much of python-zstandard as these checks use)
+    from compression import zstd as _zstd
+
+    class zstandard:   # noqa: N801
+        DICT_TYPE_FULLDICT, DICT_TYPE_RAWCONTENT = 1, 2
+
+        class ZstdCompressionDict:
+            def __init__(self, data, dict_type=1):
+                self.data, self.raw = bytes(data), dict_type == 2
+
+            def as_bytes(self):
+                return self.data
+
+            def dict_id(self):
+                return 0 if self.raw else struct.unpack_from("<I", self.data, 4)[0]
+
+        @staticmethod
+        def train_dictionary(size, samples, dict_id=None):
+            data = bytearray(_zstd.train_dict(samples, size).dict_content)
+            if dict_id is not None:
+                struct.pack_into("<I", data, 4, dict_id)
+            return zstandard.ZstdCompressionDict(bytes(data))
+
+        class ZstdCompressor:
+            def __init__(self, level=3, write_checksum=False, write_content_size=True, dict_data=None):
+                self.options = {_zstd.CompressionParameter.compression_level: level,
+                                _zstd.CompressionParameter.checksum_flag: int(write_checksum),
+                                _zstd.CompressionParameter.content_size_flag: int(write_content_size)}
+                self.d = None if dict_data is None else _zstd.ZstdDict(dict_data.data, is_raw=dict_data.raw)
+
+            def compress(self, data):
+                c = _zstd.ZstdCompressor(options=self.options, zstd_dict=self.d)
+                c.set_pledged_input_size(len(data))
+                return c.compress(data, _zstd.ZstdCompressor.FLUSH_FRAME)
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}"]
-RUN_ALL_MODULES = ["zstandard"]
+RUN_ALL_MODULES = []   # (python-zstandard, or Python 3.14's compression.zstd in its place)
 
 ROOT = Path(__file__).resolve().parents[1]
 ZSTD = ROOT / "third_party/zstd/lib"
@@ -52,8 +87,10 @@ SOURCES = ["common/debug.c", "common/entropy_common.c", "common/error_private.c"
 ENV_ON_H = ROOT / "gpu/vk/compat/longshot_env.h"
 VK_API_H = ROOT / "gpu/vk/vk_api.h"   # (hos_zstd.c includes it beside longshot_env.h, which the copy cannot reach)
 BROKEN = ("                S_STAGED(g) = (uint32_t)staged;\n", "")   # (the staging fill never stored)
-BROKEN_F = ("ZSTD_decompress_usingDDict(z, GP(dst), room, GP(src), n, d->dd)",   # (the whole-buffer decode's DDict not passed)
-            "ZSTD_decompress_usingDDict(z, GP(dst), room, GP(src), n, NULL)")
+BROKEN_F = ("ZSTD_decompress_usingDDict(z, out, room, GP(src), n, d->dd)",   # (the whole-buffer decode's DDict not passed)
+            "ZSTD_decompress_usingDDict(z, out, room, GP(src), n, NULL)")
+BROKEN_LR = ("if (c->x[30] == ZF_TOTK_KEEP_LR) return", "if (0) return")   # (TotK's static-context caller decoded here)
+BROKEN_INPLACE = ("if (room && src < dst + room && dst < src + n) return", "if (0) return")   # (in place decoded here)
 F_LOG = 'hos_log("zstd: the game\'s whole-buffer decode on the host\'s libzstd %s (HOS_NATIVE_ZSTD_FRAMES)", ZSTD_versionString());'
 BROKEN_ONCE = ("if (zs_publish(&mode, m) && m) " + F_LOG + "\n",
                "if (m) " + F_LOG + "\n        zs_publish(&mode, m);\n")   # (the old way: logged, then published)
@@ -79,7 +116,7 @@ HOS_H = r'''
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
-typedef struct { uint64_t x[32]; } Ctx;
+typedef struct GuestContext { uint64_t x[32]; } Ctx;
 extern uint8_t *zs_mem;
 #define ZS_BASE 0x%xull
 #define GP(a) ((void *)(zs_mem + ((uint64_t)(a) - ZS_BASE)))
@@ -90,6 +127,8 @@ void zs_mark(const void *p, size_t n);
 int hos_vcore_away(void);
 void hos_vcore_back(void);
 void hos_log(const char *fmt, ...);
+int hos_game_is_totk(void);
+int64_t hos_now_ns(void);
 ''' % BASE
 
 FIXTURE = r'''
@@ -109,7 +148,20 @@ void zs_mark(const void *p, size_t n) {
 int hos_vcore_away(void) { aways++; return 1; }
 void hos_vcore_back(void) { backs++; }
 void hos_log(const char *fmt, ...) { (void)fmt; }
+int hos_game_is_totk(void) { return getenv("ZS_TOTK") != NULL; }   /* (TotK's build: its callers and check mode) */
+int64_t hos_now_ns(void) { return 0; }
 #include "hos_zstd.c"
+/* (the check mode's call of the game's decoder, f_803a8de0: the site inside it must answer 0; then it decodes as the game's
+   would, here with libzstd, and answers its result, or 0xdead when the site inside did the call) */
+int game_call_more(Ctx *c, uint64_t fn, uint64_t sp, int nargs, const uint64_t *args, uint64_t *ret, const GameCallMore *more) {
+    (void)sp;
+    if (fn != 0x803a8de0ull || nargs != 8 || !more || !more->set_lr || more->lr != c->x[30]) { *ret = 0xbad; return 1; }
+    Ctx inner = *c;
+    for (int i = 0; i < 8; i++) inner.x[i] = args[i];
+    if (hos_zstd_frames(&inner)) { *ret = 0xdead; return 1; }
+    *ret = ZSTD_decompress(GP(args[1]), (size_t)args[2], GP(args[3]), (size_t)args[4]);
+    return 1;
+}
 const LsRendererStatus *rx_status(void) {   /* (the renderer's status: ZS_RENDERER_ZSTD its native_zstd, unset: no renderer) */
     static LsRendererStatus st;
     const char *e = getenv("ZS_RENDERER_ZSTD");
@@ -146,6 +198,7 @@ int main(int argc, char **argv) {
         memset(&c, 0, sizeof c);
         rd(&frames, 4);   /* (1: the whole-buffer decode, x0-x7; else a stream call, x0-x3) */
         rd(c.x, 64);
+        rd(&c.x[30], 8);   /* (the caller's return address) */
         const uint64_t g = frames ? 0x%xull : c.x[0];   /* (for the whole-buffer decode: the stream fields read anywhere) */
         memcpy(before, zs_mem, SIZE);
         memset(marks, 0, sizeof marks);
@@ -204,6 +257,13 @@ uint8_t *zs_mem;
 void zs_mark(const void *p, size_t n) { (void)p, (void)n; }
 int hos_vcore_away(void) { return 1; }
 void hos_vcore_back(void) {}
+int hos_game_is_totk(void) { return 0; }
+int64_t hos_now_ns(void) { return 0; }
+#include "game_call.h"
+int game_call_more(Ctx *c, uint64_t fn, uint64_t sp, int nargs, const uint64_t *args, uint64_t *ret, const GameCallMore *more) {
+    (void)c, (void)fn, (void)sp, (void)nargs, (void)args, (void)ret, (void)more;
+    return 0;
+}
 static int armed, b_done, stuck, n_on, n_note;
 static int (*fn)(Ctx *);
 static Ctx cb;
@@ -386,7 +446,7 @@ class Crash(Exception):
     pass
 
 
-def run(exe, tmp, ops, mode="1", pre=(), renderer=None):
+def run(exe, tmp, ops, mode="1", pre=(), renderer=None, totk=False, check=False):
     img = bytearray(SIZE)
     for a, b in pre:
         img[a - BASE:a - BASE + len(b)] = b
@@ -396,9 +456,16 @@ def run(exe, tmp, ops, mode="1", pre=(), renderer=None):
         parts.append(struct.pack("<I", len(writes)))
         for a, b in writes:
             parts.append(struct.pack("<QI", a, len(b)) + b)
-        parts.append(struct.pack("<I8Q", len(x) == 8, *(list(x) + [0] * (8 - len(x)))))
+        lr = x[8] if len(x) == 9 else 0   # (a ninth value: x30, the caller's return address)
+        x = x[:8]
+        parts.append(struct.pack("<I9Q", len(x) == 8, *(list(x) + [0] * (8 - len(x)) + [lr])))
     case.write_bytes(b"".join(parts))
-    env = {k: v for k, v in os.environ.items() if k not in ("HOS_NATIVE_ZSTD", "HOS_NATIVE_ZSTD_FRAMES", "ZS_RENDERER_ZSTD")}
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("HOS_NATIVE_ZSTD", "HOS_NATIVE_ZSTD_FRAMES", "ZS_RENDERER_ZSTD", "ZS_TOTK", "HOS_ZSTD_CHECK")}
+    if totk:   # (TotK's build: hos_game_is_totk answers 1)
+        env.update(ZS_TOTK="1")
+    if check:
+        env.update(HOS_ZSTD_CHECK="1")
     if mode is not None:   # (None: both switches unset, the default)
         env.update(HOS_NATIVE_ZSTD=mode, HOS_NATIVE_ZSTD_FRAMES=mode)
     if renderer is not None:   # (the renderer's default for this GPU, its status's native_zstd; None: no renderer)
@@ -672,6 +739,49 @@ def frames_checks(exe, tmp, quick=False):
     return chk.failed
 
 
+# ---------------------------------------------------------------- TotK's build (f_803a8de0, hos_game_is_totk)
+TOTK_KEEP_LR = 0x8071A2CC   # (the return address of f_8071a228's call, with its static context: the game's decoder decides)
+
+
+def totk_checks(exe, tmp, quick=False):
+    """TotK's whole-buffer decode: done on the host as above, but its static-context caller, a call in place and a frame
+    libzstd refuses are left to the game's decoder; check mode answers the game's decoder's result, its site answering 0
+    inside it. quick: the caller and in-place cases only (the broken copies)"""
+    chk = Checker()
+    small, text = synth("text", 48 << 10, 21), synth("text", 200 << 10, 22)
+    frame = compress(small, 6, True)
+    # its static-context caller: left to the game's decoder, nothing written
+    x = whole(frame, len(small))
+    calls, _ = run(exe, tmp, [(x[0], x[1] + [TOTK_KEEP_LR])], totk=True)
+    chk(calls[0][0] == 0 and calls[0][1] == 0, "totk: the static-context caller decoded on the host (%s)" % (calls[0][:2],))
+    # any other caller: on the host
+    calls, mem = run(exe, tmp, [(x[0], x[1] + [TOTK_KEEP_LR + 4])], totk=True)
+    chk(calls[0][0] == 1 and calls[0][5] == len(small) and mem[DST - BASE:DST - BASE + len(small)] == small,
+        "totk: another caller not decoded on the host (%s)" % (calls[0][:2],))
+    # in place: the frame at the end of the output room
+    at = DST + len(text) - len(compress(text))
+    calls, _ = run(exe, tmp, [([(at, compress(text))], [WORK, DST, len(text), at, len(compress(text)), 0, 0, 0])], totk=True)
+    chk(calls[0][0] == 0 and calls[0][1] == 0, "totk: a decode in place done on the host (%s)" % (calls[0][:2],))
+    if quick:
+        return chk.failed
+    # outside TotK the same in-place call is the host's (the generic path is as it was)
+    calls, _ = run(exe, tmp, [([(at, compress(text))], [WORK, DST, len(text), at, len(compress(text)), 0, 0, 0])])
+    chk(calls[0][0] == 1, "outside totk: a decode in place left to the lifted code")
+    # a frame libzstd refuses: the game's decoder answers
+    bad = frame[:-1] + bytes([frame[-1] ^ 1])
+    calls, _ = run(exe, tmp, [whole(bad, len(small))], totk=True)
+    chk(calls[0][0] == 0, "totk: a frame libzstd refuses answered on the host (%#x)" % calls[0][5])
+    chk(calls[0][3] == calls[0][4], "totk: the refused frame's core handoff unbalanced")
+    # check mode: both ways, the game's decoder's result kept (its site inside answering 0)
+    calls, mem = run(exe, tmp, [whole(compress(text, 3), len(text))], totk=True, check=True)
+    chk(calls[0][0] == 1 and calls[0][5] == len(text) and mem[DST - BASE:DST - BASE + len(text)] == text,
+        "totk check mode: handled %d, result %#x (0xdead: the site inside the game's decoder did the call)"
+        % (calls[0][0], calls[0][5]))
+    calls, _ = run(exe, tmp, [whole(bad, len(small))], totk=True, check=True)
+    chk(calls[0][0] == 1 and zerr(calls[0][5]) == E_CHECKSUM, "totk check mode, a bad frame: %d %#x" % (calls[0][0], calls[0][5]))
+    return chk.failed
+
+
 def build(cxx, tmp, broken=False, conc=False):
     stem, ext = os.path.splitext(cxx) if cxx.lower().endswith(".exe") else (cxx, "")
     cc = stem[:-2] + ext if stem.endswith("++") else "cc"   # (the C compiler beside the C++ one)
@@ -738,6 +848,11 @@ def main():
         if failed:
             raise SystemExit("FAIL:\n  " + "\n  ".join(failed))
         print("PASS: the host's whole-buffer decode answers and writes as the game's does")
+        failed = totk_checks(exe, tmp)
+        if failed:
+            raise SystemExit("FAIL:\n  " + "\n  ".join(failed))
+        print("PASS: TotK's whole-buffer decode leaves its static-context caller, decodes in place and refused frames to the "
+              "game's decoder, and check mode keeps the game's result")
         failed = conc_checks(build(a.cxx, tmp, conc=True), tmp)
         if failed:
             raise SystemExit("FAIL:\n  " + "\n  ".join(failed))
@@ -745,6 +860,8 @@ def main():
               "the switch and each fallback once, outside zs_lock")
         for what, fault, run_checks in (("staging fill never stored", BROKEN, checks),
                                         ("whole-buffer DDict not passed", BROKEN_F, frames_checks),
+                                        ("totk's static-context caller decoded here", BROKEN_LR, totk_checks),
+                                        ("totk's decode in place done here", BROKEN_INPLACE, totk_checks),
                                         ("switch published after its log line", BROKEN_ONCE, conc_checks),
                                         ("switch always stored, every first caller logs", BROKEN_STORE, conc_checks),
                                         ("fallback logged under zs_lock", [BROKEN_NOTE, BROKEN_NOTE2], conc_checks)):
