@@ -1511,6 +1511,13 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
         if (hos_mouse_item_choice()) mouse[2] = mouse[3] = 0;   /* (the item carousel: the wheel's, not the motion's) */
         if (captured) stick_max(stick, mouse);
     }
+    /* (TotK, Native: a shake of the mouse while Ultrahand holds an object swings the right stick side to side with it,
+       the game's way to detach a fused part; host/totk_camera.c hos_totk_mouse_shake, TotK Recomp's input.c) */
+    if (totk_native && captured && !as_stick) {
+        int hos_totk_mouse_shake(void);
+        const int side = hos_totk_mouse_shake();
+        if (side) stick[2] = side * 32767, stick[3] = 0;
+    }
     /* (the side buttons in the game's menus; not with Mouse camera Off, where no button of the mouse is a control) */
     int hos_mouse_in_game_menu(void);   /* display.c */
     const int menu_mouse = mode != 2 && hos_mouse_in_game_menu();

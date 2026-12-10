@@ -93,6 +93,8 @@ site_fns! {
     totk_ability_pitch => hos_site_totk_ability_pitch;
     /// `totk.abilityYaw`: the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
     totk_ability_yaw => hos_site_totk_ability_yaw;
+    /// `totk.handInput`: Ultrahand's held-object input after its power curves plus the mouse's share (host/totk_camera.c).
+    totk_hand_input => hos_site_totk_hand_input;
     /// `totk.canvasSize: the picture in the display settings object` (host/totk_display.c).
     totk_canvas => hos_site_totk_canvas;
     /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).

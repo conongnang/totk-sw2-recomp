@@ -569,6 +569,8 @@ unsafe extern "C" {
     pub fn hos_site_totk_ability_pitch(c: *mut Ctx) -> c_int;
     /// `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c).
     pub fn hos_site_totk_ability_yaw(c: *mut Ctx) -> c_int;
+    /// `totk.handInput`, Ultrahand's held-object input after its power curves plus the mouse's share (host/totk_camera.c).
+    pub fn hos_site_totk_hand_input(c: *mut Ctx) -> c_int;
 
     // ---- (fix/display) TotK's picture, camera and map sites (host/totk_display.c) ----
     /// `totk.canvasSize: the picture in the display settings object`.

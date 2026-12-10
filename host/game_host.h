@@ -639,6 +639,7 @@ int hos_site_totk_ability_stick_y(Ctx *c);
 int hos_site_totk_ability_pitch(Ctx *c);
 /* `totk.abilityYaw`, the ability camera's yaw plus the mouse's degrees (host/totk_camera.c). */
 int hos_site_totk_ability_yaw(Ctx *c);
+int hos_site_totk_hand_input(Ctx *c);
 /* ---- (fix/display) TotK's picture, camera and map sites (host/totk_display.c) */
 /* `totk.canvasSize: the picture in the display settings object`. */
 int hos_site_totk_canvas(Ctx *c);

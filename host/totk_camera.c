@@ -25,6 +25,12 @@
      (totk.finder*, totk.ability*); the ability camera's offset mode (Recall's cursor) keeps the mouse as its stick. Its angle = base - turn: the mouse's degrees keep the sign the free
      orbit's have, as every camera of TotK Recomp's list turns by -K x and -K y.
 
+   - Ultrahand's held object reads the player's manipulation input, not the camera's processed stick: its controller
+     (f_81dfb9b0; 1.4.3 main+0x1d58e80) gets the mouse's share after its per-axis power curves (totk.handInput, x at
+     sp + 0x60, y in s15), TotK Recomp's hand_input. While that controller runs (hand_active) the mouse stays the camera
+     input's even if the camera blocks input, and a horizontal shake of the mouse swings the right stick side to side
+     (hos_totk_shake_step, TotK Recomp's mouse_shake_step), the game's way to detach a fused part.
+
    0.08 degrees a count at sensitivity 1 on every path (TotK Recomp's rate, about 14 cm a turn at 800 DPI), times the
    menu's Mouse sensitivity (- and =). The game's own camera inversion turns the stick around, not the mouse; the menu's
    Invert mouse horizontal and vertical are the mouse's. The camera takes the mouse only while its input update ran in
@@ -34,6 +40,7 @@
 #include "game_host.h"
 #include "../game/game.h"
 #include <math.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include "game_settings.h"
@@ -51,6 +58,14 @@ int hos_totk_camera_trace(void);
 #define STICK_PER_COUNT (DEG_PER_COUNT * 30.0f / 70.0f)
 #define PITCH_GAIN (70.0f / 51.0f)
 #define LIVE_NS 150000000LL
+/* Ultrahand's held object moves by its manipulation input (after that controller's power curves) times its speed at a
+   full tilt: the mouse's part is HAND_PER_COUNT a count over the frame ratio at sensitivity 1, at most HAND_MAX full
+   tilts a step. TotK Recomp's 0.01 moved the object too slowly here (the user's check of issue 7), so 0.03; the switch
+   HOS_TOTK_HAND_SCALE (0.1-10, default 1) multiplies it on top of the Mouse sensitivity. The horizontal share is
+   HAND_X_GAIN times that (the same check found sideways still slow at 0.03), HOS_TOTK_HAND_SCALE_X multiplying it */
+#define HAND_PER_COUNT 0.03f
+#define HAND_X_GAIN 2.0f
+#define HAND_MAX 3.0f
 
 extern volatile uint32_t hos_frame_vsyncs_bits;   /* (totk_frame.c: the frame in 60 Hz vsyncs, 0 the game's own step) */
 
@@ -60,7 +75,9 @@ typedef struct {
     int64_t when;
     float pad[2];     /* (the pad's own processed stick, after the game's inversion: what the update stored without the mouse) */
     float angle[2];   /* (the mouse's turn in degrees: yaw, pitch, in the cameras' own sense) */
+    float motion[2];  /* (the mouse's share of Ultrahand's held-object input, x and y: totk.handInput) */
     int accept;       /* (the update took input: its flags' bit 0 clear) */
+    int swing;        /* (a mouse shake swings the right stick in this step or did in the last: pad[0] is 0 then) */
 } Sample;
 
 static volatile int lock_word;
@@ -70,6 +87,14 @@ static void unlock(void) { __atomic_store_n(&lock_word, 0, __ATOMIC_RELEASE); }
 static Sample sample;
 static volatile int64_t last_input_ns;   /* (the camera input update last ran, accepting input) */
 static volatile int last_accept;
+static volatile int64_t hand_ns;         /* (Ultrahand's manipulation input last ran: totk.handInput) */
+
+/* Ultrahand holds an object: its manipulation controller ran in the last 150 ms. The mouse is then the camera input's
+   even while the camera blocks input, and its motion moves the held object */
+static int hand_active(int64_t now) {
+    const int64_t last = __atomic_load_n(&hand_ns, __ATOMIC_ACQUIRE);
+    return last && now - last < LIVE_NS;
+}
 
 static float fget(uint64_t at) { float f; memcpy(&f, GP(at), 4); return f; }
 static void fput(uint64_t at, float f) { hos_guest_copy(at, &f, 4); }   /* (the write, then its mark) */
@@ -98,7 +123,8 @@ int hos_totk_mouse_native(int wheel) {
     static int said;
     if (!said) said = 1, hos_log("mouse native: TotK's camera turns by the mouse directly (%.2f degrees a count at sensitivity 1)",
                                  DEG_PER_COUNT);
-    if (wheel || !last_accept || hos_now_ns() - last_input_ns >= LIVE_NS) return -1;
+    const int64_t now = hos_now_ns();
+    if (wheel || (!last_accept && !hand_active(now)) || now - last_input_ns >= LIVE_NS) return -1;
     int32_t dx, dy;
     const int captured = hos_mouse_take(&dx, &dy);   /* (only to know the capture: the motion is the camera's) */
     if (dx || dy) hos_mouse_give_back(dx, dy);
@@ -128,6 +154,80 @@ void hos_totk_mouse_turn(int32_t dx, int32_t dy, float sens, float ratio, uint32
     stick[1] = -(float)dy * k * PITCH_GAIN * gy;
 }
 
+/* A multiplier of the held object's mouse rate from the environment, read once (0.1-10; unset or invalid 1) */
+static float env_scale(const char *name, float *cache) {
+    if (*cache == 0) {
+        const char *v = getenv(name);
+        float f = v ? strtof(v, NULL) : 1.0f;
+        *cache = f >= 0.1f && f <= 10.0f ? f : 1.0f;
+        if (v) hos_log("mouse: Ultrahand's held object at %.2f times its mouse rate (%s)", *cache, name);
+    }
+    return *cache;
+}
+static float hand_scale(void) { static float c; return env_scale("HOS_TOTK_HAND_SCALE", &c); }
+static float hand_scale_x(void) { static float c; return env_scale("HOS_TOTK_HAND_SCALE_X", &c); }
+
+/* The mouse's counts as the share of Ultrahand's held-object input (x, y), HAND_PER_COUNT a count times the sensitivity
+   over the frame ratio, at most HAND_MAX either way; the menu's Invert mouse rows and the game's inversion flags (bits
+   1, 2) turn it around as TotK Recomp's camera_input does. Pure: tested by tests/test_totk_camera.py */
+void hos_totk_mouse_hand(int32_t dx, int32_t dy, float sens, float ratio, uint32_t flags, int invert_x, int invert_y,
+                         float motion[2]) {
+    if (invert_x) dx = -dx;
+    if (invert_y) dy = -dy;
+    const float k = ratio > 0 && sens > 0 ? HAND_PER_COUNT * sens / ratio : 0;
+    motion[0] = fminf(HAND_MAX, fmaxf(-HAND_MAX, (float)dx * k * HAND_X_GAIN * (flags & 2 ? -1.0f : 1.0f)));
+    motion[1] = fminf(HAND_MAX, fmaxf(-HAND_MAX, -(float)dy * k * (flags & 4 ? -1.0f : 1.0f)));
+}
+
+/* ---- the mouse shake that detaches a fused part ----
+   The game detaches a fused part when the right stick swings left and right a few times; on the Native path the mouse
+   never reaches that stick. Once the mouse shakes while Ultrahand holds an object (horizontal swings of at least
+   SHAKE_SWING_DEG of camera turn each, changing direction SHAKE_FOLLOW_TURNS times within SHAKE_WINDOW_NS of the first
+   change), the right stick follows it: full tilt the way the mouse moves, each side held at least SHAKE_SIDE_NS (two
+   frames at the game's 30 fps) so every side is read, neutral as soon as the mouse rests; SHAKE_IDLE_NS without motion
+   ends the shake. Turning a held object back and forth at an ordinary pace takes longer than the window, and a
+   reversal after a shorter swing starts the count again. TotK Recomp's mouse_shake_step; nn_hid.c puts the side on
+   the right stick's x (hos_totk_mouse_shake) */
+#define SHAKE_SWING_DEG 10.0f
+#define SHAKE_FOLLOW_TURNS 2
+#define SHAKE_WINDOW_NS 350000000LL
+#define SHAKE_SIDE_NS 66666667LL
+#define SHAKE_IDLE_NS 150000000LL
+typedef struct { int dir, turns, side; float swing; int64_t first, side_from, moved; } MouseShake;
+
+/* deg: this step's horizontal motion in degrees of camera turn. The right stick's side for this step: -1 / +1 while it
+   follows the mouse's shake, 0 otherwise. Pure (but for the state): tested by tests/test_totk_camera.py */
+int hos_totk_shake_step(MouseShake *s, float deg, int64_t now) {
+    int following = s->turns >= SHAKE_FOLLOW_TURNS;
+    if (!following && s->turns && now - s->first > SHAKE_WINDOW_NS) s->turns = 0;
+    if (deg != 0) {
+        const int d = deg > 0 ? 1 : -1;
+        s->moved = now;
+        if (d == s->dir) s->swing += fabsf(deg);
+        else {
+            if (following || (s->dir && s->swing >= SHAKE_SWING_DEG)) {
+                if (!s->turns) s->first = now;
+                s->turns++;
+            } else s->turns = 0;
+            s->dir = d, s->swing = fabsf(deg);
+        }
+        following = s->turns >= SHAKE_FOLLOW_TURNS;
+    } else if (following && now - s->moved >= SHAKE_IDLE_NS) {   /* (the shake is over) */
+        *s = (MouseShake){0};
+        return 0;
+    }
+    if (!following) return 0;
+    if (s->side && now - s->side_from < SHAKE_SIDE_NS) return s->side;   /* (a side is read before the next) */
+    const int want = deg != 0 ? s->dir : 0;                               /* (neutral while the mouse rests) */
+    if (want != s->side) s->side = want, s->side_from = now;
+    return s->side;
+}
+
+static volatile int shake_side;
+/* nn_hid.c, with each read while the camera takes the mouse: the right stick's x side a mouse shake holds, -1 / +1, or
+   0 */
+int hos_totk_mouse_shake(void) { return __atomic_load_n(&shake_side, __ATOMIC_RELAXED); }
+
 /* (totk.cameraInput, before f_808fd6c4's str s9, [x20, #0x420]) the processed stick x in s9, y in s10, the input object
    in x20, its flags in w21 (bit 0 input blocked, bit 1 invert x, bit 2 invert y) */
 static _Thread_local uint64_t moved_object;   /* (this step's mouse moved for this input object: totk.cameraActivity) */
@@ -144,22 +244,43 @@ int hos_site_totk_camera_input(Ctx *c) {
     if (hos_totk_camera_native()) {
         __atomic_store_n(&last_accept, accept, __ATOMIC_RELAXED);
         __atomic_store_n(&last_input_ns, now, __ATOMIC_RELEASE);
+        const int hand = hand_active(now);
         int32_t dx = 0, dy = 0;
-        if (accept) hos_mouse_cam_take(&dx, &dy);
+        /* (while Ultrahand holds an object the mouse is taken even if the camera blocks input: it moves the object) */
+        if (accept || hand) hos_mouse_cam_take(&dx, &dy);
+        const float sens = (float)hos_mouse_sensitivity(), ratio = frame_ratio();
+        const int invert_x = HOS_SETTING(invert_mouse_horizontal, 0), invert_y = HOS_SETTING(invert_mouse_vertical, 0);
+        /* Ultrahand holding an object: a shake of the mouse swings the right stick with it. That swing is the mouse's
+           own motion, which turns the camera in degrees already: the camera's stick loads take the right stick's x as
+           0 while it swings (this step's stick may still carry the last step's side) */
+        static MouseShake shake;
+        static int last_side;
+        int side = 0;
+        if (hand) side = hos_totk_shake_step(&shake, (float)(invert_x ? -dx : dx) * DEG_PER_COUNT * sens, now);
+        else shake = (MouseShake){0};
+        __atomic_store_n(&shake_side, side, __ATOMIC_RELAXED);
+        if (side) {
+            static int said;
+            if (!said) said = 1, hos_log("mouse: a shake while Ultrahand holds an object swings the right stick with it");
+        }
+        if (side || last_side) next.pad[0] = 0, next.swing = 1;
+        last_side = side;
         if (dx || dy) {
             float stick[2];
-            hos_totk_mouse_turn(dx, dy, (float)hos_mouse_sensitivity(), frame_ratio(), flags,
-                                HOS_SETTING(invert_mouse_horizontal, 0), HOS_SETTING(invert_mouse_vertical, 0), next.angle,
-                                stick);
-            sreg_set(c, 9, x + stick[0]);
-            sreg_set(c, 10, y + stick[1]);
-            moved_object = object;
-            if (hos_totk_camera_trace()) hos_log("camera trace: input took dx %d dy %d counts (sensitivity %.2f, ratio %.3f)", dx, dy,
-                                                 hos_mouse_sensitivity(), frame_ratio());
+            hos_totk_mouse_turn(dx, dy, sens, ratio, flags, invert_x, invert_y, next.angle, stick);
+            hos_totk_mouse_hand(dx, dy, sens * hand_scale(), ratio, flags, invert_x, invert_y, next.motion);
+            next.motion[0] = fminf(HAND_MAX, fmaxf(-HAND_MAX, next.motion[0] * hand_scale_x()));
+            if (accept) {
+                sreg_set(c, 9, x + stick[0]);
+                sreg_set(c, 10, y + stick[1]);
+                moved_object = object;
+            }
+            if (hos_totk_camera_trace()) hos_log("camera trace: input took dx %d dy %d counts (sensitivity %.2f, ratio %.3f%s%s)", dx, dy,
+                                                 sens, ratio, accept ? "" : ", camera blocked", hand ? ", Ultrahand holds" : "");
             static int said;
-            if (!said) said = 1, hos_log("mouse: TotK's camera input takes the mouse after the stick's dead zone, clamp and exponent");
+            if (!said && accept) said = 1, hos_log("mouse: TotK's camera input takes the mouse after the stick's dead zone, clamp and exponent");
         }
-    }
+    } else __atomic_store_n(&shake_side, 0, __ATOMIC_RELAXED);   /* (a side left set would hold the stick at full tilt) */
     lock();
     next.generation = sample.generation + 1;
     sample = next;
@@ -319,7 +440,7 @@ static float load_stick(int mode, int axis, uint64_t camera, uint64_t input, flo
     if (!hos_totk_camera_native()) return f;
     const Sample m = sample_read();
     if (m.object != input || !m.accept || hos_now_ns() - m.when >= LIVE_NS) return f;
-    if (!m.angle[0] && !m.angle[1]) return f;   /* (a step without the mouse keeps the game's value) */
+    if (!m.angle[0] && !m.angle[1] && !m.swing) return f;   /* (a step without the mouse keeps the game's value) */
     if ((flags & SKIP_OFFSET) && (*(const uint32_t *)GP(input + 0x15c) & 0x100)) return f;
     float degrees = m.angle[axis], out = m.pad[axis];
     if (!degrees || !take_once(camera, axis, m.generation)) degrees = 0;
@@ -379,6 +500,32 @@ int hos_site_totk_ability_stick_y(Ctx *c) {
 }
 int hos_site_totk_ability_pitch(Ctx *c) { sreg_set(c, 0, load_base(MODE_ABILITY, 1, c->x[19], sreg(c, 0))); return 0; }
 int hos_site_totk_ability_yaw(Ctx *c) { sreg_set(c, 1, load_base(MODE_ABILITY, 0, c->x[19], sreg(c, 1))); return 0; }
+
+/* ---- Ultrahand's held object ---- */
+/* (totk.handInput, before f_81dfb9b0's str w8, [sp, #0x48], after the manipulation controller's per-axis power curves;
+   1.4.3 main+0x1d59460) Ultrahand reads the player's manipulation input, not the camera's processed stick: x at
+   [sp + 0x60], y in s15, the controller in x19. The mouse's share of the latest sample is added once a sample, the
+   keyboard's and the pads' input kept */
+int hos_site_totk_hand_input(Ctx *c) {
+    const int64_t now = hos_now_ns();
+    __atomic_store_n(&hand_ns, now, __ATOMIC_RELEASE);
+    if (!hos_totk_camera_native()) return 0;
+    static _Thread_local uint64_t object, generation;
+    const Sample m = sample_read();
+    if (m.generation == generation && object == c->x[19]) return 0;
+    object = c->x[19], generation = m.generation;
+    if (!m.motion[0] && !m.motion[1]) return 0;
+    if (now - m.when >= LIVE_NS) return 0;
+    const uint64_t x_at = c->x[31] + 0x60;
+    const float x = fget(x_at), y = sreg(c, 15);
+    fput(x_at, x + m.motion[0]);
+    sreg_set(c, 15, y + m.motion[1]);
+    static int said;
+    if (!said) said = 1, hos_log("mouse: Ultrahand's held object takes the mouse after its manipulation input's power curves");
+    if (hos_totk_camera_trace())
+        hos_log("camera trace: held object input x %.3f y %.3f before, added %+.3f %+.3f", x, y, m.motion[0], m.motion[1]);
+    return 0;
+}
 
 /* ---- HOS_TOTK_CAMERA_TRACE=1: each turn the mouse makes, in the log, for the test runs ---- */
 int hos_totk_camera_trace(void) {

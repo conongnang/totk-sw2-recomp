@@ -3667,6 +3667,24 @@ args = ["x19:ptr:camera", "s1:f32:yaw"]
 signature_offset = 0x784
 signature = "bc5b03a1 1e202820"   # (ldur s1, [x29, #-0x50]; fadd s0, s1, s0)
 builds.6fc84352 = { fn = "f_824a3770", offset = 0x784 }
+
+# Ultrahand's manipulation controller (1.4.3 main+0x1d58e80, TotK Recomp's site main+0x1d59460): the held object reads
+# the player's manipulation input, not the camera's stick. After its per-axis power curves (signed powf of +0x11c and
+# +0x120) x is at sp + 0x60 and y in s15, the controller in x19; the site is the str w8, [sp, #0x48] after them.
+[[site]]
+name = "totk.handInput"
+engine = "hos_site_totk_hand_input"
+doc = "TotK's Ultrahand manipulation controller made its held-object input after its power curves (x at sp + 0x60, y in s15; x19 the controller): the mouse's share added, and the mouse kept on the camera input while it runs"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:controller", "s15:f32:y"]
+# 6fc84352: f_81dfb9b0, the same code as 1.4.3's: ldrb w8, [x19, #0x13e]; ldrb w11, [x19, #0x13f]; fcsel s15, s0, s1, ge;
+# ldrb w10, [x19, #0x140]; ldrb w9, [x19, #0x141]; str w8, [sp, #0x48].
+signature_offset = 0x5d0
+signature = "3944fa68 3944fe6b 1e21ac0f 3945026a 39450669 b9004be8"
+guards = [{ offset = 0x5b0, signature = "bd0063e0" }]   # (str s0, [sp, #0x60]: x after its curve)
+builds.6fc84352 = { fn = "f_81dfb9b0", offset = 0x5e4 }
 # ---- fix/display: TotK's screen shape and resolution (host/totk_display.c). The picture (the display settings
 # object's canvas and scene sizes, the window's textures) takes the Output resolution and the screen's shape; the
 # camera's aspect ratio and field of view follow (TotK Recomp's sets aspect and fov, Switch 1 1.4.3 main+0x628c74,

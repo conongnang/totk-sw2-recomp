@@ -209,6 +209,7 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.abilityStickY", handler: Handler::C(host_sys::sites::totk_ability_stick_y()) },
         EngineCallback { site: "totk.abilityPitch", handler: Handler::C(host_sys::sites::totk_ability_pitch()) },
         EngineCallback { site: "totk.abilityYaw", handler: Handler::C(host_sys::sites::totk_ability_yaw()) },
+        EngineCallback { site: "totk.handInput", handler: Handler::C(host_sys::sites::totk_hand_input()) },
         // ---- fix/display: TotK's picture, camera and full map (host/totk_display.c) ----
         EngineCallback { site: "totk.canvasSize", handler: Handler::C(host_sys::sites::totk_canvas()) },
         EngineCallback { site: "totk.sceneSize", handler: Handler::C(host_sys::sites::totk_scene()) },

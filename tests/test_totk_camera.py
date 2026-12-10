@@ -8,6 +8,11 @@ adds the stick share and takes a sample; the free orbit's entry takes the mouse'
 its final angles get the degrees once (a second call with the same sample turns nothing), the pitch clamped to the
 orbit's limits and its persistent pitch and yaw moved with it; the aiming camera's stick loads give the pad's part and
 its base loads the degrees; with Native off nothing changes; the activity flags count a mouse step as input.
+Ultrahand's held object (totk.handInput): the mouse's share is HAND_PER_COUNT a count times the sensitivity over the
+frame ratio, clamped, turned by the inversions as TotK Recomp's; while the manipulation controller runs the mouse is
+taken even with the camera blocking input, the camera's stick untouched then, and the held object's x ([sp + 0x60]) and
+y (s15) get the share once a sample. A horizontal shake of the mouse while it holds swings the right stick's side
+(hos_totk_shake_step) and the camera's stick loads take the pad's x as 0 meanwhile.
 
 Run with python -I -B tests/test_totk_camera.py [--cc clang].
 """
@@ -62,7 +67,15 @@ static float s(const Ctx *c, int n) { float f; uint32_t b = (uint32_t)c->vreg[n]
 static void set_s(Ctx *c, int n, float f) { uint32_t b; memcpy(&b, &f, 4); c->vreg[n][0] = b; }
 static float fat(const uint8_t *p, int off) { float f; memcpy(&f, p + off, 4); return f; }
 static void fset(uint8_t *p, int off, float f) { memcpy(p + off, &f, 4); }
-static uint8_t input[0x600], orbit[0x200], stack[0x100], aim[0x200];
+static uint8_t input[0x600], orbit[0x200], stack[0x100], aim[0x200], hand_stack[0x100];
+/* one run of Ultrahand's manipulation input (totk.handInput): x at [sp + 0x60], y in s15; the result in out[2] */
+static void hand_step(float x, float y, float out[2]) {
+    Ctx c = {0};
+    c.x[19] = 0x1234, c.x[31] = (uintptr_t)hand_stack;
+    fset(hand_stack, 0x60, x), set_s(&c, 15, y);
+    hos_site_totk_hand_input(&c);
+    out[0] = fat(hand_stack, 0x60), out[1] = s(&c, 15);
+}
 
 /* one camera input step: the pad's processed stick (x, y), the game's flags, the mouse's counts */
 static Ctx input_step(float x, float y, uint32_t flags, int32_t dx, int32_t dy) {
@@ -154,6 +167,81 @@ int main(void) {
     c.x[8] = 0x28;
     hos_site_totk_camera_activity(&c);
     assert(c.x[8] == 0x28);
+
+    /* Ultrahand's share: 0.03 a count (x twice that) at sensitivity 1 over the frame ratio 0.5, y up for the mouse up */
+    float motion[2];
+    hos_totk_mouse_hand(10, 20, 1.0f, 0.5f, 0, 0, 0, motion);
+    assert(near(motion[0], 1.2) && near(motion[1], -1.2));
+    hos_totk_mouse_hand(10, 20, 2.0f, 1.0f, 0, 1, 0, motion);
+    assert(near(motion[0], -1.2) && near(motion[1], -1.2));
+    hos_totk_mouse_hand(10, 20, 1.0f, 0.5f, 6, 0, 0, motion);   /* (the game's inversion flags turn it, as TotK Recomp's) */
+    assert(near(motion[0], -1.2) && near(motion[1], 1.2));
+    hos_totk_mouse_hand(10000, -10000, 1.0f, 0.5f, 0, 0, 0, motion);   /* (at most 3 full tilts a step) */
+    assert(near(motion[0], 3.0) && near(motion[1], 3.0));
+    hos_totk_mouse_hand(10, 10, 1.0f, 0.0f, 0, 0, 0, motion);
+    assert(motion[0] == 0 && motion[1] == 0);
+
+    /* the held object: the controller ran (hand active), then a step with the camera blocking input (flags bit 0) */
+    float held[2];
+    hand_step(0, 0, held);
+    c = input_step(0.1f, 0.2f, 1, 0, -30);   /* (the mouse 30 counts up) */
+    assert(near(s(&c, 9), 0.1) && near(s(&c, 10), 0.2));   /* (the camera's stick untouched while it blocks input) */
+    assert(hos_totk_mouse_native(0) == 1);   /* (the mouse is still the camera input's, not the right stick's) */
+    hand_step(0.25f, -0.5f, held);
+    assert(near(held[0], 0.25) && near(held[1], -0.5 + 1.8));
+    hand_step(0.25f, -0.5f, held);   /* (once a sample) */
+    assert(near(held[0], 0.25) && near(held[1], -0.5));
+    /* (the camera accepting input too: its stick gets the share as well, the object its own) */
+    c = input_step(0, 0, 0, 20, 0);
+    assert(s(&c, 9) > 0);
+    hand_step(0, 0, held);
+    assert(near(held[0], 2.4) && held[1] == 0);
+    /* (a stale sample moves nothing) */
+    input_step(0, 0, 0, 20, 0);
+    clock_ns += 200000000LL;
+    hand_step(0, 0, held);
+    assert(held[0] == 0 && held[1] == 0);
+    /* (without the controller for 150 ms a blocked camera leaves the mouse to the right stick again) */
+    input_step(0, 0, 1, 0, 0);
+    clock_ns += 200000000LL;
+    input_step(0, 0, 1, 0, 0);
+    assert(hos_totk_mouse_native(0) == -1);
+
+    /* the shake: swings of 12.5 degrees (one step of 156 counts) back and forth; the stick follows from the second
+       reversal, each side held at least 66 ms, neutral once the mouse rests, over after 150 ms without motion */
+    MouseShake sh = {0};
+    int64_t t = 0;
+    assert(hos_totk_shake_step(&sh, 12.5f, t) == 0);
+    assert(hos_totk_shake_step(&sh, -12.5f, t += 33000000) == 0);   /* (a first reversal) */
+    assert(hos_totk_shake_step(&sh, 12.5f, t += 33000000) == 1);    /* (the second: the stick follows) */
+    assert(hos_totk_shake_step(&sh, -12.5f, t += 33000000) == 1);   /* (the side is read for 66 ms first) */
+    assert(hos_totk_shake_step(&sh, -12.5f, t += 40000000) == -1);
+    assert(hos_totk_shake_step(&sh, 0, t += 70000000) == 0);        /* (the mouse rests: neutral) */
+    hos_totk_shake_step(&sh, 0, t += 200000000);
+    assert(sh.turns == 0);                                          /* (over) */
+    /* (short swings or a slow turn do not shake) */
+    sh = (MouseShake){0}, t = 0;
+    for (int i = 0; i < 8; i++) assert(hos_totk_shake_step(&sh, i & 1 ? -4.0f : 4.0f, t += 33000000) == 0);
+    sh = (MouseShake){0}, t = 0;
+    for (int i = 0; i < 6; i++) assert(hos_totk_shake_step(&sh, i & 1 ? -12.5f : 12.5f, t += 400000000) == 0);
+
+    /* (through the camera input: shaking while the object is held puts a side on the stick, the pad's x 0 at the
+       ability camera's stick load) */
+    hand_step(0, 0, held);
+    int side = 0;
+    for (int i = 0; i < 3; i++) {
+        c = input_step(0.5f, 0, 0, i & 1 ? -156 : 156, 0);
+        hand_step(0, 0, held);
+        side = hos_totk_mouse_shake();
+    }
+    assert(side == 1);
+    Ctx b = {0};
+    b.x[19] = (uintptr_t)aim + 0x80, b.x[23] = (uintptr_t)input;
+    set_s(&b, 8, fat(input, 0x420)); hos_site_totk_ability_stick_x(&b); assert(near(s(&b, 8), 0.0));
+    /* (the controller no longer runs: no side) */
+    clock_ns += 200000000LL;
+    input_step(0, 0, 0, 0, 0);
+    assert(hos_totk_mouse_shake() == 0);
 
     /* Native off: the stick stays the pad's, the orbit is the game's */
     native = 0;
