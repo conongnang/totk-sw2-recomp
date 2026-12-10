@@ -109,6 +109,24 @@ finding a later agent needs.
     controller runs (it does only with an object held) the mouse stays the camera input's even when the camera blocks
     input. TotK Recomp's mouse shake is ported too (a horizontal shake swings the right stick to detach a fused part;
     `nn_hid.c`), not yet checked in play. The user checked raising, lowering and swinging a held object by hand.
+  - **#9, the Depths ground a black void (reported on AMD): fixed** (fix/depthground, merged;
+    [branch-depthground.md](branch-depthground.md)). Not AMD's: the shader translator's legacy storage buffer search
+    (`gpu/vk/eden/shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp`, graphics stages' default) took
+    the Depths terrain's offset word c16[0] for its vertex pointer instead of c6's 64-bit pointer (low = c6.lo + c16[0]
+    + i * 4, high = c6.hi + carry), bound nothing and every terrain draw came out empty. `PreferPairedPointer` keeps to
+    the word whose next word is summed into the address's high half when the search's pick is not such a pointer and
+    exactly one word is. Any game: the translator stamp changed, the shader store is made again. Test
+    `tests/test_storage_buffer_paired.py`. Runs dg-1 (main: the void), dg-fix1 (ground textured and lit), dg-surface
+    (Lookout right); the user checked the Depths. A Depths save: `work\saves\totk-current-before-lookout-2026-12-04`,
+    slot_01. Not explained: why the Depths looked right on 2026-12-04 and only an AMD player reported it.
+- **TotK Recomp audited against this fork, 2026-12-10** ([recomp-audit.md](recomp-audit.md)): 315 rows from its
+  symptoms, Maxwell notes, 176 patch sites and fix commits, each covered here, not needed, or a gap; 26 gaps ranked by
+  what a player meets. **Batch 1 merged** (fix/guards, [branch-guards.md](branch-guards.md)): gap ranks 1 and 2, the
+  ability target (`totk.abilityTarget`, `f_81c69a2c+0x90`; TotK Recomp's `optref`/`ability`) and the model scene report
+  handle (`totk.reportHandle`, `f_8049a2dc+0x34c`; `report`) checked where the game loads them (`host/totk_guards.c`,
+  test `tests/test_totk_guards.py`), two random crashes while using Ultrahand, Recall or aiming. The report guard was
+  seen catching a planted crash value (`HOS_TOTK_GUARDS_POISON`); the ability site is left for a hand check. Next:
+  the audit's rank 3 on (`GetCommandMemoryUsed` after CallCommands, charged spear hits above 60 fps, ...).
 - **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
   f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;
