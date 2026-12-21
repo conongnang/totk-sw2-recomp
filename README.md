@@ -67,7 +67,7 @@ target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <
 ### Linux (from source, experimental)
 
 The host and renderer still have Longshot's Linux side, and the game builds and starts natively on x86-64 Linux. There is
-no Linux release; one script builds it from your own dump. It needs Python 3, curl and zstd, no root, and some 15 GB: the
+no Linux release; one script builds it from your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler (`build-essential`), no root, and some 15 GB: the
 compilers, Rust and libraries `tools.lock` pins are downloaded into `work/`.
 
 ```sh
