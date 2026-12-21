@@ -136,9 +136,10 @@ pub fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
     }
 }
 
-/// A folder and everything under it removed; nothing to do if it is not there.
+/// A folder and everything under it removed (a reparse point in it too: build_tools::remove::remove_dir_all); nothing
+/// to do if it is not there.
 pub fn remove_tree(path: &Path) -> Result<()> {
-    match fs::remove_dir_all(path) {
+    match build_tools::remove::remove_dir_all(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::Error::io(path, e)),
         _ => Ok(()),
     }

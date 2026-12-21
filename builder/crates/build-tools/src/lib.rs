@@ -28,6 +28,7 @@ pub mod lock;
 #[cfg(feature = "pack")]
 pub mod pack;
 pub mod paths;
+pub mod remove;
 #[cfg(feature = "install")]
 pub mod source;
 

@@ -19,7 +19,7 @@ fn at(path: &Path) -> impl Fn(std::io::Error) -> String {
 
 /// A folder's tree removed; nothing there, nothing to do.
 pub fn remove_tree(dir: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(long(dir)) {
+    match crate::remove::remove_dir_all(&long(dir)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(dir)(e)),
         _ => Ok(()),
     }
