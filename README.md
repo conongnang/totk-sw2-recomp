@@ -64,6 +64,19 @@ python -I scripts\dev.py cargo -- build --release -p longshot-builder
 target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <your dump>.nup --out work\game --work work\build --root . --output text
 ```
 
+### Linux (from source, experimental)
+
+The host and renderer still have Longshot's Linux side, and the game builds and starts natively on x86-64 Linux. There is
+no Linux release; one script builds it from your own dump. It needs Python 3, curl and zstd, no root, and some 15 GB: the
+compilers, Rust and libraries `tools.lock` pins are downloaded into `work/`.
+
+```sh
+scripts/build_linux.sh <your dump>.nup          # the game folder: work/game
+mkdir -p work/profile
+LONGSHOT_PROFILE="$PWD/work/profile" LONGSHOT_CACHE="$PWD/work/cache" \
+    work/bootstrap/longshot-builder game "$PWD/work/game/longshot-game" --user "$PWD/work/user"
+```
+
 The dump is a NUP container holding the Switch 2 Edition's program (`0400F2C0115B6001`) and its upgrade pack. How the
 build works: [docs/dev/reference/build.md](docs/dev/reference/build.md) and
 [builder.md](docs/dev/reference/builder.md); how this port differs from Longshot: [AGENTS.md](AGENTS.md) and
