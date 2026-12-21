@@ -17,13 +17,18 @@ finding a later agent needs.
 
 ## Now
 
-- **GitHub issues** (2026-12-21): **#14** (a first build stopped at the work folder's exefs with Windows' error 4395): the
-  builder now removes a tree the standard library refuses for a reparse point by its paths, links not followed
-  (`build_tools::remove::remove_dir_all`). The cause is read from Rust's source, not reproduced: to be confirmed by
-  the reporter. **#15**: the release carries `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` from the next tag on; the
-  workflow has not run with it yet. **#13** (the first cutscene at about 5x speed): not explained; the log's `totk:
-  ... speed` lines would say whether the frame step or something else runs fast. **#12** (the driver fails at the
-  start, RTX 4080, 621.40): needs its log.
+- **GitHub issues and PR 16** (2026-12-21). **PR 16** (@azeem51, `scripts/build_linux.sh`) merged: it built the game on a
+  third PC (Ubuntu 24.04 container, 32 threads, RX 9070 XT) in 2 min once the downloads were there. With that container's Mesa
+  25.2.8 the GPU was lost 41 s into the start (`VK_ERROR_DEVICE_LOST`, "guilty of a hard recovery"); with Mesa 26.3.2
+  the opening ran to the first gameplay (runs hopen1, 150 s; hopen240, 120 s). The hang itself is not explained.
+  **#14** (a first build stopped at the work folder's exefs with Windows' error 4395): the builder now removes a tree the
+  standard library refuses for a reparse point by its paths, links not followed (`build_tools::remove::remove_dir_all`);
+  the cause is read from Rust's source, not reproduced. **#15**: the release carries
+  `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` from the next tag on; the release workflow has not run with it yet.
+  **#10**: `portable.txt` beside the program keeps the cache and the shader caches in its folder
+  (`build_core::portable::standalone`); unit tests only, no moved folder played. **#13** (the first cutscene at about 5x
+  speed): not reproduced: the opening's shots fall at the same seconds at caps 60 and 240, speed 1.000 in both; needs the
+  reporter's log and settings. **#12** (the driver fails at the start, RTX 4080, 621.40): needs its log.
 - **v0.4.0: TotK Recomp's fixes, batches 2-8, merged** (2026-12-10; the gap list and every row's state:
   [recomp-audit.md](recomp-audit.md)). Each line's page: [branch-batch2.md](branch-batch2.md) (the command memory a
   call reports, the charged-spear hit list `totk.hitListEmpty`, the `RX_VK_CENSUS=1` counts: dual-source blending and

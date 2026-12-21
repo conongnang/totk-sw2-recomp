@@ -67,8 +67,10 @@ target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <
 ### Linux (from source, experimental)
 
 The host and renderer still have Longshot's Linux side, and the game builds and starts natively on x86-64 Linux. There is
-no Linux release; one script builds it from your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler (`build-essential`), no root, and some 15 GB: the
-compilers, Rust and libraries `tools.lock` pins are downloaded into `work/`.
+no Linux release; one script builds it from your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler
+(`build-essential`), no root, and some 15 GB: the compilers, Rust and libraries `tools.lock` pins are downloaded into
+`work/`. On AMD use a recent Mesa (26.2 or newer has worked): with Mesa 25.2.8, Ubuntu 24.04's, an RX 9070 XT lost the
+GPU while the game started, and with 26.3.2 the same PC plays the opening.
 
 ```sh
 scripts/build_linux.sh <your dump>.nup          # the game folder: work/game
@@ -98,4 +100,6 @@ Kingdom and Nintendo Switch are trademarks of Nintendo.
   [Hookshot](https://github.com/NotRexed/Hookshot) by NotRexed, with its lineage from mkw-recomp; its README is kept in
   [docs/upstream/longshot-README.md](docs/upstream/longshot-README.md).
 - [TotK Recomp](https://github.com/valentderah/totk-pc-recomp) by Valiantsin Dzerakh and its contributors.
+- [@azeem51](https://github.com/azeem51): the native Linux build script
+  ([pull request 16](https://github.com/conongnang/totk-sw2-recomp/pull/16)).
 - Eden and suyu's shader recompiler, and the other third-party parts listed in [NOTICE.md](NOTICE.md).
