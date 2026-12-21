@@ -454,14 +454,7 @@ mod tests {
         let env = |k: &str| (k == "HOME").then(|| "/home/p".to_string());
         let cache = cache_root(env);
         if !cfg!(windows) {
-            assert_eq!(
-                cache,
-                Path::new(if cfg!(target_os = "linux") {
-                    "/home/p/.cache/longshot/longshot-builder"
-                } else {
-                    "/home/p/.cache/longshot-builder"
-                })
-            );
+            assert_eq!(cache, Path::new("/home/p/.cache/totk-ns2e/longshot-builder"));
         }
         let a = default_work(&cache, Path::new("/games/Longshot"));
         let b = default_work(&cache, Path::new("/games/Longshot2"));
@@ -483,14 +476,7 @@ mod tests {
             // (a home folder whose name is not UTF-8: still the cache's place)
             let home = std::ffi::OsString::from_vec(b"/home/\xffp".to_vec());
             let cache = cache_root(|k| (k == "HOME").then(|| home.clone()));
-            assert_eq!(
-                cache,
-                Path::new(&home).join(if cfg!(target_os = "linux") {
-                    ".cache/longshot/longshot-builder"
-                } else {
-                    ".cache/longshot-builder"
-                })
-            );
+            assert_eq!(cache, Path::new(&home).join(".cache/totk-ns2e/longshot-builder"));
         }
     }
 

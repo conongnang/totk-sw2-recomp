@@ -2325,8 +2325,8 @@ mod tests {
             cache.is_dir() && served_roots(&i).iter().any(|(a, p, _)| *a == Access::Write && *p == cache),
             "the builder's shader caches (LONGSHOT_SHADER_CACHE) made and written"
         );
-        assert_eq!(i.user_dirs, vec![home.join(".local/share/longshot")]);
-        assert!(home.join(".local/share/longshot/save").is_dir() && game.join("logs").is_dir());
+        assert_eq!(i.user_dirs, vec![home.join(".local/share").join(crate::user_folder::PER_USER_UNIX)]);
+        assert!(i.user_dirs[0].join("save").is_dir() && game.join("logs").is_dir());
         assert_eq!(i.save_dir.as_deref(), Some(profile.join("saves").as_path()));
         assert!(profile.join("saves/save-work").is_dir() && profile.join("settings").is_dir());
         assert!(i.read_only.contains(&profile.join("settings")) && !i.writable.contains(&profile.join("settings")));
@@ -2409,7 +2409,7 @@ mod tests {
         std::fs::write(game.join("longshot-game-process"), "x").unwrap();
         std::fs::write(game.join("user/save/slot0"), "old").unwrap();
         let game = game.canonicalize().unwrap();
-        let new = home.join(".local/share/longshot");
+        let new = home.join(".local/share").join(crate::user_folder::PER_USER_UNIX);
         let mut env = Env::new();
         env.insert("HOME".into(), home.clone().into());
         let exe = game.join("longshot-game-process");
