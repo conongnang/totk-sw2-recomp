@@ -35,6 +35,15 @@ What the folder holds afterwards:
 Later starts play at once: start the same program again (or a shortcut to it). It builds again only when the program
 or your copy changed.
 
+### Keeping everything in one folder
+
+Build files and the shader cache are normally kept outside this folder (`%LOCALAPPDATA%\TotK NS2E\cache`). To move the
+whole game around, put an empty file named `portable.txt` beside the program before you start it: they are then kept in
+`cache\` and `data\` there, with `builds\` and `profile\`. Close the game, move the folder, and start the program
+again; after a move it may rebuild a part, and another graphics card or driver prepares the shaders again. The `.nup`
+is read where it is: move it too, and pick it again if it is asked for. In a folder that is already set up, the first
+start with `portable.txt` builds and prepares again, into the new places.
+
 ## Playing
 
 - **Insert** opens the menu: graphics, sound, controls, mods, and About (the version, the projects TotK NS2E is based

@@ -1147,7 +1147,8 @@ fn builder_stamp(exe: &Path, pack: &[u8]) -> String {
     }
 }
 
-/// Share the launcher's cache for its versions. Standalone releases keep older populated
+/// Share the launcher's cache for its versions. A portable program's (build_core::portable::MARKER beside it) is the
+/// `cache/` beside it, made when it is not there, so the shader caches move with the folder. Other standalone releases keep older populated
 /// sibling caches; fresh Windows and Linux releases use the per-user cache.
 fn installation_cache(
     exe: &Path,
@@ -1163,6 +1164,9 @@ fn installation_cache(
     let version = exe.parent()?;
     if let Some(cache) = build_driver::play::launcher_cache(version, get) {
         return Some(cache);
+    }
+    if build_core::portable::standalone(exe).is_some() {
+        return Some(version.join("cache"));
     }
     if !carries {
         return None;
@@ -1995,6 +1999,14 @@ mod tests {
             "the game's argument"
         );
         assert_eq!(installation_cache(&exe, &[], false, none), None, "a developer's build: the per-user cache");
+        // (issue #10: portable.txt beside the program: its own cache, there yet or not, unless one is named)
+        let moved = d.join("portable/Longshot");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        assert_eq!(installation_cache(&moved, &[], true, none), None, "not marked");
+        std::fs::write(moved.with_file_name(build_core::portable::MARKER), "").unwrap();
+        assert_eq!(installation_cache(&moved, &[], true, none), Some(moved.with_file_name("cache")));
+        let elsewhere = |k: &str| (k == "LONGSHOT_CACHE").then(|| std::ffi::OsString::from("/c"));
+        assert_eq!(installation_cache(&moved, &[], true, elsewhere), None, "the environment's");
         assert_eq!(
             installation_cache(&exe, &w("build --profile p --cache /c"), true, none),
             Some(d.join("cache")),
