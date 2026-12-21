@@ -23,7 +23,7 @@ release"](../dev/reference/releases.md#this-forks-github-release).
   5. `SHA256SUMS` of the output folder, `sha256sum`'s format.
 
   Left out from Longshot's release (Tooling's `release.py`, not in this repository): the signature by Longshot's key,
-  the deltas and manifest, RecompLauncher's zip, the Linux file, the check of the number against the commits.
+  the deltas and manifest, the Linux file, the check of the number against the commits.
 - **`.github/workflows/release.yml`**: on a pushed tag `v*`, or by hand with a version (which becomes the tag on that
   commit). `windows-latest`; actions/checkout, setup-python (3.12) and cache, GitHub's own, pinned by commit; no
   third-party action. Steps: the version checked (its name, and no release of it yet); rustup's tools.lock Rust with

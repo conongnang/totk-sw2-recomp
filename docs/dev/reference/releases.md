@@ -289,7 +289,8 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
 | File | What it is |
 |---|---|
 | `TotK-NS2E-Setup-<v>-windows-x64.exe` | the player's program: a self-contained Windows `longshot-builder` carrying its pack (the sources, the third-party objects, RenHDrum, the game's Rust and tools.lock's Windows tools), as a [release's](#what-a-release-is) does, made windowed. Started with no arguments it plays in its own folder, asking for the player's `.nup` the first time |
-| `SHA256SUMS` | its SHA-256, `sha256sum`'s format |
+| `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` | for [RecompLauncher](#recomplauncher): the same program as `TotK-NS2E.exe`, and `recomplauncher.json`, both at the zip's top |
+| `SHA256SUMS` | their SHA-256, `sha256sum`'s format |
 
 - **Made by** a pushed tag `v*`, or by hand (*Actions* > *Release* > *Run workflow*, with the version, which becomes
   the tag on that commit). A version with a `-` (`v0.1.0-rc.1`) is published as a prerelease. A version that has a
@@ -299,7 +300,7 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
   from the checkout (`dev.py cargo -- build --release`), and that builder's [`from-source`](build.md#a-builder-from-source)
   over the archive, which compiles the commit's own builder with the dist profile and packs it as a release's. The
   program is checked to say its version; `release_github.py notes` writes the notes from
-  [`.github/release-notes.md`](../../../.github/release-notes.md); `gh` makes a draft with both files and publishes it.
+  [`.github/release-notes.md`](../../../.github/release-notes.md); `gh` makes a draft with the files and publishes it.
 - **The pipeline list**, as TotK Recomp's release carries its shader list from outside its repository: the pipelines
   this port's own play and the pipeline tour recorded (keys and draw state, no game bytes; never in git, which ignores
   `assets/pipeline_states/6fc84352f8ff2990/`). The maintainer makes it with `python -I scripts/totk_pipeline_list.py
@@ -312,8 +313,7 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
   `longshot_pipeline_states_shipped.bin`, so the setup's shader preparation builds those pipelines before the first
   title. No asset, or one that is not a list: a warning, and the release ships none. More in
   [docs/totk/branch-precache.md](../../totk/branch-precache.md).
-- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and the notes say so); no deltas, manifest or RecompLauncher
-  zip; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
+- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and the notes say so); no deltas or manifest; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
   `release_github.py` alone.
 - **Cached** between runs: downloads only (tools.lock's archives, checked by size and SHA-256 when used, and the cargo
   registry). What the program carries (from-source's tools, crates and objects) is downloaded and built fresh each run.

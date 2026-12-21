@@ -1,5 +1,5 @@
 # TotK NS2E's release: the player's program, one self-contained Windows longshot-builder named
-# TotK-NS2E-Setup-<version>-windows-x64.exe, and SHA256SUMS, published as a GitHub release
+# TotK-NS2E-Setup-<version>-windows-x64.exe, the same program zipped for RecompLauncher, and SHA256SUMS, published as a GitHub release
 # (docs/dev/reference/releases.md, "This fork's GitHub release"; docs/totk/branch-ci.md).
 #
 # Started by a pushed tag v*, or by hand (Actions > Release > Run workflow) with the version, which becomes the tag on
@@ -97,17 +97,18 @@ jobs:
       - name: Publish the release
         env:
           SETUP: ${{ steps.build.outputs.setup }}
+          RECOMPLAUNCHER: ${{ steps.build.outputs.recomplauncher }}
           SUMS: ${{ steps.build.outputs.sums }}
           TITLE: ${{ steps.notes.outputs.title }}
         run: |
-          # (a draft first, published once both files are on it: a failed upload leaves no half release)
+          # (a draft first, published once every file is on it: a failed upload leaves no half release)
           $gh = @("$env:VERSION", "--repo", "$env:GITHUB_REPOSITORY", "--title", "$env:TITLE",
                   "--notes-file", "$env:RUNNER_TEMP/notes.md", "--draft")
           if ($env:GITHUB_EVENT_NAME -eq "push") { $gh += "--verify-tag" } else {
             $gh += @("--target", "$env:GITHUB_SHA")
           }
           if ($env:VERSION.Contains("-")) { $gh += "--prerelease" }
-          gh release create @gh "$env:SETUP" "$env:SUMS"
+          gh release create @gh "$env:SETUP" "$env:RECOMPLAUNCHER" "$env:SUMS"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           gh release edit "$env:VERSION" --repo "$env:GITHUB_REPOSITORY" --draft=false
           if ($LASTEXITCODE -ne 0) { exit 1 }

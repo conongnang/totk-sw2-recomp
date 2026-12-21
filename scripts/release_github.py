@@ -28,11 +28,12 @@ Windows only (the program is built for the PC it runs on, as a player's from-sou
    the user's own folders;
 4. that program (a windowed one, which still speaks in the terminal it is started from) as SETUP_NAME, run once for its
    `--version`, which must name the version;
-5. SHA256SUMS (sha256sum's format) of the files in --out.
+5. the same program as TotK-NS2E.exe with recomplauncher.json beside it, zipped, as RECOMPLAUNCHER_NAME:
+   RecompLauncher reads the manifest at the top of a release's zip and starts the program by that name (issue #15);
+6. SHA256SUMS (sha256sum's format) of the files in --out.
 
 Leaves out what Longshot's own release does with Tooling's release.py, which this repository has not: the signature by
-Longshot's release key (this release is unsigned, and its notes say so), the deltas and their manifest, and
-RecompLauncher's zip. Nothing made from a game goes in: from-source reads no dump.
+Longshot's release key (this release is unsigned, and its notes say so), and the deltas and their manifest. Nothing made from a game goes in: from-source reads no dump.
 
 `notes` writes the release notes from NOTES_TEMPLATE (and the release's title, for the workflow). `name` prints the
 setup file's name, `rust` tools.lock's Rust version (the workflow's rustup toolchain).
@@ -46,6 +47,7 @@ import string
 import subprocess
 import sys
 import tarfile
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves the script's folder off the path)
 from helpers import ROOT  # noqa: E402
@@ -53,6 +55,8 @@ from helpers import ROOT  # noqa: E402
 # The project's name and its setup file's: kept here only, so a rename changes one place (the workflow asks `name`).
 PROJECT = "TotK NS2E"
 SETUP_NAME = "TotK-NS2E-Setup-{version}-windows-x64.exe"
+RECOMPLAUNCHER_NAME = "TotK-NS2E-{version}-windows-x64-recomplauncher.zip"
+RECOMPLAUNCHER_PROGRAM = "TotK-NS2E.exe"   # (recomplauncher.json's start.program and prepare.program)
 # (the archive's one top folder, which from-source takes off)
 ARCHIVE_PREFIX = "totk-ns2e/"
 NOTES_TEMPLATE = os.path.join(ROOT, ".github", "release-notes.md")
@@ -121,6 +125,20 @@ def write_sums(folder):
     with open(os.path.join(folder, SUMS), "w", encoding="ascii", newline="\n") as f:
         f.writelines(lines)
     return lines
+
+
+def recomplauncher_zip(setup, manifest, out):
+    """RecompLauncher's zip `out`: the program `setup` by the name players start and `manifest` as recomplauncher.json,
+    both at its top. Stored (the program is compressed inside already), with a fixed time: the same files, the same zip"""
+    with open(setup, "rb") as f:
+        program = f.read()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for name, data, mode in ((RECOMPLAUNCHER_PROGRAM, program, 0o755),
+                                 ("recomplauncher.json", manifest, 0o644)):
+            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            info.external_attr = (0o100000 | mode) << 16
+            z.writestr(info, data)
+    return out
 
 
 def run(cmd, env=None, cwd=ROOT):
@@ -277,11 +295,18 @@ def cmd_build(a):
         fail("%s --version said %r (exit %d), not version %s" % (setup, line, r.returncode, version))
     say("%s --version: %s" % (os.path.basename(setup), line))
 
-    # 5. SHA256SUMS
+    # 5. RecompLauncher's zip, its manifest the commit's as the program is
+    manifest = subprocess.run(["git", "-C", ROOT, "show", commit + ":recomplauncher.json"], capture_output=True)
+    if manifest.returncode:
+        fail("commit %s has no recomplauncher.json" % commit[:8])
+    launcher = recomplauncher_zip(setup, manifest.stdout, os.path.join(out, RECOMPLAUNCHER_NAME.format(version=version)))
+
+    # 6. SHA256SUMS
     for s in write_sums(out):
         say("%s: %s" % (SUMS, s.strip()))
     say("%s: %s, %d bytes, from commit %s" % (PROJECT, setup, os.path.getsize(setup), commit))
-    write_output(setup=setup, sums=os.path.join(out, SUMS), name=setup_name(version), commit=commit, dist=out)
+    write_output(setup=setup, recomplauncher=launcher, sums=os.path.join(out, SUMS), name=setup_name(version),
+                 commit=commit, dist=out)
     return 0
 
 
@@ -303,7 +328,7 @@ def cmd_notes(a):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("build", help="the release's files: the setup program and SHA256SUMS")
+    b = sub.add_parser("build", help="the release's files: the setup program, RecompLauncher's zip and SHA256SUMS")
     b.add_argument("--version", required=True, help="the release's name, its tag (v0.1.0)")
     b.add_argument("--out", help="the release's files (default <work>/dist; emptied first)")
     b.add_argument("--work", help="the source archive, from-source's cache and version folder (default work/release)")
