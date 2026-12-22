@@ -39,19 +39,23 @@ $setup_ps
 
 ## What's new
 
-(Rewritten for each release.) 0.4.1 is a small release about building and installing; the game itself plays as in 0.4.0:
+0.4.2 makes the game lighter on the processor and fixes a few things in play:
 
-- **Keep everything in one folder**: put an empty file named `portable.txt` beside the program and the build files and
-  shader cache stay there too, so the whole folder can be moved
-  ([how](https://github.com/$repository/blob/$commit/docs/user/getting-started.md#keeping-everything-in-one-folder)).
-- **A build that stopped with Windows' error 4395** while clearing its work folder should now go on. The error could not
-  be reproduced here: if you had it, please say in
-  [issue 14](https://github.com/$repository/issues/14) whether this release builds for you.
-- **RecompLauncher**: the `recomplauncher.zip` below is the same program packed for that launcher. If you don't use it,
-  take the Setup file.
-- **Linux, from source**: one script builds the game natively from your own dump, by
-  [@azeem51](https://github.com/azeem51), thank you! There is no Linux file in this release; the
-  [README](https://github.com/$repository/blob/$commit/README.md) says how. On AMD use a recent Mesa.
+- **Less work for the processor**: about 13 % less processor time in our test on Windows. It raises the frame rate only
+  where the processor is the limit. The built game is also about 150 MB smaller.
+- **Item icons** (inventory, quick select, Fuse) wait until they can be drawn whole, instead of sometimes missing parts.
+- **A 60 or 30 fps cap on a 59.94 Hz or 119.88 Hz display** now follows the display, so no frame is dropped or held
+  every few seconds.
+- **The horse's spurs** play their recovery sound once, not several times above 30 fps.
+- **Crash fixes**: a rare "corrupt recording at submit" stop, and less memory pressure on AMD cards: a frame the driver
+  refuses for lack of memory is tried again.
+
+The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
+
+New since 0.4.0 too, from 0.4.1: an empty `portable.txt` beside the program
+[keeps everything in one folder](https://github.com/$repository/blob/$commit/docs/user/getting-started.md#keeping-everything-in-one-folder),
+the `recomplauncher.zip` below is for RecompLauncher (otherwise take the Setup file), and on Linux one script
+[builds the game from source](https://github.com/$repository/blob/$commit/README.md).
 
 Only display version 1.4.3 of the game is supported; 1.5.0 is not.
 

@@ -42,8 +42,22 @@ CPU time is summed over all threads. The runs of one build differ by 15 to 20 %,
 The lifter's code against Unicorn (run in full by the suite; `tests/test_lifter_semantics.py`): passes with the default options, with `--slim` at
 x86-64-v3, and with `--fp-native --hot-flags --hot-split`.
 
+## Checked on Windows (2026-12-22, main with these commits, RX 9070 XT, Ryzen 9950X3D)
+
+- The builder and the game build (2 min 29 s); the game's program 520 to 364 MB.
+- The pipeline tour's seven legs (`w042-*`: the opening, Lookout Landing, Kakariko, Hyrule Field, the tower's launch, night,
+  the Depths), 164-190 s each: 60 fps, speed 1.000, no fatal, no Blood Moon from memory (`MSF`), worst frame 239 ms.
+- A cap of 120 for 110 s with the inventory and a walk (`n120`): 119.5-120 fps, the pictures right.
+- The Weapons tab (`icons`, against 0.4.0's build): the fused weapons' pictures come one after another over 2-4 s in both,
+  all whole at the end.
+- A player's build from the release's program with `portable.txt` in an empty folder: 6 min 49 s, nothing written to
+  `%APPDATA%` or `%LOCALAPPDATA%`.
+- CPU time against 0.4.0's build (Lookout Landing, cap 240, the GPU alone, 30 s of standing still, runs new, old, old, new):
+  3.21, 3.76, 3.69, 3.25 CPU seconds a second, so 13 % less, at 139-143 fps against 130-141 (the GPU is the limit there).
+- `tests/run_all.py`: 951 passed, 1 failed (`test_lifter`: `ffi.rs` not regenerated, two files not as rustfmt wants;
+  both fixed after it, and it passes). `test_lifter_semantics` was skipped: no Unicorn on this PC.
+
 ## Not checked
 
-- Windows: nothing here was built or run on it.
-- Anything after the first gameplay. To check by hand: the horse's spurs coming back at 60 and 120 fps, new items'
+- Anything the scripted runs do not reach. To check by hand: the horse's spurs coming back at 60 and 120 fps, new items'
   icons, a 59.94 Hz display, a long session (the "corrupt recording" race), a card with little memory.
