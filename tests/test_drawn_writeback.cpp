@@ -27,6 +27,19 @@ int main() {
     expect(!noted(0x10003c78600ull, tile, 9), "a virtual pool's texture");
     expect(!noted(0x116aec2000ull, 0, 9), "no storage");
 
+    // (TotK's grass cut map, as a run logs it: 128x128, one level, NVN 0x25, flags with the linear render target's)
+    using drawn_writeback::cut_map;
+    using drawn_writeback::cut_map_side;
+    expect(cut_map_side(100) == 128 && cut_map_side(50) == 128, "the game's own side");
+    expect(cut_map_side(150) == 192 && cut_map_side(200) == 256 && cut_map_side(900) == 512, "grown as host/totk_quality.c does");
+    expect(cut_map(0x1029deb000ull, 128, 128, 128, 1, 1, 0x25, 0x40), "the cut map");
+    expect(!noted(0x1029deb000ull, 65536, 1), "which the tiles' rule leaves out");
+    expect(!cut_map(0x1029deb000ull, 0, 128, 128, 1, 1, 0x25, 0x40), "another game, or switched off");
+    expect(!cut_map(0x1029deb000ull, 128, 256, 256, 1, 1, 0x25, 0x40), "the grass map itself: not read back");
+    expect(!cut_map(0x7fd8cd2400ull, 128, 128, 128, 1, 1, 0x25, 0x4), "a block-linear texture of that size");
+    expect(!cut_map(0x1029deb000ull, 128, 128, 128, 1, 1, 0x48, 0x40), "another format");
+    expect(!cut_map(0x10003c78600ull, 128, 128, 128, 1, 1, 0x25, 0x40), "a virtual pool's");
+
     // (frame, first_written, last_written, done_for, gpu_written, only_cleared, other_written)
     expect(due(100, 100, 100, 0, true, false, 0) == When::Wait, "the frame it was drawn in");
     expect(due(101, 100, 100, 0, true, false, 0) == When::Wait, "one frame later");

@@ -76,6 +76,7 @@
 #include "astc_reuse.h"
 #include "texture_pack.h"   // (longshot: texture packs replaced at upload)
 #include "drawn_writeback.h"
+#include "totk_taa.h"   // (TotK NS2E: is_totk)
 #include "vram_compact.h"
 #include "commit_room.h"
 #include "linux_pressure.h"
@@ -6532,7 +6533,9 @@ bool flush_finish(Flush& f, bool gpu_ok) {
     // for scene data and then invalidates a range of it: this wrote the whole texture back over that data, and its
     // SceneLowPriority thread read texels as pointers (an access violation at 0xffffffffffffffff)
     std::vector<std::pair<uint64_t, uint64_t>> cpu_runs;   // (offsets from t.gpu)
-    if (ok && t.gpu < (1ull << 40)) memory_written_runs(t.gpu, t.guest_size, t.gpu_gen, cpu_runs);
+    // (not for the grass cut map: its pages are written by its own last write-back, which this would take for the CPU's;
+    // only_untouched's check knows its own texels there)
+    if (ok && t.gpu < (1ull << 40) && !t.writeback_each) memory_written_runs(t.gpu, t.guest_size, t.gpu_gen, cpu_runs);
     uint64_t kept_cpu = 0;
     // (and only into the pages being remapped: those are what the texture's content would be lost from. The rest of it stays where
     // the game may have put other things since. The watch above does not catch all of those: the game's SceneLowPriority crash, walking
@@ -6691,7 +6694,17 @@ struct DrawnBatch {
 std::deque<DrawnBatch> drawn_batches;
 constexpr size_t kDrawnBatches = 4;   // (open at once: with the GPU that far behind, the textures due wait)
 void drawn_writeback_note(Texture* tex) {
-    if (tex->writeback_noted || !drawn_writeback::noted(tex->gpu, tex->guest_size, tex->levels)) return;
+    if (tex->writeback_noted) return;
+    // (TotK NS2E, RX_VK_GRASS_CUT_BACK=0: not) the grass cut map's side at the run's Grass distance
+    static const uint32_t cut_side = [] {
+        const char* build = host && host->game_build ? host->game_build() : nullptr;
+        if (!totk_taa::is_totk(build) || !env_on_or("RX_VK_GRASS_CUT_BACK", 1)) return 0u;
+        const LsSettings* s = host->game_settings_at_start ? host->game_settings_at_start() : nullptr;
+        return drawn_writeback::cut_map_side(s ? s->totk_grass_range : 100);
+    }();
+    tex->writeback_each = drawn_writeback::cut_map(tex->gpu, cut_side, tex->width, tex->height, tex->layers, tex->levels,
+                                                   (uint32_t)tex->nvn_format, tex->d.flags);
+    if (!tex->writeback_each && !drawn_writeback::noted(tex->gpu, tex->guest_size, tex->levels)) return;
     tex->writeback_noted = true;
     std::lock_guard lk(drawn_mu);
     drawn_noted.push_back({tex->gpu, tex});
@@ -6729,12 +6742,27 @@ void drawn_writeback_finish() {
             const Texture* t = batch.fs[i].t;   // (clip_lo is its storage: the pointer is looked at only once found there)
             ts.push_back(drawn_alive(batch.fs[i].clip_lo, t) && t->id == batch.was[i].id ? t : nullptr);
         }
-        const std::vector<uint64_t> other = drawn_others(ts);
+        std::vector<const Texture*> tiles = ts;   // (the cut map's memory is its own: no look through every texture each frame)
+        for (const Texture*& t : tiles)
+            if (t && t->writeback_each) t = nullptr;
+        const bool any_tile = std::any_of(tiles.begin(), tiles.end(), [](const Texture* t) { return t != nullptr; });
+        const std::vector<uint64_t> other = any_tile ? drawn_others(tiles) : std::vector<uint64_t>(ts.size(), 0);
         int64_t wrote = 0;
         const Texture* first = nullptr;
         for (size_t i = 0; i < batch.fs.size(); i++) {
             Flush& f = batch.fs[i];
             // (drawn or uploaded over since the copy, or another image drawn over its storage: the copy is not its content)
+            if (ts[i] && ts[i]->writeback_each && f.t->gpu_written && !f.t->only_cleared) {   // (drawn again since, as every frame)
+                static int64_t maps, maps_left;
+                f.ok = flush_finish(f, true);
+                if (f.ok) f.t->written_back_hash = f.written_hash;
+                (f.ok ? maps : maps_left)++;
+                if (maps + maps_left == 1 || (maps + maps_left) % 3600 == 0)
+                    logf("vk: the grass cut map #%u %#llx %ux%u written into its memory for the game to read: %lld times, the last "
+                         "%llu frames after its copy (%lld left: the CPU wrote there since)", f.t->id, (unsigned long long)f.t->gpu,
+                         f.t->width, f.t->height, (long long)maps, (unsigned long long)(frame_no - batch.frame), (long long)maps_left);
+                continue;
+            }
             if (!ts[i] || !f.t->gpu_written || f.t->only_cleared || f.t->last_written != batch.was[i].last_written ||
                 (other[i] && other[i] >= f.t->last_written)) {
                 if (f.buf) destroy_buffer(f.buf, f.alloc);
@@ -6751,6 +6779,7 @@ void drawn_writeback_finish() {
             f.t->written_back_hash = f.written_hash;   // (its own texels there, for the next drawing's write-back)
             if (!first) first = f.t;
         }
+        if (!any_tile) continue;   // (the cut map alone, every frame: its own line above)
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         all_ms += ms;
         if (batches++ < 12 || batches % 200 == 0)
@@ -6774,11 +6803,21 @@ void drawn_writeback_frame() {
     std::vector<std::pair<uint64_t, Texture*>> wait, cands;
     std::vector<const Texture*> ts;
     for (const auto& e : noted)
-        if (drawn_alive(e.first, e.second)) cands.push_back(e), ts.push_back(e.second);
-    const std::vector<uint64_t> other = drawn_others(ts);
+        if (drawn_alive(e.first, e.second)) cands.push_back(e), ts.push_back(e.second->writeback_each ? nullptr : e.second);
+    const bool any_tile = std::any_of(ts.begin(), ts.end(), [](const Texture* t) { return t != nullptr; });
+    const std::vector<uint64_t> other = any_tile ? drawn_others(ts) : std::vector<uint64_t>(ts.size(), 0);
     DrawnBatch batch{rec_value, frame_no, {}, {}};
     for (size_t i = 0; i < cands.size(); i++) {
         Texture* t = cands[i].second;
+        if (t->writeback_each && t->gpu_written) {   // (as it is now, after each frame that drew it; listed while it is the GPU's)
+            wait.push_back(cands[i]);
+            if (t->only_cleared || t->written_back_for == t->last_written || !flushable(*t)) continue;
+            t->written_back_for = t->last_written;
+            Flush f{t, t->gpu, t->gpu + t->guest_size};
+            f.only_untouched = true;
+            batch.fs.push_back(std::move(f));
+            continue;
+        }
         const drawn_writeback::When when = drawn_writeback::due(frame_no, t->first_written, t->last_written, t->written_back_for,
                                                                 t->gpu_written, t->only_cleared, other[i]);
         if (when == drawn_writeback::When::Wait) {
