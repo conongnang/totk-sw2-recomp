@@ -100,6 +100,7 @@ mod tests {
                 ("no-clip_flight".to_owned(), Some(33)),
                 ("double-tap_to_fly".to_owned(), None),
                 ("free_camera".to_owned(), Some(35)),
+                ("fog_clarity".to_owned(), None),
             ]
         );
         assert!(

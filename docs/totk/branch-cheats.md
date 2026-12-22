@@ -6,9 +6,9 @@ value adjustable instead of an entry for x2 and one for x3.
 
 ## The Cheats tab
 
-`system/cheats`' rows `cheat_*` (47, `game/mods/cheats/mod.toml`), on the menu's tab `totk_cheats`, shown for TotK's build
+`system/cheats`' rows `cheat_*` (46, and Clear fog's `fog_clarity`; `game/mods/cheats/mod.toml`), on the menu's tab `totk_cheats`, shown for TotK's build
 alone. The cheats behind them are `cheat-code/src/builtin.rs`: a list in the cheat files' own format, made by the
-program, each named `<row>=<value>`. The build compiles its 99 code cheats into every game; the mod switches on the one
+program, each named `<row>=<value>`. The build compiles its 98 code cheats into every game; the mod switches on the one
 of each row's value. A row is kept in the options file; Blood moon is a press, its cheat on for 30 frames.
 
 - Adjustable: Damage dealt (1 to 30), Dash speed (1 to 10, B held), Glider speed (1 to 4, A held), Moon jump (0 to 30 m/s, X
@@ -24,6 +24,14 @@ none with it), Moon jump, Dash speed, Glider speed (from the 1.4.3 file), Infini
 clock both ways, map icons, one Blood moon for one press; rows changed in the menu still on after a restart. 46 of the
 file's cheats on at once, and then 59, ran at 60 fps. **Not checked one by one**: the weapon, bow and companion rows, the inventory's
 rows, amiibo, the horse, gloom and temperature, Damage dealt's effect on enemies, and most of the map's rows.
+
+**Clear fog** (`host/totk_fog.c`) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. It has the three
+presets of [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher) (fog start and end,
+height fog, volume mask, bloom; gentler in caves). The patcher writes them into copies of the environment palettes; here
+wrappers around the five functions that read the loaded palettes multiply the same values, so no file is made and the row
+changes at once. Its code is AGPL-3.0 and is not used. Checked: Hyrule Field from the ground and the air, and the Central Hyrule
+Depths, the game's fog against Crystal Clear at the same spot and time; a log of the ids asked for showed each surface value and the
+caves' fog start and end. The caves' volume mask and bloom (ids 57 and 62) were not asked for there: not seen working.
 
 **Seen on the way, not a cheat's doing**: the Blood Moon cutscene takes about 15 s at a cap of 30 and about 8 s at 60: it steps a
 frame at a time, so it plays twice as fast at 60 fps. Issue #13 (the first

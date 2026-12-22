@@ -265,7 +265,7 @@ The cheats built into the game, each a row that works at once and is kept for th
   **Glider speed** (1x to 4x while you hold A), fast dive, high jump, always run, infinite horse stamina.
 - **Items**: **Item count** (what an item you gain more of goes to), free shopping, unbreakable equipment, infinite arrows, food
   and Zonai devices.
-- **World**: **Time speed** (stopped to 30x), **Wind the clock** (hold ZL and push the right stick left or right), **Blood moon**, no fog.
+- **World**: **Time speed** (stopped to 30x), **Wind the clock** (hold ZL and push the right stick left or right), **Blood moon**, **Clear fog** (Subtle, Balanced or Crystal Clear: the fog further away, less haze and bloom; changes at once).
 - **Shown on the map**: shrines, caves, Korok seeds and other places before you find them.
 
 What a cheat gives you (items, money, a moved clock) stays in your save. Keep a copy of a save you care about first.

@@ -423,6 +423,11 @@ totk.grassHalfHalf	core
 totk.lightningFar	core
 totk.lightningNear	core
 totk.lightningFlash	core
+totk.paletteNumber	core
+totk.paletteColour	core
+totk.caveNumber	core
+totk.caveNumberBlend	core
+totk.caveNumberLayer	core
 totk.lodSteady	core
 ui.listSetup	system/widescreen
 fog.paletteLinked	system/fog

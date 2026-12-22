@@ -69,7 +69,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "cheat_amiibo": "game:CHEATS",
     "cheat_time": "game:CHEATS",
     "cheat_clock": "game:CHEATS",
-    "cheat_fog": "game:CHEATS",
+    "fog_clarity": "game:CHEATS",
     "cheat_map_shrines_caves": "game:CHEATS",
     "cheat_map_shrines_roots": "game:CHEATS",
     "cheat_map_caves": "game:CHEATS",

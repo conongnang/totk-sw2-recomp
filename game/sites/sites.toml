@@ -5253,6 +5253,68 @@ signature_offset = 0xa38
 signature = "1e270100 f0013888 1e212800 bd49bd01 1e212000 54000328"   # (fmov s0, w8; adrp x8, 0x82e21000; fadd s0, s0, s1; ldr s1, [x8, #0x9bc]; fcmp s0, s1; b.hi *)
 builds.6fc84352 = { fn = "f_8070d674", offset = 0xa44 }
 
+# Fog clarity (host/totk_fog.c): the functions that answer the environment update f_807973c0 with a palette's value by its
+# id run inside the host's wrappers, which multiply the fog's, the volume mask's and the bloom's by the menu row's preset.
+[[site]]
+name = "totk.paletteNumber"
+doc = "TotK's environment update reads a surface palette's number by its id (w1), in s0: inside the host's wrapper, which scales the fog's"
+at = "wrap"
+wrapper = "hos_totk_palette_number"
+shape = "event"
+thread = "worker"
+args = ["x1:u64:id"]
+signature_offset = 0x0
+signature = "d503237f a9bc7bfd f9000bf7 a90257f6 a9034ff4 910003fd 2f00e400"
+builds.6fc84352 = { fn = "f_807a6104" }
+
+[[site]]
+name = "totk.paletteColour"
+doc = "TotK's environment update reads a surface palette's colour by its id (w1), in s0 to s3: inside the host's wrapper, which scales the fog's"
+at = "wrap"
+wrapper = "hos_totk_palette_colour"
+shape = "event"
+thread = "worker"
+args = ["x1:u64:id"]
+signature_offset = 0x0
+signature = "d503237f fc1a0fea 6d0123e9 a9027bfd a9035ff8 a90457f6 a9054ff4 910083fd 2f00e40a"
+builds.6fc84352 = { fn = "f_806ab568" }
+
+[[site]]
+name = "totk.caveNumber"
+doc = "TotK's environment update reads the cave palette's number by its id (w1), in s0: inside the host's wrapper, which scales the fog's"
+at = "wrap"
+wrapper = "hos_totk_cave_number"
+shape = "event"
+thread = "worker"
+args = ["x1:u64:id"]
+signature_offset = 0x0
+signature = "d503237f a9bd7bfd f9000bf5 a9024ff4 910003fd 2f00e400 5100e428"
+builds.6fc84352 = { fn = "f_807a48b4" }
+
+[[site]]
+name = "totk.caveNumberBlend"
+doc = "TotK's environment update reads the blended environment's number by its id (w1), the cave palette's among them, in s0: inside the host's wrapper, which scales the fog's"
+at = "wrap"
+wrapper = "hos_totk_cave_number"
+shape = "event"
+thread = "worker"
+args = ["x1:u64:id"]
+signature_offset = 0x0
+signature = "d503237f 6dba2beb 6d0123e9 f9001bf7 a9027bfd a90457f6 a9054ff4 910083fd 528ae508"
+builds.6fc84352 = { fn = "f_807a4c10" }
+
+[[site]]
+name = "totk.caveNumberLayer"
+doc = "TotK's environment update reads one layer's number by its id (w1), the cave palette's among them, in s0: inside the host's wrapper, which scales the fog's"
+at = "wrap"
+wrapper = "hos_totk_cave_number"
+shape = "event"
+thread = "worker"
+args = ["x1:u64:id"]
+signature_offset = 0x0
+signature = "d503237f fc1a0fea 6d0123e9 a9027bfd a9035ff8 a90457f6 a9054ff4 910083fd 2a0103f4"
+builds.6fc84352 = { fn = "f_8229124c" }
+
 # Load-dependent detail (fix/quality, TotK Recomp's set steady; 6fc84352: the graphics settings setup f_806dbc00,
 # Switch 1 1.4.3 main+0x5868c4): it reads a level (ldr w10, [x10, #0x38] at +0x68; the getters' slow paths rejoin at
 # +0x68, +0x78 and +0x8c), and at cmp w10, #8 (+0x94), which every path reaches, a level of 8 or under walks a list that

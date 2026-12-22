@@ -442,7 +442,7 @@ const PLACED: Record<string, readonly string[]> = {
     "cheat_bow_charge", "cheat_bow_rapid", "cheat_companions", "# movement", "cheat_moon_jump", "cheat_speed",
     "cheat_glider", "cheat_dive", "cheat_jump", "cheat_run", "cheat_horse", "# items", "cheat_items",
     "cheat_shopping", "cheat_durability", "cheat_arrows", "cheat_food", "cheat_devices", "cheat_device_time",
-    "cheat_device_limit", "cheat_amiibo", "# world", "cheat_time", "cheat_clock", "cheat_blood_moon", "cheat_fog",
+    "cheat_device_limit", "cheat_amiibo", "# world", "cheat_time", "cheat_clock", "cheat_blood_moon", "fog_clarity",
     "# map", "cheat_map_shrines_caves", "cheat_map_shrines_roots", "cheat_map_caves", "cheat_map_towers",
     "cheat_map_temples", "cheat_map_villages", "cheat_map_places", "cheat_map_fields", "cheat_map_koroks",
     "cheat_map_tears", "cheat_map_fairies", "cheat_map_statues", "cheat_map_old_maps", "cheat_map_dispensers",
