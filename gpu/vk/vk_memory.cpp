@@ -1291,6 +1291,7 @@ uint64_t memory_pages_collected() {
 // MKW writes some of a frame's data in place right after its submit (the console's GPU has read it by then). The
 // replay records a submit later, and the mirrors were filled from guest memory as it was then: a frame's terrain
 // tiles read the next one's constants and flashed as walls. The pages are now copied as they are at the submit.
+bool submit_refused_lately();   // (below, by the import valves: a submit refused for want of memory lately)
 namespace {
 struct Capture {
     std::vector<uint32_t> pages;     // (written since the last submit)
@@ -1593,8 +1594,10 @@ void cap_buf_free(VkBuffer buffer, VmaAllocation alloc, void* map, uint64_t size
                 cap_free.erase(cap_free.begin() + (ptrdiff_t)victim);
             }
         }
-        if (!(from_worker && pressure) && cap_spare_place(size, workers) && size <= (256ull << 20) &&
-            cap_free_bytes + size + pending <= limit) {
+        // (a spare made ahead is not kept under the RAM hold, nor for a while after a submit refused for want of memory: a
+        // worker already making one when the refusal came would refill the spares the present just trimmed. Returns are)
+        if (!(from_worker && (pressure || submit_refused_lately())) && cap_spare_place(size, workers) &&
+            size <= (256ull << 20) && cap_free_bytes + size + pending <= limit) {
             cap_free.push_back({buffer, alloc, map, size});
             cap_free_bytes += size;
             kept = true;
@@ -1617,14 +1620,18 @@ void cap_buf_retire(std::map<uint64_t, CapBuf>::iterator it) {
     cap_buf_free(it->second.buffer, it->second.alloc, it->second.map, it->second.size);
     cap_bufs.erase(it);
 }
-void cap_free_trim(uint64_t keep_bytes) {
+/// The spares down to keep_bytes; returns the bytes let go
+uint64_t cap_free_trim(uint64_t keep_bytes) {
     std::lock_guard lk(cap_free_mu);
+    uint64_t trimmed = 0;
     while (!cap_free.empty() && cap_free_bytes > keep_bytes) {
         const FreeBuf f = cap_free.back();
         cap_free.pop_back();
-        cap_free_bytes -= std::min(cap_free_bytes, f.size);
+        const uint64_t size = std::min(cap_free_bytes, f.size);
+        trimmed += size, cap_free_bytes -= size;
         destroy_buffer(f.buffer, f.alloc);
     }
+    return trimmed;
 }
 // (a capture's buffer by its size class: 2, 4, 8, then 16 MB and up to the MB. It was never under 16 MB, for captures of ~1 MB:
 // 25 kept ones were 413 MB of host-cached system memory, all resident, and three to a 64 MB block left 14 MB of each unused.
@@ -1696,13 +1703,14 @@ void cap_spare_make(uint64_t size, int index) {
         // capture copying into fresh 128-256 MB buffers took ~100,000 of them in 10 s, in frames of 400-680 ms. One read a page maps
         // it, writable (a shared mapping): the capture's copy then faults on none of them
         static const bool prefault = env_on_or("RX_VK_CAP_PREFAULT", 1);
-        if (prefault) cap_pages_touch(m, size);
+        const bool touch = prefault && !submit_refused_lately();   // (refused since: let go below)
+        if (touch) cap_pages_touch(m, size);
         cap_note_made(false, size, 0);
         static std::atomic<int> told{0};
         if (told++ < 8)
             logf("vk: a %llu MB capture buffer made ahead in %.1f ms%s, off the game's thread", (unsigned long long)(size >> 20),
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
-                 prefault ? " (its pages touched, RX_VK_CAP_PREFAULT)" : "");
+                 touch ? " (its pages touched, RX_VK_CAP_PREFAULT)" : "");
         // (a spare, within the same limits as any other: past them it is let go. Not once the process is exiting: the list and the device
         // may be going, and the memory goes with the process)
         cap_buf_free(b, a, m, size, true);
@@ -1719,7 +1727,9 @@ void cap_spare_make(uint64_t size, int index) {
 void cap_prewarm_class(uint64_t size) {
     const int index = cap_prewarm_index(size);
     // (RX_VK_CAP_ARENA_MB: the arena is the spares; none made ahead beside it)
-    if (index < 0 || cap_arena_on() || cap_shutting_down.load() || linux_pressure_shortfall()) return;
+    // (nor while the RAM hold is short, or for a while after a submit refused for want of memory: the spares were just
+    // trimmed for it, memory_refused_spares, and one made ahead here would take their place in the same full heap)
+    if (index < 0 || cap_arena_on() || cap_shutting_down.load() || linux_pressure_shortfall() || submit_refused_lately()) return;
     static const uint64_t kCls[5] = {32, 64, 128, 192, 256};
     const uint64_t cls = kCls[index];
     const uint64_t bytes = cls << 20;
@@ -6452,6 +6462,30 @@ void radv_import_headroom(uint64_t bytes) {
 }  // namespace
 #endif
 
+/// (longshot) When the driver last refused a submit for want of memory (memory_submit_refused), on import_now_ms's clock; 0
+/// never. Set under the queue's lock (vk_replay.cpp submit_give_back and submit_or_retry), read under pools_mu by the
+/// valves
+std::atomic<int64_t> submit_refused_ms{0};
+/// A run of refusals began (the first after kRefusedHoldMs without one), and the capture spares are not trimmed for it yet
+std::atomic<bool> refused_run_began{false};
+void memory_submit_refused() {
+    const int64_t now = std::max<int64_t>(1, import_now_ms());
+    const int64_t before = submit_refused_ms.exchange(now, std::memory_order_relaxed);
+    if (!retired_give_back::refused_lately(now, before)) refused_run_began.store(true, std::memory_order_relaxed);
+}
+uint64_t memory_refused_spares() {   // (texture_frame's thread)
+    // (once a run of refusals, as Linux's pressure trims them once an episode. Trimmed at every refusal, a run of them (a
+    // fake one every 40th submit) made 9 times main's capture buffers: each trim let go the spares the captures since had
+    // given back, and the next large ones were made again)
+    if (!refused_run_began.exchange(false, std::memory_order_relaxed)) return 0;
+    return cap_free_trim(32ull << 20);   // (as Linux's memory pressure leaves them; none made ahead during the hold)
+}
+/// A submit refused for want of memory in the last kRefusedHoldMs: the system heap counts as past its watermark
+/// (retired_give_back.h refused_lately). Never refused, the usual case: one load, no clock read
+bool submit_refused_lately() {
+    const int64_t at = submit_refused_ms.load(std::memory_order_relaxed);
+    return at && retired_give_back::refused_lately(import_now_ms(), at);
+}
 /// Whether retired imports are kept, given back at once, or given back after a wait (retired_give_back.h)
 retired_give_back::Mode retired_mode() {
     // (longshot) RX_VK_KEEP_RETIRED=1 keeps them for the session and 0, off, false or no gives them back as soon as the
@@ -6518,13 +6552,7 @@ void account_publish(uint64_t live_bytes, uint64_t retired_bytes) {   // (pools_
     add({"capture spares", [](Report& r) { for (const auto l : {VRAM, RAM}) r.held[l] = r.reuse[l] = account.spares[l]; }, 1,
          [](const Ask& a) -> uint64_t {
              if (a.ledger != VRAM || !a.entered || !account.captures_in_vram) return 0;
-             const auto held = [] {
-                 std::lock_guard lk(cap_free_mu);
-                 return cap_free_bytes;
-             };
-             const uint64_t before = held();
-             cap_free_trim(32ull << 20);
-             return before - std::min(before, held());
+             return cap_free_trim(32ull << 20);
          }});
     add({"capture staging spares", [](Report& r) {
              std::lock_guard lk(stage_mu);
@@ -6574,6 +6602,13 @@ void retired_imports_give_back() {   // (pools_mu held)
         if (++calls % 16 == 0 && system_heap_usage(&used, &budget))
             want = retired_give_back::want(retired_give_back::settled(used, dead_import_bytes), budget, high, low);
     }
+    // (longshot) A submit the driver refused for want of memory lately (retired_give_back.h kRefusedHoldMs) presses it too,
+    // whatever the probe said: every retired pool the GPU is past and retired for the short wait goes, not only the low
+    // watermark's worth, since the driver gave no figure. With the watermark valve off (RX_VK_IMPORT_HIGH=0), or where
+    // they go at once or are kept, nothing changes
+    const bool refused = mode == Mode::GRACE && high > 0 && submit_refused_lately();
+    uint64_t refused_bytes = 0;
+    size_t refused_n = 0;
     const int64_t now = mode == Mode::GRACE ? import_now_ms() : 0;
     uint64_t retired_bytes = 0;
     size_t retired_alive = 0;
@@ -6591,17 +6626,24 @@ void retired_imports_give_back() {   // (pools_mu held)
         // the more of them the fuller VRAM was when they were refused
         if ((p.mstate == Pool::MIRROR_NONE || p.mstate == Pool::MIRROR_REFUSED) && !p.inherit_pending &&
             p.retired_value <= mem_completed &&
-            p.last_value <= mem_completed && retired_give_back::due(mode, idle, idle_ms, floor_ms, want > 0)) {
+            p.last_value <= mem_completed && retired_give_back::due(mode, idle, idle_ms, floor_ms, want > 0 || refused)) {
             dead_imports.push_back({p.buffer, p.memory, std::max(mem_rec_value, p.last_value), p.lo, p.hi - p.lo, std::move(p.pieces)});
             dead_import_bytes += p.hi - p.lo;
             p.pieces.clear();
             p.buffer = VK_NULL_HANDLE, p.memory = VK_NULL_HANDLE, p.address = 0;
             pools_gen++;
             update_bind_stamp_fast();
+            if (refused && !want && idle < idle_ms) refused_n++, refused_bytes += p.hi - p.lo;   // (went for it)
             want -= std::min(want, p.hi - p.lo);   // (the short wait ends once the low watermark's worth is queued)
             continue;
         }
         retired_alive++, retired_bytes += p.hi - p.lo;
+    }
+    if (refused_n) {
+        static int logged;
+        if (logged++ < 40 || logged % 64 == 0)
+            logf("vk: %zu retired imports given back before their wait for a refused submit (%llu MB)", refused_n,
+                 (unsigned long long)(refused_bytes >> 20));
     }
     // (the budget line's copy, every 64th part: it is read every 600 presents, and the live pools are walked for it only then,
     // not at every part)

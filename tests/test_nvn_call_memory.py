@@ -83,17 +83,17 @@ int main(void) {
     /* the caller: one bind and a call of the callee */
     begin(&b);
     record(&b, 8);
-    rec_account_inline(&b, &callee, 48, 1);
+    rec_account_inline(&b, callee.hw, 48, 1);
     CHECK(used(&b) == 8, "a call adds no command memory: %llu (the old accounting: 56)", (unsigned long long)used(&b));
     CHECK(ctl(&b) == CTL_PER_CALL, "a call adds one control entry: %llu", (unsigned long long)ctl(&b));
     /* a copy adds the callee's hardware size, not the 48 bytes of our records */
     begin(&d);
-    rec_account_inline(&d, &callee, 48, 0);
+    rec_account_inline(&d, callee.hw, 48, 0);
     CHECK(used(&d) == 32, "a copy adds the copied recording's hardware size: %llu", (unsigned long long)used(&d));
     CHECK(ctl(&d) == 0, "a copy adds no control memory: %llu", (unsigned long long)ctl(&d));
     /* a buffer that only called a recording is not empty */
     begin(&e);
-    rec_account_inline(&e, &callee, 48, 1);
+    rec_account_inline(&e, callee.hw, 48, 1);
     CHECK(used(&e) == 0 && ctl(&e) > 0, "a call-only buffer: command %llu, control %llu", (unsigned long long)used(&e),
           (unsigned long long)ctl(&e));
     /* command memory added in the middle of a recording: the recording's size stays whole */
