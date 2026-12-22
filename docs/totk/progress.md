@@ -17,6 +17,9 @@ finding a later agent needs.
 
 ## Now
 
+- **The Depths ground black after a play on the surface, fixed** (2026-12-22; [branch-depthground.md](branch-depthground.md)):
+  the terrain's bare vertex pointer had another argument read as its size, 259 MB, and was bound to nothing where its memory
+  pool was smaller. The range now ends with its pool. In v0.4.1 too. Not checked: Windows, a long play by hand.
 - **fix/ports: Longshot's and TotK Recomp's newer fixes, and faster game code** (2026-12-22;
   [branch-ports.md](branch-ports.md)). From Longshot (`f11da3bc8`..`6b341c9f`, by hand; a full merge has 222 conflicts):
   the recording read while it is freed ("corrupt recording at submit"), each submission's own binds, less memory pressure

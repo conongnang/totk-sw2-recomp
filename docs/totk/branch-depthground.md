@@ -87,9 +87,34 @@ pairs and a c1 word keep the search's result). On main it stops at the missing f
 - Why AMD only, and why the Depths looked right on 2026-12-04 (fix/world's world-2): the pass and its legacy search
   are the same for every vendor and have not changed since then. Either NVIDIA players see it too and have not said so,
   or the world-2 picture was the same coarse base layer with more light. Not checked on NVIDIA (none here).
-- c6+8, read as the buffer's size, is not a size (0x10301f59 here): the block holds a bare pointer, as TotK Recomp says
+- (Fixed 2026-12-22, below.) c6+8, read as the buffer's size, is not a size (0x10301f59 here): the block holds a bare pointer, as TotK Recomp says
   ("the block has no size field"). The binding was made anyway; a bare-pointer rule (bound to the pool's end) would be
   sounder.
 - The coarse base draw's constant albedo and the classification lighting were not looked at further: with the terrain
   drawn they are covered.
 - A teleport to a Lightroot (the report's path) was not scripted; loading a save in the Depths shows the same draws.
+
+## Black again after a play on the surface (2026-12-22)
+
+Reported on v0.4.2 (RX 9070 XT, Linux): the ground black, plants floating over it, after running about on the surface and
+then going down; right again when the save made there was loaded from the title, but for a moment at the start.
+
+**Cause**: c6+8, the word after the bare pointer, is read as the size: 0x10301ed9, 259 MB. A range is bound only where one
+of the game's memory pools holds all of it (`pool_lookup`), so the terrain drew where the pool went on that far and read
+zeros where the game's heap had put the vertices in a smaller pool. The log says so:
+`storage buffer NOT bound (reads zeros): program 2368a4dfdbe6ac63 stage 0 c6+0 addr 0x101eba1000 size 0x10301ed9`. Not new:
+v0.4.1 shows the same black ground with the same steps.
+
+**Fix**: a single read-only storage buffer of 1 MB or more ends with its pool (`gpu/vk/storage_range.h`, `vk_draw.cpp`).
+`RX_VK_SSBO_POOL_END=0`: as before. Any game: such a range was bound to nothing. Test: `tests/test_storage_range.py`.
+
+**Repro**: a surface slot, then the Depths slot from the System menu's Load list. `HOS_INPUT_FRAME_CLOCK=1 HOS_FPS_MAX=60`,
+`16:A,18:DOWN/300,19:DOWN/300,21:A,24:A,45:PLUS`, R ten times 0.6 s apart from 46, `53.5:DOWN,55:A,58:A,60:UP,61.5:A`.
+
+| Run | Refused bindings logged (at most 40) | The ground on arrival |
+|---|---|---|
+| old1 (v0.4.1) | 40 | black |
+| off1 (the fixed build, `RX_VK_SSBO_POOL_END=0`) | 40 | black for the first seconds |
+| fix1 | 0 | drawn from the first frame |
+
+Not checked: a long play down a chasm by hand, Windows, NVIDIA.

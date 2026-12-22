@@ -103,6 +103,7 @@
 #include "quick_pipe.h"
 #include "totk_taa.h"     // (TotK NS2E, fix/taa: the scene camera's binding)
 #include "no_stutter.h"   // (TotK NS2E: stage libraries by default, what a draw whose pipeline is not ready does)
+#include "storage_range.h"   // (TotK NS2E: a bare pointer's buffer ends with its pool)
 
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
 #include "shaders/clear_f_frag_spv.h"
@@ -6117,6 +6118,10 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     if (!sized && end > addr)
                         size = std::min<uint64_t>(end - addr, d.is_written ? (1ull << 20) : (8ull << 20)) & ~3ull, bare = true;
                 }
+                // (TotK NS2E) a bare pointer's size word is another argument: the range ends with its pool (storage_range.h)
+                static const bool pool_end = env_on_or("RX_VK_SSBO_POOL_END", 1);
+                if (pool_end && d.count == 1 && !d.is_written && addr && size >= storage_range::kAsk)
+                    if (const uint64_t end = gpu_pool_end(addr); end > addr) size = storage_range::in_pool(size, end - addr);
                 if (d.is_written) memory_writer_key(p.key);   // (RX_VK_LOG_RB_WRITERS: the program a written page is from)
                 const uint64_t base = addr & ~(salign - 1);
                 uint64_t n = std::max<uint64_t>(((size + (addr - base)) + 3) & ~3ull, 16);
