@@ -53,7 +53,7 @@ the details and what changed.
 
 The Cheats tab (`game/crates/cheat-code/src/builtin.rs`): what each cheat changes in the game was found by the makers of the
 1.4.3 cheats collected by Skyla Kikari in [MyNXCheats](https://github.com/Arch9SK7/MyNXCheats); no cheat file is in this
-repository. Its Clear fog row (`host/totk_fog.c`) has the presets of TromptZ's
+repository. Its Clear fog row (`host/totk_fog.c`) follows the idea and the preset names of TromptZ's
 [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher), written anew; none of its code is
 here.
 

@@ -25,13 +25,22 @@ clock both ways, map icons, one Blood moon for one press; rows changed in the me
 file's cheats on at once, and then 59, ran at 60 fps. **Not checked one by one**: the weapon, bow and companion rows, the inventory's
 rows, amiibo, the horse, gloom and temperature, Damage dealt's effect on enemies, and most of the map's rows.
 
-**Clear fog** (`host/totk_fog.c`) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. It has the three
-presets of [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher) (fog start and end,
-height fog, volume mask, bloom; gentler in caves). The patcher writes them into copies of the environment palettes; here
-wrappers around the five functions that read the loaded palettes multiply the same values, so no file is made and the row
-changes at once. Its code is AGPL-3.0 and is not used. Checked: Hyrule Field from the ground and the air, and the Central Hyrule
-Depths, the game's fog against Crystal Clear at the same spot and time; a log of the ids asked for showed each surface value and the
-caves' fog start and end. The caves' volume mask and bloom (ids 57 and 62) were not asked for there: not seen working.
+**Clear fog** (`host/totk_fog.c`) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. The idea and the
+three presets' names are [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher)'s. The
+patcher writes factors into copies of the environment palettes; here wrappers around the five functions that read the loaded
+palettes multiply the values, so no file is made and the row changes at once. Its code is AGPL-3.0 and is not used.
+
+With the patcher's own factors Crystal Clear was hardly to be seen (the user's report). Each value set to its extreme alone showed why:
+
+- `FogStart` is -50 in Hyrule Field: a factor above 1 brings the fog nearer. It is divided now when below zero.
+- `FogEnd` times 5 leaves most of the distance fog; times 1000 leaves none.
+- The blue haze over far land is agl::sky's scatter fog, whose density (id 21, 0.85) the patcher does not change. At 0 the far
+  cliffs have their own colours and the sky stays blue. The sky's Rayleigh and Mie amplifiers (ids 12 and 14) clear the haze too
+  but turn the sky grey. The aerial fog (5, 6) and `SfParam_density` (17) change little.
+
+Checked: a hilltop by day, all three presets against the game's fog; Lookout Landing and the Central Hyrule Depths with Crystal
+Clear. The caves' volume mask and bloom (ids 57 and 62) were not asked for there: not seen working. One run in about thirty (the
+game's own fog) ended within seconds without a crash report; the same run again was right, and the cause was not found.
 
 **Seen on the way, not a cheat's doing**: the Blood Moon cutscene takes about 15 s at a cap of 30 and about 8 s at 60: it steps a
 frame at a time, so it plays twice as fast at 60 fps. Issue #13 (the first
