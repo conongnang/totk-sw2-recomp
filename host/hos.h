@@ -15,6 +15,7 @@
 #include "a64.h"
 #include <stdarg.h>
 #include <stddef.h>
+#include <string.h>
 
 /* HOS_HLE_STATS=1 (off by default): each HLE function counts its calls, and hos_hostcall.c logs every 5 s how often each
    ran. Off, a call costs a test of the switch and a branch more: the counted arm is a tail call, so the function saves
@@ -76,6 +77,20 @@ void hos_game_icall(Ctx *c, uint64_t target);        /* the module's a64_icall: 
 /* (these name the module's own types: declared with the lift runtime's a64.h, which has them. A test harness's
    stand-in a64.h, Ctx and A64_PTR alone (tests/test_fs_save_commit.py), leaves them out) */
 #ifdef A64_MODULE_ABI
+/* x19 to x28 and v8 to v15: a lifted function leaves anything in their places in the context, as its lifted caller has
+   them in variables of its own (builder/crates/llvm/src/sync.rs `own`). The lifted code a host caller goes back to reads
+   them from the context, so the host keeps them over such a call */
+typedef struct { uint64_t x[10], v[8][2]; } HosOwn;
+static inline HosOwn hos_own(const Ctx *c) {
+    HosOwn o;
+    memcpy(o.x, &c->x[19], sizeof o.x);
+    memcpy(o.v, c->vreg[8], sizeof o.v);
+    return o;
+}
+static inline void hos_own_back(Ctx *c, const HosOwn *o) {
+    memcpy(&c->x[19], o->x, sizeof o->x);
+    memcpy(c->vreg[8], o->v, sizeof o->v);
+}
 const char *hos_game_module_check(const A64Module *m);   /* why a table cannot be used, or NULL */
 const A64Image *hos_game_image(void);                /* the image's boot constants */
 A64Fn hos_game_lookup(uint64_t addr);                /* the module's a64_lookup: the function at a guest address */
@@ -117,8 +132,17 @@ int hos_mem_region(uint64_t addr, uint64_t size);      /* (hos_mem.c) the contro
 static inline void hos_mark_written_here(const void *p, size_t n) {
     const uintptr_t a = (uintptr_t)p - (uintptr_t)A64_MEM;
     if (!n || (uintptr_t)p < (uintptr_t)A64_MEM || a >= HOS_GUEST_SPACE) return;
-    for (uintptr_t q = a >> 12; q <= (a + n - 1) >> 12 && q < A64_DIRTY_PAGES; q++)
-        __atomic_store_n(&A64_DIRTY[q], 1, __ATOMIC_RELEASE);
+    uintptr_t q = a >> 12, last = (a + n - 1) >> 12;
+    if (last >= A64_DIRTY_PAGES) last = A64_DIRTY_PAGES - 1;
+    /* (group by group, each group of the range from its first page's to its last's: the marks of the pages its window
+       holds, up to the next group's first page, then its summary byte, rt/a64.h A64_DIRTY_SUM, before any later page's
+       mark. A walk that takes the byte then sees no mark of this range that the window does not read: host/rx_backend.c
+       collect_sum. A range that ends on a group's first page sets that group's byte too, as A64_MARK does) */
+    for (uintptr_t g = q >> A64_DIRTY_SUM_SHIFT; g <= last >> A64_DIRTY_SUM_SHIFT && g < A64_DIRTY_SUMS; g++) {
+        const uintptr_t next = (g + 1) << A64_DIRTY_SUM_SHIFT, end = next < last ? next : last;
+        for (; q <= end; q++) __atomic_store_n(&A64_DIRTY[q], 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&A64_DIRTY[A64_DIRTY_PAGES + g], 1, __ATOMIC_RELEASE);
+    }
 }
 #define HOS_WRITTEN(p, n) hos_mark_written_here((p), (n))
 #elif defined(A64_WRITE_TRACK) && !defined(__EMSCRIPTEN__)
@@ -191,6 +215,7 @@ static inline int hos_ab_value(const char *name, int normal) {
     return side < 0 ? normal : hos_ab_value_at(name, normal, side);
 }
 int hos_ab_frame(int64_t from_ns, int64_t to_ns);
+int hos_ab_names(const char *name, int *value);   /* (this run's A/B, its plan taken, names the switch; *value: its value) */
 void hos_ab_start(void);     /* (hos_main.c, before the game's threads) */
 void hos_ab_present(void);   /* (rx_nvn_present: the host's per-side sums) */
 void hos_ab_end(void);       /* (hos_close_finish: their line in the log) */

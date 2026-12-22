@@ -751,6 +751,8 @@ int hos_site_totk_canvas(Ctx *c);
 int hos_site_totk_scene(Ctx *c);
 /* `totk.dynresScale: the dynamic resolution's tier scale held at 1.0` (host/totk_dynres.c). */
 int hos_site_totk_dynres(Ctx *c);
+/* `totk.frameObject`, TotK's frame object kept for the frame controller's log line (host/nn_vi.c). */
+int hos_site_totk_frame_object(Ctx *c);
 /* `totk.sceneLimit: the renderer's render size, the picture and the scene buffer` (host/totk_dynres.c). */
 int hos_site_totk_scene_limit(Ctx *c);
 /* `totk.windowSize: the window's textures large enough for the picture`. */

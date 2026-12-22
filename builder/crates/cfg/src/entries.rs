@@ -78,7 +78,7 @@ pub fn candidates(image: &Image, modules: &[ModuleInfo]) -> BTreeSet<u64> {
 
 /// A mod's module, named `mod<digits>.<file>` by [`game_files::modules::load`]. The game's own code is not scanned: a
 /// constant there would cut one of its functions.
-fn is_mod_module(name: &str) -> bool {
+pub fn is_mod_module(name: &str) -> bool {
     let Some(rest) = name.strip_prefix("mod") else { return false };
     let Some((digits, tail)) = rest.split_once('.') else { return false };
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && !tail.is_empty()

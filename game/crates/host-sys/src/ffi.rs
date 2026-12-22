@@ -681,6 +681,8 @@ unsafe extern "C" {
     pub fn hos_site_totk_canvas(c: *mut Ctx) -> c_int;
     /// `totk.sceneSize: the scene at 100 % in the display settings object`.
     pub fn hos_site_totk_scene(c: *mut Ctx) -> c_int;
+    /// `totk.frameObject: the frame object, for the frame controller's log line` (host/nn_vi.c).
+    pub fn hos_site_totk_frame_object(c: *mut Ctx) -> c_int;
     /// `totk.dynresScale: the dynamic resolution's tier scale held at 1.0` (host/totk_dynres.c).
     pub fn hos_site_totk_dynres(c: *mut Ctx) -> c_int;
     /// `totk.sceneLimit: the renderer's render size, the picture and the scene buffer` (host/totk_dynres.c).

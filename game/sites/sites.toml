@@ -4353,13 +4353,25 @@ signature = "f2c0870b"
 builds.6fc84352 = { fn = "f_80d72a28", offset = 0x1104 }
 
 [[site]]
+name = "totk.frameObject"
+engine = "hos_site_totk_frame_object"
+doc = "TotK's frame is about to acquire its window texture (x19 the frame object, nvnWindowAcquireTexture through a pointer): kept for the frame controller's log line. A site, as the acquire itself is called through a register, which hands the host no saved register"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x19:ptr:frame"]
+signature_offset = 0xac
+signature = "91020102 a9470500 f0000008/9f00001f 91156108 f9400108 d63f0100 f940b673"   # (add x2, x8, #0x80; ldp x0, x1, [x8, #0x70]; adrp x8, *; add x8, x8, #0x558; ldr x8, [x8]; blr x8; ldr x19, [x19, #0x168])
+builds.6fc84352 = { fn = "f_803d57ac", offset = 0xc0 }
+
+[[site]]
 name = "totk.dynresScale"
 engine = "hos_site_totk_dynres"
 doc = "TotK's dynamic resolution controller moved its tier's scale into w9 at its one epilogue (mov w9, w23; then orr x0, x8, x9), the controller in x19: 1.0 there holds the scene at 100 % (TotK Recomp's set fixres, 1.4.3 main+0x5848a8)"
 at = "after"
 shape = "data"
 thread = "worker"
-args = ["w9:u32:scale"]
+args = ["w9:u32:scale", "x19:ptr:controller"]
 signature_offset = 0x60c
 signature = "2a1703e9 a94a4ff4 aa090100"   # (mov w9, w23; ldp x20, x19, [sp, #0xa0]; orr x0, x8, x9)
 builds.6fc84352 = { fn = "f_806d8580", offset = 0x60c }

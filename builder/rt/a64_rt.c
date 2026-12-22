@@ -35,7 +35,7 @@ extern const uint8_t a64_ph_pilots[];
 extern const uint32_t a64_ph_addr[];
 extern const A64Fn a64_ph_ptr[];
 
-uint8_t a64_dirty[A64_DIRTY_PAGES];
+uint8_t a64_dirty[A64_DIRTY_BYTES];   /* (the marks, then their summary: a64.h A64_DIRTY_SUM) */
 /* The pages the GPU can read, a bit each (A64_MARK_BITMAP): every marked store reads it, so it lives here, beside the
    lifted code. The host sets it (host/mark_bitmap.c hos_gpu_pages_set) */
 uint8_t a64_gpu_pages[A64_DIRTY_PAGES / 8];
@@ -55,9 +55,9 @@ void a64_site_callee_set(uint64_t callee) { hos_site_callee = callee; }
    thread sees an old entry or a new one, never a mix. */
 #define A64_PH_K1 0x9E3779B97F4A7C15ULL
 #define A64_PH_C  0x517CC1B727220A95ULL
-#define A64_L1_SLOTS 2048u
+#define A64_L1_SLOTS 1024u
 #define A64_NO_FN 0x7FFFFFFF   /* a slot's offset for an address with no function */
-static uint64_t a64_l1_cache[A64_L1_SLOTS];
+static _Thread_local uint64_t a64_l1_cache[A64_L1_SLOTS];
 
 #if A64_HAS_DEFAULTS
 A64_WEAK A64Fn a64_lookup_host(uint64_t addr) { (void)addr; return NULL; }
@@ -111,20 +111,20 @@ static A64Fn near_fn(A64Fn f) {
     return t ? t : f;
 }
 
-/* (tests/test_game_boundary.py and the lift's tests: how many far functions have a thunk) */
+/* (tests/repo/tests/game_boundary.rs and the lift's tests: how many far functions have a thunk) */
 uint32_t a64_far_count(void) { return __atomic_load_n(&far_count, __ATOMIC_RELAXED); }
 
 static inline void a64_l1_store(uint64_t *slot, uint32_t a, A64Fn f) {
     const intptr_t delta = (intptr_t)f - (intptr_t)&a64_lookup;
     if (delta == (int32_t)delta && (int32_t)delta != A64_NO_FN)
-        __atomic_store_n(slot, (uint64_t)a << 32 | (uint32_t)(int32_t)delta, __ATOMIC_RELAXED);
+        *slot = (uint64_t)a << 32 | (uint32_t)(int32_t)delta;
 }
 
 A64Fn a64_lookup(uint64_t addr) {
     if (__builtin_expect((addr >> 32) != 0 || !addr, 0)) return NULL;   /* (code lies below 4 GB) */
     const uint32_t a = (uint32_t)addr;
     uint64_t *l1 = &a64_l1_cache[((a >> 2) ^ (a >> 13)) & (A64_L1_SLOTS - 1u)];
-    const uint64_t e = __atomic_load_n(l1, __ATOMIC_RELAXED);
+    const uint64_t e = *l1;
     if (__builtin_expect((uint32_t)(e >> 32) == a, 1))
         return (int32_t)(uint32_t)e == A64_NO_FN ? NULL : (A64Fn)((intptr_t)&a64_lookup + (int32_t)(uint32_t)e);
 
@@ -153,7 +153,7 @@ A64Fn a64_lookup(uint64_t addr) {
     }
     if (f) f = near_fn(f);
     if (f) a64_l1_store(l1, a, f);
-    else __atomic_store_n(l1, (uint64_t)a << 32 | (uint32_t)A64_NO_FN, __ATOMIC_RELAXED);   /* (misses too) */
+    else *l1 = (uint64_t)a << 32 | (uint32_t)A64_NO_FN;   /* (misses too) */
     return f;
 }
 

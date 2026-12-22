@@ -3450,10 +3450,6 @@ NV(nvnWindowAcquireTexture) {
     /* (totk) the wait goes to the acquire's sync, which the game waits on after it has timed its frame's work:
        nn_vi.c hos_vi_acquire_on_sync */
     const int later = s && hos_vi_acquire_on_sync();
-    {   /* (totk: the frame object, for the controller's line in nn_vi.c; its frame calls this from 0x803d586c) */
-        extern volatile uint64_t hos_totk_frame;
-        if (hos_game_is_totk() && c->x[30] == 0x803d5870) hos_totk_frame = c->x[19];
-    }
     int64_t until = 0;
     {
 #ifdef TRACY_ENABLE

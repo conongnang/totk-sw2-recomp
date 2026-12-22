@@ -486,7 +486,13 @@ volatile uint64_t hos_mkw_pacer;
 /* (totk) TotK's frame object (x19 at its acquire, nvn_native.c; hos_vi_acquire_on_sync has the fields): its frame's CPU
    time (+0x130) and GPU end (+0x138) in ticks and its controller's interval (+0x290), minimum and maximum (+0x250,
    +0x254), logged with the frame rate */
-volatile uint64_t hos_totk_frame;
+static volatile uint64_t hos_totk_frame;
+/* (the site totk.frameObject, before f_803d57ac's blr to nvnWindowAcquireTexture, x19 the frame object: read there and
+   not in the acquire, which a call through a register hands no saved register: hos.h hos_own) */
+int hos_site_totk_frame_object(Ctx *c) {
+    hos_totk_frame = c->x[19];
+    return 0;
+}
 /* HOS_SCAN_DT=<file prefix> (diagnostic): writes every float in guest memory between ~0.015 and ~0.04, with its
    address, four times 300 presents apart: the game's frame step is either one exact 1/60 or follows the frames */
 static void scan_dt(long long presents) {

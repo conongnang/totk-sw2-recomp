@@ -11,20 +11,20 @@
 //!
 //! **Fast paths** ([`Op::Checked`]): the fast value is computed inline, and a branch weighted unlikely goes around a
 //! call of the helper, whose value a phi takes. Each helper is written once per module, `internal`, `noinline` and
-//! `cold`, reading no memory: LLVM keeps the slow path out of the hot code and lays it apart. A helper with a middle
-//! path ([`mir::Mid`]) has the slow path call its test first, then its value where the test is false and the helper
-//! where it is true; the middle path's two are `alwaysinline`, so they are code of the slow path itself.
+//! `cold`, reading no memory: LLVM keeps the slow path out of the hot code and lays it apart.
 
 use mir::{
     BinOp, BlockId, Callee, Dest, Edge, FBinOp, FCast, FClass, FPred, FUnOp, Flag, Function, Global, HostArg, Loc, Op,
     Order, Pred, Reduce, Rmw, Space, Table, Term, Type, UnOp, Value,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
 #[cfg(test)]
 mod hotsplit_tests;
 mod sync;
+
+pub use sync::{Shape, Summaries, Summary, every as sync_every, summarize_all};
 
 /// The context's layout (builder/rt/a64.h's `GuestContext`, which asserts it): byte offsets of its fields.
 pub mod ctx {
@@ -61,9 +61,16 @@ pub mod abi {
     pub const MARK_BITMAP: bool = true;
     /// The soft write watch's pages (A64_DIRTY_PAGES).
     pub const DIRTY_PAGES: u64 = 1 << 27;
+    /// The marks' summary after them in the same table: a byte per 2^this pages (A64_DIRTY_SUM_SHIFT).
+    pub const DIRTY_SUM_SHIFT: u32 = 8;
     /// Where guest address 0 is in the host (A64_HOST_BASE).
     pub const MEMORY_BASE: u64 = 0x1000_0000_0000;
 }
+
+/// The architecture the IR's inline assembly is written for (an empty `asm` in a vector register: `=x` on x86-64, `=w`
+/// on arm64): the builder's own, as the module's target is. IR made for one does not compile for the other, so a lift's
+/// keys carry it wherever it is not x86-64 (lift's `codegen_text`; x86-64's keys stay as they were).
+pub const ASM_ARCH: &str = if cfg!(target_arch = "x86_64") { "x86_64" } else { "arm64" };
 
 /// What the build asks of the lifted code, decided when the IR is written. The ABI's part (polls, the bitmap, the
 /// pages, the base) is fixed for a game module ([`abi`], [`Options::abi_differs`]); a test's standalone IR may differ.
@@ -81,14 +88,88 @@ pub struct Options {
     /// it (sync.rs).
     pub callee_saved: bool,
     /// Each fast path ([`Op::Checked`]) counts its runs into the external `i64` `lifter_fast_checks`, and those that
-    /// took the slow path into `lifter_slow_checks` (for tests/test_lifter_semantics.py: both paths run); of those, the
-    /// ones its middle path ([`mir::Mid`]) took into `lifter_mid_checks` (declared only where a middle path is).
+    /// took the slow path into `lifter_slow_checks` (for tests/py/test_lifter_semantics.py: both paths run).
     pub count_checks: bool,
     /// A development build's write-watch (docs/dev/reference/reverse-engineering.md): each store to guest memory (not
     /// through SP) that overlaps the unit's watched range (`@watch.range`, two `i64`s, the first byte and the end, set
     /// by host/re_watch.c through `hos_watch_register`) calls `hos_watch_hit` with its function, its guest block, its
     /// place among the block's stores, its address, size and value. Off (the default), the IR is as without it.
     pub watch_stores: bool,
+    /// Smaller code for the marks, the polls and the sync ([`Slim`]). Off, the IR is as without it.
+    pub slim: Slim,
+    /// Every function the module defines is `denormal_fpenv(dynamic)`: the host's MXCSR flushes subnormals as FPCR.FZ
+    /// says (`sem::native`, whose float compares read their operands unflushed), so LLVM must not take them for IEEE's
+    /// (it would make a compare of a constant a test of the operand's bits, which DAZ does not change). Off, the IR is
+    /// as without it.
+    pub dynamic_denormals: bool,
+}
+
+/// `text`, a module this crate wrote, as `clang` reads it: one that rejects [`Options::dynamic_denormals`]'s
+/// `denormal_fpenv(dynamic)` (LLVM 21 and older; CI's is 18) is given `"denormal-fp-math"="dynamic,dynamic"`, the
+/// attribute it reads instead (and LLVM 23 parses and ignores, which is why the build's clang is given the other).
+/// Which `clang` reads is asked once.
+#[doc(hidden)]
+pub fn for_clang(text: String, clang: &str) -> String {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let old = *OLD.get_or_init(|| {
+        let ir = "define void @f() #0 {\n  ret void\n}\nattributes #0 = { denormal_fpenv(dynamic) }\n";
+        let probe = std::env::temp_dir().join(format!("longshot-builder-fpenv-{}.ll", std::process::id()));
+        std::fs::write(&probe, ir).unwrap();
+        let read = std::process::Command::new(clang)
+            .args(["-S", "-Wno-override-module", "-o"])
+            .arg(probe.with_extension("s"))
+            .arg(&probe)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let _ = (std::fs::remove_file(&probe), std::fs::remove_file(probe.with_extension("s")));
+        !read
+    });
+    if old { text.replace(" denormal_fpenv(dynamic)", r#" "denormal-fp-math"="dynamic,dynamic""#) } else { text }
+}
+
+/// [`Options::slim`]: the parts of the lifted code written smaller, each the same to the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Slim {
+    /// A mark ([`Op::Mark`]) asks the GPU's page bitmap for its first page alone (inline, that page's byte of it; the
+    /// helper then its bit): the host sets each mapping's guest pages, at whatever GPU address, and the page before
+    /// (host/nvdrv.c map_add, host/mark_bitmap.c), so a mark of 4 KB and a byte at most that ends on a mapping starts on
+    /// a page that is set (a wider one is tested as without Slim). The marks themselves are made in one helper of the
+    /// module, which keeps every register.
+    pub marks: bool,
+    /// What seldom runs in the middle of a function is a call that keeps the general registers: a poll's (one helper of
+    /// the module, its branch unlikely) and the fast paths' helpers ([`Op::Checked`]).
+    pub slow: bool,
+    /// A location written on some ways into a block and not on others is stored on those ways (sync.rs).
+    pub sync: bool,
+    /// The lift works out the program's summaries ([`summarize_all`], [`Module::set_summaries`]): a direct call stores only
+    /// the dirty locations its callee or the caller after it may read (sync.rs).
+    pub summaries: bool,
+    /// The lift leaves a poll only on the edges that close a loop (`passes::polls_on_cycles`): code that runs once on its
+    /// way through does not poll. Control may also come round through functions that jump to each other, so a
+    /// tail call back and every indirect jump polls. Guest values are the same; a thread asked for its core gives it at
+    /// another place of its code.
+    pub loop_polls: bool,
+}
+
+impl Slim {
+    /// The parts a switch that is on asks for: all.
+    pub const ON: Slim = Slim { marks: true, slow: true, sync: true, summaries: true, loop_polls: true };
+
+    /// The parts named in `list` (`marks`, `slow`, `sync`, `summaries`, `loop_polls`, with commas between).
+    pub fn parse(list: &str) -> Result<Slim, String> {
+        let mut s = Slim::default();
+        for part in list.split(',').map(str::trim) {
+            *match part {
+                "marks" => &mut s.marks,
+                "slow" => &mut s.slow,
+                "sync" => &mut s.sync,
+                "summaries" => &mut s.summaries,
+                "loop_polls" => &mut s.loop_polls,
+                _ => return Err(format!("no part {part:?}: marks, slow, sync, summaries, loop_polls")),
+            } = true;
+        }
+        Ok(s)
+    }
 }
 
 impl Default for Options {
@@ -102,6 +183,8 @@ impl Default for Options {
             callee_saved: true,
             count_checks: false,
             watch_stores: false,
+            slim: Slim::default(),
+            dynamic_denormals: false,
         }
     }
 }
@@ -147,14 +230,15 @@ pub struct Module {
     /// The helpers written so far, by name; in a debug build with what each computes (its parameters, body and result:
     /// a name is written once, so two helpers of one name, from two functions, must compute the same).
     helpers: BTreeMap<String, Option<Box<mir::Helper>>>,
-    /// Whether a middle path's helpers were written (their attributes, their counter).
-    mid: bool,
     /// The node of an unlikely branch's weights (`!{1, 2000}`), once one is needed.
     unlikely: Option<String>,
     /// Every symbol a function of the module is defined as (`f_<entry>`, or a body's own).
     symbols: BTreeSet<String>,
     /// The host's functions the IR calls or takes the address of, by name: their declarations.
     host_functions: BTreeMap<String, String>,
+    /// The program's summaries ([`Module::set_summaries`]): a direct call of a function with one stores only what it
+    /// or the caller may read (sync.rs). None: every dirty location is stored at every call.
+    summaries: Option<std::sync::Arc<Summaries>>,
     /// The host's globals the IR reads or writes, by name: their declarations.
     host_globals: BTreeMap<String, String>,
     /// The module's `source_filename`, when given.
@@ -175,6 +259,10 @@ pub struct Runs<'p> {
     /// it in a cold unit, which the compile builds at its own level).
     pub cold: bool,
 }
+
+/// The convention of the poll's helper: on x86-64 every general register but RAX is kept and XMM0 to XMM15, not their
+/// upper halves; arm64 has no such convention, nor the reason not to keep every register.
+const POLL_CC: &str = if cfg!(target_arch = "x86_64") { "coldcc" } else { "preserve_allcc" };
 
 /// The runtime's functions the IR may call, with their declarations.
 const RUNTIME: &[(&str, &str)] = &[
@@ -216,14 +304,21 @@ impl Module {
             counters: 0,
             meta: Vec::new(),
             helpers: BTreeMap::new(),
-            mid: false,
             unlikely: None,
             symbols: BTreeSet::new(),
             host_functions: BTreeMap::new(),
+            summaries: None,
             host_globals: BTreeMap::new(),
             source_filename: None,
             split: None,
         }
+    }
+
+    /// The program's summaries for its functions' direct calls ([`summarize_all`]): each call stores only the dirty
+    /// locations its callee or the caller after it may read. None without [`Options::callee_saved`]: they trust the
+    /// convention with more than that does.
+    pub fn set_summaries(&mut self, summaries: std::sync::Arc<Summaries>) {
+        self.summaries = self.opts.callee_saved.then_some(summaries);
     }
 
     /// The module made for LLVM's hot-cold splitting (a hot unit's, unless `LONGSHOT_HOT_SPLIT=0`; the compile's
@@ -265,23 +360,14 @@ impl Module {
         }
         self.symbols.insert(f.name());
         for (_, h) in f.helpers() {
-            // (a middle path's helpers are inline; the helper itself is the same text with one or without: a function
-            // left without it, in the same module, calls the helper alone)
-            for (m, inline) in h.mid.iter().flat_map(|m| [(&m.test, true), (&m.value, true)]).chain([(h, false)]) {
-                match self.helpers.get(&m.name) {
-                    Some(Some(seen)) => assert!(
-                        seen.params == m.params && seen.body == m.body && seen.result == m.result,
-                        "two helpers named {} compute differently",
-                        m.name
-                    ),
-                    Some(None) => {}
-                    None => {
-                        let kept = cfg!(debug_assertions).then(|| Box::new(mir::Helper { mid: None, ..m.clone() }));
-                        self.helpers.insert(m.name.clone(), kept);
-                        self.mid |= inline;
-                        let text = FnWriter::new(self, &m.body, Runs::default()).write_helper(m, inline);
-                        self.body.push_str(&text);
-                    }
+            match self.helpers.get(&h.name) {
+                Some(Some(seen)) => assert!(**seen == *h, "two helpers named {} compute differently", h.name),
+                Some(None) => {}
+                None => {
+                    let kept = cfg!(debug_assertions).then(|| Box::new(h.clone()));
+                    self.helpers.insert(h.name.clone(), kept);
+                    let text = FnWriter::new(self, &h.body, Runs::default()).write_helper(h);
+                    self.body.push_str(&text);
                 }
             }
         }
@@ -303,6 +389,66 @@ impl Module {
         let n = self.node("!{!\"branch_weights\", i32 1, i32 2000}".into());
         self.unlikely = Some(n.clone());
         n
+    }
+
+    /// The helpers of [`Slim`] the functions call.
+    ///
+    /// The mark's keeps every register (`preserve_allcc`): it touches no vector register. One that does, or that calls
+    /// a function that may, must not: LLVM gives back the caller's 256-bit registers and then clears their upper halves
+    /// (`vzeroupper`, before the return). The poll's keeps the general registers and the vector ones' 128 bits, which is
+    /// what guest code lives in ([`POLL_CC`]), so that a loop pays for its poll only when one is asked for. The float
+    /// helpers', which give back a value in a vector register, keep the general registers (`preserve_mostcc`), and the
+    /// caller its vectors.
+    fn slim_helpers(&self, out: &mut String) {
+        let (slim, pages) = (self.opts.slim, self.opts.dirty_pages - 1);
+        if slim == Slim::default() {
+            return;
+        }
+        if slim.slow && self.runtime.contains("a64_poll_cur") {
+            let _ = writeln!(
+                out,
+                "define internal {POLL_CC} void @lifter.poll(ptr nocapture %p) #7 {{\n  store atomic i32 0, ptr %p monotonic, align 4\n  call void @a64_poll_cur()\n  ret void\n}}\n"
+            );
+        }
+        if self.slim_marks() {
+            out.push_str("define internal preserve_allcc void @lifter.mark(i64 %a, i64 %last) #7 {\n");
+            out.push_str("  %f = lshr i64 %a, 12\n");
+            let _ = writeln!(out, "  %first = and i64 %f, {pages}");
+            // (the first page's bit: inline, its byte alone was tested, which another page's bit may have set)
+            out.push_str("  %w = lshr i64 %first, 3\n  %wp = getelementptr inbounds i8, ptr @a64_gpu_pages, i64 %w\n  %bits = load atomic i8, ptr %wp unordered, align 1\n");
+            out.push_str("  %s = trunc i64 %first to i8\n  %s3 = and i8 %s, 7\n  %b = lshr i8 %bits, %s3\n  %on = trunc i8 %b to i1\n");
+            out.push_str("  br i1 %on, label %yes, label %no\nno:\n  ret void\nyes:\n");
+            let _ = writeln!(
+                out,
+                "  %e = add i64 %a, %last\n  %l = lshr i64 %e, 12\n  %lastp = and i64 %l, {pages}\n  %g = lshr i64 %first, {}\n  %gs = add i64 %g, {}",
+                abi::DIRTY_SUM_SHIFT,
+                self.opts.dirty_pages
+            );
+            for (i, at) in ["%first", "%lastp", "%gs"].iter().enumerate() {
+                let _ = writeln!(
+                    out,
+                    "  %p{i} = getelementptr inbounds i8, ptr @a64_dirty, i64 {at}\n  store atomic i8 1, ptr %p{i} release, align 1"
+                );
+            }
+            out.push_str("  ret void\n}\n\n");
+        }
+        let env = self.fpenv();
+        let _ = writeln!(out, "attributes #7 = {{ nounwind uwtable noinline cold{env} }}");
+    }
+
+    /// The convention of the fast paths' helpers, every definition and call.
+    fn helper_cc(&self) -> &'static str {
+        if self.opts.slim.slow { "preserve_mostcc " } else { "" }
+    }
+
+    /// The attribute groups' denormal mode ([`Options::dynamic_denormals`]), after a space; or nothing.
+    fn fpenv(&self) -> &'static str {
+        if self.opts.dynamic_denormals { " denormal_fpenv(dynamic)" } else { "" }
+    }
+
+    /// Whether the marks are [`Slim`]'s (which the host's bitmap makes possible).
+    fn slim_marks(&self) -> bool {
+        self.opts.slim.marks && self.opts.mark_bitmap
     }
 
     /// How many functions it holds.
@@ -347,21 +493,39 @@ impl Module {
         if let Some(name) = &self.source_filename {
             let _ = writeln!(out, "source_filename = \"{}\"", name.replace(['\\', '"'], "_"));
         }
-        let _ = writeln!(out, "@a64_dirty = external global [{} x i8]", self.opts.dirty_pages);
+        // (the marks, then their summary: rt/a64.h A64_DIRTY_BYTES; a byte for a part group too, as a test's small table
+        // has: the runtime's is whole groups)
+        let _ = writeln!(
+            out,
+            "@a64_dirty = external global [{} x i8]",
+            self.opts.dirty_pages + self.opts.dirty_pages.div_ceil(1 << abi::DIRTY_SUM_SHIFT)
+        );
         if self.opts.mark_bitmap {
             let _ = writeln!(out, "@a64_gpu_pages = external global [{} x i8]", self.opts.dirty_pages / 8);
         }
         if self.opts.count_checks {
             out.push_str("@lifter_fast_checks = external global i64\n@lifter_slow_checks = external global i64\n");
-            if self.mid {
-                out.push_str("@lifter_mid_checks = external global i64\n");
-            }
         }
         out.push_str(&self.globals);
         for t in &self.tables {
-            let bytes: String = t.bytes().iter().map(|b| format!("\\{b:02X}")).collect();
-            let _ =
-                writeln!(out, "{} = private unnamed_addr constant [{} x i8] c\"{bytes}\"", table_name(*t), t.entries());
+            if t.elem() == Type::I8 {
+                let bytes: String = t.bytes().iter().map(|b| format!("\\{b:02X}")).collect();
+                let _ = writeln!(
+                    out,
+                    "{} = private unnamed_addr constant [{} x i8] c\"{bytes}\"",
+                    table_name(*t),
+                    t.entries()
+                );
+            } else {
+                let words: Vec<String> = t.words().iter().map(|w| format!("i32 {}", *w as i32)).collect();
+                let _ = writeln!(
+                    out,
+                    "{} = private unnamed_addr constant [{} x i32] [{}], align 4",
+                    table_name(*t),
+                    t.entries(),
+                    words.join(", ")
+                );
+            }
         }
         for (name, decl) in RUNTIME {
             if self.runtime.contains(name) {
@@ -417,15 +581,13 @@ impl Module {
             );
         }
         out.push_str(&self.body);
-        out.push_str("attributes #0 = { nounwind uwtable }\n");
-        out.push_str("attributes #1 = { nounwind uwtable cold }\n");
-        out.push_str("attributes #2 = { nounwind willreturn noinline cold optsize memory(none) }\n");
-        out.push_str("attributes #3 = { nounwind willreturn noinline cold optsize memory(read) }\n");
-        out.push_str("attributes #4 = { noinline }\n");
-        if self.mid {
-            out.push_str("attributes #5 = { nounwind willreturn alwaysinline memory(none) }\n");
-            out.push_str("attributes #6 = { nounwind willreturn memory(none) }\n");
-        }
+        self.slim_helpers(&mut out);
+        let env = self.fpenv();
+        let _ = writeln!(out, "attributes #0 = {{ nounwind uwtable{env} }}");
+        let _ = writeln!(out, "attributes #1 = {{ nounwind uwtable cold{env} }}");
+        let _ = writeln!(out, "attributes #2 = {{ nounwind willreturn noinline cold optsize memory(none){env} }}");
+        let _ = writeln!(out, "attributes #3 = {{ nounwind willreturn noinline cold optsize memory(read){env} }}");
+        let _ = writeln!(out, "attributes #4 = {{ noinline{env} }}");
         out.push_str("!0 = !{!\"branch_weights\", i32 2000, i32 1}\n");
         for (i, m) in self.meta.iter().enumerate() {
             let _ = writeln!(out, "!{} = {m}", i + 1);
@@ -470,6 +632,8 @@ fn table_name(t: Table) -> &'static str {
         Table::AesSbox => "@lifter.aes_sbox",
         Table::AesInvSbox => "@lifter.aes_inv_sbox",
         Table::RecipSqrt => "@lifter.recip_sqrt",
+        Table::Crc32 => "@lifter.crc32",
+        Table::Crc32c => "@lifter.crc32c",
     }
 }
 
@@ -574,13 +738,22 @@ struct FnWriter<'m, 'f> {
     out: String,
     tmp: u32,
     used: BTreeSet<Loc>,
+    /// Those of them that live in the context alone (a function that never ran).
+    in_ctx: BTreeSet<Loc>,
+    /// The values it has come to and not written ([`Self::noted`]): the value one is, or its bits.
+    same: HashMap<Value, Value>,
+    constants: HashMap<Value, u128>,
     /// What it syncs where (sync.rs).
     sync: sync::Sync,
+    /// The stores it leaves out (sync.rs).
+    saves: BTreeSet<Value>,
     /// The block being written (its exits spill what is dirty at its end).
     cur: usize,
     sites: u32,
     /// The blocks the edges that need code of their own go through: their label and their edge.
     trampolines: Vec<(String, Edge)>,
+    /// The same by edge (a switch's cases to one block share theirs).
+    trampoline_of: HashMap<Edge, String>,
     /// The label of the LLVM block being written (a phi names its predecessors by it).
     at: String,
     /// What a profile says of its runs.
@@ -604,17 +777,35 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                 }
             }
         }
-        let sync = sync::sync(f, m.opts.callee_saved);
+        let sync = sync::sync(f, m.opts.callee_saved, m.opts.slim.sync, m.summaries.as_deref());
+        let saves = m.summaries.as_deref().map(|sums| sync::saves(f, sums)).unwrap_or_default();
+        // (one the host or a callee reads after a guest call may be no instruction's, and in a block no way leads to, which
+        // is written too, one that no reload names)
+        let around = sync.around.values().flat_map(|(spill, back)| [spill, back]);
+        let stored = sync.exit.iter().chain(&sync.after).chain(sync.edges.values());
+        used.extend([&sync.entry].into_iter().chain(around).chain(stored).flatten().copied());
+        // (a function that never ran is to be small and quick to compile: what the context may hold
+        // at any time lives there alone, with no copies at the entry, the calls and the exits. Not [`sync::own`]'s, which
+        // it may not hold over a call, nor the flags, which it holds as bytes; nor in a setjmp owner, run twice)
+        let setjmp = |&v: &Value| matches!(f.inst(v).op, Op::SetjmpCall { .. });
+        let direct = runs.cold && m.opts.slim.sync && !f.blocks().any(|(_, b)| b.insts.iter().any(setjmp));
+        let direct = |l: &Loc| direct && l.bit() & sync::own() == 0 && l.ty() != Type::I1;
+        let in_ctx = used.iter().copied().filter(direct).collect();
         FnWriter {
             m,
             f,
+            in_ctx,
+            same: HashMap::new(),
+            constants: HashMap::new(),
             out: String::new(),
             tmp: 0,
             used,
             sync,
+            saves,
             cur: 0,
             sites: 0,
             trampolines: Vec::new(),
+            trampoline_of: HashMap::new(),
             at: "entry".into(),
             runs,
             counters: Vec::new(),
@@ -650,6 +841,7 @@ impl<'m, 'f> FnWriter<'m, 'f> {
 
     /// `v` as an operand: a constant's literal, a helper's parameter's name, else its own name.
     fn val(&self, v: Value) -> String {
+        let v = self.same.get(&v).copied().unwrap_or(v);
         if let Op::Param { index, .. } = self.f.inst(v).op {
             return format!("%p{index}");
         }
@@ -659,28 +851,45 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         }
     }
 
-    /// The bits of `v` when it is a constant the writer prints as a literal: a constant, or a bitcast or splat of one
-    /// (not a float NaN: LLVM's float literals are written as doubles, which keep no NaN's payload). A vector wider than
-    /// 128 bits (a splat's: `<4 x i64>` of SQRDMULH's rounding) has its low 128 bits here, which repeat across it
-    /// ([`lane_bits`]); no other constant that wide is made.
+    /// The bits of `v` when it is a constant ([`Self::noted`]).
     fn constant(&self, v: Value) -> Option<u128> {
+        self.constants.get(self.same.get(&v).unwrap_or(&v)).copied()
+    }
+
+    /// Whether the op `v` is not written, which it notes: a constant, or a bitcast, splat or sum of them, is a literal
+    /// where it is used (not a float NaN: LLVM's float literals are written as doubles, which keep no NaN's payload); and
+    /// what 0 is added, or-ed or xor-ed to is that value (a MOV, an address without an offset). LLVM leaves the sums and
+    /// the latter in the code at -O0. (A value is used only after its op, in its own block: each use finds the note.)
+    /// A vector wider than 128 bits (a splat's: `<4 x i64>` of SQRDMULH's rounding) has its low 128 bits noted, which
+    /// repeat across it ([`lane_bits`]); no other constant that wide is made.
+    fn noted(&mut self, v: Value) -> bool {
+        let Some(ty) = self.f.ty(v) else { return false };
         let bits = match self.f.inst(v).op {
-            Op::Const { ty, value } => {
+            Op::Const { value, .. } => {
                 assert!(ty.bits() <= 128, "a constant of {ty:?}: wider than its 128 bits of value");
-                value
+                Some(value)
             }
-            Op::Bitcast(_, x) => self.constant(x)?,
-            Op::Splat(ty, x) => {
-                let e = self.constant(x)?;
+            Op::Bitcast(_, x) => self.constant(x),
+            Op::Splat(_, x) => self.constant(x).map(|e| {
                 let w = ty.elem().bits();
                 (0..ty.lanes()).take_while(|i| i * w < 128).fold(0u128, |acc, i| acc | (e << (i * w)))
-            }
-            _ => return None,
+            }),
+            Op::Bin(op @ (BinOp::Add | BinOp::Or | BinOp::Xor), a, b) => match (self.constant(a), self.constant(b)) {
+                (x, y) if x == Some(0) || y == Some(0) => {
+                    let one = if y == Some(0) { a } else { b };
+                    self.same.insert(v, self.same.get(&one).copied().unwrap_or(one));
+                    return true;
+                }
+                (Some(x), Some(y)) if op == BinOp::Add && !ty.is_vector() => Some(x.wrapping_add(y) & ty.mask()),
+                _ => None,
+            },
+            _ => None,
         };
-        let ty = self.ty(v);
         let w = ty.elem().bits();
-        let has_nan = ty.is_float() && (0..ty.lanes()).any(|i| is_nan_bits(w, lane_bits(bits, i, w)));
-        (!has_nan).then_some(bits)
+        let nan = |bits| ty.is_float() && (0..ty.lanes()).any(|i| is_nan_bits(w, lane_bits(bits, i, w)));
+        let Some(bits) = bits.filter(|&bits| !nan(bits)) else { return false };
+        self.constants.insert(v, bits);
+        true
     }
 
     /// `v` with its type: `i64 %v3`.
@@ -715,14 +924,16 @@ impl<'m, 'f> FnWriter<'m, 'f> {
             (false, false) => "#0",
             (false, true) => "#0 #4",
         };
+        let as_written = if self.f.as_written { " noinline optnone" } else { "" };
         let prof = match self.runs.counts {
             Some(c) => format!(" !prof {}", self.m.node(format!("!{{!\"function_entry_count\", i64 {}}}", c.entries))),
             None => String::new(),
         };
         let linkage = if self.f.pieces.as_ref().is_some_and(|p| p.index > 0) { "internal " } else { "" };
-        let _ = writeln!(self.out, "define {linkage}void @{name}(ptr noalias nocapture %c) {attrs}{prof} {{");
+        let _ =
+            writeln!(self.out, "define {linkage}void @{name}(ptr noalias nocapture %c) {attrs}{as_written}{prof} {{");
         self.label("entry");
-        for loc in self.used.clone() {
+        for loc in self.used.difference(&self.in_ctx).copied().collect::<Vec<_>>() {
             self.line(format!("{} = alloca {}", loc_name(loc), llvm_type(loc.ty())));
         }
         // (an LDXP's two halves, which the runtime writes)
@@ -757,6 +968,7 @@ impl<'m, 'f> FnWriter<'m, 'f> {
             }
             let term = block.term.clone().expect("a verified function");
             self.term(&term);
+            self.trampoline_of.clear();
             for (label, edge) in std::mem::take(&mut self.trampolines) {
                 self.label(&label);
                 self.edge_code(edge);
@@ -774,20 +986,15 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         self.out
     }
 
-    /// A helper's definition: its parameters `%p0` on, its body, and the return of its result. `inline`: a middle
-    /// path's (which reads no memory), written into the slow path that calls it.
-    fn write_helper(mut self, h: &mir::Helper, inline: bool) -> String {
+    /// A helper's definition: its parameters `%p0` on, its body, and the return of its result.
+    fn write_helper(mut self, h: &mir::Helper) -> String {
         let params: Vec<String> =
             h.params.iter().enumerate().map(|(i, &t)| format!("{} %p{i}", llvm_type(t))).collect();
         let reads = h.body.blocks().any(|(_, b)| b.insts.iter().any(|&v| matches!(h.body.inst(v).op, Op::Lookup(..))));
-        let attrs = match (inline, reads) {
-            (true, false) => "#5",
-            (true, true) => unreachable!("a middle path that reads memory ({})", h.name),
-            (false, true) => "#3",
-            (false, false) => "#2",
-        };
+        let attrs = if reads { "#3" } else { "#2" };
         let ret = llvm_type(h.ret());
-        let _ = writeln!(self.out, "define internal {ret} @{}({}) {attrs} {{", h.name, params.join(", "));
+        let cc = self.m.helper_cc();
+        let _ = writeln!(self.out, "define internal {cc}{ret} @{}({}) {attrs} {{", h.name, params.join(", "));
         self.label("entry");
         for &v in &self.f.block(self.f.start).insts {
             self.inst(v);
@@ -798,9 +1005,17 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         self.out
     }
 
+    /// Where `loc` lives inside the function: its slot, or its place in the context, and the access's alignment there.
+    fn place(&mut self, loc: Loc) -> (String, &'static str) {
+        if self.in_ctx.contains(&loc) { (self.ctx_ptr(loc_offset(loc)), ", align 8") } else { (loc_name(loc), "") }
+    }
+
     /// The context's values of `locs` into their slots (at entry and after a call).
     fn reload(&mut self, locs: &[Loc]) {
         for &loc in locs {
+            if self.in_ctx.contains(&loc) {
+                continue;
+            }
             let p = self.ctx_ptr(loc_offset(loc));
             let t = self.temp();
             match loc.ty() {
@@ -818,6 +1033,9 @@ impl<'m, 'f> FnWriter<'m, 'f> {
     /// The slots of `locs` back into the context (before a call or an exit).
     fn spill(&mut self, locs: &[Loc]) {
         for &loc in locs {
+            if self.in_ctx.contains(&loc) {
+                continue;
+            }
             let t = self.temp();
             self.line(format!("{t} = load {}, ptr {}", llvm_type(loc.ty()), loc_name(loc)));
             let p = self.ctx_ptr(loc_offset(loc));
@@ -949,19 +1167,73 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         (llvm_type(self.ty(v)), self.val(v))
     }
 
+    /// `dst`: `x`, of type `t`, through an empty `asm` in a vector register (an SSE one, or arm64's class `w`): the same
+    /// bits, which LLVM does not look into. `memory`: what it is told the `asm` touches.
+    fn hide(&mut self, dst: &str, t: &str, x: &str, memory: &str) {
+        let reg = if ASM_ARCH == "x86_64" { "=x,0" } else { "=w,0" };
+        self.line(format!("{dst} = call {t} asm \"\", \"{reg}\"({t} {x}) nounwind willreturn memory({memory})"));
+    }
+
+    /// `x` typed and [hidden](Self::hide) from LLVM: a single or double float, or a vector of them (a 64-bit one goes
+    /// through a double), else as it is ([`Self::fenced`]).
+    fn opaque(&mut self, x: Value) -> String {
+        let ty = self.ty(x);
+        if !matches!(ty.elem(), Type::F32 | Type::F64) || ty.bits() > 128 {
+            return self.typed(x);
+        }
+        let t = llvm_type(ty);
+        let carrier = match ty.bits() {
+            32 => "float",
+            64 => "double",
+            _ => t.as_str(),
+        }
+        .to_string();
+        let mut v = self.val(x);
+        if carrier != t {
+            let b = self.temp();
+            self.line(format!("{b} = bitcast {t} {v} to {carrier}"));
+            v = b;
+        }
+        let o = self.temp();
+        // (it reads memory, to LLVM, so that no value of it goes past a write of FPCR, a call that may write some: the
+        // same max on the other side flushes otherwise)
+        self.hide(&o, &carrier, &v, "read");
+        if carrier == t {
+            return format!("{t} {o}");
+        }
+        let back = self.temp();
+        self.line(format!("{back} = bitcast {carrier} {o} to {t}"));
+        format!("{t} {back}")
+    }
+
+    /// `x`, a float operand of type `ty`, behind a fence LLVM does not look through, where the host flushes it
+    /// ([`Options::dynamic_denormals`]; a half never, nor what one widens to: a normal number). LLVM drops or replaces
+    /// an operation without a thought for its flush: the maximum of x and x, or of x and −∞, is x to it, a conversion
+    /// to double and back too (and one of a constant is made as it compiles), and a compare and the select of the same
+    /// two values are one `minss`, whose result DAZ flushes.
+    fn fenced(&mut self, ty: Type, x: String) -> String {
+        if !self.m.opts.dynamic_denormals || ty.elem() == Type::F16 || ty.bits() > 128 {
+            return x;
+        }
+        let fence = self.temp();
+        self.call_intrinsic(&fence, "arithmetic.fence", ty, &[ty], &[(llvm_type(ty), x)]);
+        fence
+    }
+
     fn inst(&mut self, v: Value) {
         let inst = self.f.inst(v).clone();
         let dst = format!("%v{}", v.0);
         match inst.op {
-            // (a constant, or a bitcast or splat of one: written where it is used)
-            Op::Const { .. } => {}
-            _ if self.constant(v).is_some() => {}
+            _ if self.noted(v) => {}
+            Op::Const { .. } => unreachable!("an integer is noted"),
             Op::Get(loc) => {
-                self.line(format!("{dst} = load {}, ptr {}", llvm_type(loc.ty()), loc_name(loc)));
+                let (p, align) = self.place(loc);
+                self.line(format!("{dst} = load {}, ptr {p}{align}", llvm_type(loc.ty())));
             }
             Op::Set(loc, x) => {
                 let x = self.typed(x);
-                self.line(format!("store {x}, ptr {}", loc_name(loc)));
+                let (p, align) = self.place(loc);
+                self.line(format!("store {x}, ptr {p}{align}"));
             }
             Op::Bin(op, a, b) => {
                 let intrinsic = match op {
@@ -1022,6 +1294,10 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                         let args = [self.arg(a)];
                         self.call_intrinsic(&dst, name, ty, &[ty], &args);
                     }
+                    UnOp::Opaque => {
+                        assert_eq!(ty.bits(), 128, "{}: a vector register's value", self.f.name());
+                        self.hide(&dst, &t, &x, "none");
+                    }
                 }
             }
             Op::Cmp(p, a, b) => {
@@ -1066,7 +1342,10 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                     FBinOp::Maximum | FBinOp::Minimum => {
                         let name = if op == FBinOp::Maximum { "maximum" } else { "minimum" };
                         let ty = self.ty(a);
-                        let args = [self.arg(a), self.arg(b)];
+                        let (x, t) = (self.val(a), llvm_type(ty));
+                        // (of one value twice, two fences would be one to LLVM: the second is an empty asm)
+                        let y = if self.m.opts.dynamic_denormals { self.opaque(b) } else { self.typed(b) };
+                        let args = [(t.clone(), self.fenced(ty, x)), (t.clone(), y[t.len() + 1..].to_string())];
                         self.call_intrinsic(&dst, name, ty, &[ty], &args);
                         return;
                     }
@@ -1101,8 +1380,10 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                     FPred::Ole => "ole",
                     FPred::Uno => "uno",
                 };
-                let (a, b) = (self.typed(a), self.val(b));
-                self.line(format!("{dst} = fcmp {pred} {a}, {b}"));
+                let ty = self.ty(a);
+                let x = if a == b { self.val(a) } else { self.fenced(ty, self.val(a)) };
+                let b = self.val(b);
+                self.line(format!("{dst} = fcmp {pred} {} {x}, {b}", llvm_type(ty)));
             }
             Op::FCast(cast, to, a) => {
                 let from = self.ty(a);
@@ -1118,8 +1399,8 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                         return;
                     }
                 };
-                let a = self.typed(a);
-                self.line(format!("{dst} = {name} {a} to {}", llvm_type(to)));
+                let x = if from.is_float() { self.fenced(from, self.val(a)) } else { self.val(a) };
+                self.line(format!("{dst} = {name} {} {x} to {}", llvm_type(from), llvm_type(to)));
             }
             Op::Extract(a, lane) => {
                 let a = self.typed(a);
@@ -1172,11 +1453,12 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                 };
                 let p = self.temp();
                 let n = table.entries();
+                let (e, align) = if table.elem() == Type::I8 { ("i8", 1) } else { ("i32", 4) };
                 self.line(format!(
-                    "{p} = getelementptr inbounds [{n} x i8], ptr {}, i64 0, i64 {i}",
+                    "{p} = getelementptr inbounds [{n} x {e}], ptr {}, i64 0, i64 {i}",
                     table_name(table)
                 ));
-                self.line(format!("{dst} = load i8, ptr {p}, align 1"));
+                self.line(format!("{dst} = load {e}, ptr {p}, align {align}"));
             }
             Op::Load { ty, addr, order } => {
                 let p = self.guest_ptr(addr);
@@ -1189,6 +1471,7 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                     }
                 }
             }
+            Op::Store { .. } if self.saves.contains(&v) => {}
             Op::Store { addr, value, order, space } => {
                 let p = self.guest_ptr(addr);
                 let x = self.typed(value);
@@ -1338,34 +1621,14 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                 self.line(format!("br i1 {cond}, label %{call}, label %{join}, !prof {unlikely}"));
                 self.label(&call);
                 self.count_check("@lifter_slow_checks");
-                let values = args;
-                let args: Vec<String> = values.iter().map(|&a| self.typed(a)).collect();
-                // (a middle path: its test of the operands (the arguments but the last, FPCR) and the fast value, then
-                // its value or the helper's)
-                let mid = h.mid.as_ref().map(|mid| {
-                    let (test, m, full) = (self.temp(), self.temp(), self.temp());
-                    let (mid_at, full_at) = (format!("m{}", &m[2..]), format!("x{}", &full[2..]));
-                    let operands = &values[..values.len().saturating_sub(1)];
-                    let tested: Vec<String> = operands.iter().chain([&fast]).map(|&x| self.opaque(x)).collect();
-                    self.line(format!("{test} = call i1 @{}({})", mid.test.name, tested.join(", ")));
-                    self.line(format!("br i1 {test}, label %{full_at}, label %{mid_at}, !prof {unlikely}"));
-                    self.label(&mid_at);
-                    self.count_check("@lifter_mid_checks");
-                    self.line(format!("{m} = call {ty} @{}({})", mid.value.name, args.join(", ")));
-                    self.line(format!("br label %{join}"));
-                    self.label(&full_at);
-                    (m, mid_at, full_at)
-                });
+                let args: Vec<String> = args.iter().map(|&a| self.typed(a)).collect();
                 let r = self.temp();
-                self.line(format!("{r} = call {ty} @{}({})", h.name, args.join(", ")));
+                let cc = self.m.helper_cc();
+                self.line(format!("{r} = call {cc}{ty} @{}({})", h.name, args.join(", ")));
                 self.line(format!("br label %{join}"));
                 self.label(&join);
                 let fast = self.val(fast);
-                match mid {
-                    None => self.line(format!("{dst} = phi {ty} [ {fast}, %{from} ], [ {r}, %{call} ]")),
-                    Some((m, mid_at, full_at)) => self
-                        .line(format!("{dst} = phi {ty} [ {fast}, %{from} ], [ {m}, %{mid_at} ], [ {r}, %{full_at} ]")),
-                }
+                self.line(format!("{dst} = phi {ty} [ {fast}, %{from} ], [ {r}, %{call} ]"));
             }
             Op::Svc { imm } => {
                 let (spill, reload) = self.around(v);
@@ -1467,6 +1730,8 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                     params.push("ptr".to_string());
                     operands.push(format!("ptr @{name}"));
                 }
+                // (no argument: what the summaries read)
+                HostArg::Reads(_) => {}
             }
         }
         let r = ret.map_or_else(|| "void".to_string(), llvm_type);
@@ -1485,39 +1750,6 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         };
         let call = format!("call {r} {target}({})", operands.join(", "));
         if ret.is_some() { self.line(format!("{dst} = {call}")) } else { self.line(call) }
-    }
-
-    /// `x` typed, as a middle path's test reads it: a single or double float, or a vector of them, through an empty
-    /// `asm` in a vector register (the same bits, which LLVM cannot see into), else as it is. Without it LLVM would
-    /// share the test's classifications with the fast path's own (the same calls of the same values), and to give them
-    /// to the slow path the fast path would compute them one by one instead of merged: work on the fast path.
-    /// (The builder targets x86-64 only: `x` is an SSE register; a 64-bit vector goes through a double.)
-    fn opaque(&mut self, x: Value) -> String {
-        let ty = self.ty(x);
-        if !matches!(ty.elem(), Type::F32 | Type::F64) {
-            return self.typed(x);
-        }
-        let t = llvm_type(ty);
-        let carrier = match ty.bits() {
-            32 => "float",
-            64 => "double",
-            _ => t.as_str(),
-        }
-        .to_string();
-        let mut v = self.val(x);
-        if carrier != t {
-            let b = self.temp();
-            self.line(format!("{b} = bitcast {t} {v} to {carrier}"));
-            v = b;
-        }
-        let o = self.temp();
-        self.line(format!("{o} = call {carrier} asm \"\", \"=x,0\"({carrier} {v}) #6"));
-        if carrier == t {
-            return format!("{t} {o}");
-        }
-        let back = self.temp();
-        self.line(format!("{back} = bitcast {carrier} {o} to {t}"));
-        format!("{t} {back}")
     }
 
     /// With [`Options::count_checks`], one more in the counter `global`.
@@ -1611,6 +1843,34 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         }
         let a = self.val(addr);
         let pages = self.m.opts.dirty_pages - 1;
+        // (a wider mark than 4 KB and a byte: the test of its first and last pages below, as without Slim, whose first
+        // page alone answers for two pages only)
+        if self.m.slim_marks() && bytes <= 4097 {
+            let call = format!("call preserve_allcc void @lifter.mark(i64 {a}, i64 {})", bytes - 1);
+            // (a function that never ran: the helper's own test alone)
+            if self.runs.cold {
+                return self.line(call);
+            }
+            // (the first page's byte of the bitmap, not its bit: a byte of no GPU page, most stores', skips the call; the
+            // helper tests the bit, so a neighbour's bit in the same byte marks nothing. The build's table has a bit for
+            // every page of guest memory, host/mark_bitmap.c, and the store before this wrote there: no wrap)
+            let t: Vec<String> = (0..6).map(|_| self.temp()).collect();
+            self.line(format!("{} = lshr i64 {a}, 12", t[0]));
+            let mask = if pages + 1 == abi::DIRTY_PAGES { u64::MAX >> 12 } else { pages };
+            self.line(format!("{} = and i64 {}, {mask}", t[1], t[0]));
+            self.line(format!("{} = lshr i64 {}, 3", t[2], t[1]));
+            self.line(format!("{} = getelementptr inbounds i8, ptr @a64_gpu_pages, i64 {}", t[3], t[2]));
+            self.line(format!("{} = load atomic i8, ptr {} unordered, align 1", t[4], t[3]));
+            self.line(format!("{} = icmp ne i8 {}, 0", t[5], t[4]));
+            let (yes, done) = (self.fresh_label(), self.fresh_label());
+            let weights = self.m.unlikely();
+            self.line(format!("br i1 {}, label %{yes}, label %{done}, !prof {weights}", t[5]));
+            self.label(&yes);
+            self.line(call);
+            self.line(format!("br label %{done}"));
+            self.label(&done);
+            return;
+        }
         let (first, first_page) = (self.temp(), self.temp());
         self.line(format!("{first} = lshr i64 {a}, 12"));
         self.line(format!("{first_page} = and i64 {first}, {pages}"));
@@ -1627,7 +1887,8 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                     (self.temp(), self.temp(), self.temp(), self.temp(), self.temp(), self.temp(), self.temp());
                 self.line(format!("{byte_at} = lshr i64 {page}, 3"));
                 self.line(format!("{byte_p} = getelementptr inbounds i8, ptr @a64_gpu_pages, i64 {byte_at}"));
-                self.line(format!("{byte} = load i8, ptr {byte_p}, align 1"));
+                // (unordered: the host sets bits while this reads them; on x86 the same byte load)
+                self.line(format!("{byte} = load atomic i8, ptr {byte_p} unordered, align 1"));
                 self.line(format!("{shift} = and i64 {page}, 7"));
                 self.line(format!("{shift8} = trunc i64 {shift} to i8"));
                 self.line(format!("{bits} = lshr i8 {byte}, {shift8}"));
@@ -1643,11 +1904,21 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         } else {
             None
         };
+        // (the marks' summary, rt/a64.h A64_DIRTY_SUM: the byte of the first page's group of 256, after the marks in the
+        // same table, set after them with a release store, so a scan that takes the byte sees the marks. Only the first
+        // page's: the marks pass's shared marks span 4 KB at most (passes/src/marks.rs SPAN), so the last page is the
+        // first or the next, and a group's byte answers for the next group's first page too (host/rx_backend.c))
+        let (group, sum_at) = (self.temp(), self.temp());
+        self.line(format!("{group} = lshr i64 {first_page}, {}", abi::DIRTY_SUM_SHIFT));
+        self.line(format!("{sum_at} = add i64 {group}, {}", self.m.opts.dirty_pages));
         for page in [first_page, last_page] {
             let p = self.temp();
             self.line(format!("{p} = getelementptr inbounds i8, ptr @a64_dirty, i64 {page}"));
             self.line(format!("store atomic i8 1, ptr {p} release, align 1"));
         }
+        let sum_p = self.temp();
+        self.line(format!("{sum_p} = getelementptr inbounds i8, ptr @a64_dirty, i64 {sum_at}"));
+        self.line(format!("store atomic i8 1, ptr {sum_p} release, align 1"));
         if let Some(done) = done {
             self.line(format!("br label %{done}"));
             self.label(&done);
@@ -1657,10 +1928,21 @@ impl<'m, 'f> FnWriter<'m, 'f> {
     /// The label an edge's branch goes to: its block's, or a trampoline's that does the edge's work first.
     fn edge_label(&mut self, e: Edge) -> String {
         match e.to {
-            Dest::Block(b) if !(e.poll && self.m.opts.polls) => format!("%b{}", b.0),
+            Dest::Block(b)
+                if !(e.poll && self.m.opts.polls) && !self.sync.edges.contains_key(&(self.cur, b.0 as usize)) =>
+            {
+                format!("%b{}", b.0)
+            }
             _ => {
                 let t = self.temp();
                 let label = format!("e{}", &t[2..]);
+                // (a switch's cases to one block: one way there, its stores once)
+                if self.m.opts.slim.sync {
+                    if let Some(l) = self.trampoline_of.get(&e) {
+                        return format!("%{l}");
+                    }
+                    self.trampoline_of.insert(e, label.clone());
+                }
                 self.trampolines.push((label.clone(), e));
                 format!("%{label}")
             }
@@ -1674,9 +1956,15 @@ impl<'m, 'f> FnWriter<'m, 'f> {
                 if e.poll && self.m.opts.polls {
                     self.poll();
                 }
+                if let Some(locs) = self.sync.edges.get(&(self.cur, b.0 as usize)).cloned() {
+                    self.spill(&locs);
+                }
                 self.line(format!("br label %b{}", b.0));
             }
             Dest::Tail(t) => {
+                if e.poll && self.m.opts.polls {
+                    self.poll();
+                }
                 self.spill_exit();
                 self.m.called.insert(t);
                 self.line(format!("musttail call void @f_{t:08x}(ptr %c)"));
@@ -1712,10 +2000,17 @@ impl<'m, 'f> FnWriter<'m, 'f> {
         let (yes, done) = (self.fresh_label(), self.fresh_label());
         self.line(format!("{flag} = load atomic i32, ptr {p} monotonic, align 4"));
         self.line(format!("{set} = icmp ne i32 {flag}, 0"));
-        self.line(format!("br i1 {set}, label %{yes}, label %{done}"));
-        self.label(&yes);
-        self.line(format!("store atomic i32 0, ptr {p} monotonic, align 4"));
-        self.line("call void @a64_poll_cur()");
+        if self.m.opts.slim.slow {
+            let weights = self.m.unlikely();
+            self.line(format!("br i1 {set}, label %{yes}, label %{done}, !prof {weights}"));
+            self.label(&yes);
+            self.line(format!("call {POLL_CC} void @lifter.poll(ptr {p})"));
+        } else {
+            self.line(format!("br i1 {set}, label %{yes}, label %{done}"));
+            self.label(&yes);
+            self.line(format!("store atomic i32 0, ptr {p} monotonic, align 4"));
+            self.line("call void @a64_poll_cur()");
+        }
         self.line(format!("br label %{done}"));
         self.label(&done);
     }
@@ -1770,8 +2065,13 @@ impl<'m, 'f> FnWriter<'m, 'f> {
 
     /// A BR that is no table (A64_IJUMP): the target's function called through the site's cache, then return.
     fn indirect_jump(&mut self, target: &str) {
+        if self.m.opts.slim.loop_polls && self.m.opts.polls {
+            self.poll();
+        }
         self.spill_exit();
         self.site_call(target, "a64_ijump_site");
+        let after = self.sync.after[self.cur].clone();
+        self.spill(&after);
         self.line("ret void");
     }
 }

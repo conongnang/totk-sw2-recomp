@@ -203,6 +203,8 @@ site_fns! {
     totk_canvas => hos_site_totk_canvas;
     /// `totk.sceneSize: the scene at 100 % in the display settings object` (host/totk_display.c).
     totk_scene => hos_site_totk_scene;
+    /// `totk.frameObject: the frame object, for the frame controller's log line` (host/nn_vi.c).
+    totk_frame_object => hos_site_totk_frame_object;
     /// `totk.dynresScale: the dynamic resolution's tier scale held at 1.0` (host/totk_dynres.c).
     totk_dynres => hos_site_totk_dynres;
     /// `totk.sceneLimit: the renderer's render size, the picture and the scene buffer` (host/totk_dynres.c).

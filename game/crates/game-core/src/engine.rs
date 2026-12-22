@@ -282,6 +282,8 @@ fn features() -> Vec<EngineCallback> {
         // ---- fix/display: TotK's picture, camera and full map (host/totk_display.c) ----
         EngineCallback { site: "totk.canvasSize", handler: Handler::C(host_sys::sites::totk_canvas()) },
         EngineCallback { site: "totk.sceneSize", handler: Handler::C(host_sys::sites::totk_scene()) },
+        // the frame object, for the frame controller's log line (host/nn_vi.c)
+        EngineCallback { site: "totk.frameObject", handler: Handler::C(host_sys::sites::totk_frame_object()) },
         // fix/dynres: the dynamic resolution held at 100 % (host/totk_dynres.c)
         EngineCallback { site: "totk.dynresScale", handler: Handler::C(host_sys::sites::totk_dynres()) },
         EngineCallback { site: "totk.sceneLimit", handler: Handler::C(host_sys::sites::totk_scene_limit()) },

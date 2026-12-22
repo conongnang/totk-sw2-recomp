@@ -100,7 +100,8 @@ pub unsafe fn game_call_more(
 }
 
 /// Runs the game's function at `fn_addr` on `ctx` as the lifted call would: with the context's registers as they
-/// are (the arguments, x8 and LR the caller set), and left as the function leaves them, nothing put back. `false`
+/// are (the arguments, x8 and LR the caller set), and left as the function leaves them, but x19 to x28 and v8 to v15,
+/// which are put back as they were (host/hos.h `hos_own`). `false`
 /// when the host refused (no such function, not a guest thread, another thread's context).
 ///
 /// # Safety
