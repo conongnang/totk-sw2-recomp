@@ -6307,6 +6307,7 @@ bool texture_copy_into_bc(VkCommandBuffer cmd, Texture* src, uint32_t src_level,
 // they are mapped. The same when the CPU is about to read memory the GPU may have written (nvnMemoryPoolInvalidate-
 // MappedRange, nvnBufferInvalidateMappedRange): MK World reads back a 1 x 1 RGBA32F texture its GPU computes (the
 // scene's luminance), which was never in memory.
+static void drawn_cpu_note(const Texture& t, const char* what);
 namespace {
 constexpr uint64_t kFlushMax = 16ull << 20;   // (the small ones: render targets that size and more are not)
 std::mutex vw_mu;
@@ -6503,6 +6504,7 @@ bool guest_swap(uint64_t gpu, const uint8_t* from, const uint8_t* to, uint64_t n
 bool flush_finish(Flush& f, bool gpu_ok) {
     using Part = Flush::Part;
     Texture& t = *f.t;
+    if (f.ok && gpu_ok) drawn_cpu_note(t, "written back");
     const uint64_t clip_lo = f.clip_lo, clip_hi = f.clip_hi, total = f.total;
     const std::vector<Part>& parts = f.parts;
     void* map = f.map;
@@ -6695,7 +6697,7 @@ std::deque<DrawnBatch> drawn_batches;
 constexpr size_t kDrawnBatches = 4;   // (open at once: with the GPU that far behind, the textures due wait)
 void drawn_writeback_note(Texture* tex) {
     if (tex->writeback_noted) return;
-    // (TotK NS2E, RX_VK_GRASS_CUT_BACK=0: not) the grass cut map's side at the run's Grass distance
+    // (TotK NS2E, RX_VK_GRASS_CUT_BACK=0: not) the near grass cut map's side at the run's Grass distance
     static const uint32_t cut_side = [] {
         const char* build = host && host->game_build ? host->game_build() : nullptr;
         if (!totk_taa::is_totk(build) || !env_on_or("RX_VK_GRASS_CUT_BACK", 1)) return 0u;
@@ -6754,13 +6756,17 @@ void drawn_writeback_finish() {
             // (drawn or uploaded over since the copy, or another image drawn over its storage: the copy is not its content)
             if (ts[i] && ts[i]->writeback_each && f.t->gpu_written && !f.t->only_cleared) {   // (drawn again since, as every frame)
                 static int64_t maps, maps_left;
+                static double maps_ms;
+                const auto m0 = std::chrono::steady_clock::now();
                 f.ok = flush_finish(f, true);
+                maps_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m0).count();
                 if (f.ok) f.t->written_back_hash = f.written_hash;
                 (f.ok ? maps : maps_left)++;
-                if (maps + maps_left == 1 || (maps + maps_left) % 3600 == 0)
-                    logf("vk: the grass cut map #%u %#llx %ux%u written into its memory for the game to read: %lld times, the last "
-                         "%llu frames after its copy (%lld left: the CPU wrote there since)", f.t->id, (unsigned long long)f.t->gpu,
-                         f.t->width, f.t->height, (long long)maps, (unsigned long long)(frame_no - batch.frame), (long long)maps_left);
+                if (maps + maps_left <= 2 || (maps + maps_left) % 3600 == 0)
+                    logf("vk: grass cut map #%u %#llx %ux%u written into its memory for the game to read: %lld times (both maps), the last "
+                         "%llu frames after its copy (%lld left: the CPU wrote there since), %.3f ms each", f.t->id, (unsigned long long)f.t->gpu,
+                         f.t->width, f.t->height, (long long)maps, (unsigned long long)(frame_no - batch.frame), (long long)maps_left,
+                         maps_ms / (double)(maps + maps_left));
                 continue;
             }
             if (!ts[i] || !f.t->gpu_written || f.t->only_cleared || f.t->last_written != batch.was[i].last_written ||
@@ -6948,8 +6954,26 @@ static void note_drawn_storage(Texture* tex) {
     if (mode != 0) gpu_wrote_btree.drew(tex->id, tex->gpu, end, rec_value);
     tex->gpu_draw_value = rec_value;
 }
+/// (RX_VK_LOG_DRAWN_CPU=1) The textures the GPU draws that the game may read from memory: linear ones, which a game makes for
+/// the CPU, and those of 64 KB at most (TotK Recomp writes these back at every fence), each once as its drawing begins and
+/// once as its texels go into memory. One that is drawn and never written back is a candidate for the grass cut map's bug
+/// (drawn_writeback.h): the game reading it with no invalidate finds nothing there. Under the replay's lock
+static void drawn_cpu_note(const Texture& t, const char* what) {
+    static const bool on = env_on("RX_VK_LOG_DRAWN_CPU");
+    if (!on || !t.guest_size || t.gpu >= (1ull << 40)) return;
+    const bool linear = nvn_tex_is_linear(&t.d) != 0;
+    if (!linear && t.guest_size > (64ull << 10)) return;
+    static std::unordered_set<uint64_t> told;
+    const uint64_t key = (t.gpu * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)t.width << 40) ^ ((uint64_t)t.height << 20) ^
+                         ((uint64_t)(uint32_t)t.nvn_format << 8) ^ (uint64_t)what[0];
+    if (told.size() >= 4000 || !told.insert(key).second) return;
+    logf("vk: drawn for the CPU? %s: %s %ux%u x%u levels %u NVN %#x %llu bytes at %#llx, frame %llu", what,
+         linear ? "linear" : "tiled", t.width, t.height, t.layers, t.levels, t.nvn_format, (unsigned long long)t.guest_size,
+         (unsigned long long)t.gpu, (unsigned long long)frame_no);
+}
 void texture_written(Texture* tex, const char* why) {
     if (!tex) return;
+    if (!tex->gpu_written) drawn_cpu_note(*tex, "drawn");
     vw_note(*tex);
     tex->only_cleared = false;
     if (tex->sparse && !tex->gpu_written) {

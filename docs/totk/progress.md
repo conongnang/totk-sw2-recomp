@@ -17,8 +17,8 @@ finding a later agent needs.
 
 ## Now
 
-- **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut map goes into its
-  memory after every frame, where the game reads whether a swing met grass. Not checked: the sound, fire, Windows.
+- **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut maps, near and
+  far, go into their memory after every frame, where the game reads whether a swing met grass. A scan found no other sure case (`RX_VK_LOG_DRAWN_CPU=1`). Not checked: the sound, fire, Windows.
 - **The Depths ground black after a play on the surface, fixed** (2026-12-22; [branch-depthground.md](branch-depthground.md)):
   the terrain's bare vertex pointer had another argument read as its size, 259 MB, and was bound to nothing where its memory
   pool was smaller. The range now ends with its pool. In v0.4.1 too. Not checked: Windows, a long play by hand.

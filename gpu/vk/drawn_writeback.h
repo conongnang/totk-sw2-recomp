@@ -21,7 +21,7 @@ inline bool noted(uint64_t gpu, uint64_t guest_size, uint32_t levels) {
     return gpu < (1ull << 40) && guest_size && guest_size <= kMaxBytes && levels > 1;
 }
 
-// (TotK NS2E) The grass cut map: a square of linear RGBA8 texels round Link, 128 a side (the game's heap grows it with the
+// (TotK NS2E) The grass cut maps. The near one, "MowS (CPU)" in the game (f_80ab9478 names both), is a square of linear RGBA8 texels round Link, 128 a side (the game's heap grows it with the
 // Grass distance, host/totk_quality.c hos_totk_grass_sizes), drawn anew every frame. The game reads it from memory, with no
 // invalidate, to know whether a swing met standing grass: with its memory never written it always read "no grass", so the
 // grass was cut with none of the blades flying off and no sound. It is a render target in use, which the rule above leaves
@@ -33,10 +33,13 @@ constexpr uint32_t cut_map_side(int grass_percent) {
     const uint32_t pct = grass_percent < 100 ? 100 : grass_percent > 400 ? 400 : (uint32_t)grass_percent;
     return (128 * pct / 100 + 16) / 32 * 32;
 }
+/// The far one, "MowL (CPU)": the same over a larger area, 256 a side whatever the Grass distance. The only two textures the
+/// game labels so
+constexpr uint32_t kFarCutSide = 256;
 /// side: cut_map_side, 0 for another game or with RX_VK_GRASS_CUT_BACK=0
 constexpr bool cut_map(uint64_t gpu, uint32_t side, uint32_t w, uint32_t h, uint32_t layers, uint32_t levels, uint32_t format,
                        uint32_t flags) {
-    return side && gpu < (1ull << 40) && w == side && h == side && layers == 1 && levels == 1 && format == kRgba8 &&
+    return side && gpu < (1ull << 40) && (w == side || w == kFarCutSide) && h == w && layers == 1 && levels == 1 && format == kRgba8 &&
            (flags & kLinearTarget);
 }
 

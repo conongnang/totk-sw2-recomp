@@ -35,7 +35,10 @@ int main() {
     expect(cut_map(0x1029deb000ull, 128, 128, 128, 1, 1, 0x25, 0x40), "the cut map");
     expect(!noted(0x1029deb000ull, 65536, 1), "which the tiles' rule leaves out");
     expect(!cut_map(0x1029deb000ull, 0, 128, 128, 1, 1, 0x25, 0x40), "another game, or switched off");
-    expect(!cut_map(0x1029deb000ull, 128, 256, 256, 1, 1, 0x25, 0x40), "the grass map itself: not read back");
+    expect(cut_map(0x1029efd000ull, 128, 256, 256, 1, 1, 0x25, 0x40), "the far cut map");
+    expect(cut_map(0x1029efd000ull, 192, 256, 256, 1, 1, 0x25, 0x40), "the far cut map, at another Grass distance");
+    expect(!cut_map(0x1029efd000ull, 0, 256, 256, 1, 1, 0x25, 0x40), "the far one in another game, or switched off");
+    expect(!cut_map(0x1029efd000ull, 128, 256, 128, 1, 1, 0x25, 0x40), "not a square");
     expect(!cut_map(0x7fd8cd2400ull, 128, 128, 128, 1, 1, 0x25, 0x4), "a block-linear texture of that size");
     expect(!cut_map(0x1029deb000ull, 128, 128, 128, 1, 1, 0x48, 0x40), "another format");
     expect(!cut_map(0x10003c78600ull, 128, 128, 128, 1, 1, 0x25, 0x40), "a virtual pool's");
