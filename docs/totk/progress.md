@@ -17,6 +17,12 @@ finding a later agent needs.
 
 ## Now
 
+- **fix/ports: Longshot's and TotK Recomp's newer fixes, and faster game code** (2026-12-22;
+  [branch-ports.md](branch-ports.md)). From Longshot (`f11da3bc8`..`6b341c9f`, by hand; a full merge has 222 conflicts):
+  the recording read while it is freed ("corrupt recording at submit"), each submission's own binds, less memory pressure
+  on AMD, and its lifter: 11 to 16 % less CPU time a frame in the opening, the program 549 to 386 MB. From TotK Recomp:
+  whole item icons, caps on 59.94 Hz displays, one horse spur chime. **A hook now names every x19-x28 / v8-v15 register it
+  reads in `args`**, or it reads a stale value. Not checked: Windows, and play beyond the opening.
 - **GitHub issues and PR 16** (2026-12-21). **PR 16** (@azeem51, `scripts/build_linux.sh`) merged: it built the game on a
   third PC (Ubuntu 24.04 container, 32 threads, RX 9070 XT) in 2 min once the downloads were there. With that container's Mesa
   25.2.8 the GPU was lost 41 s into the start (`VK_ERROR_DEVICE_LOST`, "guilty of a hard recovery"); with Mesa 26.3.2

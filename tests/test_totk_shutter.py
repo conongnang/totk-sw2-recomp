@@ -105,7 +105,7 @@ def main():
     parser.add_argument("--cc", default="clang")
     args = parser.parse_args()
     src = (ROOT / "host/totk_frame.c").read_text(encoding="utf-8")
-    shutter = src[src.index("/* ---- fix/gameplay60 ---- */"):]
+    shutter = src[src.index("/* ---- fix/gameplay60 ---- */"):src.index("/* ---- fix/ports ---- */")]
     fixture = FIXTURE.replace("SHUTTER", shutter)
     off = fixture[:fixture.index("int main(void)")] + OFF
     with tempfile.TemporaryDirectory(prefix="totk-shutter-") as tmp:

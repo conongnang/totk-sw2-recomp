@@ -703,6 +703,9 @@ unsafe extern "C" {
     /// (fix/gameplay60) `totk.shutterSpeed`, a Tenbez Shrine launcher's 60 fps speed scaled to the frame above 60 while the
     /// real-time step is on (host/totk_frame.c).
     pub fn hos_site_totk_shutter(c: *mut Ctx) -> c_int;
+    /// (fix/ports) `totk.spurChime`, non-zero while a recovering horse spur's animation is started again below frame 1
+    /// (host/totk_frame.c).
+    pub fn hos_site_totk_spur_chime(c: *mut Ctx) -> c_int;
     /// (fix/gameplay60) `totk.orbitState`, the free orbit's automatic distance state kept while the mouse holds it
     /// (host/totk_camera.c).
     pub fn hos_site_totk_orbit_state(c: *mut Ctx) -> c_int;

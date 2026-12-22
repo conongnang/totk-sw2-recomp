@@ -326,6 +326,8 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.climbFactor", handler: Handler::C(host_sys::sites::totk_climb()) },
         // (fix/gameplay60) the Tenbez Shrine launchers above 60, the free camera's distance after aiming by the mouse
         EngineCallback { site: "totk.shutterSpeed", handler: Handler::C(host_sys::sites::totk_shutter()) },
+        // (fix/ports) the horse gauge's recovery chime, once per spur
+        EngineCallback { site: "totk.spurChime", handler: Handler::C(host_sys::sites::totk_spur_chime()) },
         EngineCallback { site: "totk.orbitState", handler: Handler::C(host_sys::sites::totk_orbit_state()) },
     ];
     // ---- the core fixes and the menus' mouse: each module's own list ----

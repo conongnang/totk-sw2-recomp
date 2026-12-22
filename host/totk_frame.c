@@ -318,3 +318,27 @@ int hos_site_totk_shutter(Ctx *c) {
     c->vreg[0][0] = out, c->vreg[0][1] = 0;   /* (a scalar write clears the rest of the register, as the ldr did) */
     return 0;
 }
+
+/* ---- fix/ports ---- */
+
+/* (the site totk.spurChime, f_82212bc4+0x2c0, a jump before `ldr x0, [x8, #0x18]`) The horse gauge starts the Recover
+   animation of a spur that is back (Play(1.0, 0)) on every update until its last frame, and each start sends the
+   animation's integer frame to the HUD's sound link, where frame 0 plays the recovery chime: at more than 30 fps the
+   frame stays under 1 for several updates and the chime starts that many times (2 at 60 fps, 4 at 120). Non-zero, the
+   jump past the call, while the animation's frame (s9) is under its speed (+0x50): the speed is 0 after a reset and 1
+   once started, so the first start runs, the repeats under frame 1 do not, and those from frame 1 on run as before.
+   Each spur has its own animation: two that recover at once still chime once each. TotK Recomp's set spurchime (Switch 1
+   1.4.3 main+0x215028c; MIT, Copyright (c) 2026 Valiantsin Dzerakh). HOS_TOTK_SPUR_CHIME=0: the game's starts. A
+   worker's site: reads x8 (the spur's icon) and s9 */
+int hos_site_totk_spur_chime(Ctx *c) {
+    static int on = -1;
+    if (on < 0) on = hos_game_is_totk() && env_on_or("HOS_TOTK_SPUR_CHIME", 1);
+    if (!on || !c->x[8]) return 0;
+    uint64_t animation = 0;
+    memcpy(&animation, GP(c->x[8] + 0x18), 8);
+    if (!animation) return 0;
+    float frame, speed;
+    memcpy(&frame, &c->vreg[9][0], 4);
+    memcpy(&speed, GP(animation + 0x50), 4);
+    return frame < speed;
+}

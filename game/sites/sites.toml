@@ -4895,6 +4895,24 @@ signature = "f9402e68 aa0003f4 39400108 340002c8 b9404261 aa1403e0 52800022 2a1f
 guards = [{ offset = 0x4c, signature = "b9412288 6b00011f 5400008d f9409688 b4000048 bc605900" }]   # (ldr w8, [x20, #0x120]; cmp w8, w0; b.le; ldr x8, [x20, #0x128]; cbz x8; ldr s0, [x8, w0, uxtw #2]: in 20 functions)
 builds.6fc84352 = { fn = "f_826cd03c", offset = 0x60 }
 
+# The horse gauge's recovery chime (TotK Recomp's set spurchime, 1.4.3 main+0x215028c). UIHorseGaugeScreen's update
+# (f_82212bc4) calls Play(1.0, 0) (vtable 0x83a81b08 +0xc8, f_80adc960) on the Recover animation of each spur that is back,
+# every frame until the animation's last. Play stores the speed (+0x50) and sends the integer frame to the HUD's sound
+# link; frame 0 starts the chime, so every update before the frame reaches 1 starts it again. The animation advances on
+# its own (+0x18, f_810beda8: frame (+0x20) += speed * step).
+[[site]]
+name = "totk.spurChime"
+engine = "hos_site_totk_spur_chime"
+doc = "TotK's horse gauge is about to start a recovering spur's animation (x8 the spur's icon, its Recover animation at +0x18; s9 the animation's frame): non-zero while it already runs below frame 1, and the update goes on as after the start, so the recovery chime plays once"
+at = "jump"
+shape = "data"
+thread = "worker"
+args = ["x8:ptr:icon", "s9:f32:frame"]
+signature_offset = 0x2a8
+signature = "1e2e1000 2a1f03e1 f9406508 d63f0100 2a1f03f6 17ffffd9 f9400d00 17fffff8"   # (fmov s0, #1.0; mov w1, wzr; ldr x8, [x8, #0xc8]; blr x8; mov w22, wzr; b; ldr x0, [x8, #0x18]; b to the shared call)
+guards = [{ offset = 0x24c, signature = "bd402009" }, { offset = 0x270, signature = "1e202120 54000261" }]   # (ldr s9, [x0, #0x20]: the Recover animation's frame; fcmp s9, s0; b.ne to the site: not at its last frame)
+builds.6fc84352 = { fn = "f_82212bc4", offset = 0x2c0, to = 0x2b8 }   # (ldr x0, [x8, #0x18]) # (mov w22, wzr: as after the call)
+
 # Fades that stop above 60 (TotK Recomp's set fade, 1.4.3 main+0x0a7ac4, main+0x95dd24, main+0x6155e4, main+0x615660,
 # after MacNativeGames' patch_fade_increment): the distance/LOD mesh fades and the pre-actor fades add trunc(2.1 * the
 # 30 Hz ratio) to a counter each frame: 1 at 60 fps, 0 above about 63 fps, where a fade stops and its object stays

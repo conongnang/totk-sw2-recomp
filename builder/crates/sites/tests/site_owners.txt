@@ -408,6 +408,7 @@ totk.abilityTarget	core
 totk.reportHandle	core
 totk.hitListEmpty	core
 totk.shutterSpeed	core
+totk.spurChime	core
 totk.orbitState	core
 totk.pickReadback	core
 totk.shadowSize	core

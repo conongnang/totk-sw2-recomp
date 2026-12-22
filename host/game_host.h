@@ -771,6 +771,9 @@ int hos_site_totk_climb(Ctx *c);
 /* (fix/gameplay60) `totk.shutterSpeed`, a Tenbez Shrine launcher's 60 fps speed scaled to the frame above 60 while the
    real-time step is on (host/totk_frame.c). */
 int hos_site_totk_shutter(Ctx *c);
+/* (fix/ports) `totk.spurChime`, non-zero while a recovering horse spur's animation is started again below frame 1
+   (host/totk_frame.c). */
+int hos_site_totk_spur_chime(Ctx *c);
 /* (fix/gameplay60) `totk.orbitState`, the free orbit's automatic distance state kept while the mouse holds it
    (host/totk_camera.c). */
 int hos_site_totk_orbit_state(Ctx *c);

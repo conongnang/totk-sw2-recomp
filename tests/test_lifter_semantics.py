@@ -102,6 +102,10 @@ import tempfile
 import threading
 import unittest
 
+RUN_ALL_ARGS = ["--cargo", "{cargo}", "--cxx", "{cxx}"]
+RUN_ALL_MODULES = ["unicorn"]
+RUN_ALL_SKIP = {"windows": "maps a page at a fixed host address (POSIX mmap): checked on Linux"}
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE = 0x80000000          # (the words' addresses: f_<CODE + 4 i>)
 SEQ_CODE = 0x90000000      # (the sequences' addresses: f_<SEQ_CODE + SEQ_STRIDE k>)
