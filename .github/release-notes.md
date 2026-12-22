@@ -39,28 +39,19 @@ $setup_ps
 
 ## What's new
 
-(Rewritten for each release.) In 0.4.0, most of what TotK Recomp (the Switch 1 port) fixed is now here too
-([docs/totk/recomp-audit.md](https://github.com/$repository/blob/$commit/docs/totk/recomp-audit.md) lists every fix and
-where it stands):
+(Rewritten for each release.) 0.4.1 is a small release about building and installing; the game itself plays as in 0.4.0:
 
-- **No shader or pipeline preparation at the first start.** The setup now prepares the pipelines into the driver
-  cache the game really reads, so the first start goes straight to the title (1.2 s on the test PC instead of a
-  rebuild), and a fresh pipeline list of 8,634 pipelines leaves about 40 to compile in a first walk instead of 1,700.
-- **Fewer hitches**: GPU memory is set aside ahead of need on a thread of its own (frames over 22 ms after the world
-  appears: 15-23 a run before, 0-1 now), and the game's zstd decompression runs natively (4x faster).
-- **More crashes guarded**: a charged spear hit above 60 fps, and the renderer's command memory now counted as the
-  console counts it (a heap crash near Zora's Domain on Switch 1), beside 0.3.0's Ultrahand and aiming guards.
-- **The mouse turns every camera directly**: the horse, lock-on, shield surfing, wakeboard, climbing and dialogue
-  cameras take the mouse in degrees as aiming does. A **free camera** is on the Debug tab (off by default).
-- **Above 60 fps**: the Tenbez Shrine launchers keep their reach, and the camera goes back to its distance after
-  aiming with the mouse.
-- **Temporal anti-aliasing before the particles**: with an upscaler engine (AMD FSR 3.1) dust and particles no longer
-  smear or vanish, a reactive mask keeps them sharp, and motion uses the depth before the transparents.
-- **Rendering**: lines are drawn at the game's width, and depth the game reads as data is sampled as the console does.
-- New options: **Steady detail** (Graphics > Detail: keep the level of detail under load) and **Fixed upscaler
-  exposure** (Upscaler: for DLSS, FSR 4 and XeSS, against flashing in the Depths). Both off by default.
-
-The setup prepares the game again after updating (a few minutes): the pipeline records' format changed.
+- **Keep everything in one folder**: put an empty file named `portable.txt` beside the program and the build files and
+  shader cache stay there too, so the whole folder can be moved
+  ([how](https://github.com/$repository/blob/$commit/docs/user/getting-started.md#keeping-everything-in-one-folder)).
+- **A build that stopped with Windows' error 4395** while clearing its work folder should now go on. The error could not
+  be reproduced here: if you had it, please say in
+  [issue 14](https://github.com/$repository/issues/14) whether this release builds for you.
+- **RecompLauncher**: the `recomplauncher.zip` below is the same program packed for that launcher. If you don't use it,
+  take the Setup file.
+- **Linux, from source**: one script builds the game natively from your own dump, by
+  [@azeem51](https://github.com/azeem51), thank you! There is no Linux file in this release; the
+  [README](https://github.com/$repository/blob/$commit/README.md) says how. On AMD use a recent Mesa.
 
 Only display version 1.4.3 of the game is supported; 1.5.0 is not.
 

@@ -24,7 +24,7 @@ finding a later agent needs.
   **#14** (a first build stopped at the work folder's exefs with Windows' error 4395): the builder now removes a tree the
   standard library refuses for a reparse point by its paths, links not followed (`build_tools::remove::remove_dir_all`);
   the cause is read from Rust's source, not reproduced. **#15**: the release carries
-  `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` from the next tag on; the release workflow has not run with it yet.
+  `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` from v0.4.1 on.
   **#10**: `portable.txt` beside the program keeps the cache and the shader caches in its folder
   (`build_core::portable::standalone`); unit tests only, no moved folder played. **#13** (the first cutscene at about 5x
   speed): not reproduced: the opening's shots fall at the same seconds at caps 60 and 240, speed 1.000 in both; needs the
