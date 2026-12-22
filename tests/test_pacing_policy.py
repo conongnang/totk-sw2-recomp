@@ -229,6 +229,25 @@ void host_row(char** args) {
         expect(fps_max() == host_cap, name, "the menu closed: the rate before it");
     }
 
+    if (!movie_raised && interval == 1) {
+        // (a cap of 60 over a whole number on a 59.94 or 119.88 Hz display is paced at the display's own rate; a display
+        // of a whole rate, or one of no near multiple, leaves the cap)
+        for (const int mhz : {59940, 119880, 60000, 144000, 59000, 143856}) {
+            refresh_mhz_now = mhz;
+            clock_ns += 1000000000LL;
+            realtime_step(clock_ns);
+            schedule_show(clock_ns);
+            slept_ns = 0;
+            hos_vi_native_acquire(1);
+            const bool near = (mhz == 59940 || mhz == 119880) && host_cap <= 60 && 60 % host_cap == 0;
+            const int64_t want = near ? 1000000000000LL * (mhz == 59940 ? 60 / host_cap : 120 / host_cap) / mhz : tick;
+            expect(slept_ns == (no_pacing ? 0 : want), name, "the display's own rate");
+        }
+        refresh_mhz_now = 0;
+        clock_ns += 1000000000LL;
+        realtime_step(clock_ns);
+    }
+
     if (movie_raised) {
         // (a movie's late frame is made up by the next ones; the cap's own schedule never bursts)
         {

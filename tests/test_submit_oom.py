@@ -218,6 +218,7 @@ static VkResult script[8];
 static int script_at = 0;
 static void vkQueueWaitIdle(VkQueue) { waits++; }
 static void texture_memory_refused() { told++; }
+static void memory_submit_refused() {}   // (the import valves: vk_memory.cpp)
 static VkResult vkQueueSubmit2(VkQueue, int, const VkSubmitInfo2*, VkFence) {
     driver_calls++;
     return script[std::min(script_at++, 7)];
@@ -325,11 +326,11 @@ def check_source():
         if destroy in give:
             problems.append("submit_give_back destroys under the queue's lock (%s): a destroy's rec::boundary can wait for the "
                             "recorder, whose part's submit waits for that lock" % destroy)
-    if "vkQueueWaitIdle(dev.queue);" not in give or "texture_memory_refused();" not in give:
+    if "vkQueueWaitIdle(dev.queue);" not in give or "submit_refused_tell();" not in give:
         problems.append("submit_give_back waits for the GPU and tells the next present")
     tex = (VK / "vk_texture.cpp").read_text(encoding="utf-8")
     frame = block(tex, "void texture_frame(uint64_t completed)")
-    took = frame.find("if (memory_refused.exchange(false, std::memory_order_relaxed)) {")
+    took = frame.find("if (memory_refused.exchange(false, std::memory_order_acquire)) {")
     arenas = frame.find("for (auto it = arenas.begin(); it != arenas.end();) {")
     if took < 0 or arenas < 0 or took > arenas:
         problems.append("texture_frame takes the refusal before its look at the staging arenas")

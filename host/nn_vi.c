@@ -210,6 +210,20 @@ static int menu_mhz;   /* (a menu is up, at this refresh in mHz, 0 none or not k
    240 still left 80 or 60 presents; over 60 it would be 20 or 15, and the movie's pictures skipped.
    By what is on screen: a menu (menu: its refresh in mHz, 0 none) is presented at the display's refresh, over or under
    the cap; a movie alone at 60; a loading screen at the cap, 60 at most; play at the cap) */
+/* (totk) A cap of 60, or of 60 over a whole number, on a display whose rate over a whole number is within 0.5 % of it
+   (59.94 Hz, 119.88 Hz): the time of a frame at the display's own rate, else 0 (the cap's). At exactly 60 against 59.94
+   the pacing makes one frame more than the display shows every 16.7 s, which mailbox drops and FIFO holds as a frame of
+   latency. The game's step follows the display times (realtime_step), so its speed stays right at 59.94 frames a second.
+   A display of 60 or 144 Hz keeps the cap, and so does a refresh not known. HOS_REFRESH_LOCK=0: the cap always.
+   (After TotK Recomp's runtime/frame_rate.c monitor_locked_hz (MIT, Copyright (c) 2026 Valiantsin Dzerakh; 42adf57)) */
+static int64_t refresh_locked_period(int cap, int refresh_mhz) {
+    if (cap <= 0 || 60 % cap || refresh_mhz <= 0) return 0;
+    const int64_t want = cap * 1000LL, k = (refresh_mhz + want / 2) / want;
+    if (k < 1) return 0;
+    const int64_t off = refresh_mhz - want * k;   /* (k times what the display's rate over k is off by) */
+    if (!off || (off < 0 ? -off : off) * 200 >= want * k) return 0;
+    return 1000000000000LL * k / refresh_mhz;
+}
 static int64_t present_period(int cap, int interval, int movie, int menu, int loading) {
     const int64_t sixtieth = 1000000000LL / 60;
     if (menu > 0) return 1000000000000LL / menu;
@@ -667,8 +681,22 @@ void hos_vi_native_presented(const int64_t phases[4]) {
     fps_refresh();   /* (the menu's cap, in play: this present and the pacing after it run at it) */
     const int movie = __atomic_load_n(&movie_raised, __ATOMIC_RELAXED);
     const int menu = __atomic_load_n(&menu_mhz, __ATOMIC_RELAXED);
-    const int64_t period = present_period(fps_max(), present_interval, movie, menu, game_loading()),
-                  slack = present_slack(period, movie);
+    int64_t period = present_period(fps_max(), present_interval, movie, menu, game_loading());
+    {   /* (the display's own rate, where the cap is that rate's within 0.5 %: refresh_locked_period) */
+        static int lock_on = -1;
+        static int64_t said;
+        if (lock_on < 0) lock_on = env_on_or("HOS_REFRESH_LOCK", 1);
+        const int cap = fps_max(), plain = !movie && menu <= 0 && !whole_vsync_game() && 1000000000LL / cap == period;
+        const int mhz = lock_on && plain && cap <= 60 ? rx_display_refresh_mhz() : 0;
+        const int64_t locked = refresh_locked_period(cap, mhz);
+        if (locked) period = locked;
+        if (locked && locked != said) {
+            said = locked;
+            hos_log("vi: frame rate cap %d paced at %.3f fps, the display's own %.3f Hz (HOS_REFRESH_LOCK=0: the cap)", cap,
+                    1e9 / (double)locked, mhz / 1000.0);
+        }
+    }
+    const int64_t slack = present_slack(period, movie);
     /* (behind by more than a frame and the slack: the next one is paced from now, with no burst to catch up) */
     next_frame_at = next_frame_at && now - next_frame_at < period + slack ? next_frame_at + period : now + period;
     int64_t shown;

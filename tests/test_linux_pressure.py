@@ -74,7 +74,7 @@ def check_source():
     if frame.index("linux_pressure::read_meminfo") > frame.index("vram_compact::rule_target(total_bytes, size_budget, rule_budget)"):
         raise SystemExit("vk_texture.cpp: the Linux memory-pressure rule comes after rule_target reads rule_budget")
 
-    need("vk_memory.cpp", mem, ['#include "linux_pressure.h"', "void cap_free_trim(uint64_t keep_bytes)", "uint64_t evicted_import_bytes = 0;"])
+    need("vk_memory.cpp", mem, ['#include "linux_pressure.h"', "uint64_t cap_free_trim(uint64_t keep_bytes)", "uint64_t evicted_import_bytes = 0;"])
     need("vk_memory.cpp: memory_capture_arena_pressure()", block(mem, "void memory_capture_arena_pressure()"),
          ["cap_note_arena_given_back(cap_arena_give_back());"])
     imp = block(mem, "void imports_give_back()")

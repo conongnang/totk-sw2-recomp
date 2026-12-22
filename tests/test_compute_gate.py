@@ -57,6 +57,8 @@ def check_source():
             continue   # (named in a comment after code)
         callers[m.group(1)].append(line)
     if sorted(callers["guarded_compute_held"]) != sorted(["return create_cached(guarded_compute_held, ci, pl);",
+                                                          # (asks the caches alone, FAIL_ON_PIPELINE_COMPILE_REQUIRED: compiles nothing)
+                                                          "if (!asking.busy && create_cached(guarded_compute_held, &ask, &hit) == VK_SUCCESS) return *pl = hit, VK_SUCCESS;",
                                                           "return guarded_compute_held(cache, ci, out);",
                                                           "if (turn.ok() && guarded_compute_held(pcache, &ci, &pl) == VK_SUCCESS && pl) {"]):
         raise SystemExit("guarded_compute_held is reached by something else than the three gated callers: %r"
@@ -86,7 +88,7 @@ def check_source():
     turn = draw[draw.index("struct ComputeTurn {"):draw.index("VkResult cached_compute(")]
     for needle, why in (("VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) ? nullptr : &compute_compiles()",
                          "a create call that only asks the caches waits for a turn (a dispatch asks on the replay's thread)"),
-                        ("gate->enter(weight, memory_available_mb, [] { return prepare_stopped(); })",
+                        ("gate->enter(weight, memory_available_mb, [] {\n                return prepare_stopped() || (compute_turn_cancel && compute_turn_cancel->load(std::memory_order_relaxed));\n            })",
                          "a wait at the gate does not end when the preparation is stopped, or does not read the memory"),
                         ("gate->leave(weight);", "a turn is not given back, or not its weight"),
                         ("weight(compute_weight(ci))", "a compile is not weighed by compute_weight"),
@@ -137,11 +139,12 @@ def check_source():
                         ("} else if (dev.facts.radv() && compute_gate::radv_by_memory(dev.facts.integrated(), dev.facts.ram >> 20)) {",
                          "the gate's default is no longer RADV's on an integrated GPU with little RAM (radv_by_memory), whose "
                          "memory is the system's"),
-                        ("gate.set(0, true, budget);", "the default does not look at the memory"),
+                        ("gate.set(0, true, budget, true);", "the default does not look at the memory"),
                         ("compute_gate::budget_for(avail)", "the default budget is not the memory's")):
         if needle not in gate:
             raise SystemExit(why)
-    if gate.count("gate.set(0, true, budget);") != 2 or gate.count("gate.set(") != 3:
+    # (Mesa's Intel driver, RADV on an integrated GPU with little RAM, AMD's proprietary driver)
+    if gate.count("gate.set(0, true, budget, true);") != 3 or gate.count("gate.set(") != 4:
         raise SystemExit("the gate is set somewhere else: any other GPU must keep no limit unless RX_VK_COMPUTE_AT_ONCE asks")
 
 

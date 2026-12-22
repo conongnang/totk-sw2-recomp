@@ -363,7 +363,7 @@ uint64_t fx_record_prog(uint64_t obj) { Ctx c; fx_begin(&c); fx_bind_obj(&c, obj
 uint64_t fx_record_calling(uint64_t called) {   /* (CallCommands of a recording) */
     Ctx c;
     fx_begin(&c);
-    inline_recording((nvn_cmd *)(fx_mem + CMD_G), called);
+    inline_recording((nvn_cmd *)(fx_mem + CMD_G), called, 1);
     return fx_end();
 }
 void fx_begin_bind(void) { Ctx c; fx_begin(&c); fx_bind(&c); }   /* (a recording left before its end) */
@@ -406,7 +406,7 @@ static uint64_t fx_moving;
 static void fx_move(void) {   /* (a caller, not ended, calls fx_moving, which is then let go) */
     Ctx c;
     fx_begin(&c);
-    inline_recording((nvn_cmd *)(fx_mem + CMD_G), fx_moving);
+    inline_recording((nvn_cmd *)(fx_mem + CMD_G), fx_moving, 1);
     fx_kill(fx_moving);
     fx_free_dead();
 }
@@ -1365,7 +1365,7 @@ def sources():
         "static void check_handle(uint64_t h);",
         between(nvn, "typedef struct { int n; uint64_t h[64]", "NV(nvnQueueFenceSync)"),   # (the held submits)
         block(nvn, "NV(nvnCommandBufferBeginRecording) {"),
-        block(nvn, "static void inline_recording(nvn_cmd *o, uint64_t h) {"),
+        block(nvn, "static void inline_recording(nvn_cmd *o, uint64_t h, int call) {"),
         block(nvn, "static void *rec(nvn_cmd *o, uint32_t op, size_t payload) {"),
         between(nvn, "#define REC(o, OP, T)", "\n"),
         between(nvn, "#define RECN(o, OP, T, ARR, N)", "\n"),
@@ -1417,7 +1417,7 @@ def sources():
               .replace("@RELEASED@", released)
               .replace("@BANK@", between(bank, "struct CsLayout {", "/// (EvilOOT) where the bound compute program's storage"))
               .replace("@PAYLOAD@", between(vk, "[[gnu::noinline, gnu::cold]] void payload_short(", "int64_t st_barriers")
-                                       + between(vk, "/// (longshot) A released program", "/// The state ops"))
+                                       + between(vk, "/// (longshot) A released program", "/// A draw or a dispatch: what a part is"))
               .replace("@DO_RELEASED@", block(vk, "void do_program_released(const nvn_prog* p) {"))
               .replace("@LOCKED@", block(vk, "void program_released_locked(const nvn_prog* p) {"))
               .replace("@PROGRAM@", block(vk, "case NOP_BIND_PROGRAM: {")))

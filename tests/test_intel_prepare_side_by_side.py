@@ -75,10 +75,14 @@ constexpr VkPipelineCreateFlags VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQU
 struct VkGraphicsPipelineCreateInfo { VkPipelineCreateFlags flags = 0; };
 struct VkComputePipelineCreateInfo { VkPipelineCreateFlags flags = 0; };
 void logf(const char*, ...) {}
-struct { struct { uint32_t vendorID = 0x8086, deviceID = 0, driverVersion = 0; } props; } dev;
+struct { struct { uint32_t vendorID = 0x8086, deviceID = 0, driverVersion = 0; } props;
+         struct { bool pipelineCreationCacheControl = false; } vk13; void* device = nullptr; } dev;
 struct LsSettings { int intel_shader_compiles = 0; } start_settings;   // (the start's snapshot: the row as the run started)
 const LsSettings& settings_start() { return start_settings; }
 VkResult intel_gate_busy() { return VK_PIPELINE_COMPILE_REQUIRED; }
+struct ComputeGate { bool on() const { return false; } };   // (off here: AMD's, tests/test_compute_gate.py)
+ComputeGate compute_compiles() { return {}; }
+void vkDestroyPipeline(void*, VkPipeline, void*) {}
 struct ComputeTurn {
     explicit ComputeTurn(const VkComputePipelineCreateInfo&) {}
     bool ok() const { return true; }

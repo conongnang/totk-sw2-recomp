@@ -38,6 +38,7 @@ static unsigned driver_allocations;
 static bool refuse;
 static uint64_t shortfall, budget = UINT64_MAX;
 static uint64_t linux_pressure_shortfall() { return shortfall; }
+[[maybe_unused]] static bool submit_refused_lately() { return false; }   // (vk_memory.cpp: no submit refused for want of memory lately)
 static uint64_t cap_spare_max() { return budget; }
 static bool env_on(const char*) { return false; }
 static unsigned cap_usage() { return 1; }
@@ -140,6 +141,7 @@ bool cap_prewarm_class_busy[5], entered, finish;
 std::atomic<unsigned> destroyed{0};
 static uint64_t cap_spare_max() { return 64*MB; }
 static uint64_t linux_pressure_shortfall() { return shortfall.load(); }
+[[maybe_unused]] static bool submit_refused_lately() { return false; }   // (vk_memory.cpp: no submit refused for want of memory lately)
 static void destroy_buffer(VkBuffer, VmaAllocation) { ++destroyed; }
 static bool cap_free_async_on() { return false; }   // (RX_VK_CAP_FREE_ASYNC=0: destroyed here, counted; tests/test_cap_free_async.py runs it on)
 static void destroy_buffer_later(VkBuffer b, VmaAllocation a) { destroy_buffer(b, a); }

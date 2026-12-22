@@ -88,7 +88,7 @@ pub struct Options {
     /// it (sync.rs).
     pub callee_saved: bool,
     /// Each fast path ([`Op::Checked`]) counts its runs into the external `i64` `lifter_fast_checks`, and those that
-    /// took the slow path into `lifter_slow_checks` (for tests/py/test_lifter_semantics.py: both paths run).
+    /// took the slow path into `lifter_slow_checks` (for tests/test_lifter_semantics.py: both paths run).
     pub count_checks: bool,
     /// A development build's write-watch (docs/dev/reference/reverse-engineering.md): each store to guest memory (not
     /// through SP) that overlaps the unit's watched range (`@watch.range`, two `i64`s, the first byte and the end, set

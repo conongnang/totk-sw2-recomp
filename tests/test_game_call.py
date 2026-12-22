@@ -28,6 +28,7 @@ from srccut import block   # noqa: E402
 
 HOS_H = r'''#pragma once
 #include <stdint.h>
+#include <string.h>
 typedef struct GuestContext {   /* (builder/rt/a64.h's, with its poll; tail: whatever follows it) */
     uint64_t x[32];
     uint64_t pc;
@@ -40,6 +41,7 @@ typedef struct GuestContext {   /* (builder/rt/a64.h's, with its poll; tail: wha
     int tail;
 } GuestContext;
 typedef GuestContext Ctx;
+/* @OWN@ */
 typedef void (*A64Fn)(Ctx *c);
 A64Fn hos_game_lookup(uint64_t fn);   /* (host/game_module.c: the game module's lookup) */
 void *hos_self(void);
@@ -71,7 +73,10 @@ def main():
                                                       "int hos_vcore_held(void) {"))
     with tempfile.TemporaryDirectory(prefix="game-call-") as tmp:
         tmp = Path(tmp)
-        (tmp / "hos.h").write_text(HOS_H, encoding="utf-8")
+        hos = (ROOT / "host/hos.h").read_text(encoding="utf-8")   # (x19 to x28 and v8 to v15 kept over the call: the real ones)
+        own = "typedef struct { uint64_t x[10], v[8][2]; } HosOwn;\n" + block(hos, "static inline HosOwn hos_own(const Ctx *c) {") + "\n" + \
+            block(hos, "static inline void hos_own_back(Ctx *c, const HosOwn *o) {") + "\n"
+        (tmp / "hos.h").write_text(HOS_H.replace("/* @OWN@ */", own), encoding="utf-8")
         (tmp / "game_call_vcore.h").write_text(VCORE_HEAD + cut.replace("hos_vcore_", "cut_vcore_") + "\n", encoding="utf-8")
         for name in ("game_call.c", "game_call.h"):   # (game_call.c's "hos.h" is the one above)
             (tmp / name).write_text((ROOT / "host" / name).read_text(encoding="utf-8"), encoding="utf-8")

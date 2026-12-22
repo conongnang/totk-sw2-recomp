@@ -7196,6 +7196,7 @@ void texture_rendered(Texture* tex) {
     if (!tex) return;
     if (tex->sparse && !tex->first_render_frame) texture_resident(tex, 0, tex->layers);   // (rendered into: all of it)
     if (!tex->first_render_frame) tex->first_render_frame = frame_no, rendered_targets.push_back(tex);
+    if (tex->last_render_frame != frame_no) tex->prev_render_frame = tex->last_render_frame, tex->last_render_frame = frame_no;
     // (its storage's range as the GPU's, once a frame: render targets only. Copies and storage writes registered it
     // too, and a texture made later over such storage (MKW's terrain tiles reuse the slots of a pool) was not uploaded
     // and kept the placeholder it was made with)

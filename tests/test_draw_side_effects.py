@@ -137,6 +137,7 @@ bool jobs_wait_for(const std::atomic<bool>& ready, double) {
 }
 uint64_t texture_frame_no() { return 1; }
 bool targets_persistent(const Targets& at) { return at.persistent; }
+bool targets_one_shot(const Targets&) { return false; }   // (an item's icon: tests/test_no_stutter.cpp)
 // (fix/nostutter: no target here is read back; the held draws' counts)
 bool targets_read_back(const Targets&) { return false; }
 std::atomic<long long> st_held[4], st_held_us;

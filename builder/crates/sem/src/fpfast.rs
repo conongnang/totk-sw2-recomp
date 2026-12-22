@@ -288,7 +288,7 @@ impl std::ops::AddAssign for NativeStats {
 /// x86; it still sends a subnormal operand to the exact semantics, and a result FTZ flushes is one FZ flushes too.
 /// FPMax's and FPMin's result is given its NaN's quiet bit ([`quieted_nan`]): the host's maximum hands a signalling NaN
 /// on as it is, which a later FPMaxNum or FPMinNum would answer with a NaN where the model's gives its other operand.
-/// tests/py/test_lifter_semantics.py runs both under the MXCSR this gives (`--fp-native`, and its fixed NaN cases
+/// tests/test_lifter_semantics.py runs both under the MXCSR this gives (`--fp-native`, and its fixed NaN cases
 /// always). Nothing else of `f` changes; the helpers no fast path calls any more are left for the compiler to drop.
 ///
 /// `fpcr_written`: a function it calls may write FPCR; it then keeps the check of FPMax, FPMin and FPConvert and its

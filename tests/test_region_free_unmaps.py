@@ -45,6 +45,7 @@ static int nregions;
 static int locked;
 #define LOCK() (locked++)
 #define UNLOCK() (locked--)
+static void given_back_locked(uint64_t a, uint64_t n, int back) { (void)a, (void)n, (void)back; }   /* (the pages given back, for the capture's copies) */
 static uint64_t hos_heap_size = 0x100000000ULL, hos_total_memory = 9809ULL << 20, mapped_bytes, mapped_peak, mapped_logged;
 static uint64_t output_boot_bytes;
 static void hos_log(const char *f, ...) { (void)f; }

@@ -7638,6 +7638,24 @@ bool targets_read_back(const Targets& at) {
     return at.depth && (at.depth->read_back || at.depth->written_back_for);
 }
 
+/// (TotK NS2E) Whether the draw's targets are those of a picture the game takes once, an item's icon (no_stutter.h one_shot)
+bool targets_one_shot(const Targets& at) {
+    const uint64_t now = texture_frame_no();
+    no_stutter::Pass p;
+    for (int i = 0; i < at.n; i++) {
+        const Texture* t = at.color[i];
+        if (!t) continue;
+        p.colors++;
+        // (the last frame before this one it was rendered into in: this frame's own draws do not count)
+        const uint64_t before = t->last_render_frame == now ? t->prev_render_frame : t->last_render_frame;
+        if (before && before + 1 >= now) p.color_recent = true;
+        if (!t->first_render_frame || t->first_render_frame == now) p.color_new = true;
+    }
+    p.depth = at.depth != nullptr;
+    p.square_d32 = at.depth && at.width == at.height && at.depth->format == VK_FORMAT_D32_SFLOAT;
+    return no_stutter::one_shot(p);
+}
+
 VkImageLayout depth_attachment_layout(bool samples_depth, bool writes_depth, bool open_read_only) {
     if (samples_depth && writes_depth) return VK_IMAGE_LAYOUT_GENERAL;
     if (samples_depth || (!writes_depth && open_read_only)) return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
@@ -11898,8 +11916,10 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         why.always_wait = always_wait, why.actor_turf = actor_turf;
         why.persistent = !actor_turf && !always_wait && targets_persistent(at);
         why.read_back = why.persistent && read_back_waits && targets_read_back(at);
+        static const bool icon_waits = env_on_or("RX_VK_PIPE_ICON", 1);
+        why.one_shot = why.persistent && icon_waits && targets_one_shot(at);
         // (its stages walked only where it decides: a draw that waits anyway does not read them)
-        why.writes_memory = why.persistent && !why.read_back && writes_memory(p);
+        why.writes_memory = why.persistent && !why.read_back && !why.one_shot && writes_memory(p);
         const bool may_skip = no_stutter::decide(why, read_back_waits) == no_stutter::Unready::kSkip;
         const auto blocked_t0 = std::chrono::steady_clock::now();
         // (what a draw that may not be left out costs here, by why: the "vk: draws held for their pipeline" line)

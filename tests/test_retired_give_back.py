@@ -19,7 +19,7 @@ def check_source():
     for needle in ('#include "retired_give_back.h"',
                    # (the default is by OS and vendor; the keep_retired_imports setting's Off or On, RX_VK_KEEP_RETIRED, over it)
                    'retired_give_back::mode(v == 1 || v == 2, v == 2, windows, dev.props.vendorID == 0x10DE)',
-                   "retired_give_back::due(mode, idle, idle_ms, floor_ms, want > 0)",
+                   "retired_give_back::due(mode, idle, idle_ms, floor_ms, want > 0 || refused)",
                    "settings_start().retire_seconds : 30)", "settings_start().retire_min_seconds - 1 : 2)",
                    "settings_start().import_high_pct - 1 : 85, 0, 100)", "settings_start().import_low_pct : 75, 10, 95)",
                    # (the pressure is only asked about where retired imports wait: nowhere off Windows)

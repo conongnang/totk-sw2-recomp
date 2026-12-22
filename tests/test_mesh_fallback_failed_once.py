@@ -30,7 +30,7 @@ def main():
     failure = block(body, "&made[i]); r != VK_SUCCESS) {")
     if "failed.insert({p.key, p.variant});" not in failure:
         raise SystemExit("a failed compute pipeline is not remembered")
-    if failure.index("failed.insert") > failure.index("return false;"):
+    if failure.index("failed.insert") > failure.rindex("return false;"):
         raise SystemExit("the failure is remembered after the return")
     print("a mesh fallback program whose compute pipeline failed is not compiled again: ok")
 

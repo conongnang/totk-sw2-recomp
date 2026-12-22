@@ -59,8 +59,30 @@ struct Draw {
     bool actor_turf = false;      // a mesh draw whose task stage feeds the actor turf pools (its writes are read later)
     bool writes_memory = false;   // a stage stores to global memory, a storage buffer or image: work no later frame repeats
     bool read_back = false;       // a target whose texels have gone to guest memory for the CPU (a pick target, a capture)
+    bool one_shot = false;        // a picture taken once, an item's icon (one_shot below; RX_VK_PIPE_ICON)
     bool persistent = false;      // every target holds an earlier frame's picture (what a left-out draw shows instead)
 };
+
+/// The targets of a draw, for one_shot
+struct Pass {
+    int colors = 0;               // colour targets bound
+    bool color_recent = false;    // one of them was rendered into in the frame before
+    bool color_new = false;       // one of them was never rendered into before this frame
+    bool depth = false;           // a depth target is bound
+    bool square_d32 = false;      // the pass is as wide as high, its depth target D32
+};
+
+/// Whether a pass is a picture the game takes once, which no later frame draws again: an item's icon (inventory, quick
+/// select, Fuse), drawn with the item preview's depth buffer into colour targets that are new, or are an earlier item's.
+/// The depth buffer holds an earlier frame's picture, so the draw would pass for one a frame may miss, and the icon the
+/// game then keeps lacks a part. A target drawn every frame has a colour target of the frame before; a rotating cube
+/// map's faces share a depth buffer too, but have one colour target.
+/// (From TotK Recomp's runtime/vk_exec.c vk_exec_targets_recent (MIT, Copyright (c) 2026 Valiantsin Dzerakh; 6d70bcc by
+/// Amrsatrio), written after it for this renderer's targets)
+inline bool one_shot(const Pass& p) {
+    if (!p.depth || !p.colors || p.color_recent) return false;
+    return p.color_new || (p.square_d32 && p.colors >= 2);
+}
 
 /// Left out only where a later frame draws it again: targets that hold an earlier frame's picture, and no result the game
 /// reads later. A draw into a target made this frame is not left out: TotK bakes its terrain's normal tiles into new
@@ -70,7 +92,7 @@ struct Draw {
 /// that Ultrahand and the camera read is not a frame behind; =0 leaves those draws out as before
 inline Unready decide(const Draw& d, bool read_back_waits = true) {
     if (d.always_wait) return Unready::kWait;
-    if (d.actor_turf || d.writes_memory || (d.read_back && read_back_waits)) return Unready::kQuick;
+    if (d.actor_turf || d.writes_memory || d.one_shot || (d.read_back && read_back_waits)) return Unready::kQuick;
     return d.persistent ? Unready::kSkip : Unready::kQuick;
 }
 

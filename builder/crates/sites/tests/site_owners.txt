@@ -357,6 +357,7 @@ totk.talkManualYaw	core
 totk.freeCamera	core
 totk.canvasSize	core
 totk.sceneSize	core
+totk.frameObject	core
 totk.dynresScale	core
 totk.sceneLimit	core
 totk.windowSize	core

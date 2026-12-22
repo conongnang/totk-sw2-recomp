@@ -52,6 +52,29 @@ int main() {
     r.persistent = true, r.read_back = true;
     check(decide(r, false) == Unready::kSkip, "RX_VK_PIPE_READ_BACK=0: a read-back target's draw is left out, as before");
 
+    // (an item's icon: the preview's depth buffer is an earlier frame's, the colour targets are not the frame before's)
+    Pass icon;
+    icon.colors = 2, icon.depth = true, icon.square_d32 = true;
+    check(one_shot(icon), "an icon into an earlier item's colour targets is taken once");
+    Pass fresh = icon;
+    fresh.color_new = true, fresh.square_d32 = false;
+    check(one_shot(fresh), "new colour targets beside an old depth buffer are taken once");
+    Pass every = icon;
+    every.color_recent = true;
+    check(!one_shot(every), "a square pass drawn each frame is not");
+    Pass cube = icon;
+    cube.colors = 1;
+    check(!one_shot(cube), "a rotating cube map's face, one colour target, is not");
+    Pass wide = icon;
+    wide.square_d32 = false;
+    check(!one_shot(wide), "an earlier frame's screen-shaped targets are not");
+    Pass shadow = icon;
+    shadow.colors = 0;
+    check(!one_shot(shadow), "a depth-only pass is not");
+    Draw i;
+    i.persistent = true, i.one_shot = true;
+    check(decide(i) == Unready::kQuick, "an icon's draw gets its pipeline");
+
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::printf("PASS: no_stutter.h's decisions\n");
     return 0;

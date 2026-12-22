@@ -145,7 +145,7 @@ def check_rows():
     assert len(rows) == 1, f"one {NAME} row"
     row = rows[0]
     assert row["at"] == "after" and row["engine"] == CALLBACK and row["thread"] == "worker", row
-    assert row["args"] == ["w9:u32:scale"], row
+    assert row["args"] == ["w9:u32:scale", "x19:ptr:controller"], row
     builds = row["builds"]
     assert list(builds) == ["6fc84352"], "TotK's build alone"
     assert builds["6fc84352"] == {"fn": FN, "offset": OFFSET}, builds
