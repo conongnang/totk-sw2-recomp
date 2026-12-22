@@ -3,14 +3,16 @@
 //!
 //! Each mod that was on at the start may hold `cheats/<build id>.txt`, the build id the first 8 bytes of the game
 //! code's build id in hex, as Atmosphere and the emulators name it (`E0F3CCFAF50065AE.txt` for 1.1.1); the file name's
-//! case does not matter. [`parse`] reads a file into its cheats, [`key`] gives each its switch key, and the switches
-//! are kept in the mod's own storage. [`system_mod`] is the mod itself ([`new`]); [`tab`] is the Mods tab's list;
+//! case does not matter. A mod without one may hold the file of the Switch 1 game's version 1.4.3
+//! (`277178B7DBA1B6D4.txt`): its cheats are brought to this build's addresses ([`cheat_code::port`]). [`parse()`] reads
+//! a file into its cheats, [`key`] gives each its switch key, and the switches are kept in the mod's own storage. [`system_mod`] is the mod itself ([`new`]); [`tab`] is the Mods tab's list;
 //! [`settings`] the Debug tab's rows and [`command`] its cheat action.
 //!
 //! Data cheats run in a VM after Atmosphere's dmnt cheat VM (opcodes 0 to A and C0 to C3; C4 and the `F..`
 //! extensions are not supported) at every frame the game presents while their switch is on. Master cheats (`{name}`)
-//! are always on. A cheat that writes the game's code is listed as not supported: the code is compiled ahead of time,
-//! so such a cheat cannot work here (an ExeFS patch, `.pchtxt`, can).
+//! are always on. A cheat that writes the game's code is one the build compiled in behind a flag, which the mod sets
+//! while the cheat is on (and its buttons are held, for one with a button condition); one added since the build is
+//! listed as waiting for the next.
 //!
 //! The VM, the opcodes' lengths and the file's parse come from valentderah/totk-pc-recomp's `runtime/cheats.c`,
 //! under the MIT licence:
@@ -35,21 +37,18 @@ pub mod cheats;
 pub mod command;
 pub mod debug_tab;
 pub mod error;
-pub mod key;
 pub mod memory;
 pub mod notice;
-pub mod parse;
 pub mod program;
 pub mod settings;
 pub mod system_mod;
 pub mod tab;
 pub mod vm;
 
+pub use cheat_code::{ParsedCheat, SwitchKey, fnv1a32, key, parse};
 pub use cheats::{BuildId, Cheat, CheatKind, CheatSource, Cheats, LoadReport, SwitchStore};
 pub use error::CheatError;
-pub use key::{SwitchKey, fnv1a32};
 pub use memory::{Buttons, Memory, Region, Unmapped};
-pub use parse::{ParsedCheat, parse};
 pub use program::{Program, Unsupported};
 pub use vm::{OPS_PER_RUN, RunEnd, Vm};
 

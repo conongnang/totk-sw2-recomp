@@ -1,0 +1,11 @@
+[package]
+name = "cheat-code"
+description = "Atmosphere cheat files and the cheats that write the game's code: one reader for the builder (which builds each in behind a flag) and the game (which switches the flags)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

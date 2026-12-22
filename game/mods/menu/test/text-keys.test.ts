@@ -65,6 +65,7 @@ const UNTRANSLATED: Record<string, string> = {
 const SAME_IN_SOME: Record<string, string[]> = {
   "Audio": ["de", "es", "es-419", "fr", "it", "nl"],
   "Cheats": ["de", "nl"],
+  "Combat": ["fr"],
   "Controller": ["de", "it", "nl"],
   "Debug": ["de", "it", "nl", "pl", "pt-BR"],
   "Microphone": ["fr"],

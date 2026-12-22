@@ -19,6 +19,8 @@ pub struct Edits {
     pub notes: Vec<String>,
     /// gen/'s `mod_sites.txt`: what became of the mods' own sites (`None`: the lift was given none).
     pub mod_list: Option<String>,
+    /// gen/'s `cheat_code.txt`: the build's code cheats, those that could not be placed marked so.
+    pub cheats: cheat_code::Table,
 }
 
 impl Edits {
@@ -31,7 +33,7 @@ impl Edits {
             .collect();
         let inputs = edits::Inputs { image, plan, placement: placement.as_ref(), entry_hooks: &hooks };
         let planned = edits::plan_edits(&inputs).map_err(|e| Error::format("the game's edits", e.to_string()))?;
-        Ok(Edits { functions: planned.edits, placement, notes: planned.notes, mod_list: None })
+        Ok(Edits { functions: planned.edits, placement, notes: planned.notes, ..Edits::default() })
     }
 
     /// The key of the function at `entry`'s edits, for its key (empty: none).

@@ -616,6 +616,7 @@ dependencies = [
  "build-compile",
  "build-core",
  "build-tools",
+ "cheat-code",
  "code-mods",
  "crash",
  "game-files",
@@ -841,6 +842,10 @@ dependencies = [
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "cheat-code"
+version = "0.1.0"
 
 [[package]]
 name = "chrono"
@@ -1493,6 +1498,7 @@ version = "0.1.0"
 dependencies = [
  "a64",
  "cfg",
+ "cheat-code",
  "host-sys",
  "image 0.1.0",
  "mir",
@@ -2018,6 +2024,7 @@ version = "0.1.0"
 dependencies = [
  "a64",
  "build-core",
+ "cheat-code",
  "code-mods",
  "host-sys",
  "libc",
@@ -3195,6 +3202,7 @@ dependencies = [
  "a64",
  "build-core",
  "cfg",
+ "cheat-code",
  "edits",
  "host-sys",
  "image 0.1.0",
@@ -3317,6 +3325,7 @@ dependencies = [
  "binds",
  "build-core",
  "build-driver",
+ "cheat-code",
  "cloth",
  "content",
  "effect-compiler",
@@ -6525,6 +6534,7 @@ name = "sysmod-cheats"
 version = "0.1.0"
 dependencies = [
  "api",
+ "cheat-code",
  "game-core",
  "host-sys",
  "serde_json",

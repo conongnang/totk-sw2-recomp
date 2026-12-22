@@ -77,6 +77,15 @@ export const TABS: readonly Panel[] = [
     // (the menu's own look and the languages)
     { heading: "interface", label: "Interface" },
   ] },
+  // (TotK's cheats, system/cheats' rows: hidden in another game)
+  { key: "totk_cheats", label: "Cheats", entries: [
+    { heading: "link", label: "Link" },
+    { heading: "combat", label: "Combat" },
+    { heading: "movement", label: "Movement" },
+    { heading: "items", label: "Items" },
+    { heading: "world", label: "World" },
+    { heading: "map", label: "Shown on the map" },
+  ] },
   // (a section for each input a row changes: General what every way of playing shares, its first line the page of
   //  every binding; the keyboard's and the mouse's rows are one section, the menu's keys with them)
   { key: "controls", label: "Controls", entries: [

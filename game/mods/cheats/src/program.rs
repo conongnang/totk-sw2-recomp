@@ -29,8 +29,17 @@ pub enum Unsupported {
     #[error("opcode {0:08X} is cut short")]
     CutShort(u32),
     /// The cheat stores into the main module's code, which is compiled here and never read from memory.
-    #[error("it changes the game's code (make it an ExeFS patch instead)")]
+    #[error("it changes the game's code and is not in this build: build the game again to use it")]
     WritesCode,
+    /// It changes the game's code, and the build could not take it.
+    #[error("it changes the game's code: {0}")]
+    NotBuilt(String),
+    /// It only writes the game's own code back.
+    #[error("not needed: switching a cheat off puts the game's code back")]
+    Restore,
+    /// It is of another build's file and its addresses here are not known.
+    #[error("made for another version of the game: {0}")]
+    NotPorted(cheat_code::port::Refused),
     /// An opcode the VM does not run (C4, the `F..` extensions, B, D and E, or an operand type past the last).
     #[error("opcode {0:08X} is not supported")]
     Opcode(u32),
@@ -46,6 +55,9 @@ impl Unsupported {
         match self {
             Self::CutShort(_) => "cheats.cut_short",
             Self::WritesCode => "cheats.writes_code",
+            Self::NotBuilt(_) => "cheats.not_built",
+            Self::Restore => "cheats.restore",
+            Self::NotPorted(_) => "cheats.not_ported",
             Self::Opcode(_) => "cheats.opcode",
             Self::BadWidth(_) => "cheats.bad_width",
         }
@@ -470,54 +482,6 @@ const fn imm64(hi: u32, lo: u32) -> u64 {
     ((hi as u64) << 32) | lo as u64
 }
 
-/// The words of the opcode at the start of `w`, as dmnt reads them; 0 when `w` ends before it does.
-fn op_len(w: &[u32]) -> usize {
-    let f = w[0];
-    let width = nib(f, 24);
-    let n = match f >> 28 {
-        0 | 1 => {
-            if width == 8 {
-                4
-            } else {
-                3
-            }
-        }
-        3 => {
-            if width == 0 {
-                2
-            } else {
-                1
-            }
-        }
-        4 | 6 => 3,
-        5 | 7 => 2,
-        9 => {
-            if nib(f, 8) == 0 {
-                1
-            } else if width == 8 {
-                3
-            } else {
-                2
-            }
-        }
-        0xA => {
-            if matches!(nib(f, 8), 2 | 4 | 5) {
-                2
-            } else {
-                1
-            }
-        }
-        // (C0: an address word for operand types 0 and 2, the value (two words at width 8) for 4; C1 to C3 one word)
-        0xC if width == 0 => match nib(f, 8) {
-            4 if nib(f, 20) == 8 => 3,
-            0 | 2 | 4 => 2,
-            _ => 1,
-        },
-        _ => 1,
-    };
-    if n <= w.len() { n } else { 0 }
-}
-
 fn width_of(f: u32, nibble: u32) -> Result<Width, Unsupported> {
     Width::from_nibble(nibble).ok_or(Unsupported::BadWidth(f))
 }
@@ -657,15 +621,11 @@ impl Program {
     /// The opcodes of `words`, or why the VM cannot run them. `code_len` is the size of the main module's code (its
     /// code's end less its base): a store of opcode 0 into region 0 below it is a write into the game's code.
     pub fn decode(words: &[u32], code_len: u64) -> Result<Self, Unsupported> {
-        let mut ops = Vec::new();
-        let mut i = 0;
-        while i < words.len() {
-            let len = op_len(&words[i..]);
-            if len == 0 {
-                return Err(Unsupported::CutShort(words[i]));
-            }
-            ops.push(decode_one(&words[i..i + len], code_len)?);
-            i += len;
+        let (mut ops, mut rest) = (Vec::new(), words);
+        while let Some(&first) = rest.first() {
+            let (op, after) = rest.split_at(cheat_code::op_len(rest).ok_or(Unsupported::CutShort(first))?);
+            ops.push(decode_one(op, code_len)?);
+            rest = after;
         }
         Ok(Self { ops })
     }

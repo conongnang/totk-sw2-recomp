@@ -121,7 +121,8 @@ impl GameFiles for ReadStage {
         let mut modules = game_files::modules::collect(&mods, &mut |l| r.log(l));
         // (one module of a name, the later mod's: the earlier one's code patches would branch into the other's)
         game_files::modules::one_of_a_name(&mut modules, &mut files, &mut |l| r.log(l));
-        let mut result = Patches { files, modules, ..Patches::default() };
+        let cheats = game_files::cheats::collect(&main, profile, &mut |l| r.log(l));
+        let mut result = Patches { files, modules, cheats, ..Patches::default() };
         result.update_lists(&main);
         Ok(result)
     }

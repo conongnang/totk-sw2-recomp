@@ -832,6 +832,7 @@ impl GameFiles for SwitchedGame {
             switches: game_files::switches::table_text(&main, &files).unwrap_or_default(),
             files,
             modules: Vec::new(),
+            cheats: Default::default(),
         })
     }
     fn image(&self, _: &Path, p: &mut Patches, _: &BTreeSet<String>, image: &Path, _: &Reporter) -> Result<()> {

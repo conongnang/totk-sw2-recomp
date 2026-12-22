@@ -12,6 +12,8 @@ name = "sysmod_cheats"
 
 [dependencies]
 api.workspace = true
+# (the cheat files' reader, and the cheats of the game's code the build put behind flags)
+cheat-code.workspace = true
 game-core.workspace = true
 # (the log and the Insert menu's option: no API reaches them for a native mod yet)
 host-sys.workspace = true

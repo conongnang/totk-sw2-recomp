@@ -31,6 +31,13 @@ pub const FREE_CAMERA: &str = "free_camera";
 /// Movement speed's key.
 pub const MOVEMENT_SPEED: &str = "movement_speed";
 
+/// What the keys of the Cheats tab's rows begin with: each is a row of `cheat_code::builtin`, and kept.
+pub const BUILTIN_PREFIX: &str = "cheat_";
+/// Blood moon's key: a press, on for [`BLOOD_MOON_FRAMES`].
+pub const BLOOD_MOON: &str = "cheat_blood_moon";
+/// How long its cheat stays on: the game looks at the moon every frame, and starts one each time it is asked.
+pub const BLOOD_MOON_FRAMES: u32 = 30;
+
 /// The cheat rows, which hold only for the run.
 pub const PER_RUN: [&str; 6] =
     [HEART_PROTECTION, INVINCIBLE, NO_CLIP_FLIGHT, DOUBLE_TAP_TO_FLY, MOVEMENT_SPEED, FREE_CAMERA];
@@ -80,6 +87,7 @@ mod tests {
             .into_iter()
             .filter(|s| !crate::debug_tab::KEYS.contains(&s.key.as_ref()))
             .filter(|s| !s.key.starts_with(crate::debug_tab::INVENTORY_PREFIX))
+            .filter(|s| !s.key.starts_with(BUILTIN_PREFIX))
             .map(|s| (s.key.into_owned(), s.legacy_id))
             .collect();
         assert_eq!(

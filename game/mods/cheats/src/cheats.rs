@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use crate::error::CheatError;
-use crate::key::SwitchKey;
 use crate::memory::{Buttons, Memory};
-use crate::parse::parse;
 use crate::program::{Program, Unsupported};
 use crate::vm::{RunEnd, Vm};
+use cheat_code::table::What;
+use cheat_code::{SwitchKey, Table, parse};
 
 /// The largest cheat file read, in bytes.
 pub const MAX_FILE_BYTES: usize = 4 << 20;
@@ -45,6 +45,12 @@ impl BuildId {
             *byte = (value(hi) << 4) | value(lo);
         }
         Ok(Self(out))
+    }
+
+    /// The table that brings another build's cheat files to this one, if there is one.
+    #[must_use]
+    pub fn port(&self) -> Option<&'static cheat_code::Port> {
+        cheat_code::port::for_build(self.file_name().get(..16)?)
     }
 
     /// The cheat file's name: the 16 hex digits in capitals and `.txt` (`E0F3CCFAF50065AE.txt`).
@@ -103,6 +109,8 @@ pub enum CheatKind {
     Data,
     /// A master cheat, `{name}`: always on.
     Master,
+    /// A cheat with a switch that changes the game's code: the build compiled it in behind a flag.
+    Code,
     /// One the VM cannot run, and why.
     Unsupported(Unsupported),
 }
@@ -113,7 +121,8 @@ impl CheatKind {
     pub const fn number(&self) -> u8 {
         match self {
             Self::Heading => 0,
-            Self::Data => 1,
+            // (the list shows a switch for either)
+            Self::Data | Self::Code => 1,
             Self::Master => 2,
             Self::Unsupported(_) => 3,
         }
@@ -122,7 +131,7 @@ impl CheatKind {
     const fn describe(&self) -> &'static str {
         match self {
             Self::Heading => "a heading",
-            Self::Data => "a cheat",
+            Self::Data | Self::Code => "a cheat",
             Self::Master => "a master cheat",
             Self::Unsupported(_) => "not supported",
         }
@@ -138,6 +147,8 @@ pub struct Cheat {
     kind: CheatKind,
     on: bool,
     program: Program,
+    /// The flag of one that changes the game's code, and the buttons that must be held for it (0: none).
+    flag: Option<(u16, u32)>,
 }
 
 impl Cheat {
@@ -165,7 +176,7 @@ impl Cheat {
         &self.kind
     }
 
-    /// It runs: a master cheat, or a data cheat switched on.
+    /// It runs: a master cheat, or one switched on.
     #[must_use]
     pub const fn is_on(&self) -> bool {
         self.on
@@ -181,6 +192,8 @@ pub struct FileRead {
     pub file: String,
     /// Its cheats, headings included.
     pub cheats: usize,
+    /// The other version of the game it was made for, when it is not this one's.
+    pub from: Option<&'static str>,
 }
 
 /// What was found at the start, for the log and the Mods tab. Logging it is the caller's choice.
@@ -201,6 +214,8 @@ pub struct LoadReport {
 pub struct Counts {
     /// Data cheats.
     pub data: usize,
+    /// Cheats that change the game's code.
+    pub code: usize,
     /// Master cheats.
     pub master: usize,
     /// Headings.
@@ -221,11 +236,14 @@ pub struct Cheats {
 
 impl Cheats {
     /// The cheats of `source`'s mods for the game `build`, each switch as `switches` keeps it (off when it keeps
-    /// none). `main_code_len` is the size of the main module's code: a cheat that stores into it is not supported.
+    /// none). `main_code_len` is the size of the main module's code: a cheat that stores into it must be one of
+    /// `built`, the cheats this build compiled in. A mod with no file of this build may have one of a build whose
+    /// cheats can be brought over ([`BuildId::port`]).
     pub fn load(
         source: &impl CheatSource,
         build: &BuildId,
         main_code_len: u64,
+        built: &Table,
         switches: &impl SwitchStore,
     ) -> (Self, LoadReport) {
         let file_name = build.file_name();
@@ -233,7 +251,10 @@ impl Cheats {
         let mut cheats = Vec::new();
         for mod_folder in source.mods() {
             let Some(files) = source.cheat_files(&mod_folder) else { continue };
-            let Some(file) = files.into_iter().find(|f| f.eq_ignore_ascii_case(&file_name)) else {
+            let named = |name: &str| files.iter().find(|f| f.eq_ignore_ascii_case(name)).cloned();
+            let own = named(&file_name).map(|f| (f, None));
+            let Some((file, port)) = own.or_else(|| build.port().and_then(|p| Some((named(&p.file_name())?, Some(p)))))
+            else {
                 report.missing.push(mod_folder);
                 continue;
             };
@@ -250,15 +271,28 @@ impl Cheats {
             };
             let before = cheats.len();
             for parsed in parse(&text, &mod_folder) {
-                let (kind, program) = match Program::decode(&parsed.words, main_code_len) {
+                let words = match port.map(|p| p.translate(&parsed.words)) {
+                    Some(translated) => translated.map_err(Unsupported::NotPorted),
+                    None => Ok(parsed.words),
+                };
+                let decoded = words.and_then(|w| match Program::decode(&w, main_code_len) {
+                    Err(Unsupported::WritesCode) => flag_of(&w, built).map(|f| (Program::default(), Some(f))),
+                    other => other.map(|p| (p, None)),
+                });
+                let (flag, decoded) = match decoded {
+                    Ok((program, flag)) => (flag, Ok(program)),
+                    Err(why) => (None, Err(why)),
+                };
+                let (kind, program) = match decoded {
                     Err(why) => (CheatKind::Unsupported(why), Program::default()),
-                    Ok(program) if program.is_heading() => (CheatKind::Heading, program),
+                    Ok(program) if flag.is_none() && program.is_heading() => (CheatKind::Heading, program),
                     Ok(program) if parsed.master => (CheatKind::Master, program),
+                    Ok(program) if flag.is_some() => (CheatKind::Code, program),
                     Ok(program) => (CheatKind::Data, program),
                 };
                 let on = match kind {
                     CheatKind::Master => true,
-                    CheatKind::Data => switches.get(parsed.key.as_str()).unwrap_or(false),
+                    CheatKind::Data | CheatKind::Code => switches.get(parsed.key.as_str()).unwrap_or(false),
                     CheatKind::Heading | CheatKind::Unsupported(_) => false,
                 };
                 cheats.push(Cheat {
@@ -268,9 +302,10 @@ impl Cheats {
                     kind,
                     on,
                     program,
+                    flag,
                 });
             }
-            report.files.push(FileRead { mod_folder, file, cheats: cheats.len() - before });
+            report.files.push(FileRead { mod_folder, file, cheats: cheats.len() - before, from: port.map(|p| p.name) });
         }
         (Self { cheats, vm: Vm::new(), frames: 0 }, report)
     }
@@ -295,6 +330,7 @@ impl Cheats {
             match c.kind {
                 CheatKind::Heading => counts.headings += 1,
                 CheatKind::Data => counts.data += 1,
+                CheatKind::Code => counts.code += 1,
                 CheatKind::Master => counts.master += 1,
                 CheatKind::Unsupported(_) => counts.unsupported += 1,
             }
@@ -303,19 +339,74 @@ impl Cheats {
         counts
     }
 
-    /// Switches the data cheat `key` on or off, at once, and keeps its switch in `switches`.
+    /// Switches the cheat `key` on or off, at once, and keeps its switch in `switches`.
     pub fn set(&mut self, key: &str, on: bool, switches: &mut impl SwitchStore) -> Result<&Cheat, CheatError> {
         let cheat = self
             .cheats
             .iter_mut()
             .find(|c| c.key.as_str() == key)
             .ok_or_else(|| CheatError::UnknownCheat(key.into()))?;
-        if cheat.kind != CheatKind::Data {
+        if !matches!(cheat.kind, CheatKind::Data | CheatKind::Code) {
             return Err(CheatError::NotSwitchable { key: key.to_owned(), kind: cheat.kind.describe() });
         }
         cheat.on = on;
         switches.set(key, on);
         Ok(cheat)
+    }
+
+    /// Each flag of the cheats that change the game's code, and whether it is on with the buttons `held`: while any
+    /// cheat with it is on and has its buttons held.
+    #[must_use]
+    pub fn flags(&self, held: u64) -> BTreeMap<u16, bool> {
+        let mut out = BTreeMap::new();
+        for c in &self.cheats {
+            if let Some((flag, buttons)) = c.flag {
+                let buttons = u64::from(buttons);
+                *out.entry(flag).or_insert(false) |= c.on && held & buttons == buttons;
+            }
+        }
+        out
+    }
+
+    /// The built-in cheats of `build` (`cheat_code::builtin`), all off: the Insert menu's Cheats tab switches them
+    /// ([`Self::set_row`]). Without those the build of the game does not have, each logged.
+    #[must_use]
+    pub fn builtin(build: &BuildId, main_code_len: u64, built: &Table) -> Self {
+        struct Own<'a>(&'a str, String);
+        impl CheatSource for Own<'_> {
+            fn mods(&self) -> Vec<String> {
+                vec!["built-in".into()]
+            }
+            fn cheat_files(&self, _: &str) -> Option<Vec<String>> {
+                Some(vec![self.0.into()])
+            }
+            fn read(&self, _: &str, _: &str) -> Result<Vec<u8>, CheatError> {
+                Ok(self.1.clone().into_bytes())
+            }
+        }
+        let name = build.file_name();
+        let text = cheat_code::builtin::text(&name).unwrap_or_default();
+        let (mut cheats, _) = Self::load(&Own(&name, text), build, main_code_len, built, &BTreeMap::new());
+        cheats.cheats.retain(|c| {
+            if let CheatKind::Unsupported(why) = &c.kind {
+                host_sys::log::warn(&format!("cheats: {}: {why}", c.name));
+            }
+            matches!(c.kind, CheatKind::Data | CheatKind::Code)
+        });
+        cheats
+    }
+
+    /// The built-in cheats of the menu's row `row` as it says: those of `value` on, the row's others off. A data cheat
+    /// switched off runs once more over `mem` with no button held, which puts back what it changed.
+    pub fn set_row(&mut self, row: &str, value: i64, mem: &mut impl Memory) {
+        for c in &mut self.cheats {
+            let Some((_, of)) = c.name.split_once('=').filter(|(r, _)| *r == row) else { continue };
+            let on = of.parse() == Ok(value);
+            if c.on && !on && c.flag.is_none() {
+                let _ = self.vm.run(&c.program, mem, 0);
+            }
+            c.on = on;
+        }
     }
 
     /// Whether any cheat runs.
@@ -347,7 +438,21 @@ impl Cheats {
         }
         let held = buttons.held();
         let vm = &mut self.vm;
-        self.cheats.iter().filter(|c| c.on).map(|c| (&c.key, vm.run(&c.program, mem, held))).collect()
+        self.cheats
+            .iter()
+            .filter(|c| c.on && c.flag.is_none())
+            .map(|c| (&c.key, vm.run(&c.program, mem, held)))
+            .collect()
+    }
+}
+
+/// The flag and buttons of the cheat of `words`, which changes the game's code, or why this build has none for it.
+fn flag_of(words: &[u32], built: &Table) -> Result<(u16, u32), Unsupported> {
+    match built.get(cheat_code::content(words)).map(|c| &c.what) {
+        Some(What::Built { flag, buttons, .. }) => Ok((*flag, *buttons)),
+        Some(What::Restore) => Err(Unsupported::Restore),
+        Some(What::Left(why)) => Err(Unsupported::NotBuilt(why.clone())),
+        None => Err(Unsupported::WritesCode),
     }
 }
 
@@ -375,6 +480,11 @@ impl fmt::Display for LogLines<'_> {
         for e in &self.report.errors {
             writeln!(f, "cheats: {e}")?;
         }
+        for r in &self.report.files {
+            if let Some(from) = r.from {
+                writeln!(f, "cheats: {}: {} is made for {from}: its cheats brought over", r.mod_folder, r.file)?;
+            }
+        }
         for c in &self.cheats.cheats {
             if let CheatKind::Unsupported(why) = &c.kind {
                 writeln!(f, "cheats: {}/{}: not supported: {why}", c.mod_folder, c.name)?;
@@ -384,11 +494,12 @@ impl fmt::Display for LogLines<'_> {
             let n = self.cheats.counts();
             writeln!(
                 f,
-                "cheats: {file} in {} mods: {} cheats, {} on; {} data, {} master, {} headings, {} not supported",
+                "cheats: {file} in {} mods: {} cheats, {} on; {} data, {} code, {} master, {} headings, {} not supported",
                 self.report.files.len(),
                 self.cheats.cheats.len(),
                 n.on,
                 n.data,
+                n.code,
                 n.master,
                 n.headings,
                 n.unsupported
@@ -455,7 +566,7 @@ mod tests {
     );
 
     fn load(source: &Source, switches: &BTreeMap<String, bool>) -> (Cheats, LoadReport) {
-        Cheats::load(source, &BuildId::from_hex(BUILD).expect("hex"), CODE_LEN, switches)
+        Cheats::load(source, &BuildId::from_hex(BUILD).expect("hex"), CODE_LEN, &Table::default(), switches)
     }
 
     #[test]
@@ -480,7 +591,7 @@ mod tests {
         assert_eq!(report.file_name, "E0F3CCFAF50065AE.txt");
         assert_eq!(
             report.files,
-            [FileRead { mod_folder: "Rupees".into(), file: "e0f3ccfaf50065ae.TXT".into(), cheats: 5 }]
+            [FileRead { mod_folder: "Rupees".into(), file: "e0f3ccfaf50065ae.TXT".into(), cheats: 5, from: None }]
         );
         assert_eq!(report.missing, ["OtherVersion"]);
         let kinds: Vec<u8> = cheats.cheats().iter().map(|c| c.kind().number()).collect();
@@ -488,14 +599,69 @@ mod tests {
         assert_eq!(cheats.cheats()[3].kind(), &CheatKind::Unsupported(Unsupported::WritesCode));
         assert_eq!(
             cheats.counts(),
-            Counts { data: 1, master: 1, headings: 1, unsupported: 2, on: 1 },
+            Counts { data: 1, code: 0, master: 1, headings: 1, unsupported: 2, on: 1 },
             "the master cheat is on, the data cheat off until switched"
         );
         let log = report.log_lines(&cheats).to_string();
         assert!(log.contains("cheats: OtherVersion: no E0F3CCFAF50065AE.txt in its cheats folder"));
         assert!(log.contains("cheats: Rupees/Code Patch: not supported: it changes the game's code"));
         assert!(log.contains("cheats: Rupees/Unknown: not supported: opcode C4000000 is not supported"));
-        assert!(log.contains("in 1 mods: 5 cheats, 1 on; 1 data, 1 master, 1 headings, 2 not supported"));
+        assert!(log.contains("in 1 mods: 5 cheats, 1 on; 1 data, 0 code, 1 master, 1 headings, 2 not supported"));
+    }
+
+    #[test]
+    fn a_1_4_3_file_runs_on_the_switch_2_edition_with_its_code_cheats_behind_flags() {
+        use cheat_code::table::{Cheat, What};
+        let text = concat!(
+            "[Time Stop]\n040A0000 0068C15C D503201F\n",
+            "[Time FF (hold)]\n80000010\n040A0000 0068C15C 1E27D009\n21000000\n040A0000 0068C15C BD403E69\n20000000\n",
+            "[Time Resume]\n040A0000 0068C15C BD403E69\n",
+            "[New Cheat]\n040A0000 0068C15C 1E2E1009\n",
+            "[Elsewhere]\n040A0000 00000010 D503201F\n",
+            "[Moon Jump]\n580F0000 03AD99B8\n",
+        );
+        let port = cheat_code::port::for_build("6FC84352F8FF2990").expect("a table");
+        let entry = |t: &[u32], what: What| Cheat {
+            content: cheat_code::content(&port.translate(t).expect("translates")),
+            name: String::new(),
+            what,
+        };
+        let held = [
+            0x8000_0010,
+            0x040A_0000,
+            0x68_C15C,
+            0x1E27_D009,
+            0x2100_0000,
+            0x040A_0000,
+            0x68_C15C,
+            0xBD40_3E69,
+            0x2000_0000,
+        ];
+        let built = Table {
+            cheats: vec![
+                entry(&[0x040A_0000, 0x68_C15C, 0xD503_201F], What::Built { flag: 0, buttons: 0, sites: Vec::new() }),
+                entry(&held, What::Built { flag: 1, buttons: 0x10, sites: Vec::new() }),
+                entry(&[0x040A_0000, 0x68_C15C, 0xBD40_3E69], What::Restore),
+            ],
+        };
+        let source = Source::default().with("Mine", Some(&[("277178b7dba1b6d4.txt", text)]));
+        let build = BuildId::from_hex("6fc84352f8ff29908d3e708f11be183a").expect("hex");
+        let mut switches = BTreeMap::new();
+        let (mut cheats, report) = Cheats::load(&source, &build, 0x2C9_B3A0, &built, &switches);
+        assert_eq!(report.files[0].from, Some("1.4.3 (Nintendo Switch)"));
+        let kinds: Vec<&CheatKind> = cheats.cheats().iter().map(super::Cheat::kind).collect();
+        assert_eq!(kinds[..2], [&CheatKind::Code, &CheatKind::Code]);
+        assert_eq!(kinds[2], &CheatKind::Unsupported(Unsupported::Restore));
+        assert_eq!(kinds[3], &CheatKind::Unsupported(Unsupported::WritesCode), "added since the build");
+        assert!(matches!(kinds[4], CheatKind::Unsupported(Unsupported::NotPorted(_))));
+        assert_eq!(kinds[5], &CheatKind::Data);
+        assert_eq!(cheats.flags(0x10), BTreeMap::from([(0, false), (1, false)]), "none is on yet");
+        let keys: Vec<String> = cheats.cheats()[..2].iter().map(|c| c.key().as_str().to_owned()).collect();
+        for k in &keys {
+            cheats.set(k, true, &mut switches).expect("switches");
+        }
+        assert_eq!(cheats.flags(0), BTreeMap::from([(0, true), (1, false)]), "its button is not held");
+        assert_eq!(cheats.flags(0x30), BTreeMap::from([(0, true), (1, true)]));
     }
 
     #[test]

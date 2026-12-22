@@ -106,8 +106,9 @@ const DEV_USAGE: &str =
     "usage: longshot-builder dev build --game <file.nup | dump folder> --out <folder> [--work <dir>]
                             [--store <dir>] [--root <tools>] [--jobs N] [--language <code>] [--upscaler ..]
                             [--compile-shaders most|all] [--no-prepare-shaders] [--log <file>]
-                            [--accept-licenses ..] [--guest-profile <file> | generate]
-                            (a game folder for no profile, as a developer's tools make one)
+                            [--accept-licenses ..] [--guest-profile <file> | generate] [--profile <dir>]
+                            (a game folder for no profile, as a developer's tools make one; --profile: with the mods
+                            and cheats of the profile folder <dir> built in)
        longshot-builder dev runtime <dir> --game <file.nup | dump folder> [--base <game folder>] [dev build's flags]
                             (dev build --out <dir>, its files that are the base's hard links of them, its shader
                             caches seeded from the base and the PC's shared shader cache, prepared only when they
@@ -317,7 +318,9 @@ fn parse(args: &[String], dev: bool) -> std::result::Result<Args, Usage> {
                 }
                 a.flags.push((build_driver::play::BUILDS_DIR_VAR, dir));
             }
-            "--profile" if !dev && matches!(cmd, "build" | "doctor" | "verify") => a.profile = Some(value()?),
+            "--profile" if matches!(cmd, "build") || (!dev && matches!(cmd, "doctor" | "verify")) => {
+                a.profile = Some(value()?)
+            }
             flag if !dev && matches!(cmd, "build" | "doctor" | "verify") && flag.starts_with("--profile=") => {
                 a.profile = Some(flag["--profile=".len()..].to_string())
             }
@@ -524,6 +527,8 @@ fn dev_build_options(a: &Args) -> Result<BuildOptions> {
     o.compile_shaders = a.compile_shaders;
     o.prepare_shaders = !a.no_prepare;
     o.guest_profile = a.guest_profile.clone().unwrap_or_default();
+    // (only the folder whose mods and cheats the build takes: none of its settings)
+    o.profile = a.profile.as_deref().map(PathBuf::from);
     Ok(o)
 }
 

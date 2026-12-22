@@ -16,6 +16,7 @@ mod-manifest.workspace = true
 mods-stamp.workspace = true
 # (code_mods: which of a profile's mods bring code, the game's rule)
 code-mods.workspace = true
+cheat-code.workspace = true
 # (code_mods: a launcher profile's mods list and trust file)
 profile-mods.workspace = true
 ruzstd.workspace = true

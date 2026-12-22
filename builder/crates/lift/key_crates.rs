@@ -14,6 +14,7 @@ const FILES: &[&str] = &["image/src/lib.rs", "edits/src/code.rs"];
 const NOT_IN_KEY: &[(&str, &str)] = &[
     ("edits", "EDITS_SOURCES, in the whole lift's key, and each function's edits in its own (code.rs is in FILES)"),
     ("sites", "EDITS_SOURCES, in the whole lift's key, and each function's edits in its own"),
+    ("cheat-code", "the cheats' table reader: the table is in the whole lift's key, and each function's cheats in its edits"),
     ("site-table", "EDITS_SOURCES (the tables' reader), in the whole lift's key; the tables themselves are in it too"),
     ("build-core", "the keys' hashing and the reports: neither is in the lifted code"),
     ("build-tools", "build-core's: the checks of a path in a tree; not in the lifted code"),

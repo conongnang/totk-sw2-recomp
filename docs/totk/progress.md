@@ -19,6 +19,11 @@ finding a later agent needs.
 
 - **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut maps, near and
   far, go into their memory after every frame, where the game reads whether a swing met grass. A scan found no other sure case (`RX_VK_LOG_DRAWN_CPU=1`). Not checked: the sound, fire, Windows.
+- **A Cheats tab in the Insert (F1) menu, and cheat files that change code** (2026-12-22; [branch-cheats.md](branch-cheats.md)):
+  47 rows, kept between starts, one adjustable row for each value (damage, dash, glider, moon jump, item count, time speed).
+  The build compiles code cheats in behind flags the menu switches at once. A mod's Atmosphere cheat file works too, one made
+  for 1.4.3 on the Switch 1 included: its addresses are brought over. About a dozen checked in the game, the rest not one by one.
+  Open: the Blood Moon cutscene plays twice as fast at 60 fps as at 30 (no cheat's doing).
 - **The Depths ground black after a play on the surface, fixed** (2026-12-22; [branch-depthground.md](branch-depthground.md)):
   the terrain's bare vertex pointer had another argument read as its size, 259 MB, and was bound to nothing where its memory
   pool was smaller. The range now ends with its pool. In v0.4.1 too. Not checked: Windows, a long play by hand.

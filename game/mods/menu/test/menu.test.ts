@@ -167,7 +167,9 @@ function wantSections(page: string): string[] {
     }
     const bindRow = page === "controls_page" && typeof e === "string"
       && (e === "bindings_reset" || declOf(e)?.kind === "binding");   // (on the Keyboard and Controller pages)
-    if (pending && !bindRow && (typeof e !== "string" || declOf(e))) {
+    const d = typeof e === "string" ? declOf(e) : undefined;
+    // (a row of TotK's alone is hidden in the fake game, and a section of nothing else with it)
+    if (pending && !bindRow && (typeof e !== "string" || (d && !totkOnly(d)))) {
       out.push(pending);
       pending = null;
     }
@@ -433,6 +435,17 @@ const PLACED: Record<string, readonly string[]> = {
     "pause_in_background", "field_of_view", "text_speed", "text_size", "skip_title_screen", "save_autosaves",
     "area_name_banner", "skip_opening", "> discord_settings", "= play_time", "bug_report", "restart", "quit", "# interface",
     "menu_size", "compact_menu", "menu_theme", "game_language", "menu_language",
+  ],
+  totk_cheats: [
+    "# link", "cheat_health", "cheat_stamina", "cheat_sword_stamina", "cheat_battery", "cheat_temperature",
+    "cheat_gloom", "cheat_stealth", "cheat_food_time", "# combat", "cheat_damage", "cheat_weapon_charge",
+    "cheat_bow_charge", "cheat_bow_rapid", "cheat_companions", "# movement", "cheat_moon_jump", "cheat_speed",
+    "cheat_glider", "cheat_dive", "cheat_jump", "cheat_run", "cheat_horse", "# items", "cheat_items",
+    "cheat_shopping", "cheat_durability", "cheat_arrows", "cheat_food", "cheat_devices", "cheat_device_time",
+    "cheat_device_limit", "cheat_amiibo", "# world", "cheat_time", "cheat_clock", "cheat_blood_moon", "cheat_fog",
+    "# map", "cheat_map_shrines_caves", "cheat_map_shrines_roots", "cheat_map_caves", "cheat_map_towers",
+    "cheat_map_temples", "cheat_map_villages", "cheat_map_places", "cheat_map_fields", "cheat_map_koroks",
+    "cheat_map_tears", "cheat_map_fairies", "cheat_map_statues", "cheat_map_old_maps", "cheat_map_dispensers",
   ],
   controls: [
     "# general", "> controls_page", "camera_speed", "disable_camera_centering", "sprint", "# controller",

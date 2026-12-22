@@ -344,6 +344,15 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
         }
         starts.extend(self.edits.labels.iter().copied());
+        // (a cheat's instruction and the game's own part at its place and meet after it, or go where a branch does)
+        for (&pc, cheats) in &self.edits.cheats {
+            starts.insert(pc + 4);
+            for (_, code) in cheats {
+                if let [word] = code[..] {
+                    starts.extend(cheat_code::branch(word, pc).or(cheat_code::cond_branch(word, pc)));
+                }
+            }
+        }
         starts.retain(|pc| self.body.contains(pc));
         starts
     }
@@ -432,6 +441,8 @@ impl<'p, 'a> Builder<'p, 'a> {
                 Some(next) => b = next,
                 None => return Ok(b),
             }
+        } else if let Some(cheats) = ed.cheats.get(&pc) {
+            b = self.cheated(b, pc, cheats)?;
         } else {
             self.instruction(b, pc)?;
         }
@@ -449,8 +460,74 @@ impl<'p, 'a> Builder<'p, 'a> {
         Ok(b)
     }
 
+    /// The instruction at `pc` with the cheats that change it: each one's flag tested, the last cheat first, and its
+    /// instructions run while it is on; none on, the game's own. Every way goes on by itself (the block after `pc`
+    /// is one of its own: [`Builder::starts`]), so the block returned is a finished one.
+    fn cheated(&mut self, mut b: BlockId, pc: u64, cheats: &[(u16, Vec<u32>)]) -> Result<BlockId, Skip> {
+        for (flag, code) in cheats.iter().rev() {
+            let global = mir::Global::element(whole::cheats::FLAGS, u32::from(*flag));
+            let byte = self.f.push(b, Op::HostLoad { global, ty: Type::I8 });
+            let zero = self.f.push(b, Op::Const { ty: Type::I8, value: 0 });
+            let cond = self.f.push(b, Op::Cmp(Pred::Ne, byte, zero));
+            let [on, off] = [(); 2].map(|()| self.f.add_block_of(self.guest_block, BlockOrigin::Edit));
+            let [then, otherwise] = [on, off].map(|x| Edge::new(Dest::Block(x), false));
+            self.f.terminate(b, Term::Branch { cond, then, otherwise });
+            self.cheat(on, pc, code)?;
+            b = off;
+        }
+        self.instruction(b, pc)?;
+        self.go_on(b, pc);
+        Ok(b)
+    }
+
+    /// `b` on to the instruction after `pc`, when its code did not end it.
+    fn go_on(&mut self, b: BlockId, pc: u64) {
+        if !self.f.is_terminated(b) {
+            let e = self.transfer(pc, pc + 4);
+            self.f.terminate(b, Term::Jump(e));
+        }
+    }
+
+    /// A cheat's instructions at `pc`, from block `b` on: one alone as if the game had it there; more (a code cave's)
+    /// one after another, their branches among themselves.
+    fn cheat(&mut self, b: BlockId, pc: u64, code: &[u32]) -> Result<(), Skip> {
+        if let [word] = code[..] {
+            self.word_at(b, pc, word)?;
+            self.go_on(b, pc);
+            return Ok(());
+        }
+        // (the cave as if it were at 0: a block an instruction, and the one after the last, which goes on)
+        let blocks: Vec<BlockId> = (0..code.len())
+            .map(|k| if k == 0 { b } else { self.f.add_block_of(self.guest_block, BlockOrigin::Edit) })
+            .collect();
+        let end = self.f.add_block_of(self.guest_block, BlockOrigin::Edit);
+        let to = |at: u64| blocks.get(at as usize / 4).copied().unwrap_or(end);
+        for (k, &word) in code.iter().enumerate() {
+            let (at, b) = (4 * k as u64, blocks[k]);
+            let edge = |t: u64| Edge::new(Dest::Block(to(t)), t <= at);
+            if let Some(t) = cheat_code::branch(word, at) {
+                self.f.terminate(b, Term::Jump(edge(t)));
+            } else if let Some(t) = cheat_code::cond_branch(word, at) {
+                let insn = a64::decode(word).ok_or(Skip::Edit { pc, what: "a cheat's word that is no instruction" })?;
+                let cond = self.condition(b, pc, &insn);
+                self.f.terminate(b, Term::Branch { cond, then: edge(t), otherwise: edge(at + 4) });
+            } else {
+                self.word_at(b, pc, word)?;
+                if !self.f.is_terminated(b) {
+                    self.f.terminate(b, Term::Jump(edge(at + 4)));
+                }
+            }
+        }
+        self.go_on(end, pc);
+        Ok(())
+    }
+
     fn instruction(&mut self, b: BlockId, pc: u64) -> Result<(), Skip> {
-        let word = self.word(pc);
+        self.word_at(b, pc, self.word(pc))
+    }
+
+    /// The instruction `word` lowered into `b` as the one at `pc`.
+    fn word_at(&mut self, b: BlockId, pc: u64, word: u32) -> Result<(), Skip> {
         let Some(insn) = a64::decode(word) else {
             self.f.terminate(b, Term::Trap { pc, word });
             return Ok(());

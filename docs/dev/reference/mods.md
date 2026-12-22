@@ -65,9 +65,14 @@ type, and no host code runs from a mod.
   image and the switch table. A mod that is off and built out takes no part. Its note and the build log name the
   branch and the call, or explain why the branch stays. A routine that only jumps on through a register (a trampoline
   to a code module's hook, or a tail call to the function the `BL` called) has no branch back and stays quiet.
-- **Cheats** (`cheats/<build id>.txt`, the first 8 bytes of the code's build id in hex, any case) are listed on their
+- **Cheats** (the built-in ones are the menu's Cheats tab, `system/cheats`' `cheat_*` rows) (`cheats/<build id>.txt`, the first 8 bytes of the code's build id in hex, any case) are listed on their
   mod's page in the Mods tab and switched there. Data cheats run every presented frame in a VM after Atmosphere's (opcodes 0 to
-  A and C0 to C3); `{Master}` cheats are always on. A cheat that writes the game's code is listed as not supported.
+  A and C0 to C3); `{Master}` cheats are always on. A cheat that writes the game's code is compiled in by the build
+  beside the game's own instructions, behind a flag its switch sets (`lift::whole::cheats`; the game folder's
+  `cheat_code.txt` lists them): switching it needs no build, a cheat added since the last build does, and its line says
+  so. One the build cannot take is listed with why. A mod with no file for this build may hold the Switch 1 game's
+  1.4.3 file, `277178B7DBA1B6D4.txt`: each cheat whose addresses are in `cheat-code`'s table
+  (`src/port_277178b7dba1b6d4.txt`) is brought over, and another is listed as made for another version.
   Their switches are the cheats mod's own (its global storage, a key a cheat); a list's older `"cheats"` is not read
   (a key of the file kept as it is).
 

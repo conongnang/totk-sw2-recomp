@@ -12,6 +12,7 @@
 //! semantics do not cover is a trap at its address ([`crate::Lifted::unsupported`]): the guest stops there if it
 //! reaches it, the lift goes on, and its log counts those forms. An edit that cannot be written stops the lift.
 
+pub mod cheats;
 pub mod edits;
 pub mod files;
 pub mod host;
@@ -79,6 +80,8 @@ pub struct LiftOptions {
     /// The mods' switches (the read stage's `exefs_switch.txt`): each function whose code a switch writes is lifted
     /// for every state of its switches ([`switches`]). Empty: none.
     pub switches: switches::Switches,
+    /// The profile's cheats that write the game's code ([`cheats`]). Empty: none, and nothing of the lift changes.
+    pub cheats: cheat_code::Table,
     /// `main.npdm`, for the boot constants (`image.c`). None: no `image.c`.
     pub npdm: Option<PathBuf>,
     /// More entries (addresses a log said the game reached, say).
@@ -129,6 +132,7 @@ impl LiftOptions {
             tables: None,
             mod_sites: Vec::new(),
             switches: switches::Switches::default(),
+            cheats: cheat_code::Table::default(),
             npdm: None,
             entries: BTreeSet::new(),
             devirt: BTreeMap::new(),
@@ -237,6 +241,9 @@ fn whole_key(o: &LiftOptions, host: &Host, base: &str) -> Result<String> {
     mod_sites::key(&mut k, &o.mod_sites);
     if !o.switches.is_empty() {
         k.text("switches", &o.switches.key_text());
+    }
+    if !o.cheats.cheats.is_empty() {
+        k.text("cheats", &o.cheats.text());
     }
     match &o.npdm {
         Some(p) => k.part("npdm", &std::fs::read(p).at(p)?),
@@ -550,6 +557,7 @@ pub fn edits(o: &LiftOptions, image: &image::Image, host: &Host, plan: &cfg::pla
     let mut edits = Edits::new(image, plan, mods.placement, host)?;
     edits.notes.extend(mods.log);
     edits.mod_list = mods.list;
+    edits.cheats = cheats::place(&o.cheats, image, plan, &mut edits.functions, &mut edits.notes);
     Ok(edits)
 }
 
@@ -1237,7 +1245,8 @@ pub fn run_with(o: &LiftOptions, r: &Reporter) -> Result<(LiftOutcome, Option<Ar
     std::fs::create_dir_all(&o.gen_dir).at(&o.gen_dir)?;
     let keep_text = o.keeps_text();
     // (a lift given mods' sites has their list beside it)
-    let lists = o.mod_sites.is_empty() || o.gen_dir.join(sites::modsites::LIST_NAME).is_file();
+    let lists = (o.mod_sites.is_empty() || o.gen_dir.join(sites::modsites::LIST_NAME).is_file())
+        && (o.cheats.cheats.is_empty() || o.gen_dir.join(cheat_code::table::FILE).is_file());
     if !o.force && lists && unchanged(&o.gen_dir, &key, keep_text) {
         if !keep_text {
             remove_unit_files(&o.gen_dir, &BTreeSet::new())?;
@@ -1414,6 +1423,7 @@ pub fn run_with(o: &LiftOptions, r: &Reporter) -> Result<(LiftOutcome, Option<Ar
     // lift's units, refused as a whole where the ABI changed, never this lift's header over the units of another ABI)
     out.extend(files::RUNTIME.iter().map(|(n, t)| (format!("rt/{n}"), (*t).to_string())));
     mod_sites::write(&o.gen_dir, s.edits.mod_list.as_deref())?;
+    cheats::write(&o.gen_dir, &s.edits.cheats)?;
     for (name, text) in &out {
         fsx::write_if_changed(&o.gen_dir.join(name), text.as_bytes())?;
     }

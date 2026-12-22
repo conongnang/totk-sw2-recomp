@@ -255,6 +255,21 @@ The **Graphics** tab ends with links to its pages: **HDR**, **Post-processing**,
 **GPU and memory**; each link shows what its page is set to. On the **Gameplay** tab, the menu's own size, theme and
 languages are under **Interface**.
 
+### The Cheats tab
+
+The cheats built into the game, each a row that works at once and is kept for the next start. All are off at first.
+
+- **Link**: infinite health, stamina and battery, no harm from heat, cold, fire or gloom, silent steps, food effects that never end.
+- **Combat**: **Damage dealt** (1x to 30x), faster charging and bows, companion skills without a wait.
+- **Movement**: **Moon jump** (hold X; its number is how fast you rise, 0 is off), **Dash speed** (1x to 10x while you hold B),
+  **Glider speed** (1x to 4x while you hold A), fast dive, high jump, always run, infinite horse stamina.
+- **Items**: **Item count** (what an item you gain more of goes to), free shopping, unbreakable equipment, infinite arrows, food
+  and Zonai devices.
+- **World**: **Time speed** (stopped to 30x), **Wind the clock** (hold ZL and push the right stick left or right), **Blood moon**, no fog.
+- **Shown on the map**: shrines, caves, Korok seeds and other places before you find them.
+
+What a cheat gives you (items, money, a moved clock) stays in your save. Keep a copy of a save you care about first.
+
 ### The Debug tab
 
 The **Debug** tab is for testing. Its **Cheats** page has **Enable cheats**; turned on, it shows

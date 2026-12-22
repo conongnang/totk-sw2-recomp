@@ -46,6 +46,8 @@ pub struct Patches {
     pub applied: usize,
     /// The switch table the game folder keeps (`exefs_switch.txt`, `game_files::switches`); empty: no switch.
     pub switches: String,
+    /// The profile's cheats that write the game's code (`game_files::cheats`).
+    pub cheats: cheat_code::Table,
     /// The mods' code module files (`game_files::modules`), each built in or left out.
     pub modules: Vec<game_files::modules::ModuleFile>,
 }
@@ -208,6 +210,8 @@ pub struct LiftAsk {
     /// The mods' switches (the read stage's `exefs_switch.txt`): the functions their code changes lifted for each state
     /// of them.
     pub switches: lift::whole::switches::Switches,
+    /// The profile's cheats that write the game's code, each compiled behind a flag.
+    pub cheats: cheat_code::Table,
 }
 
 /// What a lift did, as the driver needs it.
@@ -311,6 +315,7 @@ fn lift_options_from(ask: &LiftAsk, env: &dyn Fn(&str) -> Option<String>) -> Res
     o.profiling = ask.profiling.clone();
     o.mod_sites = ask.mod_sites.clone();
     o.switches = ask.switches.clone();
+    o.cheats = ask.cheats.clone();
     // (the units' texts, 5.7 GB on the game, are made as the compile needs them and not kept; LONGSHOT_KEEP_IR=1 keeps
     // them in gen/ to read or compare)
     o.keep_text = env("LONGSHOT_KEEP_IR").is_some_and(|v| v == "1");
@@ -987,6 +992,7 @@ mod tests {
             store: None,
             mod_sites: Vec::new(),
             switches: lift::whole::switches::Switches::default(),
+            cheats: Default::default(),
         };
         let unset = lift_options_from(&ask, &|_: &str| None).unwrap();
         assert!(unset.fp_native, "a build with no switch set");

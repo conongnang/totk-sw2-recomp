@@ -94,6 +94,8 @@ in this profile`). It is not shown in the Insert menu yet: that needs a row in a
 
 ### Cheats (checked, nothing changed)
 
+(Since [branch-cheats.md](branch-cheats.md), cheats that write code and files made for 1.4.3 work too.)
+
 `system/cheats` runs Atmosphere cheat files `cheats/<first 16 hex digits of the build id>.txt` of the mods that are on:
 for TotK `cheats/6FC84352F8FF2990.txt`. Region 0 (main) is main's base in guest memory, `hos_main_base`
 (`0x80020000` for TotK), so `[main+offset]` addresses and pointer chains through the game's memory mean what they mean

@@ -879,6 +879,90 @@ fn the_hooks_behave_as_the_old_c_did() {
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }
 
+// ---- the cheats of the game's code ----
+
+const CHEAT_HARNESS: &str = r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct { uint64_t x[32], pc; uint8_t nzcv[4]; int halted; uint64_t v[32][2]; uint8_t rest[856 - 784]; uint32_t poll, piece; } Ctx;
+uint8_t a64_dirty[4096 + 4096 / 256];
+uint8_t hos_cheat_on[1024];
+void a64_poll_cur(void) {}
+FUNCTIONS
+static int bad;
+static void is(const char *what, int f, uint64_t x0, uint64_t want) {
+    Ctx c; memset(&c, 0, sizeof c); c.x[0] = x0;
+    fns[f](&c);
+    if (c.x[0] != want) { printf("%s: %llu, not %llu\n", what, (unsigned long long)c.x[0], (unsigned long long)want); bad = 1; }
+}
+int main(void) {
+    is("off", 0, 5, 6);
+    is("off: the branch taken", 1, 0, 0);
+    is("off: not taken", 1, 5, 6);
+    hos_cheat_on[0] = 1; is("one instruction", 0, 5, 15);
+    hos_cheat_on[1] = 1; is("the later cheat wins", 0, 5, 7);
+    hos_cheat_on[0] = 0; is("the later alone", 0, 5, 7);
+    hos_cheat_on[1] = 0; is("off again", 0, 5, 6);
+    hos_cheat_on[2] = 1; is("a branch made a nop", 1, 0, 1);
+    hos_cheat_on[2] = 0; hos_cheat_on[3] = 1;
+    is("a cave: its branch skips", 0, 0, 10); is("a cave: it does not", 0, 5, 16);
+    hos_cheat_on[4] = 1; is("a return in place of the first", 2, 5, 5);
+    return bad;
+}
+"#;
+
+#[test]
+fn a_cheat_runs_its_instructions_only_while_its_flag_is_on() {
+    const NOP: u32 = 0xd503_201f;
+    const ADD_X0_2: u32 = 0x9100_0800; // add x0, x0, #2
+    const ADD_X0_10: u32 = 0x9100_2800; // add x0, x0, #10
+    let words = [ADD_X0_1, RET, CBZ_X0_8, ADD_X0_1, RET, ADD_X0_1, ADD_X0_1, RET];
+    let img = image(&words);
+    let f = [BASE, BASE + 8, BASE + 0x14];
+    let p = plan(&[(f[0], 2), (f[1], 3), (f[2], 3)]);
+    let mut e = Edits::default();
+    let mut put = |entry, cheats| e.entry(entry).or_default().cheats.insert(entry, cheats);
+    // (3: a cave: cbz x0, +8; add x0, x0, #1; add x0, x0, #10)
+    put(f[0], vec![(0, vec![ADD_X0_10]), (1, vec![ADD_X0_2]), (3, vec![CBZ_X0_8, ADD_X0_1, ADD_X0_10])]);
+    put(f[1], vec![(2, vec![NOP])]);
+    put(f[2], vec![(4, vec![RET])]);
+    let mut m =
+        llvm::Module::new(llvm::Options { polls: false, mark_bitmap: false, dirty_pages: 4096, ..Default::default() });
+    for &entry in &f {
+        for g in lifted(&img, &p, &e, entry).functions() {
+            m.add(g, llvm::Runs::default());
+        }
+    }
+    let names = f.iter().map(|e| format!("f_{e:x}")).collect();
+    if let Some(h) = Harness::new("cheats", CHEAT_HARNESS, &(m.finish(), names)) {
+        h.run(&["-O1"]);
+    }
+}
+
+#[test]
+fn a_cheat_that_does_not_fit_is_left_out_whole_and_said() {
+    use cheat_code::table::{Cheat, Site, Table, What};
+    let img = image(&[ADD_X0_1, ADD_X0_1, RET]);
+    let p = plan(&[(BASE, 3)]);
+    let site = |offset, own, word| Site { offset, own, code: vec![word] };
+    let cheat = |flag, sites| Cheat { content: 1, name: String::new(), what: What::Built { flag, buttons: 0, sites } };
+    let table = Table {
+        cheats: vec![
+            cheat(0, vec![site(0, ADD_X0_1, RET)]),
+            cheat(1, vec![site(4, ADD_X0_1, RET), site(0, RET, RET)]),
+            cheat(2, vec![site(4, ADD_X0_1, 0x9400_0010)]),
+            cheat(3, vec![site(4, ADD_X0_1, FMADD_H)]),
+        ],
+    };
+    let (mut e, mut notes) = (Edits::default(), Vec::new());
+    let placed = whole::cheats::place(&table, &img, &p, &mut e, &mut notes);
+    let left: Vec<bool> = placed.cheats.iter().map(|c| matches!(c.what, What::Left(_))).collect();
+    assert_eq!(left, [false, true, true, true], "other code there; a call of no function; an instruction not covered");
+    assert_eq!(e[&BASE].cheats, BTreeMap::from([(BASE, vec![(0, vec![RET])])]));
+    assert_eq!(notes.len(), 4);
+}
+
 // ---- a function split into pieces behaves as the whole function ----
 
 /// The C harness of [`a_split_function_runs_as_the_whole_one`]: the whole function and its split copies run from the

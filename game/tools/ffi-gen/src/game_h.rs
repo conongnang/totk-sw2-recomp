@@ -162,6 +162,8 @@ pub fn make(root: &Path) -> Result<String, String> {
     exclude.push("GameGuestUpdate".to_owned());
     // (the patch switches' bytes: the lifted code's global, which no C reads)
     exclude.push("hos_patch_on".to_owned());
+    // (and the cheats')
+    exclude.push("hos_cheat_on".to_owned());
     let bindings = cbindgen::Builder::new()
         .with_config(config(exclude))
         .with_src(src.join("lib.rs"))

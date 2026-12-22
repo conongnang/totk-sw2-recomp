@@ -12,6 +12,7 @@
 //!
 //! Every failure a player can act on is a [`build_core::Error::Player`] with a stable code.
 
+pub mod cheats;
 pub mod checks;
 pub mod code_mods;
 pub mod disk;

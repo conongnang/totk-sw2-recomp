@@ -757,6 +757,7 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
                 store: Some(p.stores.lifts()),
                 mod_sites: crate::modsites::taken(&mod_sites),
                 switches: Default::default(),
+                cheats: patches.cheats.clone(),
             };
             let lifted = loop {
                 ask.switches = lift::whole::switches::Switches::parse(&patches.switches)
@@ -781,6 +782,8 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
             };
             let lifted_list = crate::modsites::lifted(&p.work.gen_dir, !ask.mod_sites.is_empty());
             let mod_list = crate::modsites::list(&mod_sites, lifted_list.as_deref());
+            // (as the lift placed them, for the game folder)
+            patches.cheats = lift::whole::cheats::read(&p.work.gen_dir)?;
             clock.done("lift");
 
             // ---- compile
@@ -933,6 +936,13 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
         fsx::remove_file(&table)?;
     } else {
         fsx::write_if_changed(&table, patches.switches.as_bytes())?;
+    }
+    // (the cheats built in, for the cheats mod)
+    let cheats = p.out.join(cheat_code::table::FILE);
+    if patches.cheats.cheats.is_empty() {
+        fsx::remove_file(&cheats)?;
+    } else {
+        fsx::write_if_changed(&cheats, patches.cheats.text().as_bytes())?;
     }
     // (what became of the mods' own sites, for the game's Mods tab and longshot/hooks)
     let sites_list = p.out.join(sites::modsites::LIST_NAME);
@@ -1271,6 +1281,7 @@ fn alone_ask(root: &Path, work: &Work, stores: &Stores, jobs: usize) -> LiftAsk 
         // (a lift alone is given no mods' sites nor switches: the next build places them again)
         mod_sites: Vec::new(),
         switches: lift::whole::switches::Switches::default(),
+        cheats: Default::default(),
     }
 }
 

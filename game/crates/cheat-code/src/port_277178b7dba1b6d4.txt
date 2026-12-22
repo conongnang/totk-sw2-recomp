@@ -1,0 +1,75 @@
+# Tears of the Kingdom 1.4.3 (Nintendo Switch, main 277178B7DBA1B6D4) to the Nintendo Switch 2 Edition
+# (6FC84352F8FF2990): where the places the 1.4.3 cheat files write are in the Switch 2 Edition's main.
+#
+# code <1.4.3 offset> <its word> <NS2E offset> <its word> <register>  # the cheat that writes there
+# data <1.4.3 offset> <NS2E offset>  # what it is
+#
+# Each was matched by the instructions around it, in the one function that has them. <register> "9:8": the value the
+# instruction makes is in register 9 there and in register 8 here, so a cheat's instruction that makes it is changed
+# the same way. A cheat that writes anywhere else is not brought over: the two builds' addresses have no rule.
+code	1ae99c	1e212000	6d4a0c	1e212000	-	# Instant Companion Skills (No CDs)
+code	1b5b2c	1e280400	6da780	1e280400	-	# Instant Companion Skills (No CDs)
+code	1b78cd0	12800001	1bf0a34	12800001	-	# Inf. Arrow(s)
+code	1b7a460	1e201c20	1bf21cc	1e201c20	-	# Faster Weapon Charge
+code	1c0ba70	b9401268	1c84694	b9401268	-	# Remove 21 Zonai Device Spawn Limit
+code	1ccc718	1e201c42	e708f4	1e201c42	-	# Inf. Zonai Device Duration (No Blink + Despawn)
+code	1f87e08	370001e0	201910c	37000200	-	# Inf. Amiibo Usage
+code	1fd39cc	1e2e1001	206642c	1e2e1001	-	# Instant Bloodmoon
+code	20b2a1c	12800001	214e8b0	12800001	-	# Inf. Zonai Devices
+code	20b3abc	12800001	214f95c	12800001	-	# Inf. Food Items
+code	20b3b98	54fffe2c	214fa34	54fffe2c	-	# Inf. Food Items
+code	20f6f10	d10183ff	2194b98	d10143ff	-	# Show All Shrine and Cave Locations
+code	20f6f14	fd0013ea	2194b9c	6d0123e9	-	# Show All Shrine and Cave Locations
+code	20f6ff0	34000248	2194c74	34000268	-	# Show all All Shrine And Roots
+code	20f8068	34000988	2195d14	34000988	-	# Show all Five Great Temples
+code	20f9f9c	340000e8	2197c94	340000e8	-	# Show all venue not visited
+code	20fc7a4	39407688	219a574	39407688	-	# Show All Korok Seed Locations (Must Zoom In)
+code	20fcce4	34fffa88	219aad4	34fffa88	-	# Show all All Zonai Device Dispenser
+code	20fd158	34fffbe8	219af50	34fffbe8	-	# Show all Tears of the Dragon
+code	20fdc68	34fffb48	219baac	34fffb48	-	# Show all old map
+code	20fe2bc	34fffba8	219bfd0	34fffba8	-	# Show all Great Fairy
+code	20fedd4	34fffbe8	219c9d8	34fffbe8	-	# Show all Devil Statue
+code	21eca9c	1b09a148	2293978	1b09a148	-	# Inf. Equipment Durability
+code	233765c	71000508	23e426c	71000508	-	# Inf. Horse Stamina
+code	23bbe00	1e204100	246bfb0	1e204100	-	# Faster Bow Charge
+code	23bcd2c	2d1f8260	246cf28	2d1f8260	-	# Quickfire Bow
+code	23f0864	97dd371f	24a1bec	97dc5251	-	# Dive Boost
+code	23f6448	396b6288	24a7b44	396b6288	-	# Default Movement is Running
+code	250767c	5a980715	25c1908	5a980715	-	# Free Shopping
+code	2829f4	b9400901	54f1a4	b9400901	-	# Inf. Equipment Durability
+code	282e58	b9400901	54f608	b9400901	-	# Inf. Equipment Durability
+code	2aa1034	bd401d00	2b80808	bd401d00	-	# Add 60 Seconds To Mission Timer (L3+R3)
+code	3067f4	bd415e80	1dca4	bd415e80	-	# Inf. Food Buff Timer
+code	31d398	1f080800	336e4	1f080800	-	# Inf. Stamina
+code	324c14	b9400008	37244	b9400008	-	# Perfect Thermometer (No Fire, Heat, Cold)
+code	335c40	1e2e1008	42bb0	1e2e1008	-	# Damage Multiplier (2x)
+code	335ca0	bd400008	42c14	bd400008	-	# Damage Multiplier (2x)
+code	4407d0	f9400008	1a6c4c	f9400008	-	# Inf. Health
+code	4414fc	1a89c115	1a7a64	1a89c115	-	# Ignore Gloom Effects
+code	441520	52800095	1a7a84	52800095	-	# Ignore Gloom Effects
+code	47e09c	52a7f008	1ea0ec	52a7f008	-	# Movement Speed (2x)
+code	4c4d14	1e204100	213684	1e204100	-	# Stealth Mode
+code	4cb9bc	1e200c20	219108	1e200c20	-	# Stealth Mode
+code	6343d0	1e212000	639ff8	1e212000	-	# Instant Companion Skills (No CDs)
+code	67fcc4	1e2e1003	926cb4	1e2e1003	-	# Disable Fog
+code	68c15c	bd403e69	76d0c8	bd403e68	9:8	# Time Stop
+code	6e0838	9b292908	7c2b48	9b292908	-	# Inf. Stamina (Use Only For Master Sword Quest)
+code	6e083c	bd401d00	7c2b4c	bd401d00	-	# Inf. Stamina (Use Only For Master Sword Quest)
+code	6e0840	bd000260	7c2b50	bd000260	-	# Inf. Stamina (Use Only For Master Sword Quest)
+code	72ae28	1a9f57e0	7515f0	1a9f57e0	-	# Perfect Thermometer (No Fire, Heat, Cold)
+code	72b124	bd400009	750fe0	bd400009	-	# Perfect Thermometer (No Fire, Heat, Cold)
+code	7362d0	d101c3ff	8f30e8	d10183ff	-	# Show All Shrine and Cave Locations
+code	7362d4	fd001bea	8f30ec	6d0223e9	-	# Show All Shrine and Cave Locations
+code	736488	34fffe4d	8f3338	34fff40d	-	# Show all caves, Wells And Chasm
+code	7364f8	394063e8	8f3278	394073a8	-	# Show all caves, Wells And Chasm
+code	736614	340002c8	8f342c	34000388	-	# Show all All Skyview Towers
+code	736ce0	394073a8	8f3764	394073a8	-	# Show all village and Stable
+code	78251c	bd004668	6af6bc	bd004668	-	# Inf. Battery
+code	782568	bd004668	6af708	bd004668	-	# Inf. Battery
+code	a77b40	0b0300c3	a6655c	0b0200a2	3:2	# Items x999
+code	bd3788	1e211c41	c09fac	1e211c41	-	# Jump Higher
+code	eccdbc	34fff7e8	3273a4	34fff7e8	-	# Show all game field and restaurant
+code	20fc85c	39414668	219a62c	39414668	-	# (where the Korok seeds cheat branches)
+code	20b3b60	a94757f6	214f9f8	a9474ff4	-	# (where the food cheat returns: here before X19 and X20 are restored, which 1.4.3 skips)
+data	2d01d70	2e01a5c	# 1/30, the glider speed cheats
+data	3ad99b8	3c24898	# the pointer moon jump starts from

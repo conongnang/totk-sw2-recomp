@@ -51,6 +51,8 @@ use crate::debug_tab::DebugData;
 use crate::error::CheatError;
 use crate::memory::{Memory, Region, Unmapped};
 use crate::settings::{self, DEBUG_TOOLS, FREE_CAMERA, HEART_PROTECTION, INVINCIBLE, MOVEMENT_SPEED, NO_CLIP_FLIGHT};
+use cheat_code::flags;
+
 use crate::{command, debug_tab, notice, tab};
 
 /// The mod's id.
@@ -254,6 +256,11 @@ fn insert_menu_open() -> bool {
     host_sys::settings_link::menu_open()
 }
 
+/// Whether `key` is a row of the Cheats tab that keeps a value: every one but Blood moon.
+fn is_builtin(key: &str) -> bool {
+    key.starts_with(settings::BUILTIN_PREFIX) && key != settings::BLOOD_MOON
+}
+
 // ---- the mod ----
 
 /// A row that follows the game: the value it was last given (from the game, or by the player), and until when the
@@ -335,6 +342,12 @@ impl Changes {
 /// The Cheats mod.
 pub struct CheatsMod {
     cheats: Option<(Cheats, Bases)>,
+    /// The built-in cheats, the Cheats tab's rows.
+    builtin: Option<(Cheats, Bases)>,
+    /// Frames Blood moon's cheat still stays on.
+    blood_moon: u32,
+    /// A cheat was on at the last frame: its flags are still to be cleared.
+    ran: bool,
     /// The inventory's rows, in `debug.json`'s order.
     inventory: Vec<Follow>,
     /// The inventory's changes not yet in the game.
@@ -354,6 +367,9 @@ impl CheatsMod {
     pub(crate) fn new() -> Self {
         CheatsMod {
             cheats: None,
+            builtin: None,
+            blood_moon: 0,
+            ran: false,
             inventory: vec![Follow::default(); debug_tab::data().rows.len()],
             changes: Changes::default(),
             clock: Follow::default(),
@@ -400,8 +416,41 @@ impl CheatsMod {
         }
     }
 
+    /// The game's build and where its memory is, or `None` (logged) when no cheat can run.
+    fn game(cx: &mut ModCx<'_>) -> Option<(BuildId, Bases)> {
+        let build = match BuildId::from_hex(&cx.api.build_id()) {
+            Ok(b) => b,
+            Err(e) => {
+                host_sys::log::warn(&format!("cheats: {e}: no cheats are read"));
+                return None;
+            }
+        };
+        let bases = match cx.api.memory_bases() {
+            Ok((main, code_end, heap)) => Bases { main, code_end, heap },
+            Err(e) => {
+                host_sys::log::warn(&format!("cheats: the game's memory cannot be reached ({e}): no cheats run"));
+                return None;
+            }
+        };
+        Some((build, bases))
+    }
+
+    /// The built-in cheats, each as its row says.
+    fn load_builtin(cx: &mut ModCx<'_>, build: &BuildId, bases: Bases) -> (Cheats, Bases) {
+        let mut cheats = Cheats::builtin(build, bases.code_end.saturating_sub(bases.main), flags::built());
+        let rows: Vec<String> = cx
+            .manifest()
+            .map(|m| m.settings.iter().map(|d| d.key.to_string()).filter(|k| is_builtin(k)).collect())
+            .unwrap_or_default();
+        for row in rows {
+            let value = Self::value(cx, &row);
+            cheats.set_row(&row, value, &mut ApiMemory { api: RefCell::new(&mut cx.api), bases });
+        }
+        (cheats, bases)
+    }
+
     /// The cheats of the mods that were on at the start.
-    fn load(cx: &mut ModCx<'_>) -> Result<Option<(Cheats, Bases)>, ModError> {
+    fn load(cx: &mut ModCx<'_>, build: &BuildId, bases: Bases) -> Result<Option<(Cheats, Bases)>, ModError> {
         if !cx.api.mods_on_at_start() {
             return Ok(None);
         }
@@ -409,26 +458,20 @@ impl CheatsMod {
         if files.files.is_empty() {
             return Ok(None);
         }
-        let build = match BuildId::from_hex(&cx.api.build_id()) {
-            Ok(b) => b,
-            Err(e) => {
-                host_sys::log::warn(&format!("cheats: {e}: no cheats are read"));
-                return Ok(None);
-            }
-        };
-        let bases = match cx.api.memory_bases() {
-            Ok((main, code_end, heap)) => Bases { main, code_end, heap },
-            Err(e) => {
-                host_sys::log::warn(&format!("cheats: the game's memory cannot be reached ({e}): no cheats run"));
-                return Ok(None);
-            }
-        };
         let switches = StoredSwitches { storage: cx.storage(Scope::Global)? };
-        let (cheats, report) = Cheats::load(&files, &build, bases.code_end.saturating_sub(bases.main), &switches);
+        let (cheats, report) =
+            Cheats::load(&files, build, bases.code_end.saturating_sub(bases.main), flags::built(), &switches);
         for line in report.log_lines(&cheats).to_string().lines() {
             host_sys::log::info(line);
         }
         Ok(Some((cheats, bases)))
+    }
+
+    /// The Cheats tab's row `key` at `value`: its cheats on or off.
+    fn builtin_row(&mut self, cx: &mut ModCx<'_>, key: &str, value: i64) {
+        if let Some((cheats, bases)) = self.builtin.as_mut() {
+            cheats.set_row(key, value, &mut ApiMemory { api: RefCell::new(&mut cx.api), bases: *bases });
+        }
     }
 
     /// The switches the Mods tab asked for since the last frame.
@@ -602,10 +645,14 @@ impl Mod for CheatsMod {
             undo: Box::new(|_, _| {
                 Knobs::OFF.apply();
                 tab::clear();
+                flags::clear();
             }),
         });
         self.apply(cx);
-        self.cheats = Self::load(cx)?;
+        if let Some((build, bases)) = Self::game(cx) {
+            self.builtin = Some(Self::load_builtin(cx, &build, bases));
+            self.cheats = Self::load(cx, &build, bases)?;
+        }
         if let Some((cheats, _)) = &self.cheats {
             tab::publish(cheats);
         }
@@ -621,17 +668,45 @@ impl Mod for CheatsMod {
                 self.follow(cx);
             }
         }
-        let Some((cheats, bases)) = self.cheats.as_mut() else { return };
-        if !cheats.any_on() {
+        if self.blood_moon > 0 {
+            self.blood_moon -= 1;
+            if self.blood_moon == 0 {
+                self.builtin_row(cx, settings::BLOOD_MOON, 0);
+            }
+        }
+        let lists = || self.builtin.iter().chain(&self.cheats);
+        let any = lists().any(|(c, _)| c.any_on());
+        if !any && !self.ran {
             return;
         }
+        self.ran = any;
         let held: u64 = if insert_menu_open() { 0 } else { cx.api.pad_hid().ok().flatten().unwrap_or(0) };
-        let mut mem = ApiMemory { api: RefCell::new(&mut cx.api), bases: *bases };
-        // (how each run ended is not logged: a cheat whose pointer is not there yet ends every frame until it is)
-        let _ = cheats.frame(&mut mem, &held);
+        // (a flag of both lists, a file's cheat that is a built-in one too, is on while either is)
+        let mut on = BTreeMap::new();
+        for (flag, now) in lists().flat_map(|(c, _)| c.flags(held)) {
+            *on.entry(flag).or_insert(false) |= now;
+        }
+        for (flag, on) in on {
+            flags::set(flag, on);
+        }
+        for (cheats, bases) in self.builtin.iter_mut().chain(&mut self.cheats) {
+            let mut mem = ApiMemory { api: RefCell::new(&mut cx.api), bases: *bases };
+            // (how each run ended is not logged: a cheat whose pointer is not there yet ends every frame until it is)
+            let _ = cheats.frame(&mut mem, &held);
+        }
     }
 
     fn setting_changed(&mut self, cx: &mut ModCx<'_>, key: &str) {
+        if is_builtin(key) {
+            let value = Self::value(cx, key);
+            self.builtin_row(cx, key, value);
+            return;
+        }
+        if key == settings::BLOOD_MOON {
+            self.blood_moon = settings::BLOOD_MOON_FRAMES;
+            self.builtin_row(cx, key, 1);
+            return;
+        }
         if let Some(code) = debug_tab::action_of(key, |k| Self::value(cx, k)) {
             if key == debug_tab::SET_TIME {
                 // (the hour picked stands while the game takes it)

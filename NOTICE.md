@@ -25,6 +25,7 @@ the details and what changed.
 | File here | From TotK Recomp | How |
 |---|---|---|
 | `docs/totk/findings.md` | `docs/switch2-edition.md` | findings carried over |
+| `game/crates/cheat-code/src/convert.rs`, `builder/crates/lift/src/whole/cheats.rs` | `tools/cheats.py` | the idea of cheats compiled in beside the game's code and which cheat shapes are taken, written anew; the copyright line in `cheat-code/src/lib.rs` |
 | `host/audio_effects.c`, `host/audio_effects.h` | `runtime/audio_effects.c`, the limiter, biquad and buffer mixer of `runtime/audio_mixer.c` | ported; the MIT text in `audio_effects.c` |
 | `host/totk_frame.c` | `runtime/frame_rate.c`, patch sets `realtime` and `bounce` | its method, written anew |
 | `host/playtime.c`, `host/playtime.h` | `runtime/playtime.c` | after it; the MIT text in `playtime.c` |
@@ -49,6 +50,10 @@ the details and what changed.
 | `host/hos_zstd.c` (TotK's whole-buffer decode: the callers left to the game's decoder, `HOS_ZSTD_CHECK`) | `runtime/ov_zstd.c`, patch set `zstd` (`recomp/patches-v143.txt`) | the Switch 1 findings found again in the Switch 2 build, written anew |
 | `builder/crates/game-files/src/patches.rs` | `tools/exefs_patches.py` | the ExeFS patches' parse |
 | `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `shutter`, `fade`, `aspect`, `fov`, `mapview`, `shadow`, `cascade`, `grass`, `lightning`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
+
+The Cheats tab (`game/crates/cheat-code/src/builtin.rs`): what each cheat changes in the game was found by the makers of the
+1.4.3 cheats collected by Skyla Kikari in [MyNXCheats](https://github.com/Arch9SK7/MyNXCheats); no cheat file is in this
+repository.
 
 ## What this repository does not contain
 

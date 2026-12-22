@@ -1035,3 +1035,503 @@ place = { tab = "inv_quest", section = "other", order = 20 }
 store = "run"
 presetExempt = true
 shownIf = "debug_tools"
+
+# ---- the Cheats tab: cheat_code::builtin's cheats, a row each (its `<row>=<value>`), kept in the options file ----
+
+[[settings]]
+id = "cheat_health"
+type = "toggle"
+default = false
+label = "Infinite health"
+place = { tab = "totk_cheats", section = "link", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_stamina"
+type = "toggle"
+default = false
+label = "Infinite stamina"
+place = { tab = "totk_cheats", section = "link", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_sword_stamina"
+type = "toggle"
+default = false
+label = "Stamina for the Master Sword"
+help = "Enough stamina to pull the Master Sword. Turn it on only for that, and off after."
+place = { tab = "totk_cheats", section = "link", order = 20 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_battery"
+type = "toggle"
+default = false
+label = "Infinite battery"
+place = { tab = "totk_cheats", section = "link", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_temperature"
+type = "toggle"
+default = false
+label = "Immune to heat, cold and fire"
+place = { tab = "totk_cheats", section = "link", order = 40 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_gloom"
+type = "toggle"
+default = false
+label = "Immune to gloom"
+place = { tab = "totk_cheats", section = "link", order = 50 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_stealth"
+type = "toggle"
+default = false
+label = "Silent steps"
+place = { tab = "totk_cheats", section = "link", order = 60 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_food_time"
+type = "toggle"
+default = false
+label = "Food effects never end"
+place = { tab = "totk_cheats", section = "link", order = 70 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_damage"
+type = "slider"
+min = 1
+max = 30
+step = 1
+default = 1
+unit = "x"
+label = "Damage dealt"
+place = { tab = "totk_cheats", section = "combat", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_weapon_charge"
+type = "toggle"
+default = false
+label = "Fast weapon charge"
+place = { tab = "totk_cheats", section = "combat", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_bow_charge"
+type = "toggle"
+default = false
+label = "Fast bow draw"
+place = { tab = "totk_cheats", section = "combat", order = 20 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_bow_rapid"
+type = "toggle"
+default = false
+label = "Rapid-fire bow"
+place = { tab = "totk_cheats", section = "combat", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_companions"
+type = "toggle"
+default = false
+label = "Companion skills without a wait"
+place = { tab = "totk_cheats", section = "combat", order = 40 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_moon_jump"
+type = "slider"
+min = 0
+max = 30
+step = 5
+default = 0
+unit = "m/s"
+label = "Moon jump"
+help = "Hold X to rise at this speed. 0 is off."
+place = { tab = "totk_cheats", section = "movement", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_speed"
+type = "slider"
+min = 10
+max = 100
+step = 5
+default = 10
+unit = "x"
+displayScale = 0.1
+label = "Dash speed"
+help = "How fast Link is while you hold B, as a multiple of his own speed."
+place = { tab = "totk_cheats", section = "movement", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_glider"
+type = "slider"
+min = 10
+max = 40
+step = 5
+default = 10
+unit = "x"
+displayScale = 0.1
+label = "Glider speed"
+help = "How fast the paraglider flies while you hold A, about this many times its own speed."
+place = { tab = "totk_cheats", section = "movement", order = 20 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_dive"
+type = "toggle"
+default = false
+label = "Fast dive"
+place = { tab = "totk_cheats", section = "movement", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_jump"
+type = "toggle"
+default = false
+label = "High jump"
+place = { tab = "totk_cheats", section = "movement", order = 40 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_run"
+type = "toggle"
+default = false
+label = "Always run"
+place = { tab = "totk_cheats", section = "movement", order = 50 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_horse"
+type = "toggle"
+default = false
+label = "Infinite horse stamina"
+place = { tab = "totk_cheats", section = "movement", order = 60 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_items"
+type = "choice"
+options = ["Game's", "100", "500", "999"]
+default = 0
+label = "Item count"
+help = "An item you gain more of goes to this count. It stays in your save."
+place = { tab = "totk_cheats", section = "items", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_shopping"
+type = "toggle"
+default = false
+label = "Free shopping"
+place = { tab = "totk_cheats", section = "items", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_durability"
+type = "toggle"
+default = false
+label = "Unbreakable equipment"
+place = { tab = "totk_cheats", section = "items", order = 20 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_arrows"
+type = "toggle"
+default = false
+label = "Infinite arrows"
+place = { tab = "totk_cheats", section = "items", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_food"
+type = "toggle"
+default = false
+label = "Infinite food"
+place = { tab = "totk_cheats", section = "items", order = 40 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_devices"
+type = "toggle"
+default = false
+label = "Infinite Zonai devices"
+place = { tab = "totk_cheats", section = "items", order = 50 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_device_time"
+type = "toggle"
+default = false
+label = "Zonai devices never expire"
+place = { tab = "totk_cheats", section = "items", order = 60 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_device_limit"
+type = "toggle"
+default = false
+label = "No limit on placed Zonai devices"
+place = { tab = "totk_cheats", section = "items", order = 70 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_amiibo"
+type = "toggle"
+default = false
+label = "Unlimited amiibo"
+place = { tab = "totk_cheats", section = "items", order = 80 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_time"
+type = "choice"
+options = ["Game's", "Stopped", "0.25x", "0.5x", "2x", "5x", "10x", "30x"]
+default = 0
+label = "Time speed"
+help = "How fast the game's day goes by."
+place = { tab = "totk_cheats", section = "world", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_clock"
+type = "toggle"
+default = false
+label = "Wind the clock"
+help = "Hold ZL and push the right stick left or right to turn the game's clock back or forward."
+place = { tab = "totk_cheats", section = "world", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_blood_moon"
+type = "button"
+verb = "Start"
+label = "Blood moon"
+help = "Starts a blood moon now: defeated enemies come back."
+place = { tab = "totk_cheats", section = "world", order = 20 }
+store = "run"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_fog"
+type = "toggle"
+default = false
+label = "No fog"
+place = { tab = "totk_cheats", section = "world", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_shrines_caves"
+type = "toggle"
+default = false
+label = "Shrines and caves"
+place = { tab = "totk_cheats", section = "map", order = 0 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_shrines_roots"
+type = "toggle"
+default = false
+label = "Shrines and Lightroots"
+place = { tab = "totk_cheats", section = "map", order = 10 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_caves"
+type = "toggle"
+default = false
+label = "Caves, wells and chasms"
+place = { tab = "totk_cheats", section = "map", order = 20 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_towers"
+type = "toggle"
+default = false
+label = "Skyview Towers"
+place = { tab = "totk_cheats", section = "map", order = 30 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_temples"
+type = "toggle"
+default = false
+label = "Temples"
+place = { tab = "totk_cheats", section = "map", order = 40 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_villages"
+type = "toggle"
+default = false
+label = "Villages and stables"
+place = { tab = "totk_cheats", section = "map", order = 50 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_places"
+type = "toggle"
+default = false
+label = "Places not visited yet"
+place = { tab = "totk_cheats", section = "map", order = 60 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_fields"
+type = "toggle"
+default = false
+label = "Regions and eateries"
+place = { tab = "totk_cheats", section = "map", order = 70 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_koroks"
+type = "toggle"
+default = false
+label = "Korok seeds"
+place = { tab = "totk_cheats", section = "map", order = 80 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_tears"
+type = "toggle"
+default = false
+label = "Dragon's Tears"
+place = { tab = "totk_cheats", section = "map", order = 90 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_fairies"
+type = "toggle"
+default = false
+label = "Great Fairies and Misko's treasures"
+place = { tab = "totk_cheats", section = "map", order = 100 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_statues"
+type = "toggle"
+default = false
+label = "Bargainer Statues"
+place = { tab = "totk_cheats", section = "map", order = 110 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_old_maps"
+type = "toggle"
+default = false
+label = "Old maps"
+place = { tab = "totk_cheats", section = "map", order = 120 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
+[[settings]]
+id = "cheat_map_dispensers"
+type = "toggle"
+default = false
+label = "Zonai device dispensers"
+place = { tab = "totk_cheats", section = "map", order = 130 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"

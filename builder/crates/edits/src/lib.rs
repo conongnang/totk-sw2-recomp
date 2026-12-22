@@ -52,6 +52,9 @@ pub struct FunctionEdits {
     pub branch: BTreeMap<u64, Vec<Stmt>>,
     /// A conditional branch taken only when its own test holds and then this.
     pub allow: BTreeMap<u64, Cond>,
+    /// The cheats that change an instruction, in the build's order: each one's flag (an element of the game's
+    /// `hos_cheat_on`) and the instructions run in its place while the flag is on, the last cheat on winning.
+    pub cheats: BTreeMap<u64, Vec<(u16, Vec<u32>)>>,
     /// Instructions that must start a block (where a `jump` goes).
     pub labels: BTreeSet<u64>,
     /// The wrapper it runs under, if any.
@@ -89,6 +92,14 @@ impl FunctionEdits {
             }
         }
         let mut out = self.labels.clone();
+        for (&pc, cheats) in &self.cheats {
+            for (_, code) in cheats {
+                // (one instruction alone runs as at its place; more branch only among themselves)
+                if let [word] = code[..] {
+                    out.extend(cheat_code::branch(word, pc).or(cheat_code::cond_branch(word, pc)));
+                }
+            }
+        }
         walk(&self.entry, &mut out);
         for code in [&self.before, &self.after, &self.replace, &self.branch] {
             for stmts in code.values() {

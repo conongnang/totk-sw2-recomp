@@ -26,6 +26,7 @@
 
 pub mod binds;
 pub mod builder_link;
+pub mod cheat_flags;
 pub mod cheats;
 pub mod control;
 pub mod control_mods;
@@ -158,6 +159,8 @@ pub extern "C" fn game_init() -> c_int {
     runtime::arm_title_skip(&loader);
     // (the mods' ExeFS patches built in behind switches: set as their mods are at this start)
     switches::apply(&loader, &game_dir);
+    // (the cheats of the game's code this build has, all off until the cheats mod sets them)
+    cheat_flags::install(&game_dir);
     // (the mods' content modules, before the layers: their outputs are served as the mods' own files)
     let rom = content::merge::HostRom::new();
     runtime::content_stage(&mut loader, &rom, &saves);

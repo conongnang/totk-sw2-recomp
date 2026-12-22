@@ -33,6 +33,13 @@ pub fn hid_buttons(api: u32) -> u64 {
     u64::from(host_sys::input::hid_from_api(api))
 }
 
+/// The sticks (left x, left y, right x, right y, -1 to 1) as `HidNpadButton`'s bits 16 to 23: each stick's left, up,
+/// right and down, held past half way.
+fn hid_sticks([lx, ly, rx, ry]: [f32; 4]) -> u64 {
+    let past = [-lx, ly, lx, -ly, -rx, ry, rx, -ry].map(|v| v > 0.5);
+    (16..).zip(past).map(|(bit, on)| u64::from(on) << bit).sum()
+}
+
 /// What the loader tells the services at its start, for the native mods.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StartInfo {
@@ -219,12 +226,12 @@ impl ModApi<'_> {
         Ok((m.main_base(), m.main_code_end(), m.heap_base()))
     }
 
-    /// The player's buttons this frame as `HidNpadButton` bits; `None` when none was read yet (a system mod's only;
+    /// The player's buttons this frame as `HidNpadButton` bits, the sticks' directions among them; `None` when none was read yet (a system mod's only;
     /// the pad is read while some running mod holds `input.read`, as the cheats mod's manifest does).
     pub fn pad_hid(&self) -> ApiResult<Option<u64>> {
         self.system_only("the raw pad")?;
         Ok(match game_core::pad::last() {
-            game_core::pad::PadRead::Read(p) => Some(hid_buttons(p.buttons & 0xffff)),
+            game_core::pad::PadRead::Read(p) => Some(hid_buttons(p.buttons & 0xffff) | hid_sticks(p.stick)),
             _ => None,
         })
     }
@@ -371,6 +378,13 @@ impl ModGfx<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stick_past_half_way_is_a_direction() {
+        assert_eq!(hid_sticks([0.0, 0.0, -1.0, 0.4]), 1 << 20, "the right stick's left");
+        assert_eq!(hid_sticks([0.7, -0.7, 1.0, 0.0]), 1 << 18 | 1 << 19 | 1 << 22);
+        assert_eq!(hid_sticks([0.0; 4]), 0);
+    }
 
     #[test]
     fn api_buttons_become_hid_bits() {

@@ -69,6 +69,7 @@ SAME_WORD = {
     "Standard": {"de", "fr", "it"},
     "Stereo": {"de", "it", "nl", "pl"},
     "Teleport": {"de", "nl", "pl"},
+    "Temples": {"fr"},
     "Transformer (K)": {"de", "es-419", "es", "fr", "it", "ja", "nl", "pl", "pt-BR", "zh-Hans", "zh-Hant"},
     "Transformer 2 (L)": {"de", "es-419", "es", "fr", "it", "ja", "nl", "pl", "pt-BR", "zh-Hans", "zh-Hant"},
     "Transformer 2 (M)": {"de", "es-419", "es", "fr", "it", "ja", "nl", "pl", "pt-BR", "zh-Hans", "zh-Hant"},

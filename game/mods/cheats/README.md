@@ -5,10 +5,16 @@ A system mod.
 The Debug tab's tools (heart protection, no-clip flight, a free camera, movement speed, marking and returning to a
 position, the clock, teleports, switching age, the inventory) and the mods' Atmosphere cheat files.
 Each mod that was on at the start may hold `cheats/<build id>.txt`. Its data cheats run in a VM modelled on
-Atmosphere's dmnt (opcodes 0 to A and C0 to C3) at every frame while their switch is on. A cheat that writes the game's
-code is listed as not supported: the code is compiled ahead of time (an ExeFS patch can do it).
+Atmosphere's dmnt (opcodes 0 to A and C0 to C3) at every frame while their switch is on. The code is compiled ahead of
+time, so a cheat that writes the game's code is one the build compiled in behind a flag (`cheat_code.txt` in the game
+folder lists them), which the mod sets while the cheat is on and its buttons are held. One added since the build waits
+for the next, and its line says so. The Switch 1 game's 1.4.3 file (`cheats/277178B7DBA1B6D4.txt`) works too: its
+addresses are brought to this build's (`game/crates/cheat-code`).
 
 ## Settings and keys
+
+TotK's Cheats tab: the rows `cheat_*`, kept in the options file, each switching the cheats of `cheat_code::builtin` named
+`<row>=<value>`. The rest below is Ocarina of Time's and hidden in TotK.
 
 The Debug tab's Cheats page: `debug_tools` (toggle, off), which the other rows and other mods (`system/damage`) follow;
 Link's `heart_protection` (off), `movement_speed` (1x to 3x, 1x) and `switch_age`; Movement's `no-clip_flight`,
