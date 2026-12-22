@@ -142,7 +142,7 @@ void note_timeline_sent(uint64_t v) {
 bool submit_retry_on() {
     static const bool on = [] {
         const bool v = env_on_or("RX_VK_SUBMIT_RETRY", 1);   // (longshot_env.h: unset is on)
-        if (!v) logf("vk: a submit refused for want of memory is dropped, as before (RX_VK_SUBMIT_RETRY=0)");
+        if (!v) logf("vk: a submit refused for want of memory is not tried again (RX_VK_SUBMIT_RETRY=0)");
         return v;
     }();
     return on;
@@ -267,7 +267,7 @@ VkResult submit_or_retry(const VkSubmitInfo2& si_in, VkFence fence) {
     if (tries > 1) {
         static std::atomic<int> told{0};
         if (told.fetch_add(1, std::memory_order_relaxed) < 16)
-            logf("vk: the refused submit %s on try %d", res == VK_SUCCESS ? "was taken" : "was refused again, dropped", tries);
+            logf("vk: the refused submit %s on try %d", res == VK_SUCCESS ? "was taken" : "was refused again", tries);
     }
     // (longshot) Qualcomm's Adreno driver on Windows answers every submit after Windows has reset a hung GPU (a TDR) with
     // VK_ERROR_INITIALIZATION_FAILED, a result vkQueueSubmit2 may not give, never VK_ERROR_DEVICE_LOST: device_lost() did not
@@ -2013,6 +2013,50 @@ void mesh_conv_at_barrier(VkCommandBuffer cmd, const uint8_t* next, const uint8_
     mesh_conv_batch(cmd, items.data(), items.size());
 }
 
+/// (longshot) A released program (nvnProgramSetShaders, nvnProgramFinalize) whose code the replay may read again: a bind's copy
+/// names it (a recording made before the release, submitted after it), or a queue's state still has it bound at the release (its
+/// later draws need no bind). The release let the code go (program_released, in submit order) and such a draw makes it again; no
+/// later release names it, so a present releases it again, the first at which no queue's state has it bound. ponytail: the last
+/// 4096 releases remembered: a bind of a program released before those keeps its code (one entry for each such program, again
+/// whenever another recording binds one), and a finalized queue's state keeps its last program bound (one entry each). All under
+/// replay_mu
+std::unordered_set<uint64_t> released_serials;
+std::deque<uint64_t> released_order;
+std::unordered_map<uint64_t, nvn_prog> rebound;
+bool bound_now(uint64_t serial) {
+    const auto names = [serial](const auto& s) { return s.has_prog && s.prog.serial == serial; };
+    if (names(state)) return true;
+    for (const auto& kv : qstates)
+        if (names(kv.second)) return true;
+    return false;
+}
+void note_released(const nvn_prog& p) {
+    if (!p.serial) return;
+    if (bound_now(p.serial)) rebound.emplace(p.serial, p);
+    if (!released_serials.insert(p.serial).second) return;
+    released_order.push_back(p.serial);
+    if (released_order.size() > 4096) released_serials.erase(released_order.front()), released_order.pop_front();
+}
+void note_rebound(const nvn_prog& at) {
+    if (!released_serials.count(at.serial) || !rebound.emplace(at.serial, at).second) return;
+    static int64_t n = 0;
+    if (++n <= 20 || n % 1000 == 0)
+        logf("vk: program serial %llx bound after its release (a recording made before it, submitted after): released again at "
+             "the present (%lld)", (unsigned long long)at.serial, (long long)n);
+}
+void release_rebound() {
+    for (auto it = rebound.begin(); it != rebound.end();)
+        if (bound_now(it->first)) ++it;
+        else program_released(&it->second), it = rebound.erase(it);
+    // (and the released programs' code no live recording or queue's state binds: program_keep), timed: what it let go, said
+    const auto t0 = std::chrono::steady_clock::now();
+    const KeptDropped d = program_kept_drop(bound_now);
+    if (static int64_t n = 0; d.programs && (++n <= 20 || n % 1000 == 0))
+        logf("vk: kept program code let go at a present: %zu programs, %zu bytes, in %lld us (%zu programs kept now) (%lld)", d.programs,
+             d.bytes, (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count(),
+             d.now, (long long)n);
+}
+
 /// A draw or a dispatch: what a part is a count of (maybe_split)
 bool op_is_work(uint32_t op) {
     return op == NOP_DRAW || op == NOP_DRAW_IDX || op == NOP_DRAW_INDIRECT || op == NOP_DRAW_MESH || op == NOP_DISPATCH ||
@@ -2283,11 +2327,20 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
         }
         case NOP_BIND_PROGRAM: {
             const auto b = payload<nvn_p_bind_program>(a, avail);
+            // (longshot) the program as it was at the bind when the record carries it (nvn_native.c, HOS_NVN_PROG_COPY): the
+            // game may have set the program object again since; else the object as it is now
+            nvn_prog at;
+            const nvn_prog* prog = b.prog;
+            if (prog && avail >= sizeof(nvn_p_bind_program_at)) {
+                std::memcpy(&at, a + offsetof(nvn_p_bind_program_at, prog), sizeof at);
+                note_rebound(at);
+                prog = &at;
+            }
             // (the same program bound again: its descriptors already stand)
-            const bool same = b.prog && s.has_prog ? std::memcmp(&s.prog, b.prog, sizeof s.prog) == 0 : !b.prog && !s.has_prog;
+            const bool same = prog && s.has_prog ? std::memcmp(&s.prog, prog, sizeof s.prog) == 0 : !prog && !s.has_prog;
             if (!same) s.bind_gen++;
-            if (b.prog) s.prog = *b.prog;
-            s.has_prog = b.prog != nullptr && b.prog->nstage > 0;
+            if (prog) s.prog = *prog;
+            s.has_prog = prog != nullptr && prog->nstage > 0;
             break;
         }
         case NOP_BIND_STATE: {
@@ -6042,6 +6095,7 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
         bench_frame(presents);
         SlowWatch slow("present");
         frame_submits.clear();
+        release_rebound();   // (the programs this frame's binds named after their release: note_rebound)
         PROF(PROF_PRESENT);
         const uint64_t value = present_value ? present_value : ++q_values;
         present_value = 0;
@@ -7721,6 +7775,23 @@ void present_image_with_trial(VkImage src, uint32_t sw, uint32_t sh, const int c
     si.pNext = reflex_submit_id(nullptr, reflex_present_frame);
     res = submit_or_retry(si, f.done);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
+    // (longshot) The copy is never dropped. A copy refused on submit_or_retry's every try (for want of memory, three tries
+    // after the GPU's work was done, or one with RX_VK_SUBMIT_RETRY=0) was dropped before and the image presented anyway,
+    // its present waiting for swap_rendered, which nothing signals; this slot's next present then waited for f.done without
+    // end: the game froze three presents later with no report (the hang watch reads the timeline, which owes nothing).
+    // Dropping it is not safe either: its command buffer holds more than the copy (the overlays' uploads, the first layouts
+    // of the output images made for it, the pop-outs' reads), all counted as made once recorded. And nothing here could
+    // free memory to try again with (the queue's lock is held; what the next present frees is out of reach): the game
+    // ends with a report
+    if (res != VK_SUCCESS) {
+        logf("vk: the window's copy was refused (VkResult %d)", (int)res);
+        char why[200];
+        std::snprintf(why, sizeof why, "the graphics driver refused to copy a frame into the window (VkResult %d%s): the game "
+                      "cannot show a frame any more", (int)res,
+                      res == VK_ERROR_OUT_OF_HOST_MEMORY ? ", out of host memory" :
+                      res == VK_ERROR_OUT_OF_DEVICE_MEMORY ? ", out of graphics memory" : "");
+        replay_fatal(why);
+    }
     if (present_defer_into) {   // (present ahead: the copy is queued; present_commit shows it at its time)
         present_defer_into->used = true;
         present_defer_into->index = index;
@@ -8355,6 +8426,7 @@ void register_texture_locked(int id, const nvn_tex* t, const nvn_view* v) { regi
 void do_program_released(const nvn_prog* p) {
     std::lock_guard lk(replay_mu);   // (the replay may be translating it)
     program_released(p);
+    note_released(*p);
 }
 
 // ---- the render thread (RX_VK_ASYNC=1; unset or 0, the default: none, the replay on the submitting thread) ----
@@ -9779,6 +9851,16 @@ void texture_released_of(const nvn_tex* t) {
 }
 void program_released_locked(const nvn_prog* p) {
     if (!p) return;
+    {   // (its code while a recording may bind it, read before the game can write its memory again), timed
+        const auto t0 = std::chrono::steady_clock::now();
+        const ProgramKept k = program_keep(p);
+        static std::atomic<int64_t> n{0};
+        if (const int64_t i = k.kept ? ++n : 0; i && (i <= 20 || i % 1000 == 0))
+            logf("vk: program serial %llx released while a recording may bind it: its code kept (%zu bytes, %u stages unread, read in "
+                 "%lld us; %zu programs kept now) (%lld)", (unsigned long long)p->serial, k.bytes, k.unread,
+                 (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count(), k.now,
+                 (long long)i);
+    }
     programs_freed(p);   // (the program's life: the game's call, now; the replay's part follows in order below)
     if (!async_on()) {
         if (sync_waits_on() && blocked_n.load()) {   // (as texture releases, on held_mu)
