@@ -35,6 +35,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "quicksave_key": "&opts.quicksave_key",   # (new with TotK's quick save, fix/quicksave, 2026-12-04)
     "quickload_key": "&opts.quickload_key",   # (and its quick load)
     "totk_shadow_resolution": "&opts.totk_shadow_resolution",   # (new with TotK's quality sets, fix/shadowq, 2026-12-07)
+    "fog_clarity": "&opts.fog_clarity",   # (new, 2026-12-22)
     "totk_shadow_range": "&opts.totk_shadow_range",
     "totk_grass_range": "&opts.totk_grass_range",
     "totk_lod_steady": "&opts.totk_lod_steady",   # (new with the steady detail, fix/quality, 2026-12-10)
@@ -69,7 +70,6 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "cheat_amiibo": "game:CHEATS",
     "cheat_time": "game:CHEATS",
     "cheat_clock": "game:CHEATS",
-    "fog_clarity": "game:CHEATS",
     "cheat_map_shrines_caves": "game:CHEATS",
     "cheat_map_shrines_roots": "game:CHEATS",
     "cheat_map_caves": "game:CHEATS",

@@ -1387,19 +1387,6 @@ presetExempt = true
 hideWhen = "!game.totk"
 
 [[settings]]
-id = "fog_clarity"
-type = "choice"
-options = ["Game's", "Subtle", "Balanced", "Crystal Clear"]
-default = 0
-label = "Clear fog"
-help = "Moves the fog further away, thins the haze and softens the bloom, in caves and the Depths too."
-abi = ["host"]
-place = { tab = "totk_cheats", section = "world", order = 30 }
-store = "options"
-presetExempt = true
-hideWhen = "!game.totk"
-
-[[settings]]
 id = "cheat_map_shrines_caves"
 type = "toggle"
 default = false

@@ -398,7 +398,7 @@ function tableRows(page: string, decls: ReadonlyMap<string, Decl>): string[] {
 const PLACED: Record<string, readonly string[]> = {
   graphics: [
     "quality_preset", "# resolution", "ultrawide", "output_res", "custom_output_size", "handheld_profile", "dlss",
-    "dlss_model", "fsr4_model", "dlss_pre_bloom", "upscaler_fixed_exposure", "game_aa", "dynamic_resolution", "drs_min_scale", "resolution", "sharpness", "dlss5",
+    "dlss_model", "fsr4_model", "dlss_pre_bloom", "upscaler_fixed_exposure", "game_aa", "dynamic_resolution", "drs_min_scale", "resolution", "sharpness", "fog_clarity", "dlss5",
     "> dlss5_settings", "# framegen", "frame_generation", "frame_generation_multiplier", "frame_generation_target",
     "frame_generation_by", "dlss_fg_through", "frame_rate_cap", "frame_rate_cap_custom", "nvidia_reflex", "amd_anti-lag_2", "# screen",
     "fullscreen",
@@ -442,7 +442,7 @@ const PLACED: Record<string, readonly string[]> = {
     "cheat_bow_charge", "cheat_bow_rapid", "cheat_companions", "# movement", "cheat_moon_jump", "cheat_speed",
     "cheat_glider", "cheat_dive", "cheat_jump", "cheat_run", "cheat_horse", "# items", "cheat_items",
     "cheat_shopping", "cheat_durability", "cheat_arrows", "cheat_food", "cheat_devices", "cheat_device_time",
-    "cheat_device_limit", "cheat_amiibo", "# world", "cheat_time", "cheat_clock", "cheat_blood_moon", "fog_clarity",
+    "cheat_device_limit", "cheat_amiibo", "# world", "cheat_time", "cheat_clock", "cheat_blood_moon",
     "# map", "cheat_map_shrines_caves", "cheat_map_shrines_roots", "cheat_map_caves", "cheat_map_towers",
     "cheat_map_temples", "cheat_map_villages", "cheat_map_places", "cheat_map_fields", "cheat_map_koroks",
     "cheat_map_tears", "cheat_map_fairies", "cheat_map_statues", "cheat_map_old_maps", "cheat_map_dispensers",

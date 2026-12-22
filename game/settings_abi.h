@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x871e1a5a3ef8ebe3ull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0x8aafb57a30d954f8ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -155,6 +155,7 @@ typedef struct LsSettings {
     int32_t drs_min_scale;                   /* drs_min_scale (graphics: renderer) */
     int32_t resolution;                      /* resolution (graphics: renderer, at the next start) */
     int32_t sharpness;                       /* sharpness (graphics: renderer) */
+    int32_t fog_clarity;                     /* fog_clarity (graphics: host) */
     int32_t dlss5;                           /* dlss5 (graphics: renderer) */
     int32_t dlss5_resolution;                /* dlss5_resolution (graphics: renderer) */
     int32_t dlss5_detail;                    /* dlss5_detail (graphics: renderer) */
@@ -198,7 +199,6 @@ typedef struct LsSettings {
     int32_t controller_menu_button;          /* controller_menu_button (interface: renderer, host) */
     int32_t compact_menu_key;                /* compact_menu_key (interface: renderer, host) */
     int32_t command_palette_key;             /* command_palette_key (interface: renderer, host) */
-    int32_t fog_clarity;                     /* fog_clarity (cheats: host) */
     int32_t hdr;                             /* hdr (hdr: renderer) */
     int32_t hdr_paper_white;                 /* hdr_paper_white (hdr: renderer) */
     int32_t hdr_peak_brightness;             /* hdr_peak_brightness (hdr: renderer) */
@@ -458,6 +458,7 @@ typedef struct LsSettings {
     X(drs_min_scale, "drs_min_scale") \
     X(resolution, "resolution") \
     X(sharpness, "sharpness") \
+    X(fog_clarity, "fog_clarity") \
     X(dlss5, "dlss5") \
     X(dlss5_resolution, "dlss5_resolution") \
     X(dlss5_detail, "dlss5_detail") \
@@ -500,7 +501,6 @@ typedef struct LsSettings {
     X(controller_menu_button, "controller_menu_button") \
     X(compact_menu_key, "compact_menu_key") \
     X(command_palette_key, "command_palette_key") \
-    X(fog_clarity, "fog_clarity") \
     X(hdr, "hdr") \
     X(hdr_paper_white, "hdr_paper_white") \
     X(hdr_peak_brightness, "hdr_peak_brightness") \

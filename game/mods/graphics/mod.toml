@@ -817,6 +817,20 @@ wraps = true
 abi = ["renderer"]
 place = { tab = "graphics", after = "handheld_profile", order = 50 }
 
+# (TotK's fog, height fog, haze and bloom, where the game reads its palettes: host/totk_fog.c)
+[[settings]]
+id = "fog_clarity"
+type = "choice"
+options = ["Game's", "Subtle", "Balanced", "Crystal Clear"]
+default = 0
+label = "Clear fog"
+help = "Moves the fog further away, thins the haze and softens the bloom, in caves and the Depths too."
+abi = ["host"]
+place = { tab = "graphics", after = "sharpness", order = 52 }
+store = "options"
+presetExempt = true
+hideWhen = "!game.totk"
+
 [[settings]]
 id = "custom_output_size"
 type = "text"

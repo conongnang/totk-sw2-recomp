@@ -23,7 +23,7 @@ finding a later agent needs.
   47 rows, kept between starts, one adjustable row for each value (damage, dash, glider, moon jump, item count, time speed).
   The build compiles code cheats in behind flags the menu switches at once. A mod's Atmosphere cheat file works too, one made
   for 1.4.3 on the Switch 1 included: its addresses are brought over. About a dozen checked in the game, the rest not one by one.
-  Clear fog has three presets after TotK Clarity Patcher's, stronger, applied live where the game reads its palettes.
+  Clear fog (Graphics tab, after Sharpness) has three presets after TotK Clarity Patcher's, stronger, applied live where the game reads its palettes.
   Open: the Blood Moon cutscene plays twice as fast at 60 fps as at 30 (no cheat's doing).
 - **The Depths ground black after a play on the surface, fixed** (2026-12-22; [branch-depthground.md](branch-depthground.md)):
   the terrain's bare vertex pointer had another argument read as its size, 259 MB, and was bound to nothing where its memory

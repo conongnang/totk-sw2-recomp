@@ -6,7 +6,7 @@ value adjustable instead of an entry for x2 and one for x3.
 
 ## The Cheats tab
 
-`system/cheats`' rows `cheat_*` (46, and Clear fog's `fog_clarity`; `game/mods/cheats/mod.toml`), on the menu's tab `totk_cheats`, shown for TotK's build
+`system/cheats`' rows `cheat_*` (46; `game/mods/cheats/mod.toml`), on the menu's tab `totk_cheats`, shown for TotK's build
 alone. The cheats behind them are `cheat-code/src/builtin.rs`: a list in the cheat files' own format, made by the
 program, each named `<row>=<value>`. The build compiles its 98 code cheats into every game; the mod switches on the one
 of each row's value. A row is kept in the options file; Blood moon is a press, its cheat on for 30 frames.
@@ -25,7 +25,8 @@ clock both ways, map icons, one Blood moon for one press; rows changed in the me
 file's cheats on at once, and then 59, ran at 60 fps. **Not checked one by one**: the weapon, bow and companion rows, the inventory's
 rows, amiibo, the horse, gloom and temperature, Damage dealt's effect on enemies, and most of the map's rows.
 
-**Clear fog** (`host/totk_fog.c`) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. The idea and the
+**Clear fog** (`host/totk_fog.c`, `system/graphics`' `fog_clarity`, on the Graphics tab after Sharpness: it changes how the
+game looks, not how it plays; a value saved while it was on the Cheats tab is read still) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. The idea and the
 three presets' names are [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher)'s. The
 patcher writes factors into copies of the environment palettes; here wrappers around the five functions that read the loaded
 palettes multiply the values, so no file is made and the row changes at once. Its code is AGPL-3.0 and is not used.
