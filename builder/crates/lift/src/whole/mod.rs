@@ -22,8 +22,8 @@ pub mod units;
 
 use crate::{Program, Skip};
 use build_core::key::Key;
-use build_core::{Error, IoContext, Result, fsx};
 use build_core::report::{Reporter, Stage};
+use build_core::{Error, IoContext, Result, fsx};
 use edits::Edits;
 use host::Host;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
