@@ -581,9 +581,10 @@ static VkSampler fake_sampler(int id, bool is_depth, bool one_level) {
 }
 static VkSampler zero_sampler_cb(bool is_depth) { return fake_sampler(0, is_depth, false); }
 static bool still_resolved_cb(uint32_t, uint64_t, uint64_t) { return true; }
-static void touch_cb(tex_desc_memo::State&, tex_desc_memo::Entry& e, uint32_t ep, bool) {
+static bool touch_cb(tex_desc_memo::State&, tex_desc_memo::Entry& e, uint32_t ep, bool) {
     e.tex->touched_epoch = ep;
     e.tex_epoch = ep;
+    return true;   // (the image was not made again)
 }
 
 static void run_tests() {

@@ -114,9 +114,7 @@ fn folders(p: &Path) -> Vec<PathBuf> {
 fn title_folders(p: &Path) -> Vec<PathBuf> {
     folders(p)
         .into_iter()
-        .filter(|f| {
-            f.file_name().is_some_and(|n| TITLES.iter().any(|t| n.to_string_lossy().eq_ignore_ascii_case(t)))
-        })
+        .filter(|f| f.file_name().is_some_and(|n| TITLES.iter().any(|t| n.to_string_lossy().eq_ignore_ascii_case(t))))
         .collect()
 }
 
