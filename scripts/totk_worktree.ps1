@@ -25,8 +25,14 @@ if (-not $reuse) {
     & git -C $root worktree add --no-checkout $path "fix/$Name"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-& git -C $path reset -q --hard
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# (the checkout, once: a worktree has no index until one finished, and one that has may hold work not committed)
+$index = (& git -C $path rev-parse --path-format=absolute --git-path index).Trim()
+if (Test-Path $index) {
+    Write-Output "$path is checked out already: its files are left as they are"
+} else {
+    & git -C $path reset -q --hard
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 Push-Location $path
 try {
     $py = if (Test-Path 'C:\Python314\python.exe') { 'C:\Python314\python.exe' } else { 'python' }
@@ -35,19 +41,21 @@ try {
 } finally { Pop-Location }
 $work = Join-Path $path 'work'
 New-Item -ItemType Directory -Force (Join-Path $work 'saves') | Out-Null
-Copy-Item -Recurse (Join-Path $from 'saves\totk-current') (Join-Path $work 'saves\totk-current')
+# (what is there already stays: Copy-Item -Recurse puts a folder inside one of its name, not over it)
+function Copy-Missing([string]$src, [string]$dst) { if (-not (Test-Path $dst)) { Copy-Item -Recurse $src $dst } }
+Copy-Missing (Join-Path $from 'saves\totk-current') (Join-Path $work 'saves\totk-current')
 foreach ($p in @('profile-totk', 'profile-m1', 'profile-nosave')) {
     $src = Join-Path $from $p
     $dst = Join-Path $work $p
     New-Item -ItemType Directory -Force (Join-Path $dst 'saves') | Out-Null
     foreach ($f in @('profile.json', 'trust.json', 'settings')) {
-        if (Test-Path (Join-Path $src $f)) { Copy-Item -Recurse (Join-Path $src $f) (Join-Path $dst $f) }
+        if (Test-Path (Join-Path $src $f)) { Copy-Missing (Join-Path $src $f) (Join-Path $dst $f) }
     }
 }
-Copy-Item -Recurse (Join-Path $from 'saves\totk-current\save') (Join-Path $work 'profile-totk\saves\save')
+Copy-Missing (Join-Path $from 'saves\totk-current\save') (Join-Path $work 'profile-totk\saves\save')
 foreach ($d in @('save', 'save-work')) {
     $s = Join-Path $from "profile-m1\saves\$d"
-    if (Test-Path $s) { Copy-Item -Recurse $s (Join-Path $work "profile-m1\saves\$d") }
+    if (Test-Path $s) { Copy-Missing $s (Join-Path $work "profile-m1\saves\$d") }
 }
-if (Test-Path (Join-Path $from 'branch-tools')) { Copy-Item -Recurse (Join-Path $from 'branch-tools') (Join-Path $work 'branch-tools') }
+if (Test-Path (Join-Path $from 'branch-tools')) { Copy-Missing (Join-Path $from 'branch-tools') (Join-Path $work 'branch-tools') }
 Write-Output "worktree $path on fix/$Name, work\ ready; build it with: & .\scripts\totk_build.ps1 -Builder"
