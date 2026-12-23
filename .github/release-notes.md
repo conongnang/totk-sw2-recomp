@@ -39,20 +39,24 @@ $setup_ps
 
 ## What's new
 
-0.4.2 makes the game lighter on the processor and fixes a few things in play:
+0.5.0 adds cheats and a clearer view, and fixes cutscenes that ran too fast:
 
-- **Less work for the processor**: about 13 % less processor time in our test on Windows. It raises the frame rate only
-  where the processor is the limit. The built game is also about 150 MB smaller.
-- **Item icons** (inventory, quick select, Fuse) wait until they can be drawn whole, instead of sometimes missing parts.
-- **A 60 or 30 fps cap on a 59.94 Hz or 119.88 Hz display** now follows the display, so no frame is dropped or held
-  every few seconds.
-- **The horse's spurs** play their recovery sound once, not several times above 30 fps.
-- **Crash fixes**: a rare "corrupt recording at submit" stop, and less memory pressure on AMD cards: a frame the driver
-  refuses for lack of memory is tried again.
+- **Cheats**: a new Cheats tab in the Insert menu, with 46 rows that work at once and stay on for the next start. All are
+  off at first. About a dozen were tried in the game, not every one. What a cheat gives you stays in your save, so keep a
+  copy of a save you care about.
+- **Cheat files**: a mod can bring an Atmosphere cheat file, also one made for version 1.4.3 on the first Switch.
+- **Clear fog**, on the Graphics tab: three strengths that thin the haze over the land and in the sky.
+- **Cutscenes at the right speed**: memories and the Blood Moon scene ran too fast above 30 fps, almost 5 times at 144.
+- **The ground in the Depths** no longer turns black after playing on the surface.
+- **Cut grass** flies off again when you swing at it.
+- **A crash in the Depths** under Faron, which closed the game without a message, should be gone. We could not trigger it
+  ourselves, so please tell us if it still happens.
+
+These were checked on Linux with an AMD card, not yet on Windows.
 
 The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
 
-New since 0.4.0 too, from 0.4.1: an empty `portable.txt` beside the program
+An empty `portable.txt` beside the program
 [keeps everything in one folder](https://github.com/$repository/blob/$commit/docs/user/getting-started.md#keeping-everything-in-one-folder),
 the `recomplauncher.zip` below is for RecompLauncher (otherwise take the Setup file), and on Linux one script
 [builds the game from source](https://github.com/$repository/blob/$commit/README.md).
