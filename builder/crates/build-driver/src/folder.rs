@@ -797,8 +797,9 @@ pub fn put_language(settings: &Path, code: &str) -> Result<Placed> {
         let line = format!("{GAME_LANGUAGE_KEY} = \"{chosen}\"\n");
         match kept.lines().position(|l| l.trim() == LANGUAGE_TABLE) {
             Some(at) => {
-                let start: usize = kept.lines().take(at + 1).map(|l| l.len() + 1).sum();
-                kept.insert_str(start.min(kept.len()), &line);
+                // (each line with its own end: a file an editor saved with CRLF has two bytes there)
+                let start: usize = kept.split_inclusive('\n').take(at + 1).map(str::len).sum();
+                kept.insert_str(start, &line);
             }
             None => kept.push_str(&format!("\n{LANGUAGE_TABLE}\n{line}")),
         }
@@ -1544,6 +1545,20 @@ mod tests {
         std::fs::write(&txt, language_text("fr")).unwrap();
         let (placed, gone) = settle_language(&out, &settings, "fr").unwrap();
         assert_eq!((placed, gone), (Placed::Kept, vec!["language.txt"]));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_language_goes_on_a_line_of_its_own_in_a_file_with_crlf_ends() {
+        let d = scratch("language-crlf");
+        std::fs::create_dir_all(&d).unwrap();
+        let settings = d.join("settings.toml");
+        std::fs::write(&settings, "a = 1\r\nb = 2\r\n[\"system/interface\"]\r\nc = 3\r\n").unwrap();
+        assert_eq!(put_language(&settings, "en-US").unwrap(), Placed::Put);
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "a = 1\r\nb = 2\r\n[\"system/interface\"]\r\ngame_language = \"en-US\"\nc = 3\r\n"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
