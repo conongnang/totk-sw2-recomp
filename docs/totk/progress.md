@@ -30,7 +30,7 @@ finding a later agent needs.
   (`test_lower_iadd3_signs.py` and the other `test_lower_*`).
   **Others a player would see**: frame generation made no frames, and FSR 4 and XeSS never drew in SDR; a save's Commit refused for good
   after a killed run; quick load finds `slot.old`; NFC taps; rumble in the background pause; Auto tunes Render resolution
-  once a run; the ray tracing rows and fifteen other rows that do nothing in TotK are hidden (`hideWhen = "game.totk"`).
+  once a run; the ray tracing rows and sixteen other rows that do nothing in TotK are hidden (`hideWhen = "game.totk"`).
   **Suspected, not changed**: (1) a pipeline, compute program, shader module or translation that fails once is skipped
   for the session (`graphics_pipeline`, `dispatch`'s `q.failed`, `vk_progcache.cpp`, `vk_shader.cpp`; `clear_pipeline` has the retry
   to copy): the user's play log of 2026-12-23 has none of its lines ("not made", "not translated"); (2) occlusion counts
