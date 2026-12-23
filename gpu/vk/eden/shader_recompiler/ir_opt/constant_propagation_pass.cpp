@@ -1159,7 +1159,8 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
                 throw LogicError("Undefined result in {}({}, {}, {}, {})",
                                  IR::Opcode::BitFieldInsert, base, insert, offset, bits);
             }
-            return (base & ~(~(~0u << bits) << offset)) | (insert << offset);
+            const u32 mask{~(~0u << bits)};   // (the insert has its low bits alone, as SPIR-V's)
+            return (base & ~(mask << offset)) | ((insert & mask) << offset);
         });
         return;
     case IR::Opcode::CompositeExtractU32x2:
