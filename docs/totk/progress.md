@@ -28,7 +28,7 @@ finding a later agent needs.
 - **OPEN: a crash while a save loads, once** (2026-12-23, run `w050-tower`, slot 4, 48 s in, no cheat on, another game loading
   beside it): thread `Resource Control`, access violation in `f_80367180` at guest 8036786c. It lets go of the last reference to a
   resource unit whose manager (`[unit+0x20]`) has no valid vtable any more, so the unit had been freed: a race. Not
-  seen in 15 repeats of the same load, nor in any older run's log. Whether 0.4.2 has it is not known.
+  seen in 28 repeats of the same load, nor in any older run's log. 0.4.2 did not show it in 10 loads, too few to clear it.
 
 - **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut maps, near and
   far, go into their memory after every frame, where the game reads whether a swing met grass. A scan found no other sure case (`RX_VK_LOG_DRAWN_CPU=1`). Not checked: the sound, fire, Windows.
