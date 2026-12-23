@@ -570,6 +570,7 @@ impl DocOptions {
                 && !facts.tuned.load(Ordering::Acquire)
                 && self.line("auto_tuned") != self.line("auto_for")
                 && status.as_ref().is_some_and(|s| s.fg_running == 0)
+                && !self.resolution_waits(res)
                 && let Some(load) = status.as_ref().and_then(|s| engine_rules::Load::of(s.auto_load))
             {
                 changed |= self.tune(load, running, res);
@@ -642,6 +643,17 @@ impl DocOptions {
         changed
     }
 
+    /// Whether the Render resolution applies at the next start only (TotK sizes its 3D once, as it starts).
+    fn resolution_restarts(&self) -> bool {
+        self.decl("resolution").is_some_and(|d| d.restart)
+    }
+
+    /// Whether the Render resolution `res` is not yet the one the game draws at: it applies at the next start and
+    /// another one ran since this start. What play measures then says nothing of `res`, so the tuning waits.
+    fn resolution_waits(&self, res: i64) -> bool {
+        self.resolution_restarts() && started_resolution().is_some_and(|started| started != res)
+    }
+
     /// Auto (this PC)'s tuning takes a measurement ([`engine_rules::auto_tune`]): true when a line changed.
     fn tune(&self, load: engine_rules::Load, running: i64, res: i64) -> bool {
         let mut t = engine_rules::Tuning::parse(&self.line("auto_steps").unwrap_or_default());
@@ -651,6 +663,10 @@ impl DocOptions {
                 host_sys::log::info(&format!(
                     "game: Auto (this PC), measured in play ({load:?}): Render resolution {res} -> {to}"
                 ));
+                // (where the row waits for a restart: the player's Later, as Auto's rows at a start)
+                if self.resolution_restarts() {
+                    AUTO_COUNT.fetch_add(1, Ordering::AcqRel);
+                }
                 // (its steps kept, so a restart before the next verdict keeps the no-seesaw rule)
                 self.put("resolution", &to.to_string()) | self.put("auto_steps", &t.text())
             }
@@ -1281,8 +1297,23 @@ fn started_handheld() -> bool {
     AT_START.get().is_some_and(|s| s.handheld_profile != 0)
 }
 
+/// The Render resolution the run started with, `None` before the file was read.
+fn started_resolution() -> Option<i64> {
+    // (one start for the whole process: a test that hangs on it has its own, any other none)
+    #[cfg(test)]
+    {
+        TEST_RESOLUTION.get()
+    }
+    #[cfg(not(test))]
+    {
+        at_start().map(|s| i64::from(s.resolution))
+    }
+}
+
 #[cfg(test)]
 thread_local! {
+    /// The start [`started_resolution`] says on this thread, a test's own.
+    static TEST_RESOLUTION: core::cell::Cell<Option<i64>> = const { core::cell::Cell::new(None) };
     /// The start [`started_handheld`] says on this thread, a test's own: the process's is the first test's that
     /// changed a setting.
     static TEST_HANDHELD: core::cell::Cell<Option<bool>> = const { core::cell::Cell::new(None) };
@@ -1662,6 +1693,36 @@ mod tests {
         d.take_facts();
         assert!(has_line(&d, "resolution=2"), "no seesaw: {}", d.text());
         assert!(has_line(&d, "auto_tuned=00000000000000ab"), "settled on this PC: {}", d.text());
+        fake_set(None, None);
+    }
+
+    #[test]
+    fn auto_tunes_once_a_run_where_the_render_resolution_waits_for_a_restart() {
+        let _one = lock(&FAKE_LINK);
+        use host_sys::settings_link::{LsCapabilities, LsRendererStatus, fake_set};
+        let caps = LsCapabilities { vendor: 0x10de, auto_tier: 3, auto_fingerprint: 0xab, ..Default::default() };
+        let measured = |load, serial| {
+            let status = LsRendererStatus { auto_load: load, auto_load_serial: serial, ..Default::default() };
+            fake_set(Some(caps.clone()), Some(status));
+        };
+        TEST_RESOLUTION.set(Some(1));
+        let d = doc("quality_preset=6\nauto_for=00000000000000ab\ndlss=0\nresolution=1\n", &[]);
+        assert!(d.resolution_restarts(), "the row says it takes a restart");
+        measured(1, 1);
+        d.take_facts();
+        assert!(has_line(&d, "resolution=2") && has_line(&d, "auto_steps=1,1"), "one step lighter: {}", d.text());
+        // (the game still draws at the start's 100%: its misses are not 75%'s, and nothing is settled)
+        measured(1, 2);
+        d.take_facts();
+        assert!(has_line(&d, "resolution=2") && has_line(&d, "auto_steps=1,1"), "no second step: {}", d.text());
+        assert!(d.line("auto_tuned").is_none(), "not settled: {}", d.text());
+        // (the next start draws at 75%: measured again)
+        TEST_RESOLUTION.set(Some(2));
+        let next = doc(&d.text(), &[]);
+        measured(1, 3);
+        next.take_facts();
+        assert!(has_line(&next, "resolution=3") && has_line(&next, "auto_steps=2,1"), "the second: {}", next.text());
+        TEST_RESOLUTION.set(None);
         fake_set(None, None);
     }
 
