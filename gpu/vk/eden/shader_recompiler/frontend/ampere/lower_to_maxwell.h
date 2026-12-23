@@ -3264,8 +3264,19 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                     high_word(predicate | 250);
                     if (extended) {
                         mov_imm(252, 1);
+                        // (TotK NS2E) ULEA.HI.X's carry is a uniform predicate, as UIADD3.X's: UPn from R239 through its
+                        // slot P(6-n), the guest's kept in R254 meanwhile (R253 holds a uniform guard's)
+                        const u32 condition = insn.Bits(87, 3);
+                        const bool uniform_carry = rewritten_uniform && condition != 7;
+                        const u32 source = uniform_carry ? 6 - condition : condition;
+                        const u64 mask = u64{1U << source} << 20;
+                        if (uniform_carry) {
+                            emit(0x38e8000000070000ULL | 254 | (u64{255} << 8) | mask);
+                            emit(0x38f0000000070000ULL | (u64{239} << 8) | mask);
+                        }
                         emit(0x5ca0000000000000ULL | predicate | 252 | (u64{252} << 8) | (u64{255} << 20) |
-                             (u64{insn.Bits(87, 3)} << 39) | (u64{insn.Bits(90, 1)} << 42));
+                             (u64{source} << 39) | (u64{insn.Bits(90, 1)} << 42));
+                        if (uniform_carry) emit(0x38f0000000070000ULL | (u64{254} << 8) | mask);
                         emit(0x5c10000000000000ULL | predicate | 250 | (u64{250} << 8) | (u64{252} << 20));
                     }
                     emit(base(0x5c10000000000000ULL) | (u64{250} << 8) | (u64{b} << 20) | (u64{negate_b} << 48));
@@ -3332,8 +3343,10 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 } else {
                     emit(0x5c10000000000000ULL | predicate | 250 | (u64{a} << 8) | (u64{insn.Bits(32, 8)} << 20));
                 }
-                const auto save = [&](u32 mask) { emit(0x38e8000000070000ULL | 253 | (u64{255} << 8) | (u64{mask} << 20)); };
-                const auto restore = [&](u32 mask) { emit(0x38f0000000070000ULL | (u64{253} << 8) | (u64{mask} << 20)); };
+                // (TotK NS2E: a uniform guard's own save is in R253, put back after the instruction)
+                const u32 keep = guarded_uniform ? 254U : 253U;
+                const auto save = [&](u32 mask) { emit(0x38e8000000070000ULL | keep | (u64{255} << 8) | (u64{mask} << 20)); };
+                const auto restore = [&](u32 mask) { emit(0x38f0000000070000ULL | (u64{keep} << 8) | (u64{mask} << 20)); };
                 if (!carry_in) {
                     // carry = (a + b) < a, unsigned
                     const u32 target = rewritten_uniform ? 6 - carry_out : carry_out;
