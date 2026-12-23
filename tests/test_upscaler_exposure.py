@@ -39,6 +39,11 @@ def check_sources():
     fsr4 = (vk / "vk_fsr4.cpp").read_text(encoding="utf-8")
     xess = (vk / "vk_xess.cpp").read_text(encoding="utf-8")
     rule = "upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure)"
+    # (TotK's scene before its bloom goes to a context made for HDR colour alone, whatever the game presents: DLSS's, FSR 4's
+    # and XeSS's each ask temporal_hdr_input beside the native HDR; without it FSR 4 and XeSS never drew in SDR)
+    for name, text in (("vk_dlss.cpp", dlss), ("vk_fsr4.cpp", fsr4), ("vk_xess.cpp", xess)):
+        assert "present_native_pq.load(std::memory_order_relaxed) || temporal_hdr_input()" in text, \
+            f"{name}: an HDR context for TotK's scene before its bloom"
     # (FSR 4: in make_context, which makes the context, and in prepare, which makes it again when it changes)
     for name, text, n in (("vk_dlss.cpp", dlss, 1), ("vk_fsr4.cpp", fsr4, 2), ("vk_xess.cpp", xess, 1)):
         assert text.count(rule) == n, f"{name}: the fixed state from the rule where it is made"

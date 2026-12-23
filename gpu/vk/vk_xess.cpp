@@ -329,7 +329,7 @@ std::shared_ptr<Context> make_context(uint32_t ow, uint32_t oh, int preset, cons
         c->memory = props.tempBufferHeapSize + props.tempTextureHeapSize;
     logf("vk: Intel XeSS: %s made for outputs of %ux%u, render sizes from %ux%u (frame %llu, %.1f ms of CPU; its temporary "
          "storage %llu MB)%s", xess_rules::kName[preset], ow, oh, c->min_w, c->min_h, (unsigned long long)texture_frame_no(),
-         made_ms, (unsigned long long)(c->memory >> 20), hdr ? ", HDR colour, linear (the game's native HDR)" : "");
+         made_ms, (unsigned long long)(c->memory >> 20), hdr ? ", HDR colour, linear" : "");
     return c;
 }
 
@@ -376,7 +376,9 @@ int prepare(VkCommandBuffer, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
     // (the game's native HDR: Context::hdr. What the game presents, as FSR 4's. RX_VK_XESS_HDR=0: the LDR context and the
     // clamped colour with Native too)
     static const bool hdr_allowed = xess_rules::env_mode(getenv("RX_VK_XESS_HDR")) != 0;
-    const bool hdr = hdr_allowed && present_native_pq.load(std::memory_order_relaxed);
+    // (TotK NS2E: and TotK's scene before its bloom, linear light past 1 whatever the game presents, as vk_dlss.cpp prepare:
+    // the chain refuses it to an LDR context, so in SDR this engine never drew)
+    const bool hdr = hdr_allowed && (present_native_pq.load(std::memory_order_relaxed) || temporal_hdr_input());
     // (TotK NS2E, fix/quality: the Fixed upscaler exposure row, upscaler_exposure.h)
     const bool fixed = upscaler_exposure::fixed(hdr, temporal_hdr_input(), opts.upscaler_fixed_exposure);
     const bool native = native_aa;
