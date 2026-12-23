@@ -1134,11 +1134,15 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
                 throw LogicError("Undefined result in {}({}, {}, {})", IR::Opcode::BitFieldUExtract,
                                  base, shift, count);
             }
-            return (base >> shift) & ((1U << count) - 1);
+            // (the whole word: 1U << 32 is undefined, 1 on x86, and the mask came out 0)
+            return count == 32 ? base : (base >> shift) & ((1U << count) - 1);
         });
         return;
     case IR::Opcode::BitFieldSExtract:
         FoldWhenAllImmediates(inst, [](s32 base, u32 shift, u32 count) {
+            if (count == 0 && shift <= 32) {
+                return 0U;   // (no bits: 0, as SPIR-V's extract gives; the shifts below cannot make it)
+            }
             const size_t back_shift{static_cast<size_t>(shift) + static_cast<size_t>(count)};
             const size_t left_shift{32 - back_shift};
             const size_t right_shift{static_cast<size_t>(32 - count)};
