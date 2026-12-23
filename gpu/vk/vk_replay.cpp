@@ -3260,6 +3260,8 @@ void finish_recording(uint64_t value) {
     Recording& r = *rec_cur;
     rec_cur = nullptr;
     end_pass(r.cmd);
+    flush_reports(r.cmd);   // (the reports of the pass just ended: kept for the next recording, their fills would land after this one's
+                            // fence, in words the game may have set again or freed)
     flush_ub_updates(r.cmd);
     memory_end_submission(r.cmd, r.part);
     full_barrier(r.cmd, "barrier (recording end)");

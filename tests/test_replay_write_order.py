@@ -529,6 +529,13 @@ def main():
     if len(kept) != 1 or "void flush_reports(" not in replay:
         raise SystemExit("FAIL: vk_replay.cpp: the ReportValue fills a pass keeps (PendingReport, flush_reports) not found")
     code.append(kept[0] + "\n" + block(replay, "void flush_reports("))
+    # (and a recording that ends right after such a pass writes them itself, before its write-backs: left to the next
+    # recording, they landed after the submission's fence)
+    finish = block(replay, "void finish_recording(uint64_t value) {")
+    at = [finish.find(s) for s in ("end_pass(r.cmd);", "flush_reports(r.cmd);", "memory_end_submission(r.cmd")]
+    if -1 in at or at != sorted(at):
+        raise SystemExit("FAIL: vk_replay.cpp finish_recording: the pass's reported values are not written between the pass's "
+                         "end and the write-backs")
     # (payload's out-of-line copy of a payload shorter than its type, where the source has one)
     payload_short = block(replay, "void payload_short(") + "\n" if "void payload_short(" in replay else ""
     # (the pool table's entry and its lookups, which gpu_pool_piece takes its pool by)
