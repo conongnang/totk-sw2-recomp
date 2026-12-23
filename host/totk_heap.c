@@ -28,7 +28,6 @@
 #include "../gpu/vk/compat/longshot_env.h"
 #endif
 
-int hos_totk_display_on(void);
 void hos_totk_picture_size(uint32_t *w, uint32_t *h);
 void hos_totk_scene_now(uint32_t *w, uint32_t *h);
 uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);
@@ -128,7 +127,8 @@ static int game_dir(char *out, size_t cap) {
    `rel`: TotK's HeapDef with its dynamic texture heap grown for the picture. 1 with *out; 0 the game's own */
 int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
     if (!hos_game_is_totk() || _stricmp(rel, "System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs")) return 0;
-    if (!hos_totk_display_on()) return 0;
+    /* (with HOS_TOTK_DISPLAY=0 too: the picture's sizes are then the game's own, which grow nothing, and the shadow map and
+       the grass range still need their memory) */
     static volatile LONG state;   /* 0 not made, 1 being made, 2 made, 3 none */
     static char path[MAX_PATH];
     if (InterlockedCompareExchange(&state, 1, 0) == 0) {
