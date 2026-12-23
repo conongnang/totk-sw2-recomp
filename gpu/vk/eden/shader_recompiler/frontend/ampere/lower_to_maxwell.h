@@ -252,14 +252,25 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                                             opcode == 0x927 || opcode == 0xb9b || opcode == 0x59f || opcode == 0x983 ||
                                             opcode == 0x98e || opcode == 0xb6c || opcode == 0x9a8 || (renameable & (1U << f));
                 if (reg >= 255 || reg + 3 < reserved_base) continue;   // (a quad below may reach up)
+                // (TotK NS2E) and what else reads GPRs at bit 32 outside the register form: the gathers (TLD4), TEX with a
+                // uniform handle, TMML, SHFL.IDX and STL with a uniform base. One of them alone in a high GPR read the
+                // plain register, the uniform bank's. Only clear of the scratch and R239: there the instruction would be
+                // refused, and its whole program with it, for one value
+                const bool plain_b = f == 2 && (opcode == 0xb63 || opcode == 0xf63 || opcode == 0xf60 || opcode == 0xb69 ||
+                                                opcode == 0xf69 || opcode == 0x589 || opcode == 0x987) &&
+                                     reg + span_of(reg) <= 246 && (reg > 239 || reg + span_of(reg) <= 239);
                 // A vector load can write reserved registers even when its first destination is below them.
                 // (longshot) the local and shared loads too (LDL 0x983, LDS 0x984: their size at the same bits): a
                 // 128-bit LDL into R204 with the reserved registers from R206 wrote plain R206-R207 (issue 2243)
                 const bool load_dest =
                     f == 0 && (opcode == 0x381 || opcode == 0x981 || opcode == 0x983 || opcode == 0x984);
                 const u32 load_size = insn.Bits(73, 3);
-                const u32 width = load_dest && load_size == 6 ? 4U : load_dest && load_size == 5 ? 2U : 1U;
-                if (register_field && reg + width > reserved_base) any_high = true;
+                // (TotK NS2E) and a store's data (STG, STL and STS: bit 32, their size at the same bits)
+                const bool store_data = f == 2 && (opcode == 0x386 || opcode == 0x986 || opcode == 0x387 || opcode == 0x987 ||
+                                                   opcode == 0x388);
+                const bool sized = load_dest || store_data;
+                const u32 width = sized && load_size == 6 ? 4U : sized && load_size == 5 ? 2U : 1U;
+                if ((register_field || plain_b) && reg + width > reserved_base) any_high = true;
             }
             // (longshot) An ALU instruction's immediate form (form 4) has a 32-bit immediate at bit 32, no register: its low
             // byte was marked as a high GPR. LOP3.LUT R231, R231, 0xfffffffe made it R254, a scratch register, and two of the game's
