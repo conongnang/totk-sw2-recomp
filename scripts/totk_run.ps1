@@ -71,7 +71,14 @@ function Take-Slot([int]$i) {
     return $ok
 }
 function Free-Slots { foreach ($i in $held) { try { $slots[$i].ReleaseMutex() } catch {} }; $held.Clear() }
-function Test-Alive([int]$id) { return [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
+# (whether the program that wrote a ticket still runs: a process of its pid that started after the ticket was written is
+# another one, given the pid of a run or play that ended without removing its ticket)
+function Test-Alive([int]$id, [long]$ticks) {
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    try { $began = $p.StartTime.ToUniversalTime().Ticks } catch { return $true }   # (not ours to ask)
+    return $began -le $ticks
+}
 # (a ticket: <class><ticks>-<pid>.<state>, class 0 for -Priority, 1 else; state wait, run or play; its body the run's line)
 $stamp = '{0}{1:D19}' -f $(if ($Priority) { 0 } else { 1 }), [DateTime]::UtcNow.Ticks
 $ticket = Join-Path $queue "$stamp-$PID.wait"
@@ -79,12 +86,12 @@ $what = "$Name $(if ($Exclusive) { 'exclusive ' })$(Split-Path -Leaf $Root) $Pro
 Set-Content -Path $ticket -Value $what -Encoding ascii
 function Get-Tickets {
     Get-ChildItem $queue -File -ErrorAction SilentlyContinue | ForEach-Object {
-        $m = [regex]::Match($_.Name, '^(\d+)-(\d+)\.(wait|run|play)$')
+        $m = [regex]::Match($_.Name, '^(\d(\d{19}))-(\d+)\.(wait|run|play)$')
         if (-not $m.Success) { return }
-        $owner = [int]$m.Groups[2].Value
-        if (-not (Test-Alive $owner)) { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; return }
+        $owner = [int]$m.Groups[3].Value
+        if (-not (Test-Alive $owner ([long]$m.Groups[2].Value))) { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; return }
         $body = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
-        [pscustomobject]@{ Key = $m.Groups[1].Value; Owner = $owner; State = $m.Groups[3].Value; File = $_.FullName
+        [pscustomobject]@{ Key = $m.Groups[1].Value; Owner = $owner; State = $m.Groups[4].Value; File = $_.FullName
                            Exclusive = ($body -match ' exclusive '); Body = "$body".Trim() }
     } | Sort-Object Key
 }
@@ -125,6 +132,7 @@ try {
     }
     Rename-Item $ticket ([IO.Path]::ChangeExtension($ticket, '.run'))
     $ticket = [IO.Path]::ChangeExtension($ticket, '.run')
+    (Get-Item $ticket).LastWriteTime = Get-Date   # (when it began to run: totk_queue.ps1 shows it)
     Write-Output "$(Get-Date -Format HH:mm:ss) GPU slot$(if ($held.Count -gt 1) { 's' }) $($held -join ',') taken"
 
     if ($Pristine) {
