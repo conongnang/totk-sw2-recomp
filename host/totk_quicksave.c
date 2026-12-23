@@ -162,12 +162,20 @@ static void save_start(Ctx *c) {
     }
     if (timer > 0) hos_log("quicksave: the game's autosave wait (%.0f s left) skipped", timer);
     const uint64_t flags = G64(mgr + MGR_REQ_FLAGS) + 5;
-    if (!mapped(flags, 1)) { hos_log("quicksave: the AutoSaveMgr has no request flags: not saved"); return; }
+    if (!mapped(flags, 1)) {
+        hos_guest_copy(mgr + MGR_TIMER, &timer, 4);
+        hos_log("quicksave: the AutoSaveMgr has no request flags: not saved");
+        return;
+    }
     const int pending = *(volatile uint8_t *)GP(flags) & 1;
     commits_before = hos_fs_save_commits(NULL, 0, NULL, 0);
     uint64_t unused;
     call(c, AUTOSAVE_REQ, 2, mgr, AUTOSAVE_KIND, 0, &unused);
-    if (!(*(volatile uint8_t *)GP(flags) & 1)) { hos_log("quicksave: not now: the game dropped the request"); return; }
+    if (!(*(volatile uint8_t *)GP(flags) & 1)) {
+        hos_guest_copy(mgr + MGR_TIMER, &timer, 4);
+        hos_log("quicksave: not now: the game dropped the request");
+        return;
+    }
     req_byte = pending ? 0 : flags;
     save_started = hos_now_ns();
     __atomic_store_n(&saving, 1, __ATOMIC_RELEASE);
