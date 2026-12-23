@@ -20,6 +20,8 @@ use std::time::SystemTime;
 const COMPLETE: &str = "complete";
 const LOCK: &str = ".lock";
 const USE: &str = ".use";
+/// The files of gen/ only some lifts have (the lift takes out those it has none of).
+const OPTIONAL: [&str; 4] = [cheat_code::table::FILE, sites::modsites::LIST_NAME, "profile_map.txt", "image.c"];
 
 /// The store held until the file is dropped, waiting for another build that holds it.
 fn held(store: &Path) -> Result<std::fs::File> {
@@ -101,6 +103,11 @@ pub fn restore(store: &Path, key: &str, gen_dir: &Path) -> Result<bool> {
         }
     }
     let files = fsx::files_under(&dir)?;
+    // (the last lift's, when this one has none: a list of cheats left here would be taken for this lift's, and the game
+    // folder would name cheats its code has not)
+    for name in OPTIONAL.iter().filter(|n| !files.iter().any(|r| r.as_os_str() == **n)) {
+        fsx::remove_file(&gen_dir.join(name))?;
+    }
     for rel in files.iter().filter(|r| r.as_os_str() != COMPLETE && !last.contains(*r)) {
         fsx::link_or_copy(&dir.join(rel), &gen_dir.join(rel))?;
     }
@@ -262,6 +269,26 @@ mod tests {
         assert!(restore(&store, "k1", &gen_dir).unwrap());
         assert_eq!(std::fs::read(gen_dir.join("lifted_0.ll")).unwrap(), b"a");
         assert!(!restore(&store, "k9", &gen_dir).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_restore_takes_out_the_last_lifts_optional_files_the_stored_lift_has_not() {
+        // (a lift with no cheats in the store; gen/ then holds one with them, and the cheats are turned off again)
+        let d = scratch("optional");
+        let (store, gen_dir) = (d.join("store"), d.join("gen"));
+        std::fs::create_dir_all(&gen_dir).unwrap();
+        std::fs::write(gen_dir.join("lifted_0.ll"), b"a").unwrap();
+        std::fs::write(gen_dir.join("image.c"), b"1").unwrap();
+        save(&store, "plain", &gen_dir).unwrap();
+        let cheats = gen_dir.join(cheat_code::table::FILE);
+        std::fs::write(&cheats, b"cheats").unwrap();
+        save(&store, "cheats", &gen_dir).unwrap();
+        assert!(restore(&store, "plain", &gen_dir).unwrap());
+        assert!(!cheats.exists(), "the list of a lift with cheats is not this one's");
+        assert!(gen_dir.join("image.c").is_file(), "one the stored lift has stays");
+        assert!(restore(&store, "cheats", &gen_dir).unwrap());
+        assert_eq!(std::fs::read(&cheats).unwrap(), b"cheats");
         let _ = std::fs::remove_dir_all(&d);
     }
 
