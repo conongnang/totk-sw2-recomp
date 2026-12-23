@@ -133,6 +133,6 @@ from the dump. The last commit's renderer files were checked with the build's ow
 3. **Moving objects (stage 4)**: the motion is the camera's. TotK Recomp's per-object pass (`runtime/vk_exec_draw.c`
    `vk_mvobj_*`: the draws that read a user bank besides the camera's, drawn again with last frame's banks) is the model; the
    chain's `actor_motion` is OoT's skinned layout and is off for TotK.
-4. FSR 3.1 softens the picture a little (the gradient figure above); the Sharpness row applies on top. The reactive mask
+4. FSR 3.1 softens the picture a little (the gradient figure above); the Sharpness row does nothing in TotK (it is drawn after OoT's network). The reactive mask
    (`RX_VK_REACTIVE=1`) for particles was not tried in TotK.
 5. Not run: DLSS/DLAA (NVIDIA), FSR 4 and XeSS (builds with their runtimes), GSR 2 (the row's value 9: built in, untried).

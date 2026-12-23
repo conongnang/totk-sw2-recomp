@@ -17,6 +17,34 @@ finding a later agent needs.
 
 ## Now
 
+- **The code read through by twelve reviewers, about 45 fixes, NONE BUILT OR RUN** (2026-12-23, after 0.5.0, main `0baf76180` and
+  on). The PC was busy, so everything here is by reading; the commit messages say what each was. **The next build is a full
+  lift, and the first start translates every shader again** (the recompiler's text changed). Before a release: `scripts\totk_build.ps1`,
+  `tests/run_all.py`, the tour, a long play.
+  **Could be the missing textures** (none shown to be it): a view handed out of an image just made again; a texture rewritten through a
+  storage image never read again; a failed upload over a cleared texture not retried; a failed image or view kept as the
+  dummy until some texture went (now tried again after 1 to 256 frames); a sampler slot's version behind its generation.
+  **Look at first, the riskiest**: freed memory over 4 GB given back to Windows (`host/hos_mem.c` `discard_pages`;
+  `test_host_free_marks`, `test_region_free_unmaps`, `test_vcore_region_free`); a rewritten storage image read from guest memory again
+  (garbage in the sky or terrain would be this); ten changes to the shader lowering and constant folding
+  (`test_lower_iadd3_signs.py` and the other `test_lower_*`).
+  **Others a player would see**: frame generation made no frames, and FSR 4 and XeSS never drew in SDR; a save's Commit refused for good
+  after a killed run; quick load finds `slot.old`; NFC taps; rumble in the background pause; Auto tunes Render resolution
+  once a run; the ray tracing rows and fifteen other rows that do nothing in TotK are hidden (`hideWhen = "game.totk"`).
+  **Suspected, not changed**: (1) a pipeline, compute program, shader module or translation that fails once is skipped
+  for the session (`graphics_pipeline`, `dispatch`'s `q.failed`, `vk_progcache.cpp`, `vk_shader.cpp`; `clear_pipeline` has the retry
+  to copy): the user's play log of 2026-12-23 has none of its lines ("not made", "not translated"); (2) occlusion counts
+  written after their fence (`vk_replay.cpp`, about 1040), the best lead for the crash while a save loads: try
+  `RX_VK_OCC_DRY`; (3) write-backs into memory used again; (4) stores with no buffer bound are dropped without
+  `RX_VK_FOLLOW_STORES=1`; (5) indexed indirect draws bind 4 bytes of the index buffer; (6) thread-local blocks never
+  freed, `GpuWriteHistory` never pruned; (7) two games share one `totk_heap` temp file; (8) the compiled objects in the build
+  cache are not checked by hash (the Rust libraries now are).
+  **Half finished**: ray tracing in TotK, Sharpness, mods' effects and ReShade before the HUD, per-object motion, FSR 3.1's own frame
+  generation (falls back to the built-in maker), text entry (horse names), texture packs for `.txtg`, AINB versions but 0x408, MSBT with ATR1,
+  the release of unused programs, `from-source` and self-update (still Longshot's).
+  **Not read, or in part**: most of `vk_rt_*`, the sandbox and `host/posix`, `net_engine.c`, `control.c`, the bntx and bfres
+  parsers, modtool's install and network code, `vk_fsr3fi.cpp`, `emit_spirv_mesh`, the texture pack part of `vk_texture.cpp`,
+  `texdecode/astc.cpp`, `gpu/vk/shaders`, the mods' script crates, Longshot's developer scripts.
 - **0.5.0's changes checked on Windows** (2026-12-23, main 6cdf5920f, RX 9070 XT, 2560x1440, two games at once): the
   build 2 min 32 s with its 98 code cheats. `tests/run_all.py`: 952 passed, 1 failed (`test_drawn_page_map`: its fixture had no
   `drawn_cpu_note`; fixed after it, and it passes), 55 skipped. Six of the tour's seven legs (`w050-*`): 60 fps, no fatal. Right in the
