@@ -306,7 +306,8 @@ fn copy_link(from: &Path, to: &Path, old: &[&Path], new: &Path) -> bool {
     std::os::unix::fs::symlink(&target, to).is_ok()
 }
 
-/// `from` copied whole to `to`: a folder with all in it, each file flushed to the disk.
+/// `from` copied whole to `to`: a folder with all in it, each file flushed to the disk. A folder that cannot be listed
+/// to its end is not copied: the caller deletes the old one once this says it was.
 fn copy_tree(from: &Path, to: &Path, old: &[&Path], new: &Path) -> bool {
     if is_link(from) {
         #[cfg(not(windows))]
@@ -323,11 +324,8 @@ fn copy_tree(from: &Path, to: &Path, old: &[&Path], new: &Path) -> bool {
     if std::fs::create_dir(to).is_err() && !to.is_dir() {
         return false;
     }
-    std::fs::read_dir(from)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .all(|e| copy_tree(&e.path(), &to.join(e.file_name()), old, new))
+    let Ok(mut listed) = std::fs::read_dir(from) else { return false };
+    listed.all(|e| e.is_ok_and(|e| copy_tree(&e.path(), &to.join(e.file_name()), old, new)))
 }
 
 /// `to`, a file just copied, made lasting on the disk. Windows flushes a file only through a handle that may write it
@@ -669,6 +667,27 @@ mod tests {
                 break; // (every step passed)
             }
         }
+    }
+
+    /// A folder of the old place that cannot be read is not taken for an empty one: everything stays in the old place.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_read_keeps_the_old_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tree("unreadable");
+        let saves = t.old.join("save/0000");
+        let mode = |m| std::fs::set_permissions(&saves, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000);
+        // (root reads it all the same: nothing to see then)
+        if std::fs::read_dir(&saves).is_err() {
+            let mut notes = Vec::new();
+            let at = settle(&t.old, &t.new, &mut notes, &mut |_| false);
+            mode(0o755);
+            assert_eq!(at, t.old, "{notes:?}");
+            whole_in(&t, &t.old);
+        }
+        mode(0o755);
+        let _ = std::fs::remove_dir_all(&t.root);
     }
 
     #[test]
