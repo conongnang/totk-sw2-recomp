@@ -1,5 +1,6 @@
 """Whether the Graphics tab offers the Ray tracing rows (gpu/vk/rt_offered.h rt_rows_offered, LS_CAP_RAY_TRACING): a device
 that traces and, from NVIDIA, an RTX card (others run ray queries in software); the rule built as C++ and run on invented devices, and the
+game they are written for (rt_game_known: not TotK) asked before the device's extensions are; the
 capability's bit set by it in settings/caps.cpp and needed by every Ray tracing row (game/mods/graphics/mod.toml). No game, GPU
 or Vulkan.
 
@@ -36,6 +37,10 @@ int main() {
     CHECK("an Intel card", rt_rows_offered(true, 0x8086, "Intel(R) Arc(TM) A770 Graphics"));
     CHECK("a device that does not trace", !rt_rows_offered(false, 0x10de, "NVIDIA GeForce RTX 4090"));
     CHECK("no name", rt_rows_offered(true, 0x10de, nullptr));
+    using mkwvk::rt_game_known;
+    CHECK("Ocarina of Time, whose frame the parts know", rt_game_known("e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348"));
+    CHECK("TotK, whose frame they do not", !rt_game_known("6fc84352f8ff29908d3e708f11be183a9593c8e6"));
+    CHECK("a build not known yet", !rt_game_known("") && !rt_game_known(nullptr));
     std::puts("ok");
     return 0;
 }
@@ -63,6 +68,10 @@ def main():
     menu = (ROOT / "gpu" / "vk" / "settings" / "caps.cpp").read_text(encoding="utf-8")
     need("if (rt_rows_offered(rt::scene_supported(), dev.props.vendorID, dev.props.deviceName)) bits |= LS_CAP_RAY_TRACING;"
          in menu, "settings/caps.cpp does not set LS_CAP_RAY_TRACING by rt_rows_offered")
+    scene = (ROOT / "gpu" / "vk" / "vk_rt_scene.cpp").read_text(encoding="utf-8")
+    asks = scene[scene.index("void scene_device_extensions("):scene.index("void scene_device_features(")]
+    gate = asks.find("if (!env && !rt_game_known(host && host->game_build ? host->game_build() : nullptr)) {")
+    need(0 <= gate < asks.index("want.push_back"), "the extensions are asked for in a game the parts do not know")
     toml = (ROOT / "game" / "mods" / "graphics" / "mod.toml").read_text(encoding="utf-8")
     rows = [b for b in toml.split("[[settings]]") if re.search(r'^id = "(rt_\w+|ray_tracing_preset)"$', b, re.M)]
     need(len(rows) == 8, "the Ray tracing rows are not the preset and its seven rows: %d" % len(rows))

@@ -59,7 +59,8 @@
 // 200th frame with a scene, every candidate draw with its vertex layout and object block.
 // Nothing here runs unless ray tracing is on (RX_VK_RT, or the Graphics tab's Ray tracing rows). The device is made with the
 // extensions and features where it has them whatever the rows say (a row turns on without a restart; RX_VK_RT=0 asks for
-// none), and the game's memory pools get the build-input usage then (scene_buffer_usage, probed in scene_device_made).
+// none, and a game the parts do not know, TotK, gets none unless RX_VK_RT is set: rt_offered.h), and the game's memory
+// pools get the build-input usage then (scene_buffer_usage, probed in scene_device_made).
 #include "vk_builtin_spv.h"
 #include "vk_rt.h"
 #include "settings/settings.h"   // (settings_start().rt_*: the Graphics tab's Ray tracing rows, rt::mode)
@@ -87,6 +88,7 @@
 #include "vk_jobs.h"
 #include "settings/options.h"   // (scene_rgba16f: the scene buffer's format, rt::scene_format)
 #include "rt_budget.h"
+#include "rt_offered.h"   // (rt_game_known)
 #include "rt_refit.h"
 #include "rt_remember.h"
 #include "vk_rt_emitters.h"
@@ -2786,7 +2788,14 @@ void debug_counters_log(State& S) {
 void scene_device_extensions(std::vector<const char*>& want, const std::vector<VkExtensionProperties>& all) {
     // (asked whenever the device has them and RX_VK_RT does not say 0: the rows change while the game runs, and the extensions
     // are chosen once, with the device)
-    if (const char* e = getenv("RX_VK_RT"); e && atoi(e) == 0) return;
+    const char* const env = getenv("RX_VK_RT");
+    if (env && atoi(env) == 0) return;
+    // (a game the parts do not know, rt_offered.h: nothing is asked for, the pools keep their usage and the rows are not
+    // offered, unless RX_VK_RT asks for some of the parts by hand)
+    if (!env && !rt_game_known(host && host->game_build ? host->game_build() : nullptr)) {
+        logf("vk: rt: the ray-traced parts do not know this game's frame: no ray tracing");
+        return;
+    }
     const char* const names[3] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
                                   VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
     for (const char* name : names) {

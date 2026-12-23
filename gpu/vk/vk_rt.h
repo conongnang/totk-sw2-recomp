@@ -197,7 +197,8 @@ VkShaderModule scene_xfb_module(const Program& p);
 bool scene_xfb_begin(VkCommandBuffer cmd);
 void scene_xfb_end(VkCommandBuffer cmd);
 void scene_xfb_drop();
-/// vk_main.cpp create_device, unless RX_VK_RT=0: the ray tracing extensions asked for when the device lists them all
+/// vk_main.cpp create_device, unless RX_VK_RT=0 or, with it unset, the game is not one the parts know (rt_offered.h
+/// rt_game_known; TotK is not): the ray tracing extensions asked for when the device lists them all
 /// (VK_KHR_acceleration_structure, VK_KHR_ray_query, VK_KHR_deferred_host_operations), their feature structures chained for the
 /// query and the device, what is not used of them turned off after the query, and their functions loaded once the device is made
 void scene_device_extensions(std::vector<const char*>& want, const std::vector<VkExtensionProperties>& all);
