@@ -7930,18 +7930,23 @@ void reuse_retire_frame() {
         else ++it;
     }
 }
+/// Whether the CPU wrote three quarters or more of a texture's storage after the generation gen (finalized_obsolete says why only
+/// from 32 KB, and texture_released uses it too)
+bool storage_rewritten(const Texture& t, uint64_t gen) {
+    if (t.gpu >= (1ull << 40) || t.guest_size < (32ull << 10)) return false;
+    static thread_local Ranges written;
+    written.clear();
+    memory_written_runs(t.guest, t.guest_size, gen, written);
+    uint64_t sum = 0;
+    for (const auto& r : written) sum += r.second - r.first;
+    return sum * 4 >= t.guest_size * 3;
+}
 /// (longshot) A finalized texture the GPU drew whose storage the game has since written over (the CPU wrote three quarters of it or more
 /// since it was finalized): its image holds nothing that memory holds on the console, and a draw that sampled it would take the
 /// memory's contents over its texels (texture_touch). Only a texture of 32 KB or more: a small one shares its pages with what the game
 /// keeps beside it, and a write there says nothing of it. The eviction pass lets such a texture go whatever the budget says
 bool finalized_obsolete(const Texture& t) {
-    if (!t.released || !t.gpu_written || t.gpu >= (1ull << 40) || t.guest_size < (32ull << 10)) return false;
-    static thread_local Ranges written;
-    written.clear();
-    memory_written_runs(t.guest, t.guest_size, t.release_gen, written);
-    uint64_t sum = 0;
-    for (const auto& r : written) sum += r.second - r.first;
-    return sum * 4 >= t.guest_size * 3;
+    return t.released && t.gpu_written && storage_rewritten(t, t.release_gen);
 }
 void texture_complete_writes(uint64_t completed) {
     std::lock_guard lk(gpu_wrote_mu);
@@ -9251,6 +9256,12 @@ void texture_released(const nvn_tex* t) {
     for (auto it = a; it != b; ++it)
         if (it->second->gpu_written && !it->second->released) {
             it->second->released = true, it->second->release_gen = memory_generation();
+            // (TotK NS2E) The game's thread runs ahead of the replay: it may have finalized this texture and written the next
+            // one's texels here before this release is replayed, and a submission replayed between collected those writes.
+            // Counted from now they would come before the release, and a new texture of the same shape at this address would
+            // show the old image for good. Most of the storage written since the GPU last drew it: counted from that drawing.
+            // Less than that is left as before (another variable in an edge page must not bring garbage over a drawn image)
+            if (storage_rewritten(*it->second, it->second->gpu_gen)) it->second->release_gen = it->second->gpu_gen;
             watch_tex(it->second, "finalized");
             static int logged;   // (a big one: the course maps' kind)
             if (it->second->bytes >= (32ull << 20) && logged++ < 40)

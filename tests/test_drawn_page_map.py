@@ -186,6 +186,7 @@ CUT_DIRTY
 CUT_DECLARATION
 
 CUT_WRITTEN
+CUT_REWRITTEN
 CUT_RELEASED
 // (texture_touch, its lines as they are: what a check took for written is left in `dirty`, and an upload sets what it
 // sets there)
@@ -363,6 +364,21 @@ int main() {
     kept = touch(low);
     expect(kept == low, "below 1 TB, finalized, nothing written since: not uploaded again, as before", &dirty);
 
+    // Finalized and written over by the game before the replay came to the release: the next texture's texels, uploaded. One
+    // page of it written then (another variable's): the GPU's image stays
+    Texture* reused = make(0x90100000, 0x90100000, 0x10000);
+    texture_written(reused, "a pass's colour target");
+    cpu_write(0x90100000, 0x10000);
+    finalize(reused);
+    kept = touch(reused);
+    expect(!kept, "below 1 TB, its storage written over before its release was replayed: uploaded", &dirty);
+    Texture* shared = make(0x90200000, 0x90200000, 0x10000);
+    texture_written(shared, "a pass's colour target");
+    cpu_write(0x90200000, 0x40);
+    finalize(shared);
+    kept = touch(shared);
+    expect(kept == shared, "below 1 TB, one page written before its release was replayed: not uploaded again", &dirty);
+
     // A texture of no size: no page walk
     Texture* none = make(vpool + 0x1f500000, 0x80600000, 0);
     before = calls;
@@ -493,6 +509,7 @@ def main():
                        ("CUT_DIRTY", cut(src, "bool texture_dirty(Texture& tex, uint64_t gen, Ranges& out) {", "texture_dirty")),
                        ("CUT_DECLARATION", declaration),
                        ("CUT_WRITTEN", cut(src, "void texture_written(Texture* tex, const char* why) {", "texture_written")),
+                       ("CUT_REWRITTEN", cut(src, "bool storage_rewritten(const Texture& t, uint64_t gen) {", "storage_rewritten")),
                        ("CUT_RELEASED", cut(src, "void texture_released(const nvn_tex* t) {", "texture_released")),
                        ("CUT_SEED", block(touch, SEED, "texture_touch")),
                        ("CUT_SINCE", line(touch, SINCE, "texture_touch")),

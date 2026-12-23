@@ -40,6 +40,9 @@ def main():
     # (a source with no such rule: the pass is run with a stand-in that says no texture is obsolete, which is what it does without one)
     marker = "bool finalized_obsolete(const Texture& t)"
     obsolete = block(src, marker) if marker in src else "bool finalized_obsolete(const Texture&) { return false; }"
+    rewritten = "bool storage_rewritten(const Texture& t, uint64_t gen)"   # (what finalized_obsolete measures with)
+    if rewritten in src:
+        obsolete = block(src, rewritten) + "\n" + obsolete
     with tempfile.TemporaryDirectory(prefix="target-retention-") as temp:
         d = Path(temp)
         (d / "cut.inc").write_text(cut, encoding="utf-8")
