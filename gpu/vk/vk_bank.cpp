@@ -223,8 +223,8 @@ void register_sampler_copy(int id, const nvn_samp_par& par) {
     const bool same = samp_regs[id].ok && !std::memcmp(&samp_regs[id].p, p, sizeof *p);
     samp_regs[id].p = *p;
     samp_regs[id].ok = true;
-    if (!same) samp_gen.fetch_add(1, std::memory_order_acq_rel);
     samp_versions[id].fetch_add(1, std::memory_order_acq_rel);   // (longshot: caches of what an id resolves to check this)
+    if (!same) samp_gen.fetch_add(1, std::memory_order_acq_rel);   // (last, as reg_gen: the order of the two bumps, above)
 }
 uint32_t sampler_slot_version(int id) {
     return id >= 0 && id < kSampVersions ? samp_versions[id].load(std::memory_order_acquire) : 0;
