@@ -25,6 +25,24 @@ finding a later agent needs.
   Not checked: the Cheats tab drawn in the menu, the other cheats, the Blood Moon scene, #17's place.
   The tour's comments name the older save's slots: in the present test save slot 3 is Kakariko, 4 Hyrule Field, 5 the tower, 6
   Whistling Hill Cave, and none is in the Depths (`work\saves\totk-current-before-lookout-2026-12-04` has it as the last).
+- **OPEN: textures go missing and things stop being drawn after some play** (told by the user 2026-12-23; at random, not
+  reproduced). Nine runs with the user's settings (2.5 to 7 minutes: about Lookout Landing, and across Hyrule Field)
+  show nothing missing in the shots looked at. **One fault found by reading and fixed**: the descriptor memo kept the old image's view of
+  a texture whose image was made again while a draw looked at it (`tex_desc_touch_slow`; `tests/test_tex_desc_memo.py`).
+  No run made an image again that way ("made BC3 again" stays 0), so it is not shown to be what the user sees.
+  **Not the cause as far as tried**: VRAM compaction (`RX_VK_COMPACT_MB=1`: dozens of compactions in a run, no lookup
+  mismatch in 165 million, the Vulkan validation layer silent on views, images freed and descriptors); a write the renderer
+  was not told of (`RX_VK_VERIFY_WRITES=1`: only on pages where no texture is, origin not looked for); the pipeline and
+  buffer lookups' checks (0 mismatches). The BC5 images validation names are known: the driver refuses STORAGE and makes them.
+  **Next**: the user plays with `scripts\totk_play.cmd -Capture`. When something is gone: F9 (the frame, in
+  `work\user\captures`), F8 (views resolved again), F8 again (textures uploaded again). Back after the first: a stale view;
+  after the second: a stale or empty image; after neither: not a texture, look at the dumped frame's draws and buffers. The log is
+  `work\play-<profile>.err`, the five before it `.1.err` to `.5.err`.
+- **A crash at a start, once** (2026-12-23, run `roam-chk1`, 4 s in, another game running beside it): thread `MainThread`, a
+  read of guest 0xa0 (a null object), guest lr 804d4914. Not looked into; the record is
+  `work\game\diagnostics\bug-reports\pending\crash-20261223T113445Z.txt`. The same day a Rust library in the build's cache was
+  found with 13 separate bytes turned to 0, and was right when built again. A memory test (14 GB, one minute) and a copy
+  test on all cores found no error, so the PC's memory is a suspicion only.
 - **OPEN: a crash while a save loads, once** (2026-12-23, run `w050-tower`, slot 4, 48 s in, no cheat on, another game loading
   beside it): thread `Resource Control`, access violation in `f_80367180` at guest 8036786c. It lets go of the last reference to a
   resource unit whose manager (`[unit+0x20]`) has no valid vtable any more, so the unit was freed or written over; by what is
