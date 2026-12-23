@@ -200,7 +200,8 @@ template <typename StillResolvedFn, typename ZeroSampFn, typename TouchFn, typen
                 out.nonzero_dummy = true;
                 return true;
             }
-            if (e.tex && e.tex_epoch != build_tex_epoch) touch_fn(st, e, build_tex_epoch, defer_ok);
+            // (false: the touch gave the texture a new image, and e.view is of the old one: resolved again)
+            if (e.tex && e.tex_epoch != build_tex_epoch && !touch_fn(st, e, build_tex_epoch, defer_ok)) return false;
             const bool depth_img = (e.out_flags & kOutDepth) != 0;
             out.img = {e.sampler, e.view,
                        depth_img ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL};

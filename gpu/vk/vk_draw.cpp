@@ -5840,16 +5840,21 @@ void tex_desc_memo_begin_recording() {
     if (tex_desc_memo_mode != 0) (void)tex_desc_memo_tls();
 }
 
-[[gnu::noinline]] void tex_desc_touch_slow(tex_desc_memo::State& st, tex_desc_memo::Entry& e, uint32_t build_epoch,
+/// The memo's texture looked at once a submission, its contents uploaded where they were written. false: that gave it a new
+/// image (bc_remake) or put its upload off: the entry's view is not its own any more. It was marked current all the same,
+/// and every later draw of that slot sampled the old, soon destroyed image until the slot was registered again
+[[gnu::noinline]] bool tex_desc_touch_slow(tex_desc_memo::State& st, tex_desc_memo::Entry& e, uint32_t build_epoch,
                                            bool defer_ok, uint64_t* destroy_gen_io) {
     upload_defer_ok = defer_ok;
+    bool stands = true;
     if (!texture_touch_quick(e.tex, true)) {
         const uint64_t dg0 = texture_destroy_generation();
-        texture_touch(e.tex, true);
+        const bool there = texture_touch(e.tex, true) != nullptr;
         const uint64_t dg1 = texture_destroy_generation();
+        stands = there && (dg1 == dg0 || texture_still_resolved(e.tex_id, dg0, dg1));
         if (dg1 != dg0) {
             *destroy_gen_io = dg1;
-            e.destroy_gen = dg1;
+            if (stands) e.destroy_gen = dg1;
         }
         const uint64_t r_now = registrations_generation();
         const uint64_t s_now = sampler_registrations_generation();
@@ -5858,7 +5863,8 @@ void tex_desc_memo_begin_recording() {
         }
     }
     upload_defer_ok = false;
-    e.tex_epoch = build_epoch;
+    if (stands) e.tex_epoch = build_epoch;
+    return stands;
 }
 
 VkSampler tex_desc_zero_sampler(bool is_depth) { return sampler_for(0, is_depth, false); }
@@ -6403,7 +6409,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
             tm_sampled = &draw_sampled();
         }
         auto tm_touch_cb = [&](tex_desc_memo::State& st_ref, tex_desc_memo::Entry& e_ref, uint32_t ep, bool def) {
-            tex_desc_touch_slow(st_ref, e_ref, ep, def, &tm_dgen);
+            return tex_desc_touch_slow(st_ref, e_ref, ep, def, &tm_dgen);
         };
         for (const auto& d : info.texture_descriptors) {
             FINE_SCOPE(FT_TEX);
@@ -6518,7 +6524,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 if (tm_mode == 2 && !is_table) {
                     auto check_touch = [&](tex_desc_memo::State& state, tex_desc_memo::Entry& entry, uint32_t epoch, bool defer) {
                         check_touched = true;
-                        tm_touch_cb(state, entry, epoch, defer);
+                        return tm_touch_cb(state, entry, epoch, defer);
                     };
                     check_lookup = tex_desc_memo::lookup(*tm_st, fast_handle, vt, d.is_depth, tm_defer, tm_epoch, tm_dgen,
                                                         tex_desc_exact_stale, dummy_view, check_hit,

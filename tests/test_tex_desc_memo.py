@@ -26,6 +26,7 @@ MUST_FAIL = (
     "skip_destroy_sync",
     "skip_samp_sync",
     "skip_touch",
+    "ignore_remade_in_touch",
     "ignore_still_resolved",
     "ignore_ssbo_stamp",
     "broken_c2_handle",
@@ -180,6 +181,7 @@ static uint32_t g_slot_vers[256]{};
 static Texture g_textures[256]{};
 static int g_slot_tex_idx[256]{};
 static int g_touch_evict_at = 0;
+static uint32_t g_touch_gone_id = 0;   // (the texture that goes during a touch; 0: the touched one, its image made again)
 static int g_memo_touch_calls = 0;
 static uint32_t g_gone_log[256]{};
 static uint64_t g_tex_view_gen[256]{};
@@ -211,16 +213,18 @@ static VkSampler zero_sampler_cb(bool is_depth) {
     return fake_sampler_for(0, is_depth, false);
 }
 
-static void touch_cb(tex_desc_memo::State& st, tex_desc_memo::Entry& e, uint32_t build_epoch, bool defer_ok) {
+static bool touch_cb(tex_desc_memo::State& st, tex_desc_memo::Entry& e, uint32_t build_epoch, bool defer_ok) {
     (void)defer_ok;
     g_memo_touch_calls++;
     e.tex->touched_epoch = build_epoch;
     if (g_touch_evict_at > 0 && --g_touch_evict_at == 0) {
-        bump_destroy_gen(e.tex_id);
-        e.destroy_gen = g_destroy_gen;
+        bump_destroy_gen(g_touch_gone_id ? g_touch_gone_id : e.tex_id);
         (void)st;
+        if (!fake_still_resolved(e.tex_id, e.destroy_gen, g_destroy_gen)) return false;
+        e.destroy_gen = g_destroy_gen;
     }
     e.tex_epoch = build_epoch;
+    return true;
 }
 
 struct OracleOut {
@@ -403,12 +407,18 @@ int main() {
     tex_desc_memo::store(*memo, h1, VK_IMAGE_VIEW_TYPE_2D, false, true, o2d.img.sampler, o2d.img.imageView,
                          &g_textures[3], false, g_destroy_gen, g_slot_vers[3], g_tex_epoch);
     g_tex_epoch++;
-    g_touch_evict_at = 1;
+    g_touch_evict_at = 1, g_touch_gone_id = 7;   // (another texture goes: the entry stands)
     int prev_memo_touch = g_memo_touch_calls;
     CHECK(tex_desc_memo::lookup(*memo, h1, VK_IMAGE_VIEW_TYPE_2D, false, true, g_tex_epoch, g_destroy_gen, true,
                                 kDummy2D, hr_hit, fake_still_resolved, zero_sampler_cb, touch_cb));
     CHECK(g_memo_touch_calls == prev_memo_touch + 1);
     CHECK(g_textures[3].touched_epoch == g_tex_epoch);
+    // The touch makes the texture's own image again: its old view is a miss, now and at every later draw
+    g_tex_epoch++;
+    g_touch_evict_at = 1, g_touch_gone_id = 0;
+    for (int again = 0; again < 3; again++)
+        CHECK(!tex_desc_memo::lookup(*memo, h1, VK_IMAGE_VIEW_TYPE_2D, false, true, g_tex_epoch, g_destroy_gen, true,
+                                     kDummy2D, hr_miss, fake_still_resolved, zero_sampler_cb, touch_cb));
 
     // SSBO lookup / store stamp invalidation
     BufferRef sb_ref{0x50000001ull, 0x400, 0x200, 0};
@@ -531,9 +541,13 @@ def mutate_header(src_text, variant):
         assert old in src_text
         return src_text.replace(old, "((void)samp_gen, false)")   # (asked in both: whether to look, and whether to wipe)
     if variant == "skip_touch":
-        old = "if (e.tex && e.tex_epoch != build_tex_epoch) touch_fn(st, e, build_tex_epoch, defer_ok);"
+        old = "if (e.tex && e.tex_epoch != build_tex_epoch && !touch_fn(st, e, build_tex_epoch, defer_ok)) return false;"
         assert old in src_text
         return src_text.replace(old, "(void)build_tex_epoch; (void)touch_fn;", 1)
+    if variant == "ignore_remade_in_touch":
+        old = "if (e.tex && e.tex_epoch != build_tex_epoch && !touch_fn(st, e, build_tex_epoch, defer_ok)) return false;"
+        assert old in src_text
+        return src_text.replace(old, "if (e.tex && e.tex_epoch != build_tex_epoch) (void)touch_fn(st, e, build_tex_epoch, defer_ok);", 1)
     if variant == "ignore_still_resolved":
         old = "still_resolved_fn(e.tex_id, e.destroy_gen, cur_destroy_gen)"
         assert old in src_text
