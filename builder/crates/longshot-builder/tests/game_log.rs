@@ -1,5 +1,5 @@
 //! The log of a game `play --output json` starts, with a script in the game's place (Linux): its lines are in
-//! `longshot_log.txt`, and the log is whole before the crash record is written from it.
+//! `totk_ns2e_log.txt`, and the log is whole before the crash record is written from it.
 
 #![cfg(unix)]
 
@@ -48,7 +48,7 @@ fn a_launchers_game_is_in_its_log_to_its_last_line_when_its_crash_record_is_writ
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1), "the game's own status: {out:?}");
-    let log = fs::read_to_string(build.join("logs/longshot_log.txt")).unwrap();
+    let log = fs::read_to_string(build.join("logs/totk_ns2e_log.txt")).unwrap();
     assert!(log.contains("[hos host] the first line\n"), "the game's lines are in its log: {log:?}");
     assert!(log.ends_with("FATAL: the last line"), "its last line too: {log:?}");
     let pending = build.join("bug-reports/pending");
