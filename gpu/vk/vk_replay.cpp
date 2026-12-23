@@ -6351,6 +6351,16 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
             }
             was_down = down;
         }
+        {   // (RX_VK_REFRESH_KEY: F8 renews what the renderer keeps, one layer a press: which press brings back what went
+            // missing in play says where it went)
+            static const int refresh_key = getenv("RX_VK_REFRESH_KEY") ? atoi(getenv("RX_VK_REFRESH_KEY")) : 0;   // (over 1: also every so many presents, a test)
+            static bool was_down;
+            static int step;
+            const bool down = refresh_key > 0 && ((GetAsyncKeyState(VK_F8) & 0x8000) != 0 ||
+                                                  (refresh_key > 1 && presents % refresh_key == 0));
+            if (down && !was_down) texture_refresh(step++ % 2 == 0);
+            was_down = down;
+        }
         {   // (RX_VK_DUMP_FILE=<path>: that file appearing dumps the next frame, and is deleted: a test that steers the
             // game live (HOS_INPUT_LIVE) dumps where it stands)
             // (RX_VK_DUMP_MOD=<m>,<r>[,<n>]: the file arms the next n frames (default 2) whose present is r mod m

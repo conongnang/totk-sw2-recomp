@@ -43,6 +43,7 @@
 #include "vk_new.h"
 #include "cube_compat.h"
 #include "depth_twin.h"
+#include "page_verify.h"   // (RX_VK_VERIFY_WRITES)
 #ifdef TRACY_ENABLE
 #include "../../host/hos_tracy.h"   // (LONGSHOT_TRACY: the profiler's zones; nothing in any other build)
 #endif
@@ -2602,6 +2603,120 @@ void verify_report(const Texture& tex) {
     }
     it->second = std::move(now);
 }   // (the draw or dispatch the replay is at, for watch_tex)
+// (TotK NS2E) RX_VK_VERIFY_WRITES=1, the textures' side (vk_memory.cpp has the pages'): the bytes each upload read are hashed,
+// and the textures in use are gone over, 4 MB a frame, against guest memory. One that differs from it for 120 frames, guest
+// memory standing still, is drawn from old contents, whatever the reason: a write nothing reported, or one reported and not
+// taken. Also said once: a texture sampled from an image that never got contents while its memory holds some
+bool texture_dirty(Texture& tex, uint64_t gen, Ranges& out);
+constexpr uint64_t kVerifyMost = 64ull << 20;   // (larger ones, sparse arrays: not looked at)
+void verify_uploaded(Texture& tex) {
+    tex.vw_hash = tex.vw_live = 0;
+    if (!tex.guest_size || tex.guest_size > kVerifyMost || tex.sparse) return;
+    static thread_local std::vector<uint8_t> scratch;
+    if (const uint8_t* p = guest_bytes(tex.gpu, tex.guest_size, scratch)) tex.vw_hash = page_verify::hash(p, tex.guest_size);
+}
+// (a texture first sampled over storage render targets took: not uploaded. What its memory holds, and who drew there)
+void verify_not_uploaded(const Texture& tex, uint64_t owned) {
+    static int told;
+    if (told >= 200 || tex.guest_size < 4096 || tex.guest_size > kVerifyMost) return;
+    std::vector<uint8_t> b(tex.guest_size);
+    if (!host->gpu_read(tex.gpu, b.data(), b.size())) return;
+    size_t nz = 0;
+    for (const uint8_t c : b) nz += c != 0;
+    if (!nz) return;
+    told++;
+    std::string over;
+    for (const auto& kv : textures) {
+        const Texture& o = *kv.second;
+        if (&o == &tex || !o.first_render_frame || o.gpu >= tex.gpu + tex.guest_size || o.gpu + o.guest_size <= tex.gpu || over.size() > 500) continue;
+        char l[160];
+        snprintf(l, sizeof l, " #%u %#llx %ux%u levels %u NVN %#x drawn %llu frames ago, gen %llu%s%s;", o.id, (unsigned long long)o.gpu, o.width,
+                 o.height, o.levels, o.nvn_format, (unsigned long long)(frame_no - o.last_written), (unsigned long long)o.gpu_gen,
+                 o.released ? ", finalized" : "", o.written_back_for ? ", written back" : "");
+        over += l;
+    }
+    static thread_local Ranges ever;
+    uint64_t newest = 0;   // (the newest generation of its pages: by halves)
+    for (uint64_t lo = 0, hi = memory_generation() + 1; lo + 1 < hi;) {
+        const uint64_t mid = lo + (hi - lo) / 2;
+        ever.clear();
+        memory_written_runs(tex.guest, tex.guest_size, mid - 1, ever);
+        if (ever.empty()) hi = mid;
+        else lo = newest = mid;
+    }
+    logf("vk: NOT UPLOADED: #%u %#llx %ux%u x%u levels %u NVN %#x at frame %llu, made at %llu: %zu of %llu bytes not zero; storage drawn "
+         "at gen %llu, its pages' newest write %llu, now %llu; drawn there:%s", tex.id, (unsigned long long)tex.gpu, tex.width, tex.height,
+         tex.layers, tex.levels, tex.nvn_format, (unsigned long long)frame_no, (unsigned long long)tex.first_seen, nz,
+         (unsigned long long)tex.guest_size, (unsigned long long)owned, (unsigned long long)newest, (unsigned long long)memory_generation(),
+         over.empty() ? " none kept" : over.c_str());
+}
+void verify_textures_frame() {
+    static std::vector<uint64_t> missed;
+    memory_verify_frame(missed);
+    static int told_pages, told_tex;
+    for (const uint64_t g : missed) {
+        if (told_pages++ >= 300) break;
+        std::string over;
+        for (const auto& kv : textures) {
+            const Texture& t = *kv.second;
+            if (t.gpu >= (1ull << 40) || g + 4096 <= t.guest || g >= t.guest + t.guest_size || over.size() > 300) continue;
+            char b[128];
+            snprintf(b, sizeof b, " #%u %ux%u NVN %#x%s used %llu frames ago;", t.id, t.width, t.height, t.nvn_format,
+                     t.gpu_written ? " drawn" : "", (unsigned long long)(frame_no - t.last_frame));
+            over += b;
+        }
+        logf("vk: MISSED WRITE: page %#llx changed and nothing reported it (frame %llu)%s%s", (unsigned long long)g,
+             (unsigned long long)frame_no, over.empty() ? ", no texture there" : ", textures there:", over.c_str());
+    }
+    missed.clear();
+    static uint32_t last_id = 0;   // (the textures by creation number, a round at a time)
+    static std::vector<std::pair<uint32_t, uint64_t>> round;   // (id, key's place: found again below, it may be gone)
+    static std::unordered_map<uint32_t, Texture*> by_id;
+    static uint64_t by_gen = 0;
+    if (round.empty() || by_gen != texture_destroy_generation()) {
+        by_id.clear(), round.clear();
+        for (const auto& kv : textures) {
+            Texture* t = kv.second.get();
+            by_id[t->id] = t, round.push_back({t->id, 0});
+        }
+        std::sort(round.begin(), round.end(), std::greater<>());
+        while (!round.empty() && round.back().first <= last_id) round.pop_back();
+        if (round.empty()) last_id = 0;
+        by_gen = texture_destroy_generation();
+    }
+    static std::vector<uint8_t> b;
+    for (uint64_t done = 0; done < (4ull << 20) && !round.empty(); round.pop_back()) {
+        last_id = round.back().first;
+        Texture& t = *by_id[last_id];
+        if (frame_no - t.last_frame > 2 || !t.guest_size || t.guest_size > kVerifyMost || t.sparse) continue;
+        const bool empty = t.uploaded && !t.gpu_written && !t.vw_hash && t.vw_live != 1;   // (over storage render targets took)
+        if ((t.gpu_written || !t.vw_hash) && !empty) continue;
+        b.resize(t.guest_size);
+        if (!host->gpu_read(t.gpu, b.data(), b.size())) continue;
+        done += t.guest_size;
+        if (empty) {
+            if (std::all_of(b.begin(), b.end(), [](uint8_t c) { return !c; })) continue;
+            t.vw_live = 1;
+            if (told_tex++ < 300)
+                logf("vk: EMPTY TEXTURE: #%u %#llx %ux%u x%u NVN %#x is sampled with nothing uploaded, its memory is not empty (frame %llu, "
+                     "made at %llu)", t.id, (unsigned long long)t.gpu, t.width, t.height, t.layers, t.nvn_format,
+                     (unsigned long long)frame_no, (unsigned long long)t.first_seen);
+            continue;
+        }
+        const uint64_t h = page_verify::hash(b.data(), b.size());
+        if (h == t.vw_hash) { t.vw_live = 0; continue; }
+        if (h != t.vw_live) { t.vw_live = h, t.vw_frame = frame_no; continue; }
+        if (frame_no - t.vw_frame < 120) continue;
+        static thread_local Ranges d;
+        const bool reported = texture_dirty(t, t.upload_gen, d);
+        if (told_tex++ < 300)
+            logf("vk: STALE TEXTURE: #%u %#llx %ux%u x%u levels %u NVN %#x is drawn from other contents than its memory's since frame "
+                 "%llu or before (now %llu, made at %llu): %s", t.id, (unsigned long long)t.gpu, t.width, t.height, t.layers, t.levels,
+                 t.nvn_format, (unsigned long long)t.vw_frame, (unsigned long long)frame_no, (unsigned long long)t.first_seen,
+                 reported ? "a write was reported and not taken" : "no write was reported");
+        t.vw_hash = h, t.vw_live = 0;   // (told once a change)
+    }
+}
 /// (RX_VK_WATCH_TEX=addr[,addr...]: what happens to the textures over those GPU addresses, 600 lines)
 void watch_tex(const Texture* tex, const char* what) {
     static std::vector<uint64_t> addrs = [] {
@@ -5324,6 +5439,21 @@ Texture* texture_get(const nvn_tex* t, bool for_sampling) {
 uint64_t texture_destroy_generation() {
     return destroy_gen;
 }
+void texture_refresh(bool views_only) {
+    gone_note(kGoneAll);
+    size_t again = 0, empty = 0;
+    if (!views_only)
+        for (auto& kv : textures) {
+            Texture& t = *kv.second;
+            // (an image the GPU drew is its only copy; a sparse one takes only the storage ever written)
+            if (t.gpu_written || t.sparse || !t.uploaded || !t.image) continue;
+            t.image_empty = true, t.checked_epoch = 0, t.retry_frame = 0;
+            again++;
+        }
+    for (const auto& kv : textures) empty += !kv.second->uploaded;
+    logf("vk: F8 at frame %llu: %s; %zu textures, %zu of them not uploaded so far, %zu to upload again", (unsigned long long)frame_no,
+         views_only ? "step 1, the views resolved again" : "step 2, the textures uploaded again", textures.size(), empty, again);
+}
 bool texture_still_resolved(uint32_t id, uint64_t since, uint64_t now) {   // (RX_VK_EXACT_STALE; the log by gone_note)
     if (!id || now - since >= kGoneLog / 2) return false;   // (nothing resolved; or further back than the log holds)
     for (uint64_t g = since + 1; g <= now; g++) {
@@ -5721,6 +5851,7 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
         tex->uploaded = true;
         tex->upload_gen = gen;
         watch_tex(tex, "NOT uploaded (over storage the GPU rendered)");
+        if (memory_verify_on()) verify_not_uploaded(*tex, owned);
         if (remade_log_on()) {   // (made again after its eviction, and sampled empty)
             std::lock_guard lk(evicted_mu);
             auto r = remade.find(tex);
@@ -5801,6 +5932,7 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
         if (tex->gpu < (1ull << 40) && tex->guest_size < cap_max) memory_note_texture_upload(tex->gpu, tex->guest_size);
         if (verify_dim().first && tex->width == verify_dim().first && tex->height == verify_dim().second)
             tex->verify_hash = guest_hash(*tex, true);
+        if (memory_verify_on()) verify_uploaded(*tex);
         if (rewrites_level()) {   // (TEST, local: RX_VK_LOG_REWRITES)
             const bool ranged = partial || sparse_written;
             uint64_t part = 0;
@@ -6929,6 +7061,7 @@ int texture_flush_to_guest(uint64_t lo, uint64_t size) {
         t->gpu_written = false;
         t->uploaded = true;
         t->upload_gen = memory_generation();
+        if (memory_verify_on()) verify_uploaded(*t);   // (its memory is its image, as after an upload)
         watch_tex(t, "written back into its memory");
     }
     static int64_t flushes, all_bytes;
@@ -8678,6 +8811,7 @@ void texture_frame(uint64_t completed) {
                  big[i]->depth, big[i]->layers, big[i]->levels, big[i]->nvn_format, big[i]->astc ? " ASTC" : "",
                  big[i]->gpu_written ? " rendered" : "", (unsigned long long)(frame_no - big[i]->last_frame));
     }
+    if (memory_verify_on()) verify_textures_frame();
     if (verify_dim().first && frame_no % 300 == 0) {
         int checked = 0, changed = 0, missed = 0;
         for (auto& kv : textures) {

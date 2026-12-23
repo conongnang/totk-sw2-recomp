@@ -43,6 +43,7 @@
 #include "mirror_trim.h"
 #include "wb_learn.h"
 #include "wb_cpu_words_fast.h"
+#include "page_verify.h"  // (RX_VK_VERIFY_WRITES)
 #include "mem_check.h"   // (RX_VK_MEM_CHECK: the memory sync's rules, counted)
 #include "late_replay.h"   // (a capture's late pages, completed at its take)
 #include "mirror_inherit.h"
@@ -5933,6 +5934,85 @@ struct DeadImport { VkBuffer buffer; VkDeviceMemory memory; uint64_t value; uint
 std::deque<DeadImport> dead_imports;
 
 extern std::deque<std::map<uint64_t, Pool>::node_type> evicted_pools;   // (imports_give_back's, below)
+// ---- (TotK NS2E) RX_VK_VERIFY_WRITES=1: writes nothing reported (page_verify.h) ----
+// A thread of its own goes over every page of the game's pools, some seconds a pass, half its time asleep. It reads through
+// ReadProcessMemory: the game may unmap a pool meanwhile, which then fails instead of crashing.
+bool memory_verify_on() {
+    static const bool on = env_on("RX_VK_VERIFY_WRITES");
+    return on;
+}
+namespace {
+std::mutex verify_mu;
+std::vector<uint64_t> verify_missed;   // (guest addresses, for the next frame)
+#ifdef _WIN32
+void verify_thread() {
+    SetThreadDescription(GetCurrentThread(), L"mkw_vk verify");
+    helper_thread_start();
+    page_verify::Pages pages;
+    constexpr size_t kChunk = 64;   // (pages read at once)
+    std::vector<uint8_t> buf(kChunk * page_verify::kPage);
+    const uint8_t* base = (const uint8_t*)host->guest_base();
+    const uint64_t start = GetTickCount64();
+    uint64_t passes = 0, count[6] = {};
+    for (;;) {
+        std::vector<std::pair<uint64_t, uint64_t>> ranges;
+        {
+            std::lock_guard lk(pools_mu);
+            for (const GuestPool& p : guest_pools) {
+                const uint64_t lo = p.lo >> kPageShift, hi = std::min((p.hi + 4095) >> kPageShift, kPages);
+                if (!ranges.empty() && lo <= ranges.back().second) ranges.back().second = std::max(ranges.back().second, hi);
+                else if (lo < hi) ranges.push_back({lo, hi});
+            }
+        }
+        const uint64_t t0 = GetTickCount64();
+        uint64_t looked = 0, slept = 0;
+        for (const auto& [lo, hi] : ranges)
+            for (uint64_t at = lo; at < hi; at += kChunk) {
+                const size_t n = (size_t)std::min<uint64_t>(kChunk, hi - at);
+                uint64_t gen[kChunk];
+                bool mark[kChunk];
+                for (size_t i = 0; i < n; i++) mark[i] = host->page_written(at + i) != 0, gen[i] = page_gen(at + i);
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                SIZE_T got = 0;
+                if (!ReadProcessMemory(GetCurrentProcess(), base + (at << kPageShift), buf.data(), n * 4096, &got) || got != n * 4096)
+                    continue;
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                const uint32_t now = (uint32_t)(GetTickCount64() - start) + 1;
+                for (size_t i = 0; i < n; i++) {
+                    const bool m = host->page_written(at + i) != 0;
+                    const uint64_t g = page_gen(at + i);
+                    const auto r = pages.look(at + i, page_verify::hash(buf.data() + i * 4096, 4096), g, m || mark[i], g != gen[i], now);
+                    count[r]++;
+                    if (r != page_verify::kMissed) continue;
+                    std::lock_guard lk(verify_mu);
+                    if (verify_missed.size() < 4096) verify_missed.push_back((at + i) << kPageShift);
+                }
+                looked += n;
+                if (looked - slept >= 8192) slept = looked, Sleep(2);   // (32 MB, 2 to 4 ms)
+            }
+        if (++passes % 16 == 1)
+            logf("vk: verify writes: pass %llu, %llu MB in %llu ms; since the last line: %llu pages new, %llu written, %llu suspect looks, "
+                 "%llu MISSED", (unsigned long long)passes, (unsigned long long)(looked >> 8), (unsigned long long)(GetTickCount64() - t0),
+                 (unsigned long long)count[page_verify::kNew], (unsigned long long)count[page_verify::kWritten],
+                 (unsigned long long)count[page_verify::kSuspect], (unsigned long long)count[page_verify::kMissed]),
+            std::fill(std::begin(count), std::end(count), 0);
+        Sleep(200);
+    }
+}
+#endif
+}  // namespace
+void memory_verify_frame(std::vector<uint64_t>& missed) {
+#ifdef _WIN32
+    static const bool started = [] {
+        std::thread(verify_thread).detach();
+        return true;
+    }();
+    (void)started;
+#endif
+    std::lock_guard lk(verify_mu);
+    missed.swap(verify_missed);
+    verify_missed.clear();
+}
 int memory_guest_imported(uint64_t lo, uint64_t hi) {
     if (hi <= lo) return 0;
     std::lock_guard lk(pools_mu);

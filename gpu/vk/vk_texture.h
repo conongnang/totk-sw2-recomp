@@ -86,6 +86,8 @@ struct Texture {
     bool writeback_each = false;   // (TotK NS2E: the grass cut map, written back after every frame that drew it)
     uint64_t written_back_hash = 0; // (its memory's hash after that write-back: still its own texels there, or the CPU's since)
     uint64_t verify_hash = 0;      // (RX_VK_VERIFY_DIM: its guest memory's hash when last uploaded)
+    uint64_t vw_hash = 0;          // (RX_VK_VERIFY_WRITES: the bytes its last upload read, hashed; 0: not known)
+    uint64_t vw_live = 0, vw_frame = 0;   // (and guest memory's hash when it was first found to differ, and that frame)
     uint64_t blocks_hash = 0;      // (longshot) decoded ASTC: its blocks' hash at its last whole upload, 0 when unknown (astc_reuse.h)
     bool freed_listed = false;     // (finalized by the game and listed by blocks_hash: its image may serve a new texture)
     bool reuse_retire = false;     // (its image served one: it goes at the next texture_frame unless used again first)
@@ -158,6 +160,9 @@ bool texture_touch_quick(Texture* tex, bool for_sampling);
 uint32_t texture_epoch();
 /// Changes whenever a texture is destroyed (pointers to textures kept elsewhere go stale)
 uint64_t texture_destroy_generation();
+/// (RX_VK_REFRESH_KEY, the replay's thread between frames) views_only: every view and descriptor set is resolved again;
+/// else every texture that comes from guest memory is also uploaded whole again when next sampled
+void texture_refresh(bool views_only);
 /// (longshot) Changes whenever a texture pack's override comes or goes, or its image becomes ready: the views texture_view_of
 /// resolved go stale (vk_texture.cpp; texture_pack.h)
 uint64_t texture_pack_generation();
