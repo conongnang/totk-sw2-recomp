@@ -5008,7 +5008,7 @@ bool log_img_wanted(uint64_t key) {   // (longshot) RX_VK_LOG_IMG=<key prefix,..
 VkImageView texture_view_of(uint32_t handle, VkImageViewType want, ViewUse use, VkFormat storage_as = VK_FORMAT_UNDEFINED,
                             Texture** tex_out = nullptr, uint32_t* level_out = nullptr) {
     const uint32_t version = texture_slot_version((int)(handle & 0xFFFFF));
-    const uint64_t dgen = texture_destroy_generation();
+    uint64_t dgen = texture_destroy_generation();
     const uint64_t pgen = texture_pack_generation();
     const uint64_t key = (uint64_t)(handle & 0xFFFFF) | (uint64_t)want << 20 | (uint64_t)use << 28 | (uint64_t)storage_as << 32;
     static const bool log_hits = env_on("RX_VK_LOG_HITS");
@@ -5032,14 +5032,24 @@ VkImageView texture_view_of(uint32_t handle, VkImageViewType want, ViewUse use, 
     // path above kept (texture_pack_generation moves without destroy_gen)
     if (it != handle_hits().end() && it->second.version == version && it->second.destroy_gen == dgen &&
         it->second.pack_gen == pgen) {
+        bool stands = true;
         if (it->second.tex && it->second.tex_epoch != texture_epoch()) {   // (once a submission: its age and contents)
-            if (!texture_touch_quick(it->second.tex, it->second.sampling)) texture_touch(it->second.tex, it->second.sampling);
+            if (!texture_touch_quick(it->second.tex, it->second.sampling)) {
+                texture_touch(it->second.tex, it->second.sampling);
+                const uint64_t now = texture_destroy_generation();
+                stands = now == dgen || texture_still_resolved(it->second.tex_id, dgen, now);
+                dgen = now;
+            }
             it->second.tex_epoch = texture_epoch();
         }
-        if (tex_out) *tex_out = it->second.tex;
-        if (level_out) *level_out = it->second.level;
-        last_view_format = it->second.format;
-        return it->second.view;
+        if (stands) {
+            if (tex_out) *tex_out = it->second.tex;
+            if (level_out) *level_out = it->second.level;
+            last_view_format = it->second.format;
+            return it->second.view;
+        }
+        // (the touch gave the texture a new image (bc_remake): the view kept is of the old one, soon destroyed, and the caller's
+        // memo would keep it under the generation it reads next: resolved again)
     }
     nvn_tex t;
     nvn_view v;
