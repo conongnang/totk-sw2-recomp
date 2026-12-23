@@ -279,8 +279,21 @@ fn a_table_that_is_not_one_is_left_out() {
     game(&mut h, &[]);
     let t = layered(&mut h, &[(GAME_TABLE, "/m0/romfs/sizes.zs", 0, b"not a table".to_vec())]);
     let fit = fit(&t, &h).unwrap().unwrap();
-    assert_eq!((fit.tables, fit.table), (0, None));
+    assert_eq!(fit.tables, 0);
+    assert_eq!(fit.table, Some(table(&[], &[], 160)), "the game's own table in its place");
     assert!(host_sys::fake::log_lines().iter().any(|(_, l)| l.contains("is not a resource size table")));
+}
+
+#[test]
+fn a_mods_table_that_only_lowers_is_not_served() {
+    // (made for a file the mod no longer ships, say: nothing merges, but the layers would serve the mod's table)
+    let mut h = FakeSizes::default();
+    game(&mut h, &[("Sound/A.bars", 4000), ("Sound/B.bars", 100)]);
+    let t = layered(&mut h, &[(GAME_TABLE, "/m0/romfs/sizes.zs", 0, table(&[("Sound/A.bars", 3000)], &[], 160))]);
+    let fit = fit(&t, &h).unwrap().unwrap();
+    assert_eq!((fit.tables, fit.merged), (1, 0));
+    let out = Restbl::parse(&fit.table.unwrap()).unwrap();
+    assert_eq!((out.get("Sound/A.bars"), out.get("Sound/B.bars")), (Some(4000), Some(100)));
 }
 
 #[test]

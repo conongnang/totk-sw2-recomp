@@ -40,8 +40,7 @@
 //! pack, is estimated at eight times its bytes. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries
 //! its Switch 1 1.4.3 table (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own,
 //! which the fit serves; a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its
-//! own mod's files
-//! and pack members, a floor for those the game has.
+//! own mod's files and pack members, a floor for those the game has.
 //!
 //! From valentderah/totk-pc-recomp `runtime/restbl.c` and `runtime/mods.c` (MIT):
 //!
@@ -754,7 +753,7 @@ impl SizeHost for HostSizes {
 pub struct Fit {
     /// The game's table's key (lower case, `/`): the path the merged table is served at.
     pub key: String,
-    /// The merged table (decoded), `None` when the game's fits every file as it is.
+    /// The merged table (decoded), `None` when the game's fits every file as it is and no mod has a file at its path.
     pub table: Option<Vec<u8>>,
     /// Mods' tables read.
     pub tables: usize,
@@ -938,7 +937,10 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         res.raised += usize::from(want != 0 && out.raise(&k, want));
     }
 
-    if res.merged > 0 || res.raised > 0 || res.members > 0 {
+    // (a mod's file at the game's own table's path is what the layers serve without a table of ours, even one that
+    // raises nothing or is no table: its lower entries, or its bytes, would reach the game)
+    let theirs = shipped.iter().any(|(k, e)| *k == sizes_key && !e.copies().is_empty());
+    if theirs || res.merged > 0 || res.raised > 0 || res.members > 0 {
         res.table = Some(out.to_bytes());
     }
     Ok(Some(res))

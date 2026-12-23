@@ -367,10 +367,10 @@ impl Builder<'_> {
     /// tables merged into it and every file's entry raised to its size, written to `cache_dir`'s
     /// [`restbl::MERGED_FILE`] and served whole at the game's table's path. Called once every file is added and every
     /// made file is set, before [`Builder::publish`] (at the start and at each rebuild: a merged table the live one
-    /// served is dropped first). With nothing to change, or no fit (no game table, it cannot be read, the file cannot
-    /// be written), the last mod's own table, when one carries it, is served as any of the layers' files is, the
-    /// button prompts' entries merged in (the C's fallback), else the game's own. Logs what it did, as the C did. The
-    /// fit, `None` without one.
+    /// served is dropped first). With nothing to change the game's own is served; with no fit (no game table, it cannot
+    /// be read, the file cannot be written), the last mod's own table, when one carries it, as any of the layers' files
+    /// is, the button prompts' entries merged in (the C's fallback), else the game's own. Logs what it did, as the C
+    /// did. The fit, `None` without one.
     pub fn fit_sizes(&mut self, host: &dyn SizeHost, cache_dir: &Path) -> Option<Fit> {
         let t0 = host_sys::time::now_ns();
         self.table.served.retain(|s| !(s.whole && restbl::is_size_table(&s.key)));
