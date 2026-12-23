@@ -54,6 +54,9 @@ $setup_ps
 
 These were checked on Windows and on Linux, each with an AMD card.
 
+**Known issue**: the game closed once while a save was loading, in about 130 loads. We do not know the cause yet, or whether
+it is new. If it happens to you, start the game again, and please send us the crash report.
+
 The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
 
 An empty `portable.txt` beside the program
