@@ -26,9 +26,6 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $root 'work'
 $queue = Join-Path $work 'gpu-queue'
-New-Item -ItemType Directory -Force $queue | Out-Null
-$playTicket = Join-Path $queue ('0{0:D19}-{1}.play' -f [DateTime]::UtcNow.Ticks, $PID)
-Set-Content -Path $playTicket -Value "play $Profile" -Encoding ascii
 $builder = Join-Path $root 'target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe'
 $game = Join-Path $work 'game\longshot-game.exe'
 foreach ($f in @($builder, $game)) {
@@ -38,6 +35,14 @@ if ($Profile -eq 'profile-totk') { Write-Output "profile-totk is the agents' tes
 $prof = Join-Path $work $Profile
 $saves = Join-Path $prof 'saves'
 $pristine = Join-Path $work 'saves\totk-current\save'
+$err = Join-Path $work "play-$Profile.err"
+$out = Join-Path $work "play-$Profile.out"
+# (a game still writing this profile's log plays from its saves: neither may be moved under it. The open fails only
+# beside a writer; a program that reads the log is let be)
+if (Test-Path $err) {
+    try { [System.IO.File]::Open($err, 'Open', 'Read', 'Read, Delete').Close() }
+    catch { Write-Output "a game of the profile $Profile still runs (its log $err is in use): close it first"; exit 1 }
+}
 if (-not (Test-Path $prof)) {
     New-Item -ItemType Directory -Force $saves | Out-Null
     # (WriteAllText: Windows PowerShell 5.1's Set-Content does not take -Encoding with a positional path)
@@ -78,20 +83,25 @@ if ($Capture) {
 }
 $saved = @{}
 foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
-$err = Join-Path $work "play-$Profile.err"
-$out = Join-Path $work "play-$Profile.out"
 for ($i = 5; $i -ge 1; $i--) {   # (the last plays' logs: a fault is often told of after the game was started again)
     $from = if ($i -eq 1) { $err } else { Join-Path $work "play-$Profile.$($i - 1).err" }
     if (Test-Path $from) { Move-Item -Force $from (Join-Path $work "play-$Profile.$i.err") }
 }
+New-Item -ItemType Directory -Force $queue | Out-Null
+$playTicket = Join-Path $queue ('0{0:D19}-{1}.play' -f [DateTime]::UtcNow.Ticks, $PID)
+Set-Content -Path $playTicket -Value "play $Profile" -Encoding ascii
+$p = $null
 try {
     $p = Start-Process -FilePath $builder -ArgumentList @('game', "`"$game`"", '--user', "`"$user`"") -PassThru `
         -RedirectStandardError $err -RedirectStandardOutput $out
 } finally {
     foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    if (-not $p) { Remove-Item $playTicket -Force -ErrorAction SilentlyContinue }
 }
+$null = $p.Handle   # (keeps the exit code readable after the wait)
 Write-Output "TotK started (builder PID $($p.Id)); profile $prof; log $err"
 Write-Output "Insert opens the game's menu; close the window to stop."
 if ($Capture) { Write-Output "Something missing? F9 captures the frame. Then F8 once, and F8 again: note which press brings it back." }
 try { $p.WaitForExit() } finally { Remove-Item $playTicket -Force -ErrorAction SilentlyContinue }
 Write-Output "the game closed (exit code $($p.ExitCode)); log $err"
+exit $p.ExitCode
