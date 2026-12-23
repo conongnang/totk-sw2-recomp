@@ -49,7 +49,13 @@ $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path
 $work = Join-Path $Root 'work'
-if ($Profile -eq 'profile-play') { Write-Output "profile-play is the user's own play: agents never run it"; exit 1 }
+# (however the folder is written, a trailing slash or a path into it too, and in any value of -Env, whose LONGSHOT_PROFILE
+# goes over -Profile)
+foreach ($v in @($Profile) + @($Env.Values)) {
+    if (@("$v" -split '[\\/]' | ForEach-Object { $_.Trim().TrimEnd('.', ' ') }) -contains 'profile-play') {
+        Write-Output "profile-play is the user's own play: agents never run it"; exit 1
+    }
+}
 $builder = Join-Path $Root 'target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe'
 $game = Join-Path $work 'game\longshot-game.exe'
 foreach ($f in @($builder, $game)) { if (-not (Test-Path $f)) { Write-Output "missing $($f): build first"; exit 1 } }
