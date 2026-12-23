@@ -1188,7 +1188,7 @@ impl Step<'_, '_, '_> {
             let Some(base) = self.member_now(&pack, member) else { continue };
             // (the conflicts and failures said once, at the first pack)
             let made = if said {
-                apply_quiet(&base, &kept, parts)
+                apply_quiet(&base, &kept, parts, self.names)
             } else {
                 said = true;
                 self.apply(member, &base, &kept, parts)
@@ -1604,11 +1604,17 @@ fn several_copies(e: &layers::Entry) -> bool {
 }
 
 /// The patches applied with nothing said (a pack after the first that carries a member).
-fn apply_quiet(base: &[u8], reads: &[&Read], parts: &Parts) -> Option<Vec<u8>> {
-    let uses: Vec<PatchUse<'_>> = reads
+fn apply_quiet(base: &[u8], reads: &[&Read], parts: &Parts, names: &dyn Fn(usize) -> String) -> Option<Vec<u8>> {
+    let mut uses: Vec<PatchUse<'_>> = reads
         .iter()
         .map(|r| PatchUse { patch: &r.patch, layer: i32::try_from(parts.patches[r.file].layer).unwrap_or(i32::MAX) })
         .collect();
+    // (an event flow is no BYML: its flow patches alone, as the first pack's)
+    if crate::evfl::is_flow(base) {
+        uses.retain(|u| u.patch.kind == PatchKind::Flow);
+        let mod_id = |layer: i32| usize::try_from(layer).map(names).unwrap_or_default();
+        return crate::evfl::apply(base, &uses, &mod_id).flow;
+    }
     let mut doc = Document::read(base).ok()?;
     let out = crate::patch::apply(&mut doc, &uses);
     if out.applied == 0 {
@@ -2310,6 +2316,32 @@ mod tests {
         assert!(has("mod1.Tune") && has("mod1.TuneIfSung"), "the first mod's events, named after it");
         assert!(has("mod2.Check"), "the second mod's, on what the first made");
         assert!(has(&format!("{}.Sung", crate::plan::word("mod1"))), "\":Sung\": the patching mod's own flag");
+    }
+
+    #[test]
+    fn a_flow_patch_of_a_pack_member_changes_it_in_every_pack_that_carries_it() {
+        let member = "Event/EventFlow/MadeUp.bfevfl";
+        let flow = crate::evfl::tests::made_up_flow();
+        let mut rom = MemRom::default();
+        let packs = ["Pack/Actor/A.pack.zs", "Pack/Actor/B.pack.zs"];
+        for p in packs {
+            rom.game.insert(p.into(), sarc::build(&[(member, &flow)]).unwrap());
+        }
+        let mut parts = Parts::default();
+        patch(
+            &rom,
+            &mut parts,
+            1,
+            "patches/tune.json",
+            r#"{"target": "Event/EventFlow/MadeUp.bfevfl", "flow": [
+                {"op": "action", "id": "Tune", "actor": "EventSystemActor", "action": "EventWait", "next": "End1"}]}"#,
+        );
+        let served = run(&rom, &parts, &[], &packs);
+        for (p, name) in served.iter().zip(packs) {
+            let pack = p.as_ref().unwrap_or_else(|| panic!("{name} is made again"));
+            let m = sarc::find(pack, member.as_bytes()).unwrap();
+            assert!(m[0].windows(9).any(|w| w == b"mod1.Tune"), "{name}'s flow has the mod's event");
+        }
     }
 
     #[test]
