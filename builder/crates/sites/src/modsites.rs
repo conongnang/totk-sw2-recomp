@@ -587,6 +587,8 @@ struct Mine {
     /// Each row's site as the build has it (its registers the build's), `None` for a row naming a game's site.
     built: Vec<Option<Site>>,
     points: BTreeMap<PointKey, Shared>,
+    /// The registers of the sites that share a slot, by its number: the slot's hook reads them too.
+    reads: Vec<(usize, Vec<Arg>)>,
     next: usize,
 }
 
@@ -612,6 +614,7 @@ fn place_one(
         slots: Vec::new(),
         built: Vec::new(),
         points: before.points.clone(),
+        reads: Vec::new(),
         next: before.next,
     };
     let mut host = HostList::default();
@@ -661,6 +664,7 @@ fn place_one(
             // (one slot, one hook: the game calls each row's listeners in turn)
             let slot = sh.slot;
             mine.points.insert(key, Shared { slot, thread: site.thread, regs });
+            mine.reads.push((slot, site.args.clone()));
             mine.slots.push(Some(slot));
             continue;
         }
@@ -766,6 +770,17 @@ pub fn place_mods(mods: &[ModTable], image: &Image, plan: &Plan, around: &Around
             points = mine.points;
             next = mine.next;
             out.sites.extend(mine.new);
+            // (the shared hook names every register its listeners read: a caller keeps one it does not name to itself,
+            // and the context then holds an old value of it)
+            for (slot, args) in mine.reads {
+                let name = format!("modsite.s{slot}");
+                let Some(p) = out.sites.iter_mut().find(|p| p.name == name) else { continue };
+                for a in args {
+                    if !p.args.iter().any(|b| bank(b) == bank(&a)) {
+                        p.args.push(a);
+                    }
+                }
+            }
         }
     }
     out
