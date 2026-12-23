@@ -382,6 +382,22 @@ def run_cases(lib, tmp, only):
         f.unmount()
     print("PASS (e): incomplete and hostile journals are rejected without deleting unrelated files", flush=True)
 
+    # (a run killed after staging and before its journal was in place: its numbered files must not refuse every later Commit)
+    f = new("orphan-stage")
+    (f.c / "option.sav").write_bytes(b"old")
+    (f.c / "0.longshot-new").write_bytes(b"torn")
+    (f.c / "1.longshot-new").write_bytes(b"torn too")
+    f.mount()
+    assert (f.c / "option.sav").read_bytes() == b"old"
+    f.replace("option.sav", b"new")
+    f.replace("account.sav", b"account")
+    assert f.commit() == 0, "a staged file an ended run left behind refused the commit"
+    assert (f.c / "option.sav").read_bytes() == b"new"
+    assert (f.c / "account.sav").read_bytes() == b"account"
+    f.clean()
+    f.unmount()
+    print("PASS (orphan-stage): staged files of a run that ended before its journal do not block later commits", flush=True)
+
     f = new("f")
     (f.c / "slot_00").mkdir()
     (f.c / "slot_00/progress.sav").write_bytes(b"old")

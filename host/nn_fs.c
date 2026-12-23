@@ -716,8 +716,16 @@ static int save_plan_path(SavePlan *p, const char *rel, int tree) {
     if (ca != INVALID_FILE_ATTRIBUTES && (ca & FILE_ATTRIBUTE_DIRECTORY) && !save_op(p, 'X', rel)) return 0;
     for (SaveOp *o = p->first; o; o = o->next) if (o->kind == 'R' && !strcmp(o->path, rel)) return 1;
     SaveOp *o = save_op(p, 'R', rel);
-    char stage[HOS_FS_PATH];
-    if (!o || !save_stage_path(stage, s, o->index) || !save_copy(w, stage, 0, 1)) return 0;
+    char stage[HOS_FS_PATH]; DWORD sa;
+    if (!o || !save_stage_path(stage, s, o->index) || !save_attr(stage, &sa)) return 0;
+    /* (a run that ended inside a Commit, before its journal was in place, leaves its numbered staged files behind.
+       save_publish replayed or dropped the journal before planning, so nothing names this one any more, and with it
+       in the way the copy below would refuse this Commit and every later one) */
+    if (sa != INVALID_FILE_ATTRIBUTES && !(sa & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+        hos_log("fs: save: staged file %u of an unfinished commit removed", o->index);
+        if (!DeleteFileA(stage)) return 0;
+    }
+    if (!save_copy(w, stage, 0, 1)) return 0;
     o->staged = 1;
     p->files++;
     return 1;
@@ -950,8 +958,8 @@ static int save_publish(Save *s) {
     /* (once J exists, only replay may consume staging; before that C still has its old entries) */
     DWORD ja;
     if (!ok && save_attr(s->journal, &ja) && ja == INVALID_FILE_ATTRIBUTES) {
-        /* Only files created by this attempt are known to be ours.  An orphan
-           after a crash is left alone; CREATE_NEW will refuse a collision. */
+        /* Only the files this attempt staged: an orphan of an earlier run under
+           a higher number stays until a commit needs its number (save_plan_path). */
         for (SaveOp *o = p.first; o; o = o->next) if (o->staged) {
             char stage[HOS_FS_PATH];
             if (!save_stage_path(stage, s, o->index) || !save_remove(stage))
