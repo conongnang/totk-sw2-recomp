@@ -446,6 +446,31 @@ static LONG WINAPI report_crash(EXCEPTION_POINTERS *info) {
         hos_log("%s", hb);
     }
 #endif
+#ifdef _WIN32
+    {   /* the host's registers, and the guest memory they point to: the lifted code keeps x19 to x28 and what a function is
+           working on in them, so the guest registers below are as the last guest call left them */
+        static const char *const names[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+                                              "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
+        const DWORD64 *regs = &info->ContextRecord->Rax;   /* (CONTEXT's order) */
+        for (int i = 0; i < 16; i += 4)
+            hos_log("CRASH:   %-3s %016llx  %-3s %016llx  %-3s %016llx  %-3s %016llx", names[i], (unsigned long long)regs[i],
+                    names[i + 1], (unsigned long long)regs[i + 1], names[i + 2], (unsigned long long)regs[i + 2],
+                    names[i + 3], (unsigned long long)regs[i + 3]);
+        for (int i = 0; i < 16; i++) {
+            /* (a guest address, or a host one inside the guest's memory; the base itself, A64_MEM, is not one) */
+            uint64_t at = regs[i];
+            if (at > (uint64_t)A64_MEM && at - (uint64_t)A64_MEM < 1ull << 40) at -= (uint64_t)A64_MEM;
+            if (at < 0x80000000ull || at >= 1ull << 40 || (at & 7) || i == 4) continue;
+            int seen = 0;
+            for (int k = 0; k < i; k++) seen |= regs[k] == regs[i];
+            if (seen || (!peek_guest(at) && !peek_guest(at + 8) && !peek_guest(at + 0x20))) continue;
+            for (int row = 0; row < 0xa0; row += 32)
+                hos_log("CRASH: [%s+%#05x] %016llx %016llx %016llx %016llx", names[i], row,
+                        (unsigned long long)peek_guest(at + row), (unsigned long long)peek_guest(at + row + 8),
+                        (unsigned long long)peek_guest(at + row + 16), (unsigned long long)peek_guest(at + row + 24));
+        }
+    }
+#endif
     Ctx *c = hos_ctx();
     if (c) {
         hos_log("CRASH: thread %s, sp %#llx", hos_thread_name(hos_self()), (unsigned long long)c->x[31]);
