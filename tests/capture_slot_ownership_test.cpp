@@ -35,7 +35,8 @@ void wait_value(uint64_t value) {
 uint64_t completed() { return finished; }
 void invalidate_mapped(int, uint64_t bytes) { CHECK(bytes==sizeof pixels[0]); }
 void vkCmdCopyImageToBuffer(int,int,int,int slot,int,const int*) { recorded={slot,uint64_t(presents),false}; }
-void submit_recording(decltype(r)&) {
+uint64_t signaled=0;   // (no later submission done before the present)
+void submit_recording(decltype(r)&, bool, uint64_t) {
     queue.push_back(recorded); submitted=true;
     complete_through(fast ? uint64_t(presents) : 2);
 }

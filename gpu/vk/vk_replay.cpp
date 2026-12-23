@@ -6302,7 +6302,10 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
                         headless_fx ? nullptr : crop, value);   // the bridge captures the same output effects' picture, without Longshot overlays
         memory_end_submission(r.cmd, r.part);
         full_barrier(r.cmd);
-        submit_recording(r);   // (nothing is stopped at a present: drain)
+        // (nothing is stopped at a present: drain. A present held for the CPU's signal can come after a later submission that
+        // finished and signalled past its value: the timeline only goes up, and signalled lower again a wait for the later value
+        // would not end until another submission's signal)
+        submit_recording(r, value > signaled, value);
         if (pushed.load() < value) pushed = value;
         done_max = std::max(done_max, value), signaled = std::max(signaled, value);
         shot_ask_take();   // (an earlier present's, when the GPU is past it)
