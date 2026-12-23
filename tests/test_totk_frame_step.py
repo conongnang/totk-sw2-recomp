@@ -99,8 +99,23 @@ int main(int argc, char **argv) {
     chosen = 2; fps_refresh(); assert(fps_max() == 120);
     chosen = 6; fps_refresh(); assert(fps_max() == 240);
     chosen = -1; fps_refresh(); assert(fps_max() == 30);
-    /* (the first present gives nothing: the game's own step) */
-    present_every(16666667, 1, 60);
+    /* (issue #13: a rate the game holds, 2 vsyncs for a memory's movie: 30 fps under any cap above it and any menu's
+       refresh, a step of 2 vsyncs with it; not held, or under a slower cap, the period stays) */
+    {
+        const int caps[] = {60, 90, 120, 144, 240};
+        for (int i = 0; i < 5; i++) {
+            assert(held_period(1000000000LL / caps[i], 2) == 2 * (1000000000LL / 60));
+            assert(held_period(1000000000LL / caps[i], 0) == 1000000000LL / caps[i]);
+        }
+        assert(held_period(1000000000LL / 45, 2) == 2 * (1000000000LL / 60));
+        assert(held_period(50000000LL, 2) == 50000000LL);
+        present_every(held_period(1000000000LL / 144, 2), 7, 144);
+        assert(near(vsyncs(), 2.0));
+        hos_frame_vsyncs_bits = 0;
+        present_every(500000000, 1, 60);   /* (a gap: the mean starts again) */
+    }
+    /* (the first present after a gap gives nothing: the game's own step) */
+    present_every(500000000, 1, 60);
     assert(hos_frame_vsyncs_bits == 0);
     /* (60 fps: one vsync a frame; 120 fps: half, once five 120 fps frames fill the mean) */
     present_every(16666667, 5, 60);

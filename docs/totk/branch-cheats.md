@@ -55,8 +55,8 @@ Clear. The caves' volume mask and bloom (ids 57 and 62) were not asked for there
 game's own fog) ended within seconds without a crash report; the same run again was right, and the cause was not found.
 
 **Seen on the way, not a cheat's doing**: the Blood Moon cutscene takes about 15 s at a cap of 30 and about 8 s at 60: it steps a
-frame at a time, so it plays twice as fast at 60 fps. Issue #13 (the first
-cutscene too fast) may be another: the opening kept its times at 60 and 240. Not fixed.
+frame at a time, so it played twice as fast at 60 fps. Fixed 2026-12-23 with issue #13 ([progress.md](progress.md)): the game
+holds itself at 30 fps for the scene, and the pacing now keeps to that.
 
 ## Cheat files
 

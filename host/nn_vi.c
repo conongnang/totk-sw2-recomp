@@ -231,6 +231,14 @@ static int64_t present_period(int cap, int interval, int movie, int menu, int lo
     const int64_t period = 1000000000LL / cap * (cap < 60 ? 1 : interval);   /* (an interval kept from a movie) */
     return loading && period < sixtieth ? sixtieth : period;
 }
+/* (totk) The time between two presents while the game holds its rate at `held` vsyncs a frame (totk_held_interval, 0: it
+   does not): that many at 60 Hz, whatever the cap or a menu's refresh asks above it. What the game holds at 30 fps goes a
+   picture or a 1/30 s step a frame, not by the frame's time: the memories, 30 pictures a second, played in 22 s for 110 at
+   a cap of 144 (issue #13). A slower cap keeps its own */
+static int64_t held_period(int64_t period, int held) {
+    const int64_t least = held > 1 ? held * (1000000000LL / 60) : 0;
+    return period < least ? least : period;
+}
 /* (how far behind the schedule may run and still be made up by the frames after: a movie takes one picture an update, so
    a movie's late frames are followed by quick ones until the 60 a second are made up, four periods at most; a loop that
    waited a whole period after each late frame would lose those updates, and pictures with them (issue #73). 0 otherwise:
@@ -507,6 +515,15 @@ int hos_site_totk_frame_object(Ctx *c) {
     hos_totk_frame = c->x[19];
     return 0;
 }
+/* (totk) The vsyncs a frame the game holds itself to, 0 when it does not. Its present-interval controller (the frame object's
+   +0x250) measures and chooses 1 or 2 by itself, which the real-time step makes needless; with its +0x58 byte set it
+   measures nothing and keeps the interval (+0x40) it was given: seen for a memory's movie, from its start to its end */
+static int totk_held_interval(void) {
+    const uint64_t frame = hos_totk_frame;
+    if (!frame || !hos_game_is_totk() || !hos_totk_realtime() || !*(const uint8_t *)GP(frame + 0x2a8)) return 0;
+    const int interval = (int)G32(frame + 0x290);
+    return interval >= 2 && interval <= 4 ? interval : 0;
+}
 /* HOS_SCAN_DT=<file prefix> (diagnostic): writes every float in guest memory between ~0.015 and ~0.04, with its
    address, four times 300 presents apart: the game's frame step is either one exact 1/60 or follows the frames */
 static void scan_dt(long long presents) {
@@ -694,6 +711,16 @@ void hos_vi_native_presented(const int64_t phases[4]) {
             said = locked;
             hos_log("vi: frame rate cap %d paced at %.3f fps, the display's own %.3f Hz (HOS_REFRESH_LOCK=0: the cap)", cap,
                     1e9 / (double)locked, mhz / 1000.0);
+        }
+    }
+    {   /* (totk: the rate the game holds itself to, a movie's: held_period) */
+        static int said;
+        const int held = totk_held_interval();
+        period = held_period(period, held);
+        if (held != said) {
+            said = held;
+            if (held) hos_log("vi: the game holds its rate at %d fps: its frames are shown no faster", 60 / held);
+            else hos_log("vi: the game no longer holds its rate: back to the cap");
         }
     }
     const int64_t slack = present_slack(period, movie);

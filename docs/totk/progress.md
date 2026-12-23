@@ -25,7 +25,7 @@ finding a later agent needs.
   for 1.4.3 on the Switch 1 included: its addresses are brought over. About a dozen checked in the game, the rest not one by one.
   Clear fog (Graphics tab, after Sharpness) has three presets after TotK Clarity Patcher's, stronger, applied live where the game reads its palettes.
   Immune to gloom no longer leaves the hearts in the middle of the picture (2026-12-23).
-  Open: the Blood Moon cutscene plays twice as fast at 60 fps as at 30 (no cheat's doing).
+  The memories and the Blood Moon scene play at their own speed under any cap (2026-12-23, #13 below).
   Two copies started from one game folder in the same instant can hang the second at its start: both write
   `cache/totk-heap`'s HeapDef, and the one that fails runs with the game's own heap sizes, too small at 4K
   (`HOS_TOTK_HEAP=0` hangs the same way). Start test runs a second apart.
@@ -59,8 +59,13 @@ finding a later agent needs.
   `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` from v0.4.1 on.
   **#10**: `portable.txt` beside the program keeps the cache and the shader caches in its folder
   (`build_core::portable::standalone`); unit tests only, no moved folder played. **#13** (the first cutscene at about 5x
-  speed): not reproduced: the opening's shots fall at the same seconds at caps 60 and 240, speed 1.000 in both; needs the
-  reporter's log and settings. **#12** (the driver fails at the start, RTX 4080, 621.40): needs its log.
+  speed): reproduced with a memory and fixed (2026-12-23). The game holds itself at 30 fps for such a scene (its
+  present-interval controller's +0x58 byte set, interval 2) and goes a picture or a 1/30 s a frame; the real-time step's
+  pacing ignored that, so memory 1 took about 22 s for its 110 at a cap of 144. While the game holds its rate, `host/nn_vi.c`
+  (`totk_held_interval`, `held_period`) shows its frames no faster. At a cap of 144: memory 1 plays the same pictures at
+  the same seconds as at a cap of 30, the Blood Moon scene takes about 16 s, and play is back at the cap after each. Not
+  checked: the reporter's own scene (the opening kept its times at 60 and 240 before this), the sound by ear.
+  **#12** (the driver fails at the start, RTX 4080, 621.40): needs its log.
 - **v0.4.0: TotK Recomp's fixes, batches 2-8, merged** (2026-12-10; the gap list and every row's state:
   [recomp-audit.md](recomp-audit.md)). Each line's page: [branch-batch2.md](branch-batch2.md) (the command memory a
   call reports, the charged-spear hit list `totk.hitListEmpty`, the `RX_VK_CENSUS=1` counts: dual-source blending and

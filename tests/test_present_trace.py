@@ -43,6 +43,7 @@ static int movie_raised;   /* (no movie here) */
 static int menu_mhz;   /* (nor a menu) */
 static int game_loading(void) { return 0; }
 static int whole_vsync_game(void) { return 0; }
+static int totk_held_interval(void) { return 0; }   /* (TotK's held rate: none here) */
 static int rx_display_refresh_mhz(void) { return 0; }   /* (not known: the cap's own period) */
 static int64_t next_frame_at, window_start, frames_in_window, shown_at[16];
 static volatile LONG64 presents, shown_count;
