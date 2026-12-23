@@ -13,6 +13,7 @@ texture_touch is too tied to the renderer to run here, so its source is checked:
 - a successful upload clears retry_frame;
 - a texture evicted and made again over storage render targets took, whose entry (upload it from memory) was taken before
   the upload, gets the entry back, so the retry does not take it for rendered storage and mark it uploaded empty;
+- what the CPU wrote into a texture the GPU only cleared is not marked taken when its upload failed;
 - an image no upload takes (upload_never, the checks upload_inner starts with) is still marked uploaded, not tried forever.
 No game or GPU required.
 
@@ -71,6 +72,10 @@ def main():
     taken = touch.index("from_memory_taken = true;")
     if touch.index("evicted_from_memory.erase(e);") > taken or taken > touch.index("const bool up_ok = upload("):
         raise SystemExit("FAIL: an evicted texture's memory entry, taken before a failed upload, is not noted to be put back")
+    cleared = touch[touch.index("if (tex->gpu_written && !tex->released) {"):touch.index("if (tex->retry_frame > frame_no) return tex;")]
+    kept = cleared.find("if (!taken && !inner.empty() && !upload_never(*tex)) return tex;")
+    if not 0 <= kept < cleared.index("tex->upload_gen = gen;"):
+        raise SystemExit("FAIL: a failed upload into a texture the GPU only cleared drops what the CPU wrote")
     inner = block(src, "bool upload_inner(Texture& tex, const Ranges* dirty) {")
     if "if (upload_never(tex)) return false;" not in inner:
         raise SystemExit("FAIL: upload_inner and the retry do not share the test for an image no upload takes")

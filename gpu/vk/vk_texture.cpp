@@ -5759,7 +5759,11 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
             if (a < b) inner.push_back({a, b}), bytes += b - a;
         }
         const uint64_t gen = memory_generation();
-        if (!inner.empty() && upload(*tex, &inner)) {
+        const bool taken = !inner.empty() && upload(*tex, &inner);
+        // (an upload that failed for want of staging memory took nothing: marked taken, the letters the CPU had just written
+        // stayed missing until it wrote those pages again. Tried again at the next submission's look)
+        if (!taken && !inner.empty() && !upload_never(*tex)) return tex;
+        if (taken) {
             static int logged;
             if (logged++ < 20)
                 logf("vk: texture %#llx %ux%u x%u NVN %#x: %llu KB the CPU wrote after the GPU taken", (unsigned long long)tex->gpu,
