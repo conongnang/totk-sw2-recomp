@@ -343,6 +343,11 @@ static int load_step(uint64_t *buttons, int64_t now) {
     if (m.step < 0) {
         char slot[1200];
         path_of(slot, sizeof slot, "slot");
+        if (GetFileAttributesA(slot) == INVALID_FILE_ATTRIBUTES) {   /* (a game ended between copy_main's two moves: the one before) */
+            char old[1200];
+            path_of(old, sizeof old, "slot.old");
+            if (MoveFileExA(old, slot, 0)) hos_log("quickload: the last quick save was cut short: the one before it");
+        }
         if (GetFileAttributesA(slot) == INVALID_FILE_ATTRIBUTES) {
             hos_log("quickload: there is no quick save yet (%s)", slot);
             return 0;
