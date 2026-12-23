@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-/// The game's title id, as the emulators name its folders (any case).
-pub const TITLE: &str = "0400486024DEC000";
+/// The game's title ids, as the emulators name its folders (any case): TotK's Nintendo Switch 2 Edition, and the
+/// Switch 1 game it is an edition of, whose mods (nearly all of TotK's) it takes the files of (`content::switch1`).
+pub const TITLES: [&str; 2] = ["0400F2C0115B6001", "0100F2C0115B6000"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layout {
@@ -113,7 +114,9 @@ fn folders(p: &Path) -> Vec<PathBuf> {
 fn title_folders(p: &Path) -> Vec<PathBuf> {
     folders(p)
         .into_iter()
-        .filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(TITLE)))
+        .filter(|f| {
+            f.file_name().is_some_and(|n| TITLES.iter().any(|t| n.to_string_lossy().eq_ignore_ascii_case(t)))
+        })
         .collect()
 }
 
@@ -154,10 +157,11 @@ fn value<'a>(ini: &'a Ini, s: &str, k: &str) -> Option<&'a str> {
 
 fn is_title(v: &str) -> bool {
     let v = v.trim();
-    if let (Ok(n), Ok(t)) = (v.parse::<u64>(), u64::from_str_radix(TITLE, 16)) {
-        return n == t;
-    }
-    v.trim_start_matches("0x").trim_start_matches("0X").eq_ignore_ascii_case(TITLE)
+    let hex = v.trim_start_matches("0x").trim_start_matches("0X");
+    TITLES.iter().any(|t| match (v.parse::<u64>(), u64::from_str_radix(t, 16)) {
+        (Ok(n), Ok(t)) => n == t,
+        _ => hex.eq_ignore_ascii_case(t),
+    })
 }
 
 /// The add-ons a yuzu-family emulator switched off for this game (`DisabledAddOns`).
@@ -366,17 +370,28 @@ mod tests {
     use crate::testing::Scratch;
 
     #[test]
+    fn a_title_is_either_edition_of_the_game_in_decimal_or_hex() {
+        // (the ids as yuzu's settings write them, in decimal, and in hex)
+        for v in ["72324500776771584", "288497282890555393", "0100f2c0115b6000", "0x0400F2C0115B6001"] {
+            assert!(is_title(v), "{v}");
+        }
+        for v in ["288309953924349952", "0400486024DEC000", "0"] {
+            assert!(!is_title(v), "{v}");
+        }
+    }
+
+    #[test]
     fn eden_and_ryujinx_mods_are_found_with_their_switches() {
         let s = Scratch::new("emulators");
         let home = s.path().to_string_lossy().into_owned();
-        s.write(".local/share/eden/load/0400486024dec000/Grass/romfs/a.bin", "a");
-        s.write(".local/share/eden/load/0400486024DEC000/Speed/exefs/p.ips", "p");
+        s.write(".local/share/eden/load/0100f2c0115b6000/Grass/romfs/a.bin", "a");
+        s.write(".local/share/eden/load/0100F2C0115B6000/Speed/exefs/p.ips", "p");
         s.write(".local/share/eden/load/0100000000000000/Other/romfs/x", "another game's");
         s.write(
             ".config/eden/qt-config.ini",
-            "[DisabledAddOns]\n1\\title_id=288309953924349952\n1\\disabled\\1\\d=Speed\n",
+            "[DisabledAddOns]\n1\\title_id=72324500776771584\n1\\disabled\\1\\d=Speed\n",
         );
-        s.write(".config/Ryujinx/mods/contents/0400486024dec000/Hud/romfs/h", "h");
+        s.write(".config/Ryujinx/mods/contents/0400f2c0115b6001/Hud/romfs/h", "h");
         let env = |k: &str| (k == "HOME").then(|| home.clone());
         // (the profile has Grass already: imported, its files the same)
         let mods = s.path().join("profile/mods");
