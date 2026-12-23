@@ -691,6 +691,7 @@ static DWORD WINAPI thread_main(void *p) {
     }
     if (hos_trace) hos_log("thread exit");
     hos_vcore_away();
+    hos_sleep_thread_cleanup();   /* (this thread's sleep timer: its handle would stay open for the rest of the session) */
     return 0;
 }
 
