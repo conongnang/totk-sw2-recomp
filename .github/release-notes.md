@@ -52,7 +52,7 @@ $setup_ps
 - **A crash in the Depths** under Faron, which closed the game without a message, should be gone. We could not trigger it
   ourselves, so please tell us if it still happens.
 
-These were checked on Linux with an AMD card, not yet on Windows.
+These were checked on Windows and on Linux, each with an AMD card.
 
 The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
 

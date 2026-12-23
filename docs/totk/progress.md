@@ -17,6 +17,19 @@ finding a later agent needs.
 
 ## Now
 
+- **0.5.0's changes checked on Windows** (2026-12-23, main 6cdf5920f, RX 9070 XT, 2560x1440, two games at once): the
+  build 2 min 32 s with its 98 code cheats. `tests/run_all.py`: 952 passed, 1 failed (`test_drawn_page_map`: its fixture had no
+  `drawn_cpu_note`; fixed after it, and it passes), 55 skipped. Six of the tour's seven legs (`w050-*`): 60 fps, no fatal. Right in the
+  game: Clear fog's Crystal Clear, Moon jump and Infinite health, cut grass flying (`grass3`), the Depths ground after the surface
+  (`surfdepths2`, 0 refused bindings), a memory at a cap of 144 held at 30 fps for its 110 s (`mem144`).
+  Not checked: the Cheats tab drawn in the menu, the other cheats, the Blood Moon scene, #17's place.
+  The tour's comments name the older save's slots: in the present test save slot 3 is Kakariko, 4 Hyrule Field, 5 the tower, 6
+  Whistling Hill Cave, and none is in the Depths (`work\saves\totk-current-before-lookout-2026-12-04` has it as the last).
+- **OPEN: a crash while a save loads, once** (2026-12-23, run `w050-tower`, slot 4, 48 s in, no cheat on, another game loading
+  beside it): thread `Resource Control`, access violation in `f_80367180` at guest 8036786c. It lets go of the last reference to a
+  resource unit whose manager (`[unit+0x20]`) has no valid vtable any more, so the unit had been freed: a race. Not
+  seen in 15 repeats of the same load, nor in any older run's log. Whether 0.4.2 has it is not known.
+
 - **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut maps, near and
   far, go into their memory after every frame, where the game reads whether a swing met grass. A scan found no other sure case (`RX_VK_LOG_DRAWN_CPU=1`). Not checked: the sound, fire, Windows.
 - **A Cheats tab in the Insert (F1) menu, and cheat files that change code** (2026-12-22; [branch-cheats.md](branch-cheats.md)):
