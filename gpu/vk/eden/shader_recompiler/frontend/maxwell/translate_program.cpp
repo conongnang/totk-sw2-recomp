@@ -175,7 +175,11 @@ void AddNVNStorageBuffers(IR::Program& program) {
             continue;
         }
         const u32 offset{base + index * descriptor_size};
-        const auto it{std::ranges::find(descs, offset, &StorageBufferDescriptor::cbuf_offset)};
+        // (the bank too: a buffer whose address the program keeps at the same offset of another bank is not this slot, and took
+        // its place, so the fallbacks never searched the slot's own range)
+        const auto it{std::ranges::find_if(descs, [&](const StorageBufferDescriptor& desc) {
+            return desc.cbuf_index == driver_cbuf && desc.cbuf_offset == offset;
+        })};
         if (it != descs.end()) {
             it->is_written |= program.info.stores_global_memory;
             continue;
