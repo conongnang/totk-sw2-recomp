@@ -320,6 +320,11 @@ static void discard_pages(uint64_t addr, uint64_t size) {
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
     extern int hos_large_pages;   /* (hos_main.c: large pages cannot be discarded) */
     if (hos_large_pages) return;
+    /* (above 4 GB the pages are decommitted, as FreeMemoryPages does: the next region there, or the next AllocateMemoryPages,
+       commits them again and reads zeros, as the console gives. Discarded, they stay committed with undefined contents, so
+       that commit changes nothing and the game may be handed an old block's bytes as new memory; TotK's resource memory
+       frees its large blocks with FreeAddressRegion alone. The commit charge goes back with them too) */
+    if (lo >= (1ULL << 32) && VirtualFree(GP(lo), (SIZE_T)(hi - lo), MEM_DECOMMIT)) return;
     typedef DWORD(WINAPI * DiscardFn)(PVOID, SIZE_T);
     static DiscardFn discard;
     static int looked;
