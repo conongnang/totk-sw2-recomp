@@ -18,6 +18,9 @@ const X: u32 = 1 << 2;
 const ZL_STICK_LEFT: u32 = 1 << 8 | 1 << 20;
 const ZL_STICK_RIGHT: u32 = 1 << 8 | 1 << 22;
 
+/// Where the HUD reads whether gloom touches Link: found here, not one of the 1.4.3 cheats' places.
+const GLOOM_HUD: u32 = 0x74_A774;
+
 /// The rows with one state besides off: each place written and its instruction there.
 const TOGGLES: &[(&str, &[(u32, u32)])] = &[
     // (a cave at the end of the code: the hearts set to the most, when there is a most)
@@ -36,7 +39,21 @@ const TOGGLES: &[(&str, &[(u32, u32)])] = &[
     ("cheat_sword_stamina", &[(0x7C_2B48, 0xD2A8_B76F), (0x7C_2B4C, 0xF2B0_000F), (0x7C_2B50, 0xB900_026F)]),
     ("cheat_battery", &[(0x6A_F6BC, 0xBD00_4662), (0x6A_F708, 0xBD00_4662)]),
     ("cheat_temperature", &[(0x3_7244, 0x5280_0068), (0x75_15F0, 0x2A1F_03E0), (0x75_0FE0, 0xBD40_0809)]),
-    ("cheat_gloom", &[(0x1A_7A64, 0x1A89_C135), (0x1A_7A84, 0x2A1F_03F5)]),
+    // (no heart breaks, from a gloom attack or from standing in gloom. The game still marks the contact, which is what
+    // keeps the attack's own damage off, and the HUD holds the hearts in the middle of the picture from that mark until a
+    // heart has broken: in the cave, it reads the mark only when there are hearts to break)
+    (
+        "cheat_gloom",
+        &[
+            (0x1A_7A64, 0x2A1F_03F5),
+            (0x1A_7A84, 0x2A1F_03F5),
+            (0x2C9_BFC0, 0xB958_F109),
+            (0x2C9_BFC4, 0x3400_0049),
+            (0x2C9_BFC8, 0xB959_6909),
+            (0x2C9_BFCC, 0x176A_B9EB),
+            (GLOOM_HUD, 0x1495_4613),
+        ],
+    ),
     ("cheat_stealth", &[(0x21_3684, 0x1E27_03E0), (0x21_9108, 0x1E27_03E0)]),
     (
         "cheat_food_time",
@@ -196,7 +213,7 @@ mod tests {
         for c in &cheats {
             for op in crate::ops(&c.words).unwrap().iter().filter(|op| op[0] == 0x0400_0000) {
                 let at = u64::from(op[1]);
-                assert!(known.contains(&at) || at >= 0x2C9_B3A0, "{}: {at:x}", c.name);
+                assert!(known.contains(&at) || at == u64::from(GLOOM_HUD) || at >= 0x2C9_B3A0, "{}: {at:x}", c.name);
             }
         }
         let mut names: Vec<_> = cheats.iter().map(|c| &c.name).collect();

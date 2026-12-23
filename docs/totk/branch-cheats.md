@@ -25,6 +25,17 @@ clock both ways, map icons, one Blood moon for one press; rows changed in the me
 file's cheats on at once, and then 59, ran at 60 fps. **Not checked one by one**: the weapon, bow and companion rows, the inventory's
 rows, amiibo, the horse, gloom and temperature, Damage dealt's effect on enemies, and most of the map's rows.
 
+**Immune to gloom left the hearts in the middle of the picture** (2026-12-23, reported from play; fixed). Gloom's contact
+raises bit 6 of Link's life component's `+6504`; from it the HUD's manager (`f_80767760`) sets bit 41 of its state `+1624`,
+which holds the heart gauge over Link, and only the gauge's own animation of a heart breaking clears that bit. With no
+heart broken it stayed set until the inventory made the HUD anew. The contact is still marked, as before; the
+HUD's read of it (main+74A774) goes through a cave that takes it only when there are hearts to break (`+6384`). The row's edit
+at main+1A7A64 is now a plain zero as well: it gave 4, so a gloom attack still broke one heart (read in the code).
+Checked by raising the contact flag from outside for some seconds, on a copy of a save: before, the hearts stayed in the middle
+after it ended; now they stay in the corner with the life full; with the row off, hearts break and mend as in the game. In real
+gloom (the Depths, x 1317, z 2460) the hearts are over Link while he stands in it, the game's own warning (`+1780`), no heart
+breaks, and they go back to the corner when he leaves. Not checked: a gloom attack in play. Infinite health was not the cause.
+
 **Clear fog** (`host/totk_fog.c`, `system/graphics`' `fog_clarity`, on the Graphics tab after Sharpness: it changes how the
 game looks, not how it plays; a value saved while it was on the Cheats tab is read still) replaced the 1.4.3 file's "Disable Fog", which changed nothing to be seen. The idea and the
 three presets' names are [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher)'s. The

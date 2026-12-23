@@ -24,7 +24,11 @@ finding a later agent needs.
   The build compiles code cheats in behind flags the menu switches at once. A mod's Atmosphere cheat file works too, one made
   for 1.4.3 on the Switch 1 included: its addresses are brought over. About a dozen checked in the game, the rest not one by one.
   Clear fog (Graphics tab, after Sharpness) has three presets after TotK Clarity Patcher's, stronger, applied live where the game reads its palettes.
+  Immune to gloom no longer leaves the hearts in the middle of the picture (2026-12-23).
   Open: the Blood Moon cutscene plays twice as fast at 60 fps as at 30 (no cheat's doing).
+  Two copies started from one game folder in the same instant can hang the second at its start: both write
+  `cache/totk-heap`'s HeapDef, and the one that fails runs with the game's own heap sizes, too small at 4K
+  (`HOS_TOTK_HEAP=0` hangs the same way). Start test runs a second apart.
 - **The Depths ground black after a play on the surface, fixed** (2026-12-22; [branch-depthground.md](branch-depthground.md)):
   the terrain's bare vertex pointer had another argument read as its size, 259 MB, and was bound to nothing where its memory
   pool was smaller. The range now ends with its pool. In v0.4.1 too. Not checked: Windows, a long play by hand.
