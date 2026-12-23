@@ -845,7 +845,7 @@ pub fn ensure_built(
     if !set(SAFE_START_VAR) && !set("HOS_MOD_TESTS") {
         let cache = crate::layout::cache_root(get);
         if let Err(e) = modtool::record_mods(profile, &cache) {
-            eprintln!("longshot: the copied mods are not written into the profile's list: {e}");
+            eprintln!("totk-ns2e: the copied mods are not written into the profile's list: {e}");
         }
     }
     let t = std::time::Instant::now();
@@ -967,7 +967,7 @@ pub enum Played {
 /// The sentence for the player when the saves of profile `profile` stay held ([`Played::SavesBusy`]).
 fn saves_busy(profile: &Path) -> String {
     format!(
-        "Longshot did not start the game: the launcher is changing a save of the profile in {}. Wait for it to finish, \
+        "TotK NS2E did not start the game: the launcher is changing a save of the profile in {}. Wait for it to finish, \
          then play again.",
         profile.display()
     )

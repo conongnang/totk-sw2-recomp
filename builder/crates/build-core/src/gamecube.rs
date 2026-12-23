@@ -242,7 +242,7 @@ mod os {
             let hid = on_hid_driver();
             if hid && !told.not_winusb {
                 tracing::info!(
-                    "gamecube: a GameCube controller adapter is plugged in with Windows' own driver on it: Longshot \
+                    "gamecube: a GameCube controller adapter is plugged in with Windows' own driver on it: TotK NS2E \
                      reads it through WinUSB (Zadig: choose the WUP-028, then WinUSB, then Replace Driver)"
                 );
             }

@@ -191,9 +191,9 @@ fn cpu_too_old(missing: &[&str]) -> Error {
         "cpu_too_old",
         format!(
             "this PC's CPU lacks {}: this version of TotK NS2E is prebuilt for x86-64-v3 CPUs ({}; Intel Haswell (4th \
-             generation Core, 2013) or AMD Excavator or Ryzen, and newer). The Longshot Launcher's build-from-source \
-             versions (main, or a pull request) are built for this CPU and work on it: choose one there (the first \
-             build takes longer, and they are not tested releases). To check a CPU: on Linux `lscpu | grep avx2` \
+             generation Core, 2013) or AMD Excavator or Ryzen, and newer). This release can't build the game on it. A \
+             build-from-source copy of TotK NS2E, its builder compiled on this PC from the project's sources, is built for \
+             this CPU and works on it (the first build takes longer, and it is not a tested release). To check a CPU: on Linux `lscpu | grep avx2` \
              prints a line when it has AVX2; on Windows, CPU-Z lists AVX2 under Instructions, or look up the CPU's \
              name from Task Manager (Performance tab)",
             missing.join(", "),
