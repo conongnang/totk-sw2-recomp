@@ -35,6 +35,7 @@
 #include "hid_imu.h"
 #include "steam_pads.h"
 #include "sandbox.h"
+#include "background_pause.h"   /* (hos_background_paused: the game's rumble stops while it is held) */
 #include "../game/game.h"   /* (game_builder_pads_remote: the pads are the builder's when it serves them, builder_link/pads.rs) */
 #include "../gpu/vk/vk_api.h"   /* (HOS_PAD_*) */
 #ifndef LONGSHOT_ENV_H   /* (env_on: the switches' one rule) */
@@ -956,6 +957,8 @@ static void pads_poll(void) {
         const uint64_t mod_word = __atomic_load_n(&rumble_mod, __ATOMIC_RELAXED);
         const int modding = !testing && mod_word && now / 1000000LL < (int64_t)(mod_word >> 16);
         const uint16_t mod_level = (uint16_t)(mod_word & 0xffffu);
+        /* (Pause in background holds the game: it sends no silence after its last value, which would play until it goes on) */
+        const int paused = hos_background_paused();
         rh_tick(now, testing, modding ? mod_level / 65535.0f : -1.0f, strength,
                 strength * hos_pad_speaker_pad_rumble_percent(rh_usb_owner()) / 100,
                 HOS_SETTING(dualsense_hd_haptics, 1) != 0);
@@ -982,14 +985,15 @@ static void pads_poll(void) {
                 hos_log_at(HOS_LOG_DEBUG, "vibration: R2: RenHDrum item %d on ZR, ammunition %d", aim.item, aim.ammo);
             }
         }
-        rumble_strength(testing ? 0xC000 : modding ? mod_level : (uint16_t)rumble_low,
-                        testing ? 0xC000 : modding ? mod_level : (uint16_t)rumble_high, strength, motors);
+        rumble_strength(testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_low,
+                        testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_high, strength, motors);
         uint8_t side[3][4];   /* (the HD rumble pads': each side's bytes, then both merged for a single Joy-Con) */
         {
             float hv[2][4], felt[3][4];
             AcquireSRWLockShared(&hd_lock);
             memcpy(hv, hd_values, sizeof hv);
             ReleaseSRWLockShared(&hd_lock);
+            if (paused) hv[0][0] = hv[0][2] = hv[1][0] = hv[1][2] = 0.0f;
             if (testing) hv[0][0] = hv[0][2] = hv[1][0] = hv[1][2] = 0.5f;   /* (HD rumble pads: both bands, at their frequencies) */
             hd_rumble_felt(hv[0], felt[0]);   /* (the game's small amplitudes, as the motors get them) */
             hd_rumble_felt(hv[1], felt[1]);
@@ -1126,9 +1130,9 @@ static void pads_poll(void) {
             uint16_t pad_motors[2] = {motors[0], motors[1]};
             const int pad_percent = hos_pad_speaker_pad_rumble_percent(gc);
             if (pad_percent != 100)
-                rumble_strength(testing ? 0xC000 : modding ? mod_level : (uint16_t)rumble_low,
-                                testing ? 0xC000 : modding ? mod_level : (uint16_t)rumble_high, strength * pad_percent / 100,
-                                pad_motors);
+                rumble_strength(testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_low,
+                                testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_high,
+                                strength * pad_percent / 100, pad_motors);
             const uint16_t lo = pad_motors[0], hi = pad_motors[1];
             if (rumble_due(lo, hi, pads[i].rumble_lo, pads[i].rumble_hi, now, pads[i].rumble_ns)) {
                 hos_sdl_pad_rumble(gc, lo, hi, lo || hi ? 1000 : 0);
