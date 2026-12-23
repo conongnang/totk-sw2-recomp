@@ -2261,14 +2261,16 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                     emit(0x5c98000000000000ULL | predicate | (250 + i) | (u64{15} << 39) | (u64{source_a + i} << 20));
                     emit(0x5c98000000000000ULL | predicate | (252 + i) | (u64{15} << 39) | (u64{source_b + i} << 20));
                 }
-                emit(0xdc00000000000000ULL | predicate | 246 | (u64{250} << 8) | (u64{253} << 20) |
+                // (TotK NS2E) results in R250.., as TEX's: with .F16 the destinations are R248-R249 and R246-R247
+                // themselves, and moving R246.. there in turn overwrote the third and fourth before their move
+                emit(0xdc00000000000000ULL | predicate | 250 | (u64{250} << 8) | (u64{253} << 20) |
                      (u64{3} << 28) | (u64{mask} << 31) | (u64{insn.Bits(40, 14)} << 36) |
                      (u64{insn.Bits(90, 1)} << 49) | (u64{7} << 51) | (u64{1} << 55));
                 const u32 components = static_cast<u32>(std::popcount(mask));
                 for (u32 i = 0; i < components; ++i) {
                     const u32 target = !split || i < 2 ? static_cast<u32>(dest) + i : second_dest + (i - 2);
                     if (target != 255 && (split || i < 2))
-                        emit(0x5c98000000000000ULL | predicate | target | (u64{15} << 39) | (u64{246 + i} << 20));
+                        emit(0x5c98000000000000ULL | predicate | target | (u64{15} << 39) | (u64{250 + i} << 20));
                 }
                 break;
             }
