@@ -281,11 +281,21 @@ impl Discovery<'_> {
         let (lo, hi) = self.function_extent(br_pc);
         let (a, b, k) = match r.known(reg) {
             Some(Val::Const(c)) => {
-                // a BR to a code constant: `adr x19, label ... br x19` (a continuation in a register)
-                return (lo <= c && c < hi && self.image.in_code(c)).then(|| {
-                    self.stats.bump("br_constant");
-                    vec![c]
-                });
+                // a BR to a code constant: `adr x19, label ... br x19` (a continuation in a register). The window is
+                // read straight down, so a branch into it may bring another: every `adr` of the register in the
+                // function is a target too (TotK's zstd copies its literals through one routine with two returns; the
+                // one left out went to the switch's default, an indirect jump to no function)
+                if !(lo <= c && c < hi && self.image.in_code(c)) {
+                    return None;
+                }
+                self.stats.bump("br_constant");
+                let mut targets = vec![c];
+                for t in self.adr_targets(br_pc, reg).unwrap_or_default() {
+                    if !targets.contains(&t) {
+                        targets.push(t);
+                    }
+                }
+                return Some(targets);
             }
             Some(Val::Add(a, b, k)) => (a, b, k),
             _ => return self.adr_targets(br_pc, reg),

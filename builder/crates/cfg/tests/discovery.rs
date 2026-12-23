@@ -251,3 +251,26 @@ fn a_compare_before_a_block_s_end_does_not_bound_the_table_after_it() {
     assert_eq!(p.jump_tables[&0x101c], UNBOUNDED);
     assert_eq!(d.stats.counts.get("jt_unbounded"), Some(&1));
 }
+
+#[test]
+fn a_return_in_a_register_goes_to_every_place_it_was_set_to() {
+    // A local routine at 1008 that ends in `br x19`, come to by falling in after `adr x19, 1020` and by a branch after
+    // `adr x19, 1030`: the instructions before the BR hold the first alone.
+    let img = program_with_words(&[
+        (0x1000, 0x3400_0120), // cbz w0, 1024
+        (0x1004, 0x1000_00f3), // adr x19, 1020
+        (0x1008, 0xd503_201f), // nop: the routine
+        (0x100c, 0xd503_201f),
+        (0x1010, 0xd503_201f),
+        (0x1014, 0xd503_201f),
+        (0x1018, 0xd503_201f),
+        (0x101c, 0xd61f_0260), // br x19
+        (0x1024, 0x1000_0073), // adr x19, 1030
+        (0x1028, 0x17ff_fff8), // b 1008
+    ]);
+    let mut d = Discovery::new(&img, inputs());
+    d.run();
+    let p = d.plan("image.bin".as_ref());
+    assert_eq!(p.jump_tables[&0x101c], vec![0x1020, 0x1030]);
+    assert!(p.functions[&0x1000].labels.contains(&0x1030));
+}

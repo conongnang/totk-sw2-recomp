@@ -38,6 +38,17 @@ finding a later agent needs.
   on AMD, and its lifter: 11 to 16 % less CPU time a frame in the opening, the program 549 to 386 MB. From TotK Recomp:
   whole item icons, caps on 59.94 Hz displays, one horse spur chime. **A hook now names every x19-x28 / v8-v15 register it
   reads in `args`**, or it reads a stale value. Checked on Windows for v0.4.2: the tour's seven legs, 120 fps, a player's build.
+- **#17: "indirect jump to an address with no function at 0x803ab248"** in `MeshCodecDecompresionThread` (2026-12-23).
+  The game's zstd copies through a local routine that ends in `br x19`, x19 one of two returns (`adr`: 803ab14c, 803ab248).
+  Discovery read the instructions before the BR straight down and took the one `adr` it met as the only target, though a
+  branch comes into the middle with the other (`builder/crates/cfg/src/table.rs`, `br_constant`). Now every `adr` of the
+  register in the function is a target too, as for the other two exits. Of the game's 3,228 recovered jumps that one alone changed; the
+  compiled function tests for 803ab248 at three exits, before at two. Test:
+  `a_return_in_a_register_goes_to_every_place_it_was_set_to`. **The crash itself was not reproduced**: the unfixed build ran at
+  eight spots round x 1317, z 2460 in the Depths (62 s each) without it. The exit needs a match over the end of the older buffer, its
+  first part under 8 bytes, copied to a lower address: it depends on the data and on where the buffers lie.
+  To start a run anywhere: Link's place is 3 floats at 0x533dc of a save copy's `progress.sav` (x, height, z; the
+  Depths at height -400).
 - **GitHub issues and PR 16** (2026-12-21). **PR 16** (@azeem51, `scripts/build_linux.sh`) merged: it built the game on a
   third PC (Ubuntu 24.04 container, 32 threads, RX 9070 XT) in 2 min once the downloads were there. With that container's Mesa
   25.2.8 the GPU was lost 41 s into the start (`VK_ERROR_DEVICE_LOST`, "guilty of a hard recovery"); with Mesa 26.3.2
