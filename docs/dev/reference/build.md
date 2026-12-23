@@ -849,7 +849,7 @@ the same one every work folder on the PC shares (`--store`, `LONGSHOT_STORE`; `d
 development folder's `store/`):
 
 ```
-<store>/compile/v1/rust/libs/<key>/liblongshot_rs.a   a built library by its key; .used its last use, key.txt what the key hashed
+<store>/compile/v1/rust/libs/<key>/liblongshot_rs.a   a built library by its key; .used its last use, key.txt what the key hashed, liblongshot_rs.a.sha256 its own hash, checked at each use
 <store>/compile/v1/rust/work/<tl>/src/                the one copy of the Rust's sources cargo builds
 <store>/compile/v1/rust/work/<tl>/target/             cargo's one target folder for it
 <store>/compile/v1/rust/work/<tl>.lock                held while a build copies into src/ and runs cargo

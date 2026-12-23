@@ -14,7 +14,7 @@ use build_core::{Error, IoContext, Result};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::rust_store::{self, RustStore};
+use crate::rust_store::{self, Held, RustStore};
 
 /// The library's file name (llvm-mingw's and Linux's: `lib<name>.a`).
 pub const LIBRARY: &str = "liblongshot_rs.a";
@@ -172,14 +172,25 @@ fn from_store(
     let key = inputs.key(&toolchain, target.triple(), cc, &env);
     let file = target.library();
     let at = work.join("rust").join(file);
+    let shared_name = rust_store::work_name(&toolchain, &inputs);
     let place = |lib: &Path| -> Result<PathBuf> {
         crate::store::place(lib, &at)?;
+        store.linked(work, &key, &shared_name, target.triple());
         Ok(at.clone())
     };
     // (a work folder's old rust-target/, from before the store, is left: a work folder may be shared (a base's
     // pack-work), and what it holds is not this build's to remove)
     let lib = store.lib_dir(&key).join(file);
-    if lib.is_file() {
+    let held = store.check(&key, file);
+    if held == Held::Damaged {
+        r.warn(
+            "rust_store_damaged",
+            "The game's Rust library in the builder's cache had other bytes than were put there, so it is built again. \
+             This PC's memory or its drive changed it: if this keeps happening, turn off any memory or processor \
+             overclock (XMP, EXPO), test the memory and check the drive for errors.",
+        );
+    }
+    if held == Held::Yes {
         rust_store::mark(&store.lib_dir(&key));
         r.log(format!(
             "the game's Rust: from the store, {} ({} files hashed, {:.2} s, no cargo)",
@@ -189,14 +200,14 @@ fn from_store(
         ));
         return place(&lib);
     }
-    let shared = store.work(&rust_store::work_name(&toolchain, &inputs));
+    let shared = store.work(&shared_name);
     let waited = std::time::Instant::now();
     let _lock = rust_store::WorkLock::take(&shared)?;
     if waited.elapsed().as_secs() >= 1 {
         r.log(format!("the game's Rust: waited {:.1} s for another build's cargo", waited.elapsed().as_secs_f64()));
     }
     // (that build may have made this one)
-    if lib.is_file() {
+    if store.check(&key, file) == Held::Yes {
         rust_store::mark(&store.lib_dir(&key));
         r.log(format!("the game's Rust: from the store, {} (made by the build waited for)", &key[..12]));
         return place(&lib);

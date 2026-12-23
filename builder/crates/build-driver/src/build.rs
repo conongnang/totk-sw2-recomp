@@ -211,7 +211,8 @@ pub fn objects_at_fault(said: &str) -> bool {
 /// What a failed compile leaves for the next build, so it does not fail the same way at every try: the renderer's
 /// objects go when its link failed (a cached one may be what failed); a unit of the lift that did not compile is lifted
 /// again; when the game did not link for its objects' sake ([`objects_at_fault`]), the lift's key and the game's
-/// objects go (an object of another version, a lifted file another lift left), and for any other reason (the linker
+/// objects go (an object of another version, a lifted file another lift left) and so does the game's Rust library the
+/// link took from the store (one damaged there failed every build), and for any other reason (the linker
 /// killed, a full disk) everything stays and the next build links again. A tree source that did not compile keeps
 /// everything: a typo in host/ costs no lift.
 fn after_failure(f: &Failure, p: &Places, r: &Reporter) {
@@ -249,6 +250,7 @@ fn after_failure(f: &Failure, p: &Places, r: &Reporter) {
             store.forget(&f.objects);
             let _ = fsx::remove_tree(&obj);
             let _ = std::fs::remove_file(&key);
+            build_compile::rust_store::RustStore::new(store.root(), None).forget_linked(&p.work.dir);
             r.log("the game did not link: the next build lifts again and compiles the game's objects again");
         }
     }

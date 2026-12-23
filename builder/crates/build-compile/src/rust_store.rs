@@ -2,7 +2,8 @@
 //! cargo build for the PC (docs/dev/reference/build.md, "The game's Rust in the store").
 //!
 //! ```text
-//! <store>/rust/libs/<key>/<library>     a built library, by its key ([`Inputs::key`]); `.used` its last use
+//! <store>/rust/libs/<key>/<library>     a built library, by its key ([`Inputs::key`]); `.used` its last use,
+//!                                       `<library>.sha256` its bytes' hash ([`RustStore::check`])
 //! <store>/rust/work/<tl>/src/           the one copy of the Rust's sources cargo builds ([`sync`])
 //! <store>/rust/work/<tl>/target/        cargo's one target folder for it
 //! <store>/rust/work/<tl>.lock           held while a build syncs `src/` and runs cargo
@@ -327,14 +328,74 @@ impl RustStore {
         self.dir.join("work").join(tl)
     }
 
+    /// What the store has of the library of `key` named `file`, its bytes read and compared with the hash [`put`]
+    /// noted: one a drive or the PC's memory changed since is removed, for the build to make it again (a link with it
+    /// fails, or makes a broken game, at every build). One from before the hash was noted is taken as it is.
+    ///
+    /// [`put`]: RustStore::put
+    pub fn check(&self, key: &str, file: &str) -> Held {
+        let dir = self.lib_dir(key);
+        let lib = dir.join(file);
+        if !lib.is_file() {
+            return Held::No;
+        }
+        match fs::read_to_string(sum_of(&lib)) {
+            Ok(want) if sha256_file(&lib).ok().as_deref() != Some(want.trim()) => {
+                let _ = build_core::fsx::remove_tree(&dir);
+                Held::Damaged
+            }
+            _ => Held::Yes,
+        }
+    }
+
+    /// The library a build in `work` last linked ([`RustStore::linked`]) out of the store, after a link that may have
+    /// failed for it, and cargo's own output it was copied from (unless another build runs cargo there now): the next
+    /// build makes both again. Its key, when there was one.
+    pub fn forget_linked(&self, work: &Path) -> Option<String> {
+        let note = work.join("rust").join(LINKED);
+        let text = fs::read_to_string(&note).ok()?;
+        let _ = fs::remove_file(&note);
+        let mut lines = text.lines();
+        let (key, shared, triple) = (lines.next()?, lines.next()?, lines.next()?);
+        let _ = build_core::fsx::remove_tree(&self.lib_dir(key));
+        let shared = self.work(shared);
+        if !held(&shared.with_extension("lock")) {
+            let deps = shared.join("target").join(triple).join("game").join("deps");
+            for e in fs::read_dir(deps).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().contains("longshot_rs") {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+        Some(key.to_string())
+    }
+
+    /// Notes in `work` the library its link takes: `key`'s, built in the shared folder `shared` for `triple`.
+    pub fn linked(&self, work: &Path, key: &str, shared: &str, triple: &str) {
+        let _ = build_core::fsx::write_replace(
+            &work.join("rust").join(LINKED),
+            format!("{key}\n{shared}\n{triple}\n").as_bytes(),
+        );
+    }
+
     /// The library of `key` named `file` put in from `built`: in a folder of its own beside its place, renamed in
-    /// whole (another build that made it first wins: the same library).
+    /// whole (another build that made it first wins: the same library), its hash beside it. A copy that is not what
+    /// `built` was read as is an error, never stored.
     pub fn put(&self, key: &str, file: &str, built: &Path, key_text: &str) -> Result<PathBuf> {
         let dir = self.lib_dir(key);
         if !dir.join(file).is_file() {
             let tmp = build_core::fsx::temporary(&dir);
             fs::create_dir_all(&tmp).at(&tmp)?;
+            let sum = sha256_file(built)?;
             fs::copy(built, tmp.join(file)).at(built)?;
+            if sha256_file(&tmp.join(file))? != sum {
+                let _ = build_core::fsx::remove_tree(&tmp);
+                return Err(Error::format(
+                    built.display().to_string(),
+                    "its copy into the store came out different: this PC's memory or its drive changes what is written",
+                ));
+            }
+            fs::write(sum_of(&tmp.join(file)), &sum).at(&tmp)?;
             fs::write(tmp.join("key.txt"), key_text).at(&tmp)?;
             if build_core::fsx::rename(&tmp, &dir).is_err() {
                 let _ = build_core::fsx::remove_tree(&tmp);
@@ -378,6 +439,27 @@ impl RustStore {
         }
         gone
     }
+}
+
+/// What the store has of a library ([`RustStore::check`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// It, whole.
+    Yes,
+    /// Nothing.
+    No,
+    /// It was there with other bytes than were put in: removed.
+    Damaged,
+}
+
+/// The note in a work folder's `rust/` of the library it linked ([`RustStore::linked`]).
+const LINKED: &str = "linked-from.txt";
+
+/// The hash's file beside a library.
+fn sum_of(lib: &Path) -> PathBuf {
+    let mut name = lib.file_name().unwrap_or_default().to_os_string();
+    name.push(".sha256");
+    lib.with_file_name(name)
 }
 
 /// The mark of a folder's last use.
@@ -605,6 +687,46 @@ mod tests {
         let t = fs::metadata(src.join(lib)).unwrap().modified().unwrap();
         assert!(t > built, "the copy in src/ is not newer than the last build there (its source's time): {t:?}");
         assert_eq!(sync(&gather(&d).unwrap(), &src).unwrap(), 0, "and the next sync takes it as unchanged");
+    }
+
+    #[test]
+    fn a_library_damaged_in_the_store_is_dropped_and_made_again() {
+        let d = crate::testdir("rust-store-damaged");
+        let s = RustStore { dir: d.join("store"), cap: u64::MAX };
+        let built = d.join("built.a");
+        fs::write(&built, b"the library").unwrap();
+        assert_eq!(s.check("k", "l.a"), Held::No);
+        let lib = s.put("k", "l.a", &built, "key text").unwrap();
+        assert_eq!(s.check("k", "l.a"), Held::Yes);
+        // (one byte 0, its size the same: what a build once linked with, and failed)
+        fs::write(&lib, b"the\0library").unwrap();
+        assert_eq!(s.check("k", "l.a"), Held::Damaged);
+        assert_eq!(s.check("k", "l.a"), Held::No, "removed: the build makes it again");
+        let lib = s.put("k", "l.a", &built, "key text").unwrap();
+        assert_eq!(fs::read(&lib).unwrap(), b"the library");
+        // (one put in before its hash was noted is taken as it is)
+        fs::remove_file(sum_of(&lib)).unwrap();
+        assert_eq!(s.check("k", "l.a"), Held::Yes);
+    }
+
+    #[test]
+    fn a_failed_link_lets_its_library_and_cargo_s_output_go() {
+        let d = crate::testdir("rust-store-forget");
+        let s = RustStore { dir: d.join("store"), cap: u64::MAX };
+        let (built, work) = (d.join("built.a"), d.join("work"));
+        fs::write(&built, b"lib").unwrap();
+        assert_eq!(s.forget_linked(&work), None, "no link yet");
+        s.put("k", "l.a", &built, "").unwrap();
+        s.put("other", "l.a", &built, "").unwrap();
+        let deps = s.work("tl").join("target/t/game/deps");
+        fs::create_dir_all(&deps).unwrap();
+        fs::write(deps.join("liblongshot_rs.a"), b"lib").unwrap();
+        fs::write(deps.join("libserde.rlib"), b"dep").unwrap();
+        s.linked(&work, "k", "tl", "t");
+        assert_eq!(s.forget_linked(&work).as_deref(), Some("k"));
+        assert_eq!((s.check("k", "l.a"), s.check("other", "l.a")), (Held::No, Held::Yes));
+        assert!(!deps.join("liblongshot_rs.a").exists() && deps.join("libserde.rlib").is_file());
+        assert_eq!(s.forget_linked(&work), None, "once");
     }
 
     #[test]
