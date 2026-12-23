@@ -173,6 +173,8 @@ static bool temporal_wanted() { return temporal_mode() != ur::GAME; }
 static bool temporal_spatial() { return (opts.dlss == ur::OFF || opts.dlss == ur::MAKO) && temporal_mode() == ur::GAME; }
 // (TotK NS2E, fix/taa: the chain's TotK path, off here: these are OoT's frames)
 static bool temporal_totk() { return false; }
+static bool g_totk_game = false;
+static bool totk_game() { return g_totk_game; }
 static bool temporal_totk_viewport_jitter(const void*, float*) { return false; }
 static bool temporal_totk_camera_jitter(uint64_t, float*) { return false; }
 [[maybe_unused]] static bool framegen_on() { return g_fg_on; }
@@ -807,6 +809,20 @@ static void run_negative_and_transition_checks() {
                                &out_t, (VkImageView)(uintptr_t)201, 0));
         CHECK(temporal_scene_now());
     }
+
+    // 5. TotK has no gameplay upscale to stamp a scene by: its frames are never held, whichever maker makes them
+    g_totk_game = true;
+    for (int mk : {1, 2}) {
+        for (int fg_mode : {1, 2}) {
+            g_ctx = mk == 1 ? "totk|FSR3FI" : "totk|BuiltIn";
+            reset_all(ur::GAME, true, fg_mode, mk);
+            ++g_frame_no;
+            CHECK(temporal_scene_now());
+            CHECK(record_one_present() && fg.recorded->made >= 1);
+            CHECK(g_last_maker == (mk == 1 ? FgMaker::Fsr3 : FgMaker::BuiltIn));
+        }
+    }
+    g_totk_game = false;
 }
 
 } // namespace mkwvk

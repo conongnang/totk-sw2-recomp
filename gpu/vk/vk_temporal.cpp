@@ -1327,7 +1327,17 @@ int temporal_status(char* b, size_t n) {
     return mode;
 }
 
+/// (TotK NS2E) The game is TotK, whatever RX_VK_TOTK_TAA says (temporal_totk). Read once
+static bool totk_game() {
+    static const bool is = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr);
+    return is;
+}
+
 bool temporal_scene_now() {
+    // (TotK has no gameplay upscale network, so nothing ever stamps asked_frame there: read as a menu for the whole run, it
+    // held every frame generation maker for good. Its scene camera cannot stand in for the network: a scene drawn into part
+    // of its targets has none (totk_taa.h whole_viewport). So TotK's frames are all taken as scenes, its menus too)
+    if (totk_game()) return true;
     const uint64_t asked = st().asked_frame.load(std::memory_order_relaxed);
     const uint64_t now = texture_frame_no();
     return asked && now >= asked && now - asked <= 2;

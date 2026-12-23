@@ -168,6 +168,7 @@ void temporal_note_present(uint32_t width, uint32_t height);
 /// (longshot) The game asked for its gameplay upscale (temporal_upscale, fsr3_upscale, taau_stand_in, upscale_stub or
 /// native dispatch) in this frame or the two before: it draws a 3D scene now, whether or not an engine then drew it.
 /// Not in its own menus, movies and loading screens. Without the lock (an atomic frame number)
+/// (TotK NS2E: always true, it has no such upscale to tell them by)
 bool temporal_scene_now();
 /// Stamp this frame as having drawn a validated 3D gameplay upscale (multi-route partner to temporal_scene_now).
 void temporal_note_scene();
