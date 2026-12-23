@@ -2029,6 +2029,7 @@ mod tests {
         use host_sys::settings_link::fake_set;
 
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         host_sys::fake::reset();
         CAPS_WINDOW_HERE.with(|w| w.set(true));
         CAPS_KEPT_HERE.with(|k| *k.borrow_mut() = Default::default());
@@ -2092,6 +2093,7 @@ mod tests {
     fn a_lock_that_comes_with_the_upscaler_moves_no_declarations() {
         use host_sys::settings_link::{LsCapabilities, fake_set};
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // (the renderer's generation is a hash that takes its locks and its upscalers' reasons in (gpu/vk/vk_menu.cpp
         // `menu_capabilities`), so choosing DLAA moved it, and a moved generation had the Insert menu read and lay out a
         // page again over the frames that followed, each past the 5 ms of CPU its frame listener may, until three of them
@@ -2271,6 +2273,7 @@ mod tests {
     #[test]
     fn a_row_declared_again_with_another_format_or_default_moves_the_generation_on() {
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let first = choice("upscale_sharpness", &["Off", "On"], None, 0);
         let (mut unit, mut scale, mut default) = (first.clone(), first.clone(), first.clone());
         unit.format = crate::settings::Format::PERCENT;
@@ -2314,6 +2317,7 @@ mod tests {
     #[test]
     fn the_menus_language_moves_the_generation_on() {
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         use host_sys::settings_link::{LsRendererStatus, fake_set};
         let lang = |code: &str| {
             let mut st = LsRendererStatus::default();
@@ -2336,6 +2340,7 @@ mod tests {
     fn every_capability_list_moves_the_generation_on() {
         use host_sys::settings_link::{LsCapabilities, fake_set};
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // (what the declarations' choices are made of, as the renderer's own generation takes them in,
         // gpu/vk/settings/caps.cpp fill_capabilities: each change has the menu read its declarations again)
         let with = |caps: LsCapabilities| {
@@ -2407,6 +2412,7 @@ mod tests {
     fn a_lock_or_an_upscalers_reason_moves_the_rows_not_the_generation() {
         use host_sys::settings_link::{LsCapabilities, fake_set};
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // (the Upscaler changed to DLAA: the renderer locks Render resolution, and says why; nothing the declarations
         // are made of changed, so the menu must not read and lay out every tab again, past its 5 ms a frame)
         let free = LsCapabilities { n_sizes: 2, ..LsCapabilities::default() };
@@ -2432,6 +2438,7 @@ mod tests {
     fn the_ceiling_the_frame_engine_reports_moves_the_declarations_on() {
         use host_sys::settings_link::{LsCapabilities, fake_set};
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // (Frame gen. multiplier stops at the most frames this PC's engine makes: 2x on an RTX 40 at NVIDIA DLSS
         // Frame Generation, 6x on an RTX 50, and nothing stops it at Built-in (#1486). The declaration keeps that
         // stop, and the locks that come and go with the engine no longer move the generation (#3223), so the
@@ -2689,6 +2696,7 @@ mod tests {
         use crate::settings::decl::{SettingDecl, decl_of};
         // (it sets the stand-in renderer, which every test of this binary shares)
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
         host_sys::fake::reset();
         let main = game_sites::MainThread::for_tests();
@@ -2823,6 +2831,7 @@ mod tests {
         use crate::manifest::{Reader, Version, parse_toml};
         use crate::settings::decl::{SettingDecl, decl_of};
         let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _themes = crate::themes::TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         host_sys::fake::reset();
         let main = game_sites::MainThread::for_tests();
         let services = Services::for_tests(Arc::new(crate::disk::MemDisk::new()));
