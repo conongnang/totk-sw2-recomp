@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VK = ROOT / "gpu" / "vk"
 
 STUBS = r'''
+#include <algorithm>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -48,6 +49,7 @@ std::string trace;   // what the stubs were asked, in order
 uint32_t versions[4096];
 uint64_t destroy_gen = 1;
 uint32_t epoch = 1;
+uint64_t frame_no = 1;
 Texture textures[4096];
 void note(const char* what, uint64_t a, uint64_t b = 0) {
     char line[96];
@@ -58,6 +60,7 @@ uint32_t texture_slot_version(int id) { return versions[id & 4095]; }
 uint64_t texture_destroy_generation() { return destroy_gen; }
 uint64_t texture_pack_generation() { return 1; }   // (no texture pack: vk_texture.cpp's, which never moves then)
 uint32_t texture_epoch() { return epoch; }
+uint64_t texture_frame_no() { return frame_no; }
 // (RX_VK_EXACT_STALE: whether the texture a handle resolved to is still there since that generation; either answer, in
 // the trace, so both maps must ask it alike)
 bool texture_still_resolved(uint32_t id, uint64_t since, uint64_t now) {
@@ -205,7 +208,7 @@ int main() {
         } else if (what < 8) {
             destroy_gen++;
         } else if (what < 12) {
-            epoch++;
+            epoch++, frame_no += r() % 2;
             if (old_impl::handle_hits().size() > 1024) old_impl::handle_hits().clear();
             if (new_impl::handle_hits().size() > 1024) new_impl::handle_hits().clear();
         } else {

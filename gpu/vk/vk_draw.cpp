@@ -4967,7 +4967,12 @@ struct HandleHit {
     bool sampling;    // (its use reads the texture's contents)
     uint32_t tex_id;  // (the texture's creation number, 0 for none: texture_still_resolved)
     VkFormat format;  // (the resolved view format, which can differ from the image format)
+    uint64_t retry_frame;   // (no view though the slot is registered: the frame it is looked up again in; else 0)
+    uint32_t failed;  // (and how many tries in a row gave none)
 };
+/// (the view last asked for is none though its slot is registered: no image or view could be made, for want of memory it may be,
+/// or its upload was put off. The descriptor memo does not keep that: texture_view_of says when it is tried again)
+thread_local bool last_view_failed = false;
 TLS_OBJECT(handle_hits, FlatMap<uint64_t, HandleHit>)
 // (longshot) RX_VK_TRACE_TEX=<w>x<h>,...: each draw sampling a texture of that size is logged with its state, every 30th frame, 600 lines: a
 // model that does not show is found by its textures, and whether the game draws it, and how, read from the line
@@ -5030,8 +5035,10 @@ VkImageView texture_view_of(uint32_t handle, VkImageViewType want, ViewUse use, 
         it->second.destroy_gen = dgen;
     // (longshot) and a texture pack's override that came or went since stands for no resolved view: not even one the exact
     // path above kept (texture_pack_generation moves without destroy_gen)
+    // (and none that failed stands past its next try: nothing else would ask again while no texture goes and no slot is registered)
+    const uint64_t frame = it != handle_hits().end() && it->second.retry_frame ? texture_frame_no() : 0;
     if (it != handle_hits().end() && it->second.version == version && it->second.destroy_gen == dgen &&
-        it->second.pack_gen == pgen) {
+        it->second.pack_gen == pgen && (!it->second.retry_frame || frame < it->second.retry_frame)) {
         bool stands = true;
         if (it->second.tex && it->second.tex_epoch != texture_epoch()) {   // (once a submission: its age and contents)
             if (!texture_touch_quick(it->second.tex, it->second.sampling)) {
@@ -5046,6 +5053,7 @@ VkImageView texture_view_of(uint32_t handle, VkImageViewType want, ViewUse use, 
             if (tex_out) *tex_out = it->second.tex;
             if (level_out) *level_out = it->second.level;
             last_view_format = it->second.format;
+            last_view_failed = it->second.retry_frame != 0;
             return it->second.view;
         }
         // (the touch gave the texture a new image (bc_remake): the view kept is of the old one, soon destroyed, and the caller's
@@ -5077,8 +5085,20 @@ VkImageView texture_view_of(uint32_t handle, VkImageViewType want, ViewUse use, 
                      has_view && v.set_format ? v.format : 0, has_view && v.set_target ? v.target : -1, (int)want, (int)use);
         }
     }
+    // (none of a registered slot: tried again the next frame, then after 2, 4 and up to 256 frames, so that one that never can be
+    // made costs little. A try made early, a texture having gone, leaves the wait as it was)
+    uint64_t retry_frame = 0;
+    uint32_t failed = 0;
+    last_view_failed = known && !view;
+    if (last_view_failed) {
+        const uint64_t now = texture_frame_no();
+        if (it != handle_hits().end() && it->second.version == version && it->second.retry_frame)
+            retry_frame = it->second.retry_frame, failed = it->second.failed;
+        if (now >= retry_frame) retry_frame = now + (1ull << std::min(failed, 8u)), failed++;
+        dgen = texture_destroy_generation();   // (what the failed try itself let go is no reason for another in this frame)
+    }
     handle_hits()[key] = {view, tex, dgen, pgen, level, version, texture_epoch(), use == ViewUse::Sample || use == ViewUse::Storage,
-                          tex && view ? tex->id : 0, last_view_format};
+                          tex && view ? tex->id : 0, last_view_format, retry_frame, failed};
     if (tex_out) *tex_out = tex;
     if (level_out) *level_out = level;
     return view;
@@ -6489,7 +6509,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                         tex_desc_memo::sync_generations(*tm_st, tm_reg, tm_sgen, texture_slot_version, desc_span_fast_on());
                     }
                     // (a twin's binding is not kept: each build notes it, so its copy is made)
-                    if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
+                    if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || (tex == nullptr && !last_view_failed)) &&
                         texture_slot_version((int)(handle & 0xFFFFF)) == pre_slot_ver) {
                         tex_desc_memo::store(*tm_st, handle, vt, d.is_depth, tm_defer, samp, raw_view, tex, depth_img,
                                              tm_dgen, pre_slot_ver, tm_epoch);
@@ -6642,7 +6662,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     }
                     if (handle == 0 && samp != VK_NULL_HANDLE) {
                         tm_st->zero_sampler[d.is_depth ? 1 : 0] = samp;
-                    } else if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || tex == nullptr) &&
+                    } else if (!twinned && handle != 0 && samp != VK_NULL_HANDLE && (raw_view != VK_NULL_HANDLE || (tex == nullptr && !last_view_failed)) &&
                                texture_slot_version((int)(handle & 0xFFFFF)) == pre_slot_ver) {
                         tex_desc_memo::store(*tm_st, handle, vt, d.is_depth, tm_defer, samp, raw_view, tex, depth_img,
                                              tm_dgen, pre_slot_ver, tm_epoch);
