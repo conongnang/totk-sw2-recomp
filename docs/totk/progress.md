@@ -27,8 +27,13 @@ finding a later agent needs.
   Whistling Hill Cave, and none is in the Depths (`work\saves\totk-current-before-lookout-2026-12-04` has it as the last).
 - **OPEN: a crash while a save loads, once** (2026-12-23, run `w050-tower`, slot 4, 48 s in, no cheat on, another game loading
   beside it): thread `Resource Control`, access violation in `f_80367180` at guest 8036786c. It lets go of the last reference to a
-  resource unit whose manager (`[unit+0x20]`) has no valid vtable any more, so the unit had been freed: a race. Not
-  seen in 28 repeats of the same load, nor in any older run's log. 0.4.2 did not show it in 10 loads, too few to clear it.
+  resource unit whose manager (`[unit+0x20]`) has no valid vtable any more, so the unit was freed or written over; by what is
+  not known. **Not seen again**: 124 loads of 0.5.0 (28 single; 8 runs of 6 loads, two games at once; 8 more with each game
+  held to 8 CPU threads) and 106 of 0.4.2, the same ways. So one crash in about 130 loads, and 0.4.2 is not cleared: at that rate 106
+  loads show nothing about 4 times in 10. Read and found right: the host's mutexes (`nn_os_sync.c`), the lifted code at the
+  crash, `dmb` (a full fence). The write-backs just before it went to other addresses than the objects known from its report.
+  The shader cache was full in that run too. **Next time**: a crash's report on Windows now also has the host's registers and
+  the guest memory they point to; at this place rdi is the handle (x20), r8 the unit (x21), r15 its manager (x27).
 
 - **Cut grass flies off again** (2026-12-22; [branch-grasscut.md](branch-grasscut.md)): the grass cut maps, near and
   far, go into their memory after every frame, where the game reads whether a swing met grass. A scan found no other sure case (`RX_VK_LOG_DRAWN_CPU=1`). Not checked: the sound, fire, Windows.
