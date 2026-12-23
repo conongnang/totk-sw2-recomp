@@ -20,10 +20,12 @@ finding a later agent needs.
 - **The code read through by twelve reviewers, about 45 fixes, BUILT AND RUN, not released** (2026-12-23, after 0.5.0, main
   `0baf76180` and on; the commit messages say what each was). Found by reading, then checked the same evening:
   **Build**: whole, 587 s; 23,979 shader programs prepared, 0 failed; no pipeline not made. **Tests**: `run_all.py` 955 passed,
-  55 skipped, 2 failed: `test_vk_desc_span_fast` (its touch callback was out of date) and `test_lifter` (formatting; and
-  modtool's fps counter time budget, missed beside the build). Both fixed or run again on a quiet PC: pass.
+  55 skipped, 2 failed, both pass now: `test_vk_desc_span_fast` (its touch callback was out of date) and `test_lifter`
+  (formatting; modtool's fps counter time budget, missed beside the build and passed on a quiet PC; then a flaky test of
+  the menu's declarations, 8 failures in 100 runs, older than the review: the loader's tests moved the themes' generation
+  beside it. The settings tests take the themes' lock now: 300 runs, 0 failures).
   **Game**, 60 fps cap: the tour's seven legs, a Depths run, the inventory and frame generation at 2x with FSR 3.1: no crash, no
-  failed program, no skipped draw, pictures right; 60 fps in play but for a few readings about loads.
+  failed program, no skipped draw, pictures right; 60 fps in play (lowest reading 57.9); 28 to 57 only while the title or a save loads.
   Mean colours within 5 of 255 of 0.5.0's in nine pictures of three legs.
   **Not checked**: the missing textures (never seen in a run, before or after, so not shown fixed); a long play (the long
   walk, `rev-roam`, got stuck at a wall); whether the freed memory give-back ever ran (nothing logs it); FSR 4 and XeSS
