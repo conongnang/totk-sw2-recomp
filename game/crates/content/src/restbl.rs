@@ -36,10 +36,11 @@
 //!
 //! (totk) A member is sized with the build's estimates, and only where the game's table lists the members of that pack
 //! when the game has it (some other member of its copy has an entry): Ocarina of Time's table sizes its packs as a whole
-//! and lists no member, so nothing changes there; TotK's lists each member. A `.mc` member new to a pack is estimated
-//! at eight times its bytes. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries its Switch 1 1.4.3
-//! table (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own, which the fit
-//! serves; a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its own mod's files
+//! and lists no member, so nothing changes there; TotK's lists each member. A `.mc` file the game lacks, loose or in a
+//! pack, is estimated at eight times its bytes. **Two tables** ([`pick_game_table`]): TotK's Switch 2 Edition carries
+//! its Switch 1 1.4.3 table (`...Product.143.Nin_NX_NVN...`) beside its own (`...Nin_Ounce_NVN2...`) and reads its own,
+//! which the fit serves; a 1.4.3 mod's table, at the Switch 1 path, is another version's: it gives the entries of its
+//! own mod's files
 //! and pack members, a floor for those the game has.
 //!
 //! From valentderah/totk-pc-recomp `runtime/restbl.c` and `runtime/mods.c` (MIT):
@@ -924,7 +925,9 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
             if out.named_of(&k).is_some() || (!collides && out.get(&k).is_some()) {
                 continue;
             }
-            let want = estimate_by(by, &k, now);
+            // (a .mc unpacks to several times its size, as one new to a pack does: raise_members)
+            let mc = rel.len() >= 3 && rel.as_bytes()[rel.len() - 3..].eq_ignore_ascii_case(b".mc");
+            let want = estimate_by(by, &k, if mc { now.saturating_mul(8) } else { now });
             res.estimated += usize::from(want != 0);
             if collides {
                 res.raised += usize::from(want != 0 && out.raise_named(&k, want));

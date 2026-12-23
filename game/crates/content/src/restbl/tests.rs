@@ -378,6 +378,16 @@ impl SizeHost for TotkSizes {
     }
 }
 
+#[test]
+fn a_loose_mc_file_the_game_lacks_is_sized_by_what_it_unpacks_to() {
+    // (TotK's loose models are .bfres.mc: the estimate is of the model, not of its compressed bytes)
+    let mut h = FakeSizes::default();
+    game(&mut h, &[("Model/Old.bfres", 3000)]);
+    let t = layered(&mut h, &[("Model/New.bfres.mc", "/m0/romfs/Model/New.bfres.mc", 0, vec![0; 100_000])]);
+    let out = Restbl::parse(&fit(&t, &TotkSizes(h)).unwrap().unwrap().table.unwrap()).unwrap();
+    assert_eq!(out.get("Model/New.bfres"), Some(estimate_by(Estimates::Totk, "Model/New.bfres", 800_000)));
+}
+
 const TOTK_PACK: &str = "Pack/Actor/Enemy_Test.pack.zs";
 
 #[test]
