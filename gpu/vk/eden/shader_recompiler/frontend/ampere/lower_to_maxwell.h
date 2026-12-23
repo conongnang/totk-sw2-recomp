@@ -3439,11 +3439,21 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
                 emit(base(0x5c10000000000000ULL) | (u64{b} << 8) | (u64{250} << 20));
                 break;
             }
-            // Third source, optionally negated (bit 75; 63 and 72 negate b and a).
+            // (TotK NS2E) Maxwell IADD's two negations together (bits 48 and 49) are .PO, a plus one and not -a - b: where
+            // both are negated, -b is made in R251 first
+            const auto add_signed = [&](u64 head, u32 a, u32 b) {
+                if (negate_a && negate_b) {
+                    emit(0x5c10000000000000ULL | predicate | 251 | (u64{255} << 8) | (u64{b} << 20) | (u64{1} << 48));
+                    emit(head | (u64{a} << 8) | (u64{251} << 20) | (u64{1} << 49));
+                } else {
+                    emit(head | (u64{a} << 8) | (u64{b} << 20) | (u64{negate_b} << 48) | (u64{negate_a} << 49));
+                }
+            };
+            // Third source, optionally negated (bit 75; 63 and 72 negate b and a. (TotK NS2E) Not b's immediate, whose own
+            // sign bit 63 is: IADD3 Rd, Ra, -1, Rc gave Ra + 1 + Rc).
             if (insn.Bits(64, 8) != 255 && (insn.Bits(73, 4) & ~4U) == 0 && insn.Bits(77, 7) == 0x7f && insn.Bits(84, 7) == 0x7f) {
                 const u32 b = operand(1, false);
-                emit(0x5c10000000000000ULL | predicate | 250 | (u64{insn.Bits(24, 8)} << 8) |
-                    (u64{b} << 20) | (u64{insn.Bits(63, 1)} << 48) | (u64{insn.Bits(72, 1)} << 49));
+                add_signed(0x5c10000000000000ULL | predicate | 250, insn.Bits(24, 8), b);
                 emit(base(0x5c10000000000000ULL) | (u64{250} << 8) | (u64{insn.Bits(64, 8)} << 20) |
                      (u64{insn.Bits(75, 1)} << 48));
                 break;
@@ -3452,12 +3462,10 @@ inline LoweredProgram LowerToMaxwellWith(std::span<const Instruction> code, u32 
             if (opcode == 0xa10 || opcode == 0xc10) {
                 if (opcode == 0xc10 && (insn.words[1] & ~0x8000003fU)) return fail(index, "native uniform add operand");
                 const u32 b = operand(1, false);
-                emit(base(0x5c10000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) | (u64{b} << 20) |
-                    (u64{insn.Bits(63, 1)} << 48) | (u64{insn.Bits(72, 1)} << 49));
+                add_signed(base(0x5c10000000000000ULL), insn.Bits(24, 8), b);
             } else if (opcode == 0x210) {
                 if (insn.words[1] & ~0x800000ffU) return fail(index, "native integer add register modifiers");
-                emit(base(0x5c10000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) |
-                     (u64{insn.Bits(32, 8)} << 20) | (u64{insn.Bits(63, 1)} << 48) | (u64{insn.Bits(72, 1)} << 49));
+                add_signed(base(0x5c10000000000000ULL), insn.Bits(24, 8), insn.Bits(32, 8));
             } else {
                 emit(base(0x1c00000000000000ULL) | (u64{insn.Bits(24, 8)} << 8) | (u64{insn.words[1]} << 20) | (u64{insn.Bits(72, 1)} << 56));
             }
