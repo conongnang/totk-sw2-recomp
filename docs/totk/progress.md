@@ -17,10 +17,20 @@ finding a later agent needs.
 
 ## Now
 
-- **The code read through by twelve reviewers, about 45 fixes, NONE BUILT OR RUN** (2026-12-23, after 0.5.0, main `0baf76180` and
-  on). The PC was busy, so everything here is by reading; the commit messages say what each was. **The next build is a full
-  lift, and the first start translates every shader again** (the recompiler's text changed). Before a release: `scripts\totk_build.ps1`,
-  `tests/run_all.py`, the tour, a long play.
+- **The code read through by twelve reviewers, about 45 fixes, BUILT AND RUN, not released** (2026-12-23, after 0.5.0, main
+  `0baf76180` and on; the commit messages say what each was). Found by reading, then checked the same evening:
+  **Build**: whole, 587 s; 23,979 shader programs prepared, 0 failed; no pipeline not made. **Tests**: `run_all.py` 955 passed,
+  55 skipped, 2 failed: `test_vk_desc_span_fast` (its touch callback was out of date) and `test_lifter` (formatting; and
+  modtool's fps counter time budget, missed beside the build). Both fixed or run again on a quiet PC: pass.
+  **Game**, 60 fps cap: the tour's seven legs, a Depths run, the inventory and frame generation at 2x with FSR 3.1: no crash, no
+  failed program, no skipped draw, pictures right; 60 fps in play but for a few readings about loads.
+  Mean colours within 5 of 255 of 0.5.0's in nine pictures of three legs.
+  **Not checked**: the missing textures (never seen in a run, before or after, so not shown fixed); a long play (the long
+  walk, `rev-roam`, got stuck at a wall); whether the freed memory give-back ever ran (nothing logs it); FSR 4 and XeSS
+  (no runtime in this build); the hidden menu rows by eye; NFC, rumble, quick load, a Commit after a killed run.
+  **Not bugs**: fused weapons' icons are blank for up to about 3 s the first time the inventory opens (0.5.0 too), there at once
+  after; the orange shield in the old save's Depths slot is a fused one. The tour's slot numbers are off by one with the
+  Lookout Landing save (its depths leg loads Hyrule Field): for the Depths use the save before it.
   **Could be the missing textures** (none shown to be it): a view handed out of an image just made again; a texture rewritten through a
   storage image never read again; a failed upload over a cleared texture not retried; a failed image or view kept as the
   dummy until some texture went (now tried again after 1 to 256 frames); a sampler slot's version behind its generation.
