@@ -170,7 +170,7 @@ def cmd_list(a):
 def cmd_import(a):
     dst = port_save(a.profile)
     src = the_save(a.source)
-    if os.path.abspath(src) == os.path.abspath(dst):
+    if os.path.normcase(os.path.realpath(src)) == os.path.normcase(os.path.realpath(dst)):
         raise Fail("--from is this profile's own save")
     check_quiet(a.profile, a.force)
     print("from:", describe(src))
@@ -203,6 +203,8 @@ def cmd_export(a):
         raise Fail(f"{src} has no save to export")
     check_quiet(a.profile, a.force)
     dst = os.path.abspath(a.to)
+    if os.path.normcase(os.path.realpath(dst)) == os.path.normcase(os.path.realpath(src)):
+        raise Fail("--to is this profile's own save")
     print("from:", describe(src))
     print("to:  ", dst)
     backup = None
@@ -219,7 +221,12 @@ def cmd_export(a):
         os.replace(dst, backup)
     elif os.path.isdir(dst):
         os.rmdir(dst)
-    copy_save(src, dst, False)
+    try:
+        copy_save(src, dst, False)
+    except BaseException:
+        if backup and not os.path.exists(dst):
+            os.replace(backup, dst)
+        raise
     print("exported")
     return 0
 

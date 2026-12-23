@@ -99,6 +99,26 @@ class TotkSavesTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual(len([p for p in self.dir.iterdir() if p.name.startswith("out.backup-")]), 1)
 
+    def test_an_export_that_fails_puts_the_other_save_back(self):
+        make_save(self.port, b"port")
+        out = self.dir / "out"
+        make_save(out, b"other")
+
+        def full_disk(src, dst, dry):
+            raise OSError("no space")
+        copy, totk_saves.copy_save = totk_saves.copy_save, full_disk
+        try:
+            with self.assertRaises(OSError):
+                run("export", "--profile", str(self.profile), "--to", str(out), "--force")
+        finally:
+            totk_saves.copy_save = copy
+        self.assertEqual((out / "option.sav").read_bytes(), b"opt-other")
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith("out.backup-")], [])
+        # (the port's own save as --to: refused, not moved away)
+        code, said = run("export", "--profile", str(self.profile), "--to", str(self.port), "--force")
+        self.assertEqual(code, 1, said)
+        self.assertEqual((self.port / "option.sav").read_bytes(), b"opt-port")
+
     def test_an_unfinished_write_stops_an_import(self):
         make_save(self.port, b"port")
         work = self.profile / "saves" / "save-work"
