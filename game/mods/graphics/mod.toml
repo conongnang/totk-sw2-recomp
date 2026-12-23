@@ -620,6 +620,7 @@ place = { tab = "graphics", after = "dlss_model", order = 25 }
 
 [[settings]]
 id = "dlss_pre_bloom"
+hideWhen = "game.totk"   # (every upscaler runs before TotK's bloom: gpu/vk/totk_taa.h)
 hintWhen = [
   { when = "value != 0", text = "On: DLAA smooths the 3D before the game's bloom and tone map, so the glow is made from a smooth picture." },
   { when = "value == 0", text = "Off: DLAA smooths the finished picture, after the game's bloom and tone map." },
@@ -801,6 +802,7 @@ place = { tab = "graphics", after = "handheld_profile", order = 40 }
 
 [[settings]]
 id = "sharpness"
+hideWhen = "game.totk"   # (it is drawn after Ocarina of Time's upscale network, which TotK has not)
 hintWhen = [
   { when = "dlss >= 0", text = "A good start with this upscaler: around 50–80%." },
 ]

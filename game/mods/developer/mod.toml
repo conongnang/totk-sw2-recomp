@@ -11,6 +11,7 @@ system = { enabled = "always", required = true }
 
 [[settings]]
 id = "autosave:"
+hideWhen = "game.totk"   # (it drops Ocarina of Time's autosaves alone)
 type = "toggle"
 default = true
 label = "Autosave"
@@ -22,6 +23,7 @@ place = { tab = "debug", after = "cheats", order = 50 }
 
 [[settings]]
 id = "skip_cinematics"
+hideWhen = "game.totk"   # (Ocarina of Time's cutscenes)
 type = "toggle"
 default = false
 label = "Skip cinematics"

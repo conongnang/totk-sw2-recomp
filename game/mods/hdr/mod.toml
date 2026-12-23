@@ -76,6 +76,7 @@ place = { tab = "graphics", section = "hdr", order = 40 }
 
 [[settings]]
 id = "hdr_tone_mapper"
+hideWhen = "game.totk"   # (its curve is for Ocarina of Time's programs alone)
 type = "choice"
 options = ["Vanilla", "PsychoV35"]
 label = "HDR tone mapper"

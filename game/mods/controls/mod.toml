@@ -146,6 +146,7 @@ place = { tab = "controls", section = "controller", order = 50 }
 
 [[settings]]
 id = "invert_aim_x"
+hideWhen = "game.totk"   # (what is on ZR is read from Ocarina of Time alone)
 type = "choice"
 options = ["Same as camera", "Off", "On"]
 hints = [
@@ -163,6 +164,7 @@ place = { tab = "controls", section = "controller", order = 51 }
 
 [[settings]]
 id = "invert_aim_y"
+hideWhen = "game.totk"   # (as Invert aiming X)
 type = "choice"
 options = ["Same as camera", "Off", "On"]
 hints = [
@@ -180,6 +182,7 @@ place = { tab = "controls", section = "controller", order = 52 }
 
 [[settings]]
 id = "ocarina_controls"
+hideWhen = "game.totk"   # (Ocarina of Time's ocarina)
 type = "choice"
 options = ["Switch 2", "N64 / GameCube"]
 hints = [
@@ -338,6 +341,7 @@ place = { tab = "controls", section = "controller", order = 90 }
 
 [[settings]]
 id = "dualsense_hd_triggers"
+hideWhen = "game.totk"   # (what is on ZR is read from Ocarina of Time alone)
 type = "toggle"
 default = true
 label = "DualSense game-aware triggers"
@@ -350,6 +354,7 @@ place = { tab = "controls", section = "controller", order = 95 }
 
 [[settings]]
 id = "dualsense_light_bar"
+hideWhen = "game.totk"   # (Link's hearts are read from Ocarina of Time alone)
 type = "toggle"
 default = true
 label = "DualSense light bar and mic light"
@@ -372,6 +377,7 @@ place = { tab = "controls", section = "controller", order = 97 }
 
 [[settings]]
 id = "hookshot_deep_fire"
+hideWhen = "game.totk"   # (TotK has no Hookshot)
 type = "toggle"
 default = false
 label = "Hookshot: squeeze to fire"
@@ -383,6 +389,7 @@ place = { tab = "controls", section = "controller", order = 98 }
 
 [[settings]]
 id = "hookshot_cancel"
+hideWhen = "game.totk"   # (TotK has no Hookshot)
 type = "toggle"
 default = false
 label = "Hookshot: let go to cancel"
@@ -805,6 +812,7 @@ place = { tab = "controls_page", section = "bindings", order = 240 }
 
 [[settings]]
 id = "bind_walk"
+hideWhen = "game.totk"   # (the Sprint and walk mod has no hook sites in TotK)
 type = "binding"
 label = "Walk"
 store = "options"
@@ -813,6 +821,7 @@ place = { tab = "controls_page", section = "bindings", order = 250 }
 
 [[settings]]
 id = "bind_sprint"
+hideWhen = "game.totk"   # (as Walk; TotK's own sprint is B)
 type = "binding"
 label = "Sprint"
 pad = true
@@ -875,6 +884,7 @@ place = { tab = "controls_page", section = "bindings", order = 310 }
 
 [[settings]]
 id = "bind_toggle_hud"
+hideWhen = "game.totk"   # (the widescreen mod has no hook sites in TotK)
 type = "binding"
 label = "Toggle HUD"
 pad = true

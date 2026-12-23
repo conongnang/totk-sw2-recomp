@@ -17,6 +17,7 @@ builds = ["*"]
 
 [[settings]]
 id = "pause_menu_button"
+hideWhen = "game.totk"   # (the button has no hook sites in TotK)
 type = "toggle"
 label = "Pause menu button"
 default = true
