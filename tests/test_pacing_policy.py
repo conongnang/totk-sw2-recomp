@@ -84,6 +84,7 @@ int loading_now;   // (game/game.h game_loading: a map loads)
 int game_loading() { return loading_now; }
 int refresh_mhz_now;   // (rx_display_refresh_mhz: 0 not known)
 int rx_display_refresh_mhz() { return refresh_mhz_now; }
+int totk_held_interval() { return 0; }   // (TotK's held rate: none here)
 uint32_t presented_cap;
 void game_presented(int64_t, uint32_t cap) { presented_cap = cap; }
 // (fast-forward, #2800: nn_vi.c hands the game the held trigger's speed just before game_presented. Pacing does not
