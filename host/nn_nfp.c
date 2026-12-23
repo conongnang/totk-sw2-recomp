@@ -285,13 +285,15 @@ const char *hos_nfc_name(int index) {
 }
 /* The NFC tag of that place in the list held to the reader (-1: taken away). 1: done; 0: its file is not a tag's */
 int hos_nfc_tap(int index) {
+    uint8_t read[TAG_SIZE];   /* (not into tag: a file that is no tag's leaves the one at the reader as it is) */
     int ok = 1;
     AcquireSRWLockExclusive(&nfc_lk);
     if (index < 0 || index >= nfc_n) {
         if (tag_held) hos_log("nfp: the NFC tag \"%s\" taken off the reader", tag_name);
         tag_held = 0;
         if (dev_state == ST_FOUND || dev_state == ST_MOUNTED) dev_state = ST_REMOVED, tag_event(0);
-    } else if (load_tag(nfc_files[index].path, tag)) {
+    } else if (load_tag(nfc_files[index].path, read)) {
+        memcpy(tag, read, TAG_SIZE);
         snprintf(tag_name, sizeof tag_name, "%s", nfc_files[index].name);
         tag_held = 1;
         area_load();
