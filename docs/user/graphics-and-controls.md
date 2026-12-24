@@ -162,7 +162,7 @@ preset.
 | | Fast-forward trigger | Off, ZL, ZR, ZL + ZR, F2 | Off |
 | | Fast-forward speed | 150% to 400%, in steps of 50% | 200% |
 | | Pause in background | Off, On: the game stops while another window has the focus or its window is minimised (no picture, no sound, the processor and graphics card nearly idle) and goes on where it was when you come back. Turns Mute in background on and Controller in background off, and keeps them so while on | Off |
-| | Field of view | 50% to 150%, in steps of 5; applies immediately during gameplay | 100% (original) |
+| | Field of view | 50% to 150%, in steps of 5; applies immediately | 100% (original) |
 | | Text speed | Normal, 2x, 4x, Instant (the sages' last words on the white screen keep the game's pace, for their voice) | Normal |
 | | Text size | Original, 110%, 125%, 150%, 175% (dialogue, the fairy companion's hints and signs) | Original |
 | | Skip title screen | Off, On (after a restart) | Off |
@@ -443,7 +443,8 @@ holds workarounds to try when a helper asks you to, and its **FPS counter** rows
   and can show the footer at every level. The counter is the system mod *FPS counter*: turning it off in the Mods tab
   takes the counter and its rows away.
 - **Game speed:** Per frame slows the game whenever it is below 60 fps; Real time keeps normal speed down to 15 fps.
-- **Field of view** changes the gameplay camera's angle: 100% is the game's. Cutscenes, the HUD and movies keep theirs.
+- **Field of view** changes the camera's angle: 100% is the game's. Zoomed views and the cutscenes the game draws
+  itself change with it; the HUD and movies keep theirs.
   It sets what the 16:9 part of the picture shows, so a value looks the same on every screen, and a wider or narrower
   screen adds to it. Lower it for a closer view.
 - **Skip title screen** loads your most recent save at the start, once you have saved once. It presses A for you on the

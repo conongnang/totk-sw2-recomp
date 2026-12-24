@@ -315,7 +315,7 @@
  "How loud the game plays. The game's own sound settings and the system's volume still apply.": "游戏的音量。游戏自身的声音设置和系统音量仍然有效。",
  "How loud the headphones in the controller's jack play.": "插在手柄上的耳机的音量。",
  "How many total frames are shown for each of the game's when Frame generation is Fixed. With NVIDIA DLSS Frame Generation it stops at what NVIDIA's runtime makes on this GPU: 6x on an RTX 50, 2x on an RTX 40.": "当帧生成设为固定时，每帧游戏画面总共显示的帧数。使用 NVIDIA DLSS 帧生成时上限取决于此 GPU 上 NVIDIA 运行时的支持：RTX 50 为 6x，RTX 40 为 2x。",
- "How much of the world you see: 100% is the original view. Higher is wider, lower is closer. Changes apply at once during gameplay. Cutscenes keep their own view.": "能看到多少游戏世界：100%为原始视野。越高越广，越低越近。游戏过程中立即生效。过场动画保持其自身的视野。",
+ "How much of the world you see: 100% is the original view. Higher is wider, lower is closer. Changes apply at once. Zoomed views and cutscenes change with it.": "能看到多少游戏世界：100%为原始视野。越高越广，越低越近。立即生效。放大时的视野和过场动画也会随之改变。",
  "How slow a turn counts as none, the console's three settings: Standard is its own. High steadies a pad that jitters when held still; Low keeps the smallest movements.": "多慢的转动会被视为没有转动，即主机的三档设置：“标准”与主机相同。“高”可让静止时抖动的手柄保持稳定；“低”会保留最细微的动作。",
  "How strongly the controller vibrates, in percent of what the game asks for. A change gives a short buzz at the new strength.": "手柄振动的强度，以游戏要求的百分比表示。更改后会以新强度短暂振动一下。",
  "How the captured mouse turns the camera.": "被捕获的鼠标转动镜头的方式。",

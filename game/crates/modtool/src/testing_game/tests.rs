@@ -910,6 +910,18 @@ fn skip_title_passes_its_tests() {
     assert!(r.counts().0 >= 4, "its tests ran: {:?}", r.counts());
 }
 
+/// Field of view (`game/mods/fov`) passes its own tests on the fake game: its row and factors, and that it starts and
+/// keeps its row in a build without the lens (TotK), whose host reads the row.
+#[test]
+fn field_of_view_passes_its_tests() {
+    let r = run(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/fov"), None, false, &mut |_| {})
+        .expect("a run");
+    let failed: Vec<String> =
+        r.tests.iter().filter(|t| t.status.failed()).map(|t| format!("{}: {}", t.name, t.message)).collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert!(r.counts().0 >= 4, "its tests ran: {:?}", r.counts());
+}
+
 /// Controller speaker (`game/mods/controller-speaker`) passes its own tests on the fake game.
 #[test]
 fn controller_speaker_passes_its_tests() {

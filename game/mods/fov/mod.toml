@@ -2,7 +2,7 @@
 id = "system/fov"
 name = "Field of view"
 version = "2.0.0"
-description = "The gameplay camera's vertical angle as a percentage of the game's own; cutscenes keep theirs."
+description = "The camera's vertical angle as a percentage of the game's own; zoomed views and cutscenes change with it."
 author = "Longshot"
 license = "GPL-3.0-or-later"
 api = "0.1"
@@ -18,7 +18,7 @@ builds = ["*"]
 id = "field_of_view"
 type = "slider"
 label = "Field of view"
-help = "How much of the world you see: 100% is the original view. Higher is wider, lower is closer. Changes apply at once during gameplay. Cutscenes keep their own view."
+help = "How much of the world you see: 100% is the original view. Higher is wider, lower is closer. Changes apply at once. Zoomed views and cutscenes change with it."
 min = 50
 max = 150
 step = 5

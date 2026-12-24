@@ -7,7 +7,12 @@
 //
 // Its setting keeps the Insert menu's key, field_of_view ("store": "options": longshot_options.ini), and its row's
 // place. Turning the mod off takes its factor away, and the camera has the game's angle again at its next update.
+//
+// A build without the core's lens (TotK: its camera is not the one the core knows) has the row alone from this mod: the
+// host reads it by name and scales that game's camera itself (host/totk_display.c). So the script must start there too:
+// a mod whose start fails has its rows taken away, and the host then read every value as none (GitHub issue 19).
 
+import { has } from "longshot";
 import camera from "longshot/camera";
 import settings, { changed } from "longshot/settings";
 import { fovScale } from "./fov.ts";
@@ -16,5 +21,7 @@ function update() {
   camera.setFovScale(fovScale(Number(settings.get("field_of_view"))));
 }
 
-update();
-changed.on("field_of_view", update);
+if (has("camera.setFovScale")) {
+  update();
+  changed.on("field_of_view", update);
+}

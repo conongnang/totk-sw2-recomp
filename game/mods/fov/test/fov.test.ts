@@ -43,4 +43,19 @@ export default {
     assert.ok(near(game.camera.view?.fov, 140), "held to 140 degrees");
     assert.equal(game.camera.view?.overridden, false, "a scale is no override");
   },
+
+  "in a build without the lens (TotK) the row stays, changes live and is kept: the host reads it": async (game, assert) => {
+    // (host/totk_display.c reads the row by name; a mod that failed its start had its row taken away with it, so every
+    // value read as none and the view stayed the game's: GitHub issue 19)
+    game.removeFeature("camera.setFovScale");
+    await game.start();
+    await game.frames(1);
+    assert.equal(game.hasFeature("camera.setFovScale"), false);
+    assert.ok(game.menuRow("field_of_view"), "the row in the Insert menu");
+    game.setSetting("field_of_view", 130);
+    await game.frames(1);
+    assert.equal(game.setting("field_of_view"), 130, "the value the host reads");
+    assert.equal(game.optionsLine("field_of_view"), "130", "kept for the next start");
+    assert.deepEqual(game.faults, []);
+  },
 } satisfies Tests;
