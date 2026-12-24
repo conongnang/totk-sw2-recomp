@@ -193,6 +193,11 @@ int temporal_status(char* b, size_t n);
 uint32_t temporal_jitter_size(int axis);
 /// (TotK NS2E, fix/taa) The game is TotK and the chain runs before its bloom (totk_taa.h; RX_VK_TOTK_TAA=0: not)
 bool temporal_totk();
+/// (TotK NS2E, issue 20) The scene's light target among the colour targets of a draw into several (the G-buffer's), for
+/// temporal_note_scene_draw: the camera and the depth are then those of the frame's first scene draw in every place. Null when
+/// this frame's scene is noted already or none of them is known to be the scene's (totk_taa.h scene_among). Any thread, without
+/// the lock
+Texture* temporal_totk_scene_among(Texture* const* colors, int n);
 /// (TotK NS2E, fix/taa) A draw with depth target `depth`: true, with this frame's sub-pixel offset in render pixels (x right, y
 /// down) in px, when its viewport is to be moved by it: RX_VK_TOTK_JITTER=viewport, the depth is the scene's, an engine runs
 /// before TotK's bloom, and it has not run yet in this frame (totk_taa.h, "the jitter"). Any thread, without the lock

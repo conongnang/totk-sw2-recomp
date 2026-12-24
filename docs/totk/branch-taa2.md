@@ -90,6 +90,30 @@ engine runs (60 without), the same either way.
 The last commit (`9ebd53202`: the hook on one line for a test, the early depth counted after the draw, a log line) came
 after these builds; its renderer files were syntax-checked with the build's compile commands, not run.
 
+## Which draw gives the scene's depth (issue 20, after 0.5.1)
+
+- `temporal_note_scene_draw` takes the camera and the depth of a frame's first draw that fits. At Lookout Landing that is a
+  depth prepass with the light target bound, so all runs above had the right depth. In Hyrule Field, Kakariko and Whistling Hill
+  Cave there is none, and the first was the deferred lighting's, whose depth is its own D16 (format 124): FSR then read a wrong
+  depth, the effects point never came (`0 before the particles`, `with nothing after it 600`) and it threw its history away
+  each frame, so the camera's jitter showed as a shake.
+- Now a D16 depth is never the scene's (`totk_taa::scene_depth_format`), and a draw into several targets counts when one of
+  them is a light target known from the last frames (`scene_among`, `temporal_totk_scene_among`): the G-buffer's draws, which have
+  the scene's camera and depth.
+- The picture's shift from frame to frame while standing still (rms, pixels of a 1920-wide shot, across and down):
+
+  | Place | Before | After |
+  |---|---|---|
+  | Hyrule Field | 0.111 / 0.115 (`fhtr`) | 0.006 / 0.029 (`nfield`) |
+  | Kakariko | steps up to about 0.4 in a 13-frame cycle (`fk`) | 0.016 / 0.028 (`nkak`) |
+  | Whistling Hill Cave | not measured | 0.025 / 0.042 (`ncave`) |
+  | Lookout Landing | steady | about 0.005 (`nlook`) |
+
+  What is left in the first three is the picture's own motion (grass, water, characters) or below what these shots tell apart.
+- Walking in Hyrule Field, every frame's FSR ran before the particles (`nwalk`, 600 of 600). **The ghost the report names was
+  not seen**, neither with the old code nor the new (`owalk`, `nwalk`, `opan`, `npan`). The wrong depth is the likely
+  cause: the old code moved the history by it.
+
 ## What is left
 
 1. **Per-object motion (R038, step 4)**: the motion is still the camera's, so characters and animals that move on their own

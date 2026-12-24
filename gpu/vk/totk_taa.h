@@ -54,6 +54,23 @@ inline bool whole_viewport(const float v[4], uint32_t w, uint32_t h) {
     return v[0] == 0.0f && v[1] == 0.0f && v[2] == (float)w && v[3] == (float)h;
 }
 
+/// Whether a depth target of a VkFormat may be the scene's own. The scene's is D32F; the deferred lighting draws into the light
+/// target, with the scene camera's block and at the scene's size, over a D16 depth of its own (branch-taa2.md, "TotK's frame
+/// after the G-buffer"). Where no depth-only draw into the light target comes first in the frame (Hyrule Field, Kakariko:
+/// issue 20), the lighting's was the first single-target draw with a camera, and the engine was given its depth: the history
+/// was rejected (the picture shook by the jitter), the motion was another depth's (a ghost of the picture in a walk), and
+/// the effects point never came
+constexpr int kLightingDepth = 124;   // (VK_FORMAT_D16_UNORM)
+inline bool scene_depth_format(int format) { return format != kLightingDepth; }
+
+/// The scene's light target among a draw's n colour targets: one of the two a frame before was told by (known), or null. The
+/// G-buffer's draws write it beside others of its format, so only a target already known to be the scene's is taken
+template <class T> inline T* scene_among(T* const* colors, int n, const T* known0, const T* known1) {
+    for (int i = 0; i < n; i++)
+        if (colors[i] && (colors[i] == known0 || colors[i] == known1)) return colors[i];
+    return nullptr;
+}
+
 /// The bytes of a camera block read: the projection at 0x70, the target's size at 0x120
 constexpr uint32_t kCameraBytes = 0x130;
 

@@ -188,6 +188,32 @@ int main() {
     check(effects_draw(m, Point::Effects, f, 1, Depth::Scene), "the draw with the scene depth after it is");
     check(!effects_draw(m, Point::Effects, f, 1, Depth::Scene), "once a frame");
 
+    // (issue 20: which draw of a frame the scene's camera and depth are taken from. A place whose frame starts with the
+    // G-buffer (Hyrule Field), and one with a depth-only draw into the light target before it (Lookout Landing))
+    constexpr int kD16 = 124, kD32 = 126;
+    check(scene_depth_format(kD32) && scene_depth_format(130) && !scene_depth_format(kD16),
+          "the scene's depth is a D32F one, not the lighting's own D16");
+    int light = 0, other = 0, albedo = 0, old = 0;
+    int scene_z = 0, light_z = 0;
+    struct Draw { int* colors[6]; int n; int* depth; int format; };
+    const Draw prepass{{&light}, 1, &scene_z, kD32}, gbuffer{{&albedo, &other, &light}, 3, &scene_z, kD32},
+        lighting{{&light}, 1, &light_z, kD16}, sky{{&light}, 1, &scene_z, kD32};
+    const auto noted = [&](std::initializer_list<Draw> frame, const int* known) {   // (the first draw taken: its number, or -1)
+        int at = 0;
+        for (const Draw& d : frame) {
+            const int* c = d.n > 1 ? scene_among<int>(d.colors, d.n, known, &old) : d.colors[0];
+            if (c && scene_depth_format(d.format)) return check(c == &light && d.depth == &scene_z, "the scene's own targets"), at;
+            at++;
+        }
+        return -1;
+    };
+    check(noted({prepass, gbuffer, lighting, sky}, &light) == 0, "a depth-only draw into the light target, when there is one");
+    check(noted({gbuffer, lighting, sky}, &light) == 0, "else the G-buffer's first draw, never the lighting's");
+    check(noted({gbuffer, lighting, sky}, nullptr) == 2, "with the light target not known yet, the sky's draw");
+    check(!scene_among<int>(gbuffer.colors, 2, &light, nullptr), "no target of a draw that does not write the light target");
+    int* const unbound[2]{};
+    check(!scene_among<int>(unbound, 2, nullptr, nullptr), "an unbound target is not an unknown scene");
+
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::printf("test_totk_taa: all passed\n");
     return 0;

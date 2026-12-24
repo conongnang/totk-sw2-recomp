@@ -11841,6 +11841,9 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         const bool cam_whole = !kCamBinding || totk_taa::whole_viewport(s.viewport[0], at.width, at.height);
         const auto& cam_bind = s.ubo[0][kCamBinding];
         const struct { uint64_t addr, size; } cam_ubo{cam_whole ? cam_bind.addr : 0, cam_whole ? cam_bind.size : 0};
+        // (TotK NS2E, issue 20: a draw into several targets, the G-buffer's, by the light target among them: vk_temporal.h
+        // temporal_totk_scene_among. OoT's scene is its draws' first target)
+        const Texture* const cam_color = kCamBinding && at.n > 1 ? temporal_totk_scene_among(at.color, at.n) : at.color[0];
         // (asked only for a draw with a depth target, the only kind that can be the scene; with no upscaler or frame
         //  generation the scene's other takers too: scene_takers_no_engine, temporal_note_scene_draw's own list)
         const bool temporal_scene_on =
@@ -11851,7 +11854,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             kEnvFsr3Inputs, upscaler_row, opts.framegen, upscaler_rows::FSR3);
         if (lean_mode == 1) {
             if (temporal_scene_on && cam_ubo.addr && cam_ubo.size >= kCamMin) [[unlikely]]
-                temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
+                temporal_note_scene_draw(cam_color, at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             if (draw_overhead_lean::scene_draw_ubo_ready(s.ubo[0][0].addr, s.ubo[0][0].size)) {
                 if (fsr3_scene_on) [[unlikely]]
                     fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
@@ -11878,12 +11881,12 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             const bool route_fast_1 = upscale_route::wanted_fast();
             draw_lean_note_check("upscale_route::wanted", !route_leg || route_fast_0 || route_fast_1, !route_fast_0,
                                  route_fast_0, route_leg);
-            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
+            temporal_note_scene_draw(cam_color, at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
             if (route_leg && ubo_ok && route_scene_format(at.color[0]->format))
                 upscale_route::note_scene(at.width, at.height);
         } else {
-            temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
+            temporal_note_scene_draw(cam_color, at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);
             fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
             if (upscale_route::wanted() && s.ubo[0][0].addr && s.ubo[0][0].size >= 0x230 && route_scene_format(at.color[0]->format))
                 upscale_route::note_scene(at.width, at.height);

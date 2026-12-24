@@ -90,10 +90,11 @@ def check_sources():
     need(skins, ["if (temporal_totk()) return;"], "temporal_note_skinned_draw")
 
     need(draw, ['#include "totk_taa.h"', "static const int kCamBinding = temporal_totk() ? totk_taa::kCameraBinding : 0;",
-                "temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);",
+                "temporal_note_scene_draw(cam_color, at.width, at.height, at.depth, cam_ubo.addr, cam_ubo.size);",
+                "kCamBinding && at.n > 1 ? temporal_totk_scene_among(at.color, at.n) : at.color[0];",
                 "totk_taa::whole_viewport(s.viewport[0], at.width, at.height)"],
          "vk_draw.cpp")
-    if "temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0]" in draw:
+    if "temporal_note_scene_draw(at.color[0]" in draw or "temporal_note_scene_draw(cam_color, at.width, at.height, at.depth, s.ubo[0][0]" in draw:
         raise SystemExit("vk_draw.cpp: a scene camera still read from binding 0 whatever the game")
     dyn = between(draw, "void dynamic_state(VkCommandBuffer cmd", "\n}\n")
     need(dyn, ["const bool jittered = at.depth && temporal_totk_viewport_jitter(at.depth, jitter_px);",

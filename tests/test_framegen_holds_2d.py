@@ -134,6 +134,8 @@ struct TemporalState {
     std::atomic<uint64_t> asked_frame{0};
     std::atomic<const Texture*> totk_depth[2]{};   // (TotK NS2E, fix/taa: unused by OoT's frames)
     int totk_depth_at = 0;
+    std::atomic<const Texture*> totk_color[2]{};
+    int totk_color_at = 0;
     std::atomic<uint64_t> totk_cam[2]{}, totk_cam_frame[2]{};
     int totk_cam_at = 0;
     std::atomic<uint32_t> totk_w{0}, totk_h{0};

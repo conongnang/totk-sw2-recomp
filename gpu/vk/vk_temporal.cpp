@@ -298,6 +298,9 @@ struct State {
     // engine last ran before the bloom in, after which nothing is jittered: temporal_totk_viewport_jitter, read without the lock)
     std::atomic<const Texture*> totk_depth[2]{};
     int totk_depth_at = 0;
+    // (issue 20: the scene's light targets of the last frames, compared and never read: temporal_totk_scene_among)
+    std::atomic<const Texture*> totk_color[2]{};
+    int totk_color_at = 0;
     // (the scene camera's blocks of the last frames, each with the frame it was first taken in: the game fills two in turn,
     // and only one taken before this frame carries the jitter, so a frame's draws all agree: temporal_totk_camera_jitter.
     // And the scene's size, for the jitter in clip space)
@@ -1111,6 +1114,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     const bool totk = temporal_totk();
     if (!color0 || !depth || !camera || camera_size < (totk ? totk_taa::kCameraBytes : 0x230u)) return;
     if (totk ? !totk_taa::scene_size(width, height) : !temporal_scene_size(width, height)) return;
+    if (totk && !totk_taa::scene_depth_format((int)depth->format)) return;   // (the lighting's own depth, not the scene's)
     // (with the Upscaler Off too: its stretch takes the fixed shares' networks only with the frame's scene as their input)
     // (and with no engine, for frame generation's inputs: temporal_fg_inputs)
     // (and for the mods' World roots' depth test: temporal_world_depth; and their world layer: temporal_world_scene)
@@ -1169,6 +1173,8 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
         // (the scene's depth for the next frame's jitter: the last two kept, for a game that draws into two in turn)
         if (s.totk_depth[0].load(std::memory_order_relaxed) != depth && s.totk_depth[1].load(std::memory_order_relaxed) != depth)
             s.totk_depth_at ^= 1, s.totk_depth[s.totk_depth_at].store(depth, std::memory_order_relaxed);
+        if (s.totk_color[0].load(std::memory_order_relaxed) != color0 && s.totk_color[1].load(std::memory_order_relaxed) != color0)
+            s.totk_color_at ^= 1, s.totk_color[s.totk_color_at].store(color0, std::memory_order_relaxed);
         static std::atomic<bool> told{false};
         if (!told.exchange(true))
             logf("vk: TotK: the scene camera is the vertex stage's uniform binding %d (%ux%u, format %d, depth %ux%u format %d)",
@@ -1260,6 +1266,13 @@ bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {
     totk_taa::jitter_pixels(now, totk_phases(s), px);
     totk_taa::clip_from_pixels(px, s.totk_w.load(std::memory_order_relaxed), s.totk_h.load(std::memory_order_relaxed), clip);
     return true;
+}
+
+Texture* temporal_totk_scene_among(Texture* const* colors, int n) {
+    const State& s = st();
+    if (s.pre_scene_frame.load(std::memory_order_relaxed) == texture_frame_no()) return nullptr;
+    return totk_taa::scene_among<Texture>(colors, n, s.totk_color[0].load(std::memory_order_relaxed),
+                                          s.totk_color[1].load(std::memory_order_relaxed));
 }
 
 bool temporal_totk_reactive_copy() {
