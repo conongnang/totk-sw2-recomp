@@ -17,24 +17,43 @@ finding a later agent needs.
 
 ## Now
 
-- **The first group of upstream fixes is merged; its game runs stopped half way** (2026-12-24, main at `282d7cfb0`, not
-  released; pages [branch-port-gpu.md](branch-port-gpu.md), [branch-port-saves.md](branch-port-saves.md),
+- **The first group of upstream fixes is merged and run** (2026-12-24, main at `282d7cfb0`, not released; pages
+  [branch-port-gpu.md](branch-port-gpu.md), [branch-port-saves.md](branch-port-saves.md),
   [branch-port-pace.md](branch-port-pace.md), [branch-port-menu.md](branch-port-menu.md),
   [branch-port-lifter.md](branch-port-lifter.md)). All checks: 967 passed, 55 skipped, 1 failed (`test_switch_table`, a
-  missing row for `HOS_SAVE_BACKUPS`; added, passes alone). Run `port-saves`: a backup about 0.2 s after each save, the
-  newest three kept, the newest the same as the save byte for byte; F6 refused while the quick save is read, working
-  again after the load; the window closed soon after a save left that save's backup whole. **Not run yet**: fast-forward's
-  speed, the caps paced by the display's rate, the Insert menu and a built-in mod switched off. For fast-forward use a
-  cap under the display's rate: over it V-Sync Auto takes FIFO, and the background window then ran at 8 fps.
-- **This PC's memory held wrong bytes: runs are on hold** (2026-12-24). At 12:37 two starts ended with
-  `romfs_index_bad: ... is damaged`. The file on the disk was right; Windows' cached copy had one wrong byte, and so had
-  `longshot-game.exe` (1) and `image.bin` (3): five single bytes, each at +0x1c of its 64 bytes, their neighbours
-  right. The index was still good at 12:31, when two runs started. A user-mode test of 12 and 14 GB (1.7 TB written and
-  read back) found no error, with no game running. Windows' crash of 2026-12-08 was 0x12B, a corrupted page, so this is
-  older than the merged fixes. **The cause is not known**: the memory (6000, no error correction) or a stray write by a
-  device or driver, the renderer's imported host memory included. Nothing wrong was found on the disk: git's objects,
-  the tracked files, and the builds and profiles compared. `work\memcheck\cachecheck.py rawread.py <folder>` compares
-  cached files with the disk; run it before and after a run. A failure that makes no sense may be this.
+  missing row for `HOS_SAVE_BACKUPS`; added, passes alone). Seen in the game:
+  - **Saves** (`port-saves`): a backup about 0.2 s after each save, the newest three kept, the newest the same as the save
+    byte for byte; F6 refused while the quick save is read, working again after the load; the window closed soon after a
+    save left that save's backup whole.
+  - **Fast-forward** (`port-ff200`, `port-ff400`, `port-ff400c30`): 200 % at a cap of 120 ran at speed 2.000 (119 fps), 400 %
+    at 72 at 4.000, 400 % at 30 at 2.000 (its step is 1/15 s at most); 1.000 again when let go. Use a cap under the display's
+    rate: over it V-Sync Auto takes FIFO, and the background window then ran at 8 fps.
+  - **The Insert menu** (`port-menu2` to `port-menu5`, `HOS_HEADLESS=1` with `RX_VK_SHOT_MENU=1` for pictures): all eight tabs
+    and the Mods tab drawn, no fault, no slowdown. Cheats switched off there got its entry in `profile.json` and was not
+    started at the next start.
+  - **The renderer**: no lost device and no fault of its own in these runs; the movie upscale is prewarmed.
+  - **Not seen in any run here**: a cap paced by the display's own rate (this PC's screen was at a whole 120 Hz), the lost-GPU
+    and stale-texture faults, a save that fails half way, FSR 4 (no library), key taps from a real keyboard, Tap tag (no tag
+    files), the four completed jump tables, Linux.
+- **This PC's memory held wrong bytes** (2026-12-24). At 12:37 two starts ended with `romfs_index_bad: ... is damaged`. The
+  file on the disk was right; Windows' cached copy had one wrong byte, and so had `longshot-game.exe` (1) and `image.bin`
+  (3): five single bytes, each at +0x1c of its 64 bytes, their neighbours right. At 13:19 three starts crashed alike
+  (`BootupBackgroundWorkThread`, a write to guest 0x20); the same start ran at 60 fps once Windows had dropped its cached
+  copy of the .nup, so a wrong byte there is the likely cause (inferred: that byte was not seen). Every start after that
+  was good, with the same program. A memory test of 1.7 TB, and 4 GB of known data held and read back 117 times while the
+  games ran, found no change; Windows' crash of 2026-12-08 was 0x12B, a corrupted page. **The cause is not known**: the memory
+  (6000, no error correction) or a stray write by a device or driver. Nothing wrong was found on the disk.
+  `sh work/memcheck/preflight.sh` compares the build and the .nup's start-up files with the disk and makes Windows load
+  them afresh: run it before a run, and after a failure that makes no sense.
+- **New on GitHub** (2026-12-24, not fixed, not answered):
+  - **19, the filter**: a ReShade preset is off at a field of view of 120. **Reproduced** at Lookout Landing with Vivid (runs
+    `fov100`, `fov115`, `fov120b`; the shots' mean colour strength is about 50 with it, 35 without): at 100 it is drawn most of
+    the time with gaps, at 115 and 120 not at all. This morning's `f19-vivid` has a gap too, so 0.5.1 has the fault. Not the
+    dynamic resolution (held at 100 %). `totk_picture::picture_draw` knows one program, the FXAA draw `3970ec707e5e4bec`: next,
+    dump a frame without the filter and see which draw writes the picture there. The log's reason, "it is still being
+    prepared", is stale then.
+  - **19, the buttons**: with PlayStation icons the four-button picture shows Cross at the right and Circle at the bottom.
+  - **20**: with FSR on the picture shakes while standing still, and a ghost of it moves while walking. Not looked at yet.
 - **Issues 18 and 19: fixes built and run, released in 0.5.1** (2026-12-24, main after `31681aed9`; pages
   [branch-hand18.md](branch-hand18.md), [branch-vanish18.md](branch-vanish18.md), [branch-fov19.md](branch-fov19.md),
   [branch-prompts19.md](branch-prompts19.md), [branch-filters19.md](branch-filters19.md)).
