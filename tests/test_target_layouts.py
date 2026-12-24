@@ -379,8 +379,15 @@ struct Targets {
     int n = 0;
     bool has_block_images = false;
     uint32_t width = 1280, height = 720;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     uint64_t rt_serial = ~0ull;
 };
+static struct { bool null_attach = false; } dev;
+static int null_views = 0;
+static VkImageView null_view(VkCommandBuffer, uint32_t, uint32_t, VkSampleCountFlagBits) {
+    null_views++;
+    return reinterpret_cast<VkImageView>(0x900);
+}
 struct Pass {
     bool open = false;
     VkImageView color[8]{};
@@ -421,6 +428,9 @@ struct TransRec { Texture* tex; VkImageLayout from, to; bool discard; };
 struct BeginRec {
     bool has_depth, has_stencil;
     VkImageLayout color0_layout;
+    VkImageView view[8];
+    VkAttachmentLoadOp color_load[8];
+    VkAttachmentStoreOp color_store[8];
     VkImageLayout depth_layout, stencil_layout;
     VkAttachmentLoadOp depth_load, stencil_load;
     VkAttachmentStoreOp depth_store, stencil_store;
@@ -454,6 +464,10 @@ static void texture_transition_layout(VkCommandBuffer, Texture* tex, VkImageLayo
 static void vkCmdBeginRendering(VkCommandBuffer, const VkRenderingInfo* ri) {
     BeginRec r{};
     r.color0_layout = ri->colorAttachmentCount ? ri->pColorAttachments[0].imageLayout : VK_IMAGE_LAYOUT_UNDEFINED;
+    for (uint32_t i = 0; i < ri->colorAttachmentCount; i++) {
+        const VkRenderingAttachmentInfo& c = ri->pColorAttachments[i];
+        r.view[i] = c.imageView, r.color_load[i] = c.loadOp, r.color_store[i] = c.storeOp;
+    }
     if (ri->pDepthAttachment) {
         r.has_depth = true;
         r.depth_layout = ri->pDepthAttachment->imageLayout;
@@ -585,6 +599,33 @@ int main() {
            "multi-layer depth array full clear uses LOAD_OP_CLEAR");
     EXPECT(transitions.size() == 1 && !transitions[0].discard,
            "multi-layer depth array clear must NOT discard other layers");
+
+    // (issue 18) Empty colour slots below the last bound one: null views as the game has them, or on AMD's LLPC compiler one
+    // dummy view for all of them, neither loaded nor stored; the same targets again keep the pass open.
+    for (const bool on : {false, true}) {
+        end_pass(cmd);
+        reset_log();
+        dev.null_attach = on, null_views = 0;
+        g_targets = {};
+        g_targets.n = 4;
+        g_targets.color[1] = g_targets.color[3] = &col;
+        g_targets.color_view[1] = reinterpret_cast<VkImageView>(0x100), g_targets.color_view[3] = reinterpret_cast<VkImageView>(0x101);
+        g_targets.color_format[1] = g_targets.color_format[3] = col.format;
+        begin_pass(cmd, g_targets);
+        begin_pass(cmd, g_targets);
+        EXPECT(begins.size() == 1 && end_count == 0, "a pass with empty colour slots stays open for the same targets");
+        EXPECT(null_views == (on ? 1 : 0), "one dummy view a pass, and only with the workaround on");
+        if (begins.empty()) continue;
+        const BeginRec& b = begins[0];
+        const VkImageView empty = on ? reinterpret_cast<VkImageView>(0x900) : VK_NULL_HANDLE;
+        EXPECT(b.view[0] == empty && b.view[2] == empty, "an empty slot's view");
+        EXPECT(b.view[1] == g_targets.color_view[1] && b.view[3] == g_targets.color_view[3], "a bound slot keeps its own view");
+        EXPECT(b.color_load[1] == VK_ATTACHMENT_LOAD_OP_LOAD && b.color_store[1] == VK_ATTACHMENT_STORE_OP_STORE,
+               "a bound slot is loaded and stored");
+        EXPECT(!on || (b.color_load[0] == VK_ATTACHMENT_LOAD_OP_DONT_CARE && b.color_store[0] == VK_ATTACHMENT_STORE_OP_DONT_CARE),
+               "the dummy is neither loaded nor stored");
+        EXPECT(g_pass.color[0] == VK_NULL_HANDLE, "the open pass's record keeps the slot empty");
+    }
 ''' + (r'''
     // 8. Rule 5 depth_attachment_layout decision table.
     EXPECT(depth_attachment_layout(false, true, false) == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,

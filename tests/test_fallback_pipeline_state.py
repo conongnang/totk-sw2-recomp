@@ -39,6 +39,7 @@ HEAD = r"""
 #include <utility>
 #include <vector>
 #include "compat/longshot_env.h"
+#include "null_attach.h"
 
 // Only the collaborators outside pipeline-state construction are stood in.
 namespace Shader {
@@ -82,7 +83,7 @@ struct Texture;
 /* TARGETS */
 struct {
     bool vertex_divisor = false, eds3_clamp = false, eds3_polygon = false;
-    bool provoking_vertex = false, eds3_a2c = false, eds3_blend = false;
+    bool provoking_vertex = false, eds3_a2c = false, eds3_blend = false, null_attach = false;
     bool task_mesh_fallback = false;
     uint32_t max_vertex_divisor = 0;
     VkPhysicalDeviceProperties props{};
