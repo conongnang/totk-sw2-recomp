@@ -79,13 +79,19 @@ The game code that reads the two 64-byte lists was not found, so what it does wi
 - `vk_draw.cpp` and `vk_replay.cpp` compile with the build's own flags (without its profile data). No game build, no run: that the
   lines appear in the game is not verified.
 
+## Run on 2026-12-24 (driver 26.11.2, the dummy attachment on)
+
+Runs `hand18-60` (the sweep below), `hand18-off` (`RX_VK_NULL_ATTACH=0`) and `hand18-live` (steered). The game takes the edited save and
+puts Link at the shrine's start, not at the position written, so the sweep only sees the floor. Steered: walk through the arch
+(`46:LUP/2600`), open Ultrahand, `LUP/1800`, `MX=2/2000`, `MY=1/800`, `MX=2/1100`, `MY=1/500`: the board on the right turns green, the log says
+`candidate list read 2653 times: 1 with an object in it` and `ability target: first reached`, and A lifts it.
+
 ## The run
 
 The save, `work\profile-ukouh` in this worktree (not tracked): the test save with `slot_05` alone, its map changed from Dungeon123
 to **Dungeon060, Ukouh Shrine**, Link at (17.5, -15.9, 5.0), yaw 2.439, toward the stone board at (23, -16, -1.5), about 8.5 m
 off; another board is at (25, -18, 22). In `progress.sav`: the map's name at 0x53bb8, the position at 0x533dc, the yaw at 0x34f7c.
-**Not tried**: that the game takes the edited map, or a save folder without the other slots. If Continue fails, copy the other
-slots back and choose this one from the Load list. If Link falls or is elsewhere, change the position.
+The game takes both the edited map and a save folder with this slot alone; the position is not used.
 
 Copy it before the worktree goes, and again before each run (the game may save over it):
 

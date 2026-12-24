@@ -95,7 +95,16 @@ frame is counted as an ordinary draw.
 
 Tests: `tests/test_left_out.py` (new; failed before the wiring), `tests/test_draw_side_effects.py` (stand-ins added).
 
-## Run recipe (nothing here was run)
+## Run on 2026-12-24: not seen
+
+`hand18-live` (caches as they are) and `v18-cold` (the recipe below, empty caches): PLUS, L four times to the armour page, then the Archaic Warm
+Greaves, Soldier's Greaves, Trousers of Awakening, Snowquill Trousers and Charged Trousers put on in turn, a picture each half
+second. The legs are there in every one, and in the world after it. With the caches empty, 16 pipelines' draws were left out for a moment between the menu
+opening and the first change, and all ran after; at the other four changes nothing was. No dispatch was left out in the menu.
+Left out while the save loaded and not drawn since: 61 pipelines, one of them (a5c30c9599dd0225) into a 192x192 target last drawn 9
+frames before, the gap in `decide`. Nothing was seen missing for it.
+
+## Run recipe
 
 From main, after merge and build. The shots folder must exist for the live input file. The driver cache folder is new, so
 cold, for this run alone (branch-precache.md); delete it afterwards.

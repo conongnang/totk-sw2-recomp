@@ -1,7 +1,8 @@
 # Branch fix/filters19: the post-processing filters do nothing (issue 19)
 
-Written 2026-12-24. **Nothing here was seen in the game**: this branch's agent may not run it. What is said of TotK's frame
-is from code and from an older frame dump; the runs at the end are what is left.
+Written 2026-12-24 from code and an older frame dump, before any run. **Run the same day**: Depth View, Vivid and HDR Vibrance change
+the 3D picture and leave the HUD; the pause menu's background is not filtered twice; Depth View with FSR 3.1 and 2x frame
+generation is right; CRT and Colour vision draw. Left: Native HDR.
 
 ## The cause
 

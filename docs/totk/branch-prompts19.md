@@ -2,8 +2,10 @@
 
 The Controls page's **Button prompts** row (Auto, Switch, Xbox, PlayStation 4, PlayStation 5, Steam Deck, Keyboard) did
 nothing in Tears of the Kingdom: the prompts were made for Ocarina of Time's files alone. They are now made from TotK's own.
-**No run of the game has been made on this branch** (agents had no permission to): what follows is read from the game's
-files, from the build's output on the real dump, and from tests. The field of view half of issue 19 is not looked at here.
+What follows was read from the game's files, from the build's output on the real dump, and from tests. **Run on 2026-12-24**: Xbox,
+PlayStation 4 and 5, keyboard and the Switch's own are right in the save list, the inventory, the map and its guides, and with Xbox,
+PlayStation 5 and keyboard in the action prompt (`p19-grab-*`: Ultrahand's Grab); Xbox at 3440x1440 too. Not seen: a dialogue's icons,
+a real controller, the Steam Deck's. The field of view half of issue 19 is not looked at here.
 
 ## Where TotK has its button icons
 

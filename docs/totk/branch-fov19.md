@@ -54,6 +54,11 @@ beside other work) and passed when run again with only the field of view's test 
   expected to scale. Movies are not. Other writers of a projection's angle exist (`0x80257ec4`, `0x80d774d4`,
   `0x828d2628`): captures and overrides with their own angle, left alone.
 
+## Run on 2026-12-24
+
+100, 130, 140 and 150 %: the log's factor is the row's, the picture widens to match, the HUD stays. In one of two runs at 150 % the
+ground went dark for a while under a bright sky; not in the other, nor at 140: a cloud's shadow.
+
 ## Not proven
 
 - Culling, HUD markers, the aim ray and shadow cascades: they are expected to follow, since the scaled angle is in the
