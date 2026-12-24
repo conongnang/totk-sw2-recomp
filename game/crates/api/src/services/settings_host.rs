@@ -623,7 +623,9 @@ fn not_pickable(r: &MenuRow, caps: Option<&LsCapabilities>) -> Vec<i64> {
 fn not_pickable_in(r: &MenuRow, caps: Option<&LsCapabilities>, totk: bool) -> Vec<i64> {
     let mut out = r.native.not_pickable.clone();
     if totk {
-        out.extend(TOTK_DEAD_CHOICES.iter().filter(|(key, _)| *key == r.key).flat_map(|(_, dead)| dead.iter().copied()));
+        out.extend(
+            TOTK_DEAD_CHOICES.iter().filter(|(key, _)| *key == r.key).flat_map(|(_, dead)| dead.iter().copied()),
+        );
     }
     if let Some(c) = caps {
         for (i, need) in r.native.choice_needs.iter().enumerate() {
