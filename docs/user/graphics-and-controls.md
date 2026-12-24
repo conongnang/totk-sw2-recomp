@@ -178,7 +178,9 @@ preset.
 | | Game language | The game's 16 languages, each by its own name (after a restart) | The language your version was built in, else English (US) |
 | | Menu language | Auto (the game's language), or English, Português (Brasil), Español (Latinoamérica), Español (España), Français, Deutsch, Italiano, Nederlands, Polski, Русский, 日本語, 한국어, 简体中文, 繁體中文 | Auto |
 | Controls | Controls | Opens the Controls page | |
-| | Layout preset | Auto follows the first controller. Confirm is on the right on Switch controllers and on the bottom on Xbox, PlayStation, Steam and other PC controllers. Nintendo, Xbox / PC, Swap Face and Switch 2 Pro select a fixed layout. A face-button rebind also selects a fixed layout. | Auto |
+| | Layout preset | Auto follows the first controller. Confirm is on the right on Switch controllers and on the bottom on Xbox, PlayStation, Steam and other PC controllers. Nintendo, Xbox / PC, Swap A/B and Switch 2 Pro select a fixed layout. A face-button rebind also selects a fixed layout. | Auto |
+| | A and B | Keep (as on the Switch: A on the right, B at the bottom), Swap (A at the bottom, B on the right); on the Controls page. Shows what the layout preset gives, and changing it selects a fixed layout. X and Y stay as they are. The buttons change at once, the game's button icons after a restart | As the layout preset |
+| | X and Y | Keep (as on the Switch: X at the top, Y on the left), Swap (X on the left, Y at the top); on the Controls page, as A and B | As the layout preset |
 | | Button prompts | Auto, Switch, Xbox, PlayStation 4, PlayStation 5, Steam Deck, Keyboard (on the Controls page; changes at once where the game allows it, else after a restart) | Auto |
 | | Keyboard | Opens the Keyboard page (on the Controls page): each control's two keys (Confirm, then the key; Delete puts it back), its Reset, its Toggle where it has one, and Reset to defaults | |
 | | Controller | Opens the Controller page (on the Controls page): each control's two gamepad inputs, its Reset, its Toggle where it has one, and Reset to defaults | |

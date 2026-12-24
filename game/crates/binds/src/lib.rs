@@ -628,7 +628,7 @@ impl Table {
         self.sprint_auto = 0;
     }
 
-    /// A Layout preset's inputs bound: 0 to 2 the face buttons (Nintendo, Xbox / PC, Swap Face), 3 every button the
+    /// A Layout preset's inputs bound: 0 to 2 the face buttons (Nintendo, Xbox / PC, Swap A/B), 3 every button the
     /// Switch pad's own. Another value binds nothing.
     pub fn apply_preset(&mut self, preset: i64) {
         const WANT: [[i32; 4]; 3] =
@@ -638,11 +638,35 @@ impl Table {
             3 => (0..SWITCH_N).zip(PAD_DEFAULT).collect(),
             _ => return,
         };
+        self.bind_each(&wanted);
+    }
+
+    /// Where a pair of face buttons is (A and B, or X and Y): 0 where the Switch has it (A on the right, B at the
+    /// bottom, X at the top, Y on the left), 1 each in the other's place, 2 anywhere else.
+    #[must_use]
+    pub fn face_pair(&self, pair: [usize; 2]) -> i64 {
+        let own = pair.map(|b| PAD_DEFAULT[b]);
+        match pair.map(|b| self.pad(b, 0)) {
+            now if now == own => 0,
+            now if now == [own[1], own[0]] => 1,
+            _ => 2,
+        }
+    }
+
+    /// A pair of face buttons put where the Switch has it, or (`swap`) each in the other's place. The other buttons stay.
+    pub fn set_face_pair(&mut self, pair: [usize; 2], swap: bool) {
+        let [first, second] = pair.map(|b| PAD_DEFAULT[b]);
+        let to = if swap { [second, first] } else { [first, second] };
+        self.bind_each(&[(pair[0], to[0]), (pair[1], to[1])]);
+    }
+
+    /// Each button's Input 1 bound to its input.
+    fn bind_each(&mut self, wanted: &[(usize, i32)]) {
         // (again while a button is not the preset's: an empty Input 1 stays as it is when the input asked for is
         // another button's only one, and that button may take its own new input later in the same pass)
         for _ in 0..wanted.len() {
             let mut done = true;
-            for &(button, code) in &wanted {
+            for &(button, code) in wanted {
                 if self.pad(button, 0) != code {
                     self.set(Set::Pad, button, 0, code);
                     done = false;
@@ -654,7 +678,7 @@ impl Table {
         }
     }
 
-    /// The Layout preset the bindings make now: 0 Nintendo, 1 Xbox / PC, 2 Swap Face, 3 Switch 2 Pro (every button the
+    /// The Layout preset the bindings make now: 0 Nintendo, 1 Xbox / PC, 2 Swap A/B, 3 Switch 2 Pro (every button the
     /// pad's own, the Switch's prompts, a preset other than Nintendo chosen: `now`), 4 Custom. `prompts` the Button
     /// prompts setting (1 Switch).
     #[must_use]

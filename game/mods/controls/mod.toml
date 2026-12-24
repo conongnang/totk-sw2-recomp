@@ -12,7 +12,7 @@ system = { enabled = "always", required = true }
 [[settings]]
 id = "layout_preset"
 type = "choice"
-options = ["Nintendo", "Xbox / PC", "Swap Face", "Switch 2 Pro", "Custom", "Auto"]
+options = ["Nintendo", "Xbox / PC", "Swap A/B", "Switch 2 Pro", "Custom", "Auto"]
 hints = [
   "The Switch's order: A on the right, B at the bottom, X at the top, Y on the left.",
   "A at the bottom (action and talk), B on the right, X on the left, Y at the top.",
@@ -28,6 +28,41 @@ help = "Which face button is which. Rebinding a face button on the Controls page
 store = "options"
 presetExempt = true
 abi = ["host"]
+place = { tab = "controls_page" }
+
+# (these two show how the bindings have each pair, and bind it: longshot-game's settings_now.rs FACE_PAIRS)
+[[settings]]
+id = "face_ab"
+type = "choice"
+options = ["Keep", "Swap", "Custom"]
+hints = [
+  "As on the Switch: A on the right, B at the bottom.",
+  "A at the bottom, B on the right.",
+  "Bindings of your own, from the Controls page.",
+]
+default = 0
+notPickable = [2]
+label = "A and B"
+help = "Keep A and B where the Switch has them, or swap the two. X and Y stay as they are. The buttons change at once, the game's button icons after a restart."
+store = "options"
+presetExempt = true
+place = { tab = "controls_page" }
+
+[[settings]]
+id = "face_xy"
+type = "choice"
+options = ["Keep", "Swap", "Custom"]
+hints = [
+  "As on the Switch: X at the top, Y on the left.",
+  "X on the left, Y at the top.",
+  "Bindings of your own, from the Controls page.",
+]
+default = 0
+notPickable = [2]
+label = "X and Y"
+help = "Keep X and Y where the Switch has them, or swap the two. A and B stay as they are. The buttons change at once, the game's button icons after a restart."
+store = "options"
+presetExempt = true
 place = { tab = "controls_page" }
 
 [[settings]]

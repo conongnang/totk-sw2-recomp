@@ -252,6 +252,8 @@ pub fn decode(d: &SettingDecl, v: &Value) -> Result<String, String> {
         Value::String(s) if d.key == "layout_preset" && name_of(s) == name_of("Nintendo (Def)") => Ok("0".to_owned()),
         // (this fork's 0.1 builds named Xbox / PC the default, "Xbox / PC (Def)", before the Auto preset came from upstream)
         Value::String(s) if d.key == "layout_preset" && name_of(s) == name_of("Xbox / PC (Def)") => Ok("1".to_owned()),
+        // (Swap A/B was called Swap Face up to 0.5.1)
+        Value::String(s) if d.key == "layout_preset" && name_of(s) == name_of("Swap Face") => Ok("2".to_owned()),
         Value::String(s) => match choice_names(d) {
             Some(names) => names
                 .iter()

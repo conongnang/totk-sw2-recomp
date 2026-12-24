@@ -223,6 +223,8 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "invert_mouse_vertical": "&opts.mouse_invert",
     "ocarina_controls": "&opts.ocarina_controls",   # (new with the Ocarina controls row, kingo's #1303: an area mod's)
     "layout_preset": "&opts.pad_layout",
+    "face_ab": "&opts.face_ab",   # (new with TotK NS2E's issue 19: A and B, X and Y kept or swapped, the game's alone)
+    "face_xy": "&opts.face_xy",
     "menu_language": "&opts.menu_lang",
     "menu_shortcut": "&opts.menu_shortcut",
     "menu_size": "&opts.menu_size",

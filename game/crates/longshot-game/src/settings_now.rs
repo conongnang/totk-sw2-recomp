@@ -45,6 +45,9 @@ const WRITE_AFTER: Duration = Duration::from_millis(500);
 /// Index of Auto in the Layout preset row. The manual presets keep their original indices.
 const AUTO_LAYOUT: i64 = 5;
 const FACE_CONTROLS: [usize; 4] = [binds::control::A, binds::control::B, binds::control::X, binds::control::Y];
+/// The rows that keep or swap a pair of face buttons (0 kept, 1 swapped, 2 Custom), and the pair of each.
+const FACE_PAIRS: [(&str, [usize; 2]); 2] =
+    [("face_ab", [binds::control::A, binds::control::B]), ("face_xy", [binds::control::X, binds::control::Y])];
 
 fn controller_preset() -> i64 {
     use host_sys::input::Device;
@@ -712,7 +715,22 @@ impl DocOptions {
         if self.layout_is_auto() {
             table.apply_preset(controller_preset());
         }
+        self.show_face_pairs(&table);
         *lock(&self.binds) = table;
+    }
+
+    /// The A and B, and the X and Y rows put as the bindings have the pairs: true when one changed. The bindings are what
+    /// counts, whatever a file says in these rows. A row that already reads so gets no line (a file with no change keeps
+    /// its bytes).
+    fn show_face_pairs(&self, table: &binds::Table) -> bool {
+        let mut changed = false;
+        for (key, pair) in FACE_PAIRS {
+            let now = table.face_pair(pair);
+            if self.line(key).map_or(0, |t| options_store::atoi(&t)) != now {
+                changed |= self.put(key, &now.to_string());
+            }
+        }
+        changed
     }
 
     fn layout_is_auto(&self) -> bool {
@@ -736,6 +754,7 @@ impl DocOptions {
             }
             let before = *table.slots();
             table.apply_preset(preset);
+            self.show_face_pairs(&table);
             *table.slots() != before
         };
         if changed {
@@ -767,7 +786,7 @@ impl DocOptions {
         let layout =
             if keep_auto { AUTO_LAYOUT } else { table.detect_preset(int("button_prompts"), int("layout_preset")) };
         changed |= self.put("layout_preset", &layout.to_string());
-        changed
+        self.show_face_pairs(table) || changed
     }
 
     /// The bindings changed by `f` and its lines written, as one step: what `f` gave, and whether a line changed.
@@ -858,6 +877,19 @@ impl DocOptions {
             }
             let preset = if preset == AUTO_LAYOUT { controller_preset() } else { preset };
             self.bind_rule(|t| t.apply_preset(preset));
+            return;
+        }
+        // (a pair of face buttons kept or swapped: a fixed layout from then on, as after a face button's rebind)
+        if let Some((_, pair)) = FACE_PAIRS.iter().find(|(k, _)| *k == key) {
+            let choice = int(key);
+            self.edit_binds(
+                |t| {
+                    if choice < 2 {
+                        t.set_face_pair(*pair, choice == 1);
+                    }
+                },
+                false,
+            );
             return;
         }
         if key == "quality_preset" {
@@ -1603,6 +1635,47 @@ mod tests {
         assert_eq!(after.with_binds(|t| t.binding(Set::Key, control::A, 0)), 69);
         assert_eq!(after.with_binds(|t| t.binding(Set::Pad, control::A, 0)), 1);
         assert_eq!(sprint_buttons(&after), SPRINT_LAID_OUT, "Sprint on: laid out again");
+    }
+
+    #[test]
+    fn a_pair_of_face_buttons_is_kept_or_swapped_by_its_own_row() {
+        use binds::{Set, control, pad};
+        use host_sys::fake::set_pad_device;
+        let _one = lock(&FAKE_LINK);
+        let faces = |d: &DocOptions| d.with_binds(|t| FACE_CONTROLS.map(|b| t.binding(Set::Pad, b, 0)));
+        let rows = |d: &DocOptions| {
+            [("layout_preset", AUTO_LAYOUT), ("face_ab", 0), ("face_xy", 0)]
+                .map(|(k, unset)| d.line(k).map_or(unset, |t| options_store::atoi(&t)))
+        };
+        set_pad_device(2);
+        let d = doc("", &[]);
+        assert_eq!(rows(&d), [AUTO_LAYOUT, 1, 1], "Auto with a PC controller: both swapped");
+        d.set_line("face_ab", "0");
+        assert_eq!(faces(&d), [pad::EAST, pad::SOUTH, pad::WEST, pad::NORTH]);
+        assert_eq!(rows(&d), [4, 0, 1], "a fixed layout, X and Y left as they were");
+        let d = next_start(&d);
+        assert_eq!((faces(&d), rows(&d)), ([pad::EAST, pad::SOUTH, pad::WEST, pad::NORTH], [4, 0, 1]), "saved");
+        d.set_line("face_xy", "0");
+        assert_eq!((faces(&d), rows(&d)), ([pad::EAST, pad::SOUTH, pad::NORTH, pad::WEST], [0, 0, 0]));
+        d.set_line("face_ab", "1");
+        assert_eq!((faces(&d), rows(&d)), ([pad::SOUTH, pad::EAST, pad::NORTH, pad::WEST], [2, 1, 0]));
+        d.set_line("layout_preset", "1");
+        assert_eq!(rows(&d), [1, 1, 1], "the rows follow the preset");
+        d.change_binds(|t| t.set(Set::Pad, control::A, 0, pad::LSTICK));
+        assert_eq!(rows(&d), [4, 2, 1], "and a rebind");
+        d.set_line("layout_preset", &AUTO_LAYOUT.to_string());
+        set_pad_device(0);
+        d.refresh_controller_layout();
+        assert_eq!(rows(&d), [AUTO_LAYOUT, 0, 0], "and the controller, on Auto");
+        // (a file whose rows say otherwise than its bindings, and one from before the preset's new name)
+        let old = DocOptions::from_file(
+            "[\"system/controls\"]\nlayout_preset = \"Swap Face\"\npad_a = 0\npad_b = 1\nface_ab = \"Keep\"\n",
+            None,
+            options_store::area_decls(),
+            &[],
+        );
+        assert_eq!(rows(&old)[..2], [2, 1]);
+        set_pad_device(5);
     }
 
     #[test]

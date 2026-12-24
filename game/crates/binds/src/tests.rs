@@ -266,6 +266,38 @@ fn each_layout_preset_gives_the_faces_also_after_one_was_cleared() {
 }
 
 #[test]
+fn each_face_pair_is_kept_or_swapped_on_its_own() {
+    for from in 0..3 {
+        for (ab, xy) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut t = Table::default();
+            t.apply_preset(from);
+            let others = (0..SWITCH_N).filter(|i| ![A, B, X, Y].contains(i)).map(|i| t.pad(i, 0)).collect::<Vec<_>>();
+            t.set_face_pair([A, B], ab);
+            t.set_face_pair([X, Y], xy);
+            let want_ab = if ab { [SOUTH, EAST] } else { [EAST, SOUTH] };
+            let want_xy = if xy { [2, NORTH] } else { [NORTH, 2] };
+            assert_eq!(([A, B].map(|b| t.pad(b, 0)), [X, Y].map(|b| t.pad(b, 0))), (want_ab, want_xy), "from {from}");
+            assert_eq!((t.face_pair([A, B]), t.face_pair([X, Y])), (i64::from(ab), i64::from(xy)));
+            // (X and Y alone swapped is none of the presets: Custom)
+            let preset = match (ab, xy) {
+                (false, false) => 0,
+                (true, true) => 1,
+                (true, false) => 2,
+                (false, true) => 4,
+            };
+            assert_eq!(t.detect_preset(0, 0), preset);
+            let now = (0..SWITCH_N).filter(|i| ![A, B, X, Y].contains(i)).map(|i| t.pad(i, 0)).collect::<Vec<_>>();
+            assert_eq!(now, others, "no other button moves");
+        }
+    }
+    let mut t = Table::default();
+    t.set(Set::Pad, A, 0, PADDLE);
+    assert_eq!((t.face_pair([A, B]), t.face_pair([X, Y])), (2, 0), "A elsewhere: neither kept nor swapped");
+    t.set_face_pair([A, B], false);
+    assert_eq!((t.face_pair([A, B]), t.pad(A, 0), t.pad(B, 0)), (0, EAST, SOUTH));
+}
+
+#[test]
 fn the_switch_2_pro_preset_gives_every_button_the_pads_own() {
     for from in 0..3 {
         for cleared in 0..SWITCH_N {

@@ -83,7 +83,7 @@ atoi in `host/totk_textures.c`, older than this branch). `cargo test -p api --li
   the right face button, B the bottom). The menu's confirm and back follow A and B (`menu_keys::confirm_back`), so on
   an Xbox pad **Xbox A (bottom) is Back** and closes the menu, Xbox B confirms. A player who presses A to pick a row
   closes the menu at once. The same holds in the game itself (Xbox A is TotK's B). The Controls tab's Layout preset row
-  (`system/controls` `layout_preset`: Nintendo (Def), Xbox / PC, Swap Face, Switch 2 Pro) swaps them: Xbox / PC puts A at
+  (`system/controls` `layout_preset`: Nintendo (Def), Xbox / PC, Swap A/B, Switch 2 Pro) swaps them: Xbox / PC puts A at
   the bottom.
 - With this branch the next play log says which: `menu: closed (Back: the page did not take it ...)` preceded by
   `vk: UI: Back the page did not take ...: controller held 0x.., back button N` names the button. **Needs the user**:
