@@ -61,6 +61,7 @@ struct Host { uint64_t (*gpu_guest)(uint64_t); };
 uint64_t to_guest(uint64_t gpu) { return gpu + 0x1000; }
 const Host the_host{to_guest};
 const Host* host = &the_host;
+static void pick_watch_read(uint64_t, uint64_t) {}   // (tests/test_pick_watch.py runs it)
 #include "quick_decide.inc"
 }   // namespace qt
 

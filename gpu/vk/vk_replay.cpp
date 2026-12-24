@@ -71,6 +71,7 @@
 #include "longshot_env.h"
 #endif
 #include "vk_programs.h"
+#include "pick_watch.h"   // (TotK NS2E: what the CPU reads of Ultrahand's candidate list, for the log)
 #include "readback_late.h"
 #include "cxx_escape.h"   // (the replay's threads: their exceptions said, a start that fails at the commit limit stops as out of memory)
 #include "hold_gpu.h"   // (longshot: sync_watch's rule for queues stopped past hold_ms)
@@ -4545,6 +4546,22 @@ void early_check_read(uint64_t gpu, uint64_t size, uint64_t v, uint64_t whole, u
     e->gen_m = ec_full_begun.load();   // (after the copy)
     ec_cv.notify_one();
 }
+/// (TotK NS2E, issue #18) A CPU read of [gpu, gpu + size), its wait over: what it finds in Ultrahand's candidate list
+/// (pick_watch.h), when the list is in it
+void pick_watch_read(uint64_t gpu, uint64_t size) {
+    using namespace pick_watch;
+    const uint64_t at = watch().buffer_in(gpu, size);
+    if (!at) return;
+    uint32_t w[kBytes / 4]{};
+    if (!host->gpu_read(at, w, sizeof w)) return;
+    Tally t;
+    const Say say = watch().note_read(w, memory_writeback_ever(host->gpu_guest(at), kBytes), &t);
+    if (say == Say::kNothing) return;
+    logf("vk: TotK: Ultrahand's candidate list read %llu times: %llu with an object in it, %llu before any GPU result came "
+         "back there%s (now %08x %08x %08x %08x at %#llx, present %lld)", (unsigned long long)t.reads, (unsigned long long)t.found,
+         (unsigned long long)t.never_written, say == Say::kFirstFound ? "; the first object" : "", w[0], w[1], w[2], w[3],
+         (unsigned long long)at, (long long)presents_now);
+}
 // (longshot) the invalidates that kept their virtual core (invalidate_quick) and the ones that gave it up, counted on each
 // thread and added here every 256 calls (the kept ones come per shape per view: no shared line written at each), on the
 // readbacks line's cadence below
@@ -4557,6 +4574,10 @@ void inv_count(bool kept) {
     k = g = 0;
 }
 void invalidate(uint64_t gpu, uint64_t size) {
+    struct PickRead {   // (after every wait below, on every way out)
+        uint64_t gpu, size;
+        ~PickRead() { pick_watch_read(gpu, size); }
+    } pick_read{gpu, size};
     static const bool log_inv = env_on("RX_VK_LOG_INVALIDATE");
     static std::atomic<int> logged{0};
     if (log_inv && logged++ < 400) {
@@ -4865,6 +4886,7 @@ int invalidate_quick(uint64_t gpu, uint64_t size) {
                                        !texture_gpu_written_ever(gpu, size) &&
                                        !memory_writeback_ever(host->gpu_guest(gpu), size)));
     if (kept) memory_note_cpu_read(host->gpu_guest(gpu), size);
+    if (kept) pick_watch_read(gpu, size);
     inv_count(kept);
     return kept;
 }

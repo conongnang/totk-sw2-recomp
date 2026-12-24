@@ -102,6 +102,7 @@
 #include "start_steps.h"    // (a first start's warm and load at create on the bar as one count)
 #include "quick_pipe.h"
 #include "totk_taa.h"     // (TotK NS2E, fix/taa: the scene camera's binding)
+#include "pick_watch.h"   // (TotK NS2E: Ultrahand's candidate list, its buffers for the log)
 #include "no_stutter.h"   // (TotK NS2E: stage libraries by default, what a draw whose pipeline is not ready does)
 #include "storage_range.h"   // (TotK NS2E: a bare pointer's buffer ends with its pool)
 
@@ -6220,6 +6221,12 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 // pointer table's, a wide binding's): not copied back, but a GPU write hazard for the readback refresh of a later
                 // recording in the submission (vk_memory.cpp memory_rb_refresh)
                 if (b && d.is_written && (bare || wide_n)) memory_note_gpu_write(base, n);
+                if (p.key == pick_watch::kProgram && b && d.is_written && size >= pick_watch::kBytes) [[unlikely]] {   // (TotK NS2E, issue #18)
+                    static const bool on = totk_taa::is_totk(host->game_build ? host->game_build() : nullptr) && env_on_or("RX_VK_PICK_WATCH", 1);
+                    if (on && pick_watch::watch().note_buffer(addr))
+                        logf("vk: TotK: Ultrahand's candidate list is drawn into %#llx, %llu bytes (frame %llu)", (unsigned long long)addr,
+                             (unsigned long long)size, (unsigned long long)texture_frame_no());
+                }
                 if (b) gp_table_cover(p.key, st, base, n, b);   // (as bound at last, the smaller retry's and the wide one's)
                 {   // (EvilOOT) the wanted programs' storage descriptors in order, once: descriptor n = the IR's "#n"
                     static std::mutex lm;
