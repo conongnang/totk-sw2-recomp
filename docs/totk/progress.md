@@ -17,7 +17,7 @@ finding a later agent needs.
 
 ## Now
 
-- **The first group of upstream fixes is merged and run** (2026-12-24, main at `282d7cfb0`, not released; pages
+- **The first group of upstream fixes is merged and run** (2026-12-24, main at `282d7cfb0`, released in 0.5.2; pages
   [branch-port-gpu.md](branch-port-gpu.md), [branch-port-saves.md](branch-port-saves.md),
   [branch-port-pace.md](branch-port-pace.md), [branch-port-menu.md](branch-port-menu.md),
   [branch-port-lifter.md](branch-port-lifter.md)). All checks: 967 passed, 55 skipped, 1 failed (`test_switch_table`, a
@@ -45,7 +45,7 @@ finding a later agent needs.
   (6000, no error correction) or a stray write by a device or driver. Nothing wrong was found on the disk.
   `sh work/memcheck/preflight.sh` compares the build and the .nup's start-up files with the disk and makes Windows load
   them afresh: run it before a run, and after a failure that makes no sense.
-- **Three reports after 0.5.1: fixed on main and run, not released, not answered** (2026-12-24; test save slots used: 3
+- **Three reports after 0.5.1: fixed and run, released in 0.5.2** (2026-12-24; test save slots used: 3
   Kakariko, 4 Hyrule Field, 6 Whistling Hill Cave, Continue Lookout Landing):
   - **19, the filter off at a field of view of 120**: the game leaves its FXAA draw out of such frames, the only place a preset was
     drawn. The bloom's composite is the picture then, and has the preset before the next draw on it

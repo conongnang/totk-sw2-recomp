@@ -39,23 +39,26 @@ $setup_ps
 
 ## What's new
 
-0.5.1 fixes what you reported on 0.5.0, and about 45 faults found by reading through the code:
+0.5.2 fixes what you reported on 0.5.1, and brings fixes from two related projects, TotK Recomp and Longshot:
 
-- **Ultrahand, Fuse, Ascend and Recall on AMD's driver 26.12.1**: with that driver nothing could be picked up or aimed at. The
-  game now works around the driver's fault. Our own PC has 26.11.2, where they always worked, so please tell us if it helps.
-- **Field of view** works: the row did nothing before.
-- **Button prompts** shows the icons you choose: Xbox, PlayStation 4 and 5, Steam Deck, keyboard or Switch. Restart the game
-  after changing it.
-- **Post-processing filters**: the ReShade presets are drawn now.
-- **Frame generation** makes frames again. AMD FSR 4 and Intel XeSS should also work without HDR now.
-- **Saves**: quick load finds the quick save before when the last one was cut short, and saving no longer stays refused after the
-  game closed in the middle of a save.
-- **Missing textures**: several faults that could cause them are fixed. We never saw one happen, so please tell us if you
-  still do.
-- Menu rows that do nothing in this game are hidden.
+- **FSR**: the picture no longer shakes while you stand still, as it did in Hyrule Field and Kakariko. One player also saw a
+  ghost of the picture move while walking. We could not see that here, so please tell us if you still do.
+- **Button pictures**: the four-button picture shows each button where it is on your controller. PlayStation's Cross and Circle
+  were in each other's place when only A and B were swapped.
+- **Swap A and B, or X and Y**: two new rows on the Controls page, each Keep or Swap. The buttons change at once, the game's
+  button icons after a restart.
+- **Post-processing filters** stay on at a Field of view of 120 or more.
+- **Save backups**: your last three saves are kept as backups ([how to put one back](https://github.com/$repository/blob/$commit/docs/user/saves.md)).
+  A save that fails half way no longer loses the one before it.
+- **Fast-forward** works: its rows did nothing before.
+- **The Insert menu** no longer stops on a slow PC or with a mod that has a very long name, and a built-in mod you switch off
+  stays off.
+- **Frame rate caps** near your display's rate, such as 144, are paced by the display, and a very short key tap is no longer
+  missed.
+- Several faults that could stop the graphics card, close the game or leave a picture wrong are fixed. We never saw one happen.
 
-These were tried in the game on Windows with an AMD card, except the save fixes, the Steam Deck icons, FSR 4 and XeSS. This
-version was not tried on Linux, or with an NVIDIA or Intel card.
+These were tried in the game on Windows with an AMD card, except a save that fails half way, the slow PC, the frame rate caps, the
+short key taps and a real controller. This version was not tried on Linux, or with an NVIDIA or Intel card.
 
 **Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
 vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
