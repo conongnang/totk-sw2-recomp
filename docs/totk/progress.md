@@ -49,7 +49,8 @@ finding a later agent needs.
   - **FSR 4** ran in the game the setup had built (RX 9070 XT, FSR 4.1.2, its FP8 model; run `fsr4`): sharp standing and
     walking, no fault.
   - **All checks** on the merged code: 980 Python and C++ checks (two failed on this evening's own changes and were fixed),
-    4,315 Rust tests, clippy and fmt clean.
+    `test_lifter.py` (458 s), 4,315 Rust tests, clippy and fmt clean. `main` itself was then built and run for 150 s: the save
+    loaded, the inventory opened, two tabs clicked, closed; no fault.
   - **Not tried**: DLSS, XeSS and NVIDIA's frame generation (AMD card), Linux, a real controller, a horse named at a stable, a
     file dropped on the setup. Other screens' tabs and the button prompts take no click. **Off until measured**:
     `RX_VK_DISCARD_ENDS=1`, `RX_VK_LIBS_LATER=1` (could bring the first build to about 3 min by estimate).
