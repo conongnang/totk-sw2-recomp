@@ -373,6 +373,14 @@ impl Discovery<'_> {
                 let entry = entry_value(bytes, signed);
                 *end = (*end).max(table + (i + 1) * u64::from(size));
                 let t = base.wrapping_add(entry.checked_shl(k).unwrap_or(0));
+                if t == hi || !self.image.in_code(t) && self.image.in_code(t.wrapping_sub(4)) {
+                    // (the function's end: where clang points the values it knows the index never has, an empty block
+                    // there; the cases go on after it. TotK's 6fc84352 has four such tables, the BRs at 0x8010dfd4,
+                    // 0x8010f030, 0x8010f144 and 0x8010f358: five entries, the second the function's end. Read as the
+                    // table's end, it cost each its last three cases, which stopped the game at an indirect jump to no
+                    // function)
+                    continue;
+                }
                 if !(lo <= t && t < hi && self.image.in_code(t)) {
                     if strict {
                         return None;

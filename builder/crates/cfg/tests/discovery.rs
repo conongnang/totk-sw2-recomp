@@ -39,6 +39,11 @@ fn program_with(pc: u64, word: u32) -> Image {
 
 /// The program with each (pc, word) of `changes` in place of its word.
 fn program_with_words(changes: &[(u64, u32)]) -> Image {
+    program_with_table(changes, [0, 1, 2])
+}
+
+/// The program with each (pc, word) of `changes` in place of its word, and these entries in its table.
+fn program_with_table(changes: &[(u64, u32)], table: [u8; 3]) -> Image {
     let mut words: [(u64, u32); 18] = [
         (0x1000, 0x7100_081f),
         (0x1004, 0x5400_0168),
@@ -69,7 +74,7 @@ fn program_with_words(changes: &[(u64, u32)]) -> Image {
         let at = (pc - BASE) as usize;
         mem[at..at + 4].copy_from_slice(&w.to_le_bytes());
     }
-    mem[0x100..0x103].copy_from_slice(&[0, 1, 2]); // the table's entries (words from 1020)
+    mem[0x100..0x103].copy_from_slice(&table); // the table's entries (words from 1020)
     mem[0x108..0x110].copy_from_slice(&0x1040u64.to_le_bytes()); // the GOT slot
     let module = Module {
         name: "main".into(),
@@ -273,4 +278,28 @@ fn a_return_in_a_register_goes_to_every_place_it_was_set_to() {
     let p = d.plan("image.bin".as_ref());
     assert_eq!(p.jump_tables[&0x101c], vec![0x1020, 0x1030]);
     assert!(p.functions[&0x1000].labels.contains(&0x1030));
+}
+
+#[test]
+fn an_entry_at_the_function_s_end_does_not_end_the_table() {
+    // the second entry is the function's end (1040), where clang points a value it knows the index never has: the third
+    // is a case all the same
+    let img = program_with_table(&[], [0, 8, 2]);
+    let mut d = Discovery::new(&img, inputs());
+    d.run();
+    let p = d.plan("image.bin".as_ref());
+    assert_eq!(p.jump_tables[&0x101c], vec![0x1020, 0x1028]);
+    assert_eq!(d.stats.counts.get("jt_bounded"), Some(&1));
+}
+
+#[test]
+fn an_entry_at_the_function_s_end_does_not_end_a_table_with_no_bound() {
+    // `sub w0, w0, #5; nop` in the range check's place (TotK's 6fc84352 at 0x8010dfd4: an enumeration's values, which
+    // clang does not check): the same table, read until an entry leaves the function (the zeros after it are 1020)
+    let img = program_with_table(&[(0x1000, 0x5100_1400), (0x1004, 0xd503_201f)], [0, 8, 2]);
+    let mut d = Discovery::new(&img, inputs());
+    d.run();
+    let p = d.plan("image.bin".as_ref());
+    assert_eq!(p.jump_tables[&0x101c], vec![0x1020, 0x1028, 0x1020, 0x1020, 0x1020, 0x1020, 0x1020]);
+    assert_eq!(d.stats.counts.get("jt_unbounded"), Some(&1));
 }
