@@ -128,6 +128,7 @@ pub fn native_manifest(name: &str, json: &str) -> crate::mods::Manifest {
             version: "0.0.0".into(),
             permissions: (&[][..]).into(),
             sites: (&[][..]).into(),
+            builds: vec!["*".into()].into(),
             settings: Vec::new().into(),
             enabled: crate::mods::Enabled::WithMods,
             required: false,

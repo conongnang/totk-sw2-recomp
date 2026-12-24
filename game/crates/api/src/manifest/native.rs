@@ -85,6 +85,7 @@ pub fn parse(text: &str) -> Result<Native, ManifestError> {
             version: Cow::Owned(read.version.to_string()),
             permissions: Cow::Owned(strs(root, "permissions")?),
             sites: Cow::Owned(strs(root, "sites")?),
+            builds: Cow::Owned(read.builds.into_iter().map(Cow::Owned).collect()),
             settings: Cow::Owned(settings),
             enabled,
             required,

@@ -41,6 +41,13 @@ unsafe extern "C" {
     pub fn hos_guest_tls_set(slot: u32, value: u64);
     /// Frees what the host allocated and handed the game side (`hos_romfs_read`'s, `hos_zs_read_romfs`'s buffers).
     pub fn hos_free(p: *mut c_void);
+    /// The end of the game side's wait for memory at the commit limit (host/mkw_glue.c): the out-of-memory line and notice
+    /// (waited for), then the game stops with a FATAL line that says out of memory. `n` is the bytes asked for (0: not known),
+    /// `what` names the allocations. Does not return.
+    pub fn hos_alloc_gave_up(n: usize, what: *const c_char);
+    /// hos_alloc_gave_up for the game's Rust allocations (game/crates/host-sys/src/alloc.rs): on Windows the same; on Linux the
+    /// line and the FATAL with no notice, as Linux's notice is shown through the game's Rust (host/mkw_glue.c). Does not return.
+    pub fn hos_alloc_gave_up_rust(n: usize, what: *const c_char);
     /// The claimed channel's ends handed to their one owner (host/builder_channel.c): 1 with `rd` and `wr` set, 0 none,
     /// -1 not a usable pair.
     pub fn bc_take(rd: *mut i64, wr: *mut i64) -> c_int;
@@ -341,6 +348,12 @@ unsafe extern "C" {
     pub fn hos_keyboard_counts(vk: c_int) -> c_int;
     /// The face of the prompts in use (HOS_PROMPT_*).
     pub fn hos_prompts_face() -> c_int;
+    /// The system keyboard's layout (game/crates/binds' KEYBOARDS: 0 QWERTY, also where keys are read by their place,
+    /// 1 AZERTY, 2 QWERTZ, 3 Dvorak, 4 Colemak): the Keyboard layout setting's Auto. -1 on Windows until a window of the
+    /// game's is in front: its thread's layout is the one its keys are read with.
+    pub fn hos_keyboard_layout() -> c_int;
+    /// What a change of the Button prompts row changes at once (gpu/vk/vk_api.h HOS_PROMPTS_LIVE_*: 7 all of it).
+    pub fn hos_prompts_live_parts() -> c_int;
     /// Presses for the game, as the input movie's text writes them (`"0:A/200"`).
     pub fn hos_hid_tap(presses: *const c_char);
     /// 1 while the player's input is not the game's (the Insert menu is open, or another window is in front).
@@ -519,6 +532,18 @@ unsafe extern "C" {
     /// `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
     /// (host/totk_frame.c).
     pub fn hos_site_totk_bounce(c: *mut Ctx) -> c_int;
+    /// `totk.fontFrame`, the game's texts made to ask for their glyphs again after a change of the button prompts
+    /// (host/totk_prompts_live.c).
+    pub fn hos_site_totk_font_frame(c: *mut Ctx) -> c_int;
+    /// `totk.glyphFind` and `totk.glyphAdd`, a button's glyph kept by the icon it shows now
+    /// (host/totk_prompts_live.c).
+    pub fn hos_site_totk_glyph(c: *mut Ctx) -> c_int;
+    /// `totk.layoutBuild`, the action prompt's layout and its archive found
+    /// (host/totk_prompts_live.c).
+    pub fn hos_site_totk_layout_build(c: *mut Ctx) -> c_int;
+    /// `totk.layoutCalc`, the action prompt's buttons moved to the sides of the controls now
+    /// (host/totk_prompts_live.c).
+    pub fn hos_site_totk_layout_calc(c: *mut Ctx) -> c_int;
     /// `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued list
     /// (host/totk_frame.c).
     pub fn hos_site_totk_audio_drain(c: *mut Ctx) -> c_int;

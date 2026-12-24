@@ -18,8 +18,17 @@
    - **Grass range** (values totk.grassScale, totk.grassMapPx, totk.grassCutPx; the grass map's constructor f_80ab9478
      and f_8211d960, 1.4.3 main+0xa38e58 and main+0x2063454): the near grass map, from which blades grow, covers 62.5 m
      around the camera (3.90625 m a step, 31.25 m in its half mode) in a 256 x 256 map and a 128 x 128 cut map; the
-     rules scale the extents and step and raise both texture sizes by the same factor (multiples of 32), so the grass
-     keeps its detail per metre and reaches further. The grass heap ("草" of the HeapDef) grows with the textures.
+     rules scale the extents and step and raise both texture sizes by the same factor (multiples of 32), so the map
+     keeps its detail per metre. The grass heap ("草" of the HeapDef) grows with the textures. The map alone draws no more
+     grass (runs sq-g200 and sq-hf200): it follows the blades' reach, below.
+   - **Grass distance** (values totk.grassBlades and totk.grassFar, 22 sites; fix/view, TotK Recomp's 3a44f29b, 254c87a7
+     and 131d914b): every kind of grass divides its distances by the view's detail factor, so a smaller factor draws it
+     further. The cells it is drawn from are three grids of 32 x 32 round the camera (f_8069df54): 62.5 m across for the
+     blades, flowers and turf blades, 250 m for the crossed turf and the far rings. Past a grid's edge nothing is loaded,
+     and grass that has not faded out there ends in a hard line, so each kind is held to its grid: the blades (faded out
+     at 25 m) reach at most 1.25 times as far, 31.25 m; the turf, flowers and fallen pieces (24 m at the factor's own
+     floor) and the nearer far ring (50.8 m) the whole range, up to 2 times. The outer ring (120 m of 125) and the grass
+     cover stay the game's. TotK Recomp scales all of them by one factor.
    - **Lightning** (value totk.lightningScale, sites totk.lightningFar, totk.lightningNear, totk.lightningFlash; the
      world manager's lightning update f_8070d674, 1.4.3 main+0x62b1fc, 0x62b3d8, 0x62b51c): while the weather has
      thunder, each update draws a random number against three fixed chances per update (0.013333 a distant bolt,
@@ -35,7 +44,8 @@
 
    Settings (read at the start, Graphics > Detail, TotK only; the switches set them for a run): Shadow resolution
    (HOS_TOTK_SHADOW_RES: 0 the game's, or 1024, 1536, 2048, 3072), Shadow distance (HOS_TOTK_SHADOW_RANGE, percent,
-   50..400), Grass distance (HOS_TOTK_GRASS_RANGE, percent, 100..400). HOS_TOTK_LIGHTNING=0: the game's chances above
+   50..400), Grass distance (HOS_TOTK_GRASS_RANGE, percent, 100..200; HOS_TOTK_GRASS_REACH=0: its map alone, as
+   before fix/view). HOS_TOTK_LIGHTNING=0: the game's chances above
    60. Steady detail (HOS_TOTK_LOD_STEADY: 0 the game's lowering under load, 1 the top detail held). */
 #include "hos.h"
 #include "game_settings.h"
@@ -53,13 +63,17 @@ volatile uint32_t hos_totk_cascade_scale_bits = 0;     /* totk.cascadeScale: sha
 volatile uint32_t hos_totk_grass_scale_bits = 0;       /* totk.grassScale: grass range / 100, a float's bits */
 volatile uint32_t hos_totk_grass_map_px = 0;           /* totk.grassMapPx: the grass map's side (the game's 256) */
 volatile uint32_t hos_totk_grass_cut_px = 0;           /* totk.grassCutPx: the cut map's side (the game's 128) */
+volatile uint32_t hos_totk_grass_blades_bits = 0;      /* totk.grassBlades: 1 / the blades' reach, a float's bits */
+volatile uint32_t hos_totk_grass_far_bits = 0;         /* totk.grassFar: 1 / the other grass's reach, a float's bits */
 volatile uint32_t hos_totk_lightning_scale_bits = 0;   /* totk.lightningScale: min(vsyncs, 1), a float's bits */
 volatile uint32_t hos_totk_lod_steady = 0;             /* totk.lodSteady: 9 (past the setup's cmp w10, #8) or 0 */
 
 /* The level the steady detail raises the setup's w10 to: above the 8 its cmp tests, so its b.gt skips the walk */
 #define TOTK_LOD_STEADY_LEVEL 9u
 
-enum { RANGE_MIN = 50, RANGE_MAX = 400, GRASS_MAX = 400 };
+enum { RANGE_MIN = 50, RANGE_MAX = 400, GRASS_MAX = 200 };
+/* The most the blades reach, in percent: 31.25 m, where their loaded cells end, of the 25 m they fade out at */
+enum { GRASS_BLADES_MAX = 125 };
 /* The largest sun shadow map the game itself makes (run sq-diag: one controller, four cascades, sizes from 512 to 2048
    at Lookout Landing, 2048 in one of its modes): its heap holds that, so the room is counted past it */
 #define TOTK_SHADOW_GAME 2048u
@@ -89,13 +103,25 @@ void hos_totk_grass_sizes(int pct, uint32_t *map, uint32_t *cut) {
     *cut = (uint32_t)(128 * pct / 100 + 16) / 32 * 32;
 }
 
+/* The grass blades' reach at a Grass distance of `pct` percent, and so the near map's size, which they grow from */
+int hos_totk_grass_blades_pct(int pct) { return pct > GRASS_BLADES_MAX ? GRASS_BLADES_MAX : pct; }
+
+/* The reach rules' values at `pct` percent: 100 / the reach, for the blades and for the rest; 0, the game's, at 100 */
+void hos_totk_grass_reach(int pct, uint32_t *blades, uint32_t *rest) {
+    *blades = *rest = 0;
+    if (pct <= 100) return;
+    *blades = f32_bits(100.0f / (float)hos_totk_grass_blades_pct(pct));
+    *rest = f32_bits(100.0f / (float)pct);
+}
+
 /* The values the rules read for `q` (no store: the caller's) */
 void hos_totk_quality_values(const TotkQuality *q, uint32_t *cascade, uint32_t *grass, uint32_t *map, uint32_t *cut) {
     *cascade = q->shadow_range != 100 ? f32_bits((float)q->shadow_range / 100.0f) : 0;
     *grass = *map = *cut = 0;
     if (q->grass_range != 100) {
-        *grass = f32_bits((float)q->grass_range / 100.0f);
-        hos_totk_grass_sizes(q->grass_range, map, cut);
+        const int pct = hos_totk_grass_blades_pct(q->grass_range);
+        *grass = f32_bits((float)pct / 100.0f);
+        hos_totk_grass_sizes(pct, map, cut);
     }
 }
 
@@ -107,8 +133,8 @@ uint32_t hos_totk_shadow_heap_kib(uint32_t n) {
     return (uint32_t)(((more + 1023) / 1024 + 1023) / 1024 * 1024);
 }
 
-/* KiB the grass heap of `kib` needs past its own at `pct` percent: its size times (pct / 100)^2 - 1, the textures'
-   area (TotK Recomp's res_grass_heap_extra_kib), in whole MiB; 0 at 100 */
+/* KiB the grass heap of `kib` needs past its own with its map at `pct` percent (hos_totk_grass_blades_pct): its size times
+   (pct / 100)^2 - 1, the textures' area (TotK Recomp's res_grass_heap_extra_kib), in whole MiB; 0 at 100 */
 uint32_t hos_totk_grass_heap_kib(uint32_t kib, int pct) {
     if (pct <= 100) return 0;
     const uint64_t more = (uint64_t)kib * (uint64_t)(pct * pct - 10000) / 10000;
@@ -117,6 +143,20 @@ uint32_t hos_totk_grass_heap_kib(uint32_t kib, int pct) {
 
 /* (the settings at the start, read once; the values stored for the rules) */
 static TotkQuality quality;
+/* Every site of the grass's reach: all or none, so that no two kinds of grass that take over from each other part */
+static int grass_reach_placed(void) {
+    static const char *const sites[] = {
+        "totk.grassBlade", "totk.grassBladeDraw", "totk.grassTurf", "totk.grassTurfDraw",
+        "totk.grassTurfCross", "totk.grassTurfCrossDraw", "totk.grassFlowerLong", "totk.grassFlowerLongDraw",
+        "totk.grassFlower", "totk.grassFlowerDraw", "totk.grassPetal", "totk.grassPetalDraw",
+        "totk.grassChips", "totk.grassChipsDraw", "totk.grassLeaves", "totk.grassLeavesDraw",
+        "totk.grassShells", "totk.grassShellsDraw", "totk.grassStones", "totk.grassStonesDraw",
+        "totk.grassRingStart", "totk.grassRingEnd",
+    };
+    for (size_t i = 0; i < sizeof sites / sizeof sites[0]; i++)
+        if (!game_site_placed(sites[i])) return 0;
+    return 1;
+}
 static volatile int quality_state;   /* 0 not read, 1 being read, 2 read */
 const TotkQuality *hos_totk_quality(void) {
     if (__atomic_load_n(&quality_state, __ATOMIC_ACQUIRE) == 2) return &quality;
@@ -144,13 +184,23 @@ const TotkQuality *hos_totk_quality(void) {
             __atomic_store_n(&hos_totk_grass_scale_bits, grass, __ATOMIC_RELAXED);
             __atomic_store_n(&hos_totk_grass_map_px, map, __ATOMIC_RELAXED);
             __atomic_store_n(&hos_totk_grass_cut_px, cut, __ATOMIC_RELAXED);
+            uint32_t blades = 0, rest = 0;
+            const int reach = env_on_or("HOS_TOTK_GRASS_REACH", 1) && grass_reach_placed();
+            if (reach) hos_totk_grass_reach(quality.grass_range, &blades, &rest);
+            __atomic_store_n(&hos_totk_grass_blades_bits, blades, __ATOMIC_RELAXED);
+            __atomic_store_n(&hos_totk_grass_far_bits, rest, __ATOMIC_RELAXED);
             if (quality.shadow) hos_log("totk: sun shadow map %ux%u (Shadow resolution)", quality.shadow, quality.shadow);
             else hos_log("totk: sun shadow map sized by the game%s", shadow_site ? "" : " (no totk.shadowSize site)");
             if (quality.shadow_range != 100)
                 hos_log("totk: shadow cascades end at %d %% of the game's distances (Shadow distance)", quality.shadow_range);
-            if (quality.grass_range != 100)
-                hos_log("totk: grass map %g m, textures %ux%u and %ux%u (Grass distance %d %%)", 62.5 * quality.grass_range / 100,
+            if (quality.grass_range != 100) {
+                const int near_pct = hos_totk_grass_blades_pct(quality.grass_range);
+                hos_log("totk: grass map %g m, textures %ux%u and %ux%u (Grass distance %d %%)", 62.5 * near_pct / 100,
                         map, map, cut, cut, quality.grass_range);
+                if (reach) hos_log("totk: grass blades reach x%.2f, turf and flowers x%.2f, the nearer far ring fades out at %.0f m",
+                                   near_pct / 100.0, quality.grass_range / 100.0, 50.8 * quality.grass_range / 100);
+                else hos_log("totk: the grass's reach is the game's (HOS_TOTK_GRASS_REACH=0, or a site of it not placed)");
+            }
             hos_log("totk: lightning above 60 fps %s", quality.lightning ? "at the rates of 60 fps" : "at the game's chances per frame (HOS_TOTK_LIGHTNING=0)");
         } else {
             quality = (TotkQuality){0, 100, 100, 0, 0};

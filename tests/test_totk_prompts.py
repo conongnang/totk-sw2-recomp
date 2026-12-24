@@ -7,10 +7,15 @@ the archive is not served; that a mod's file is left alone and its size table ge
 anything else than the build read is left alone; that a file is made once per face and controls; and that a damaged totk.bin
 serves nothing.
 
+And the prompts changed while the game runs (host/totk_prompts_live.c; HOS_TOTK_PROMPTS_LIVE=0 in all the above): the files
+served then, the codes the game's font is asked for, its glyphs asked anew twice, the images written over the archive's own
+alone, and the panes of the diamond moved to the sides of the new controls, but for a value an animation has set.
+
 python -I -B tests/test_totk_prompts.py [--cc clang]
 """
 import argparse
 import itertools
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -36,6 +41,8 @@ WORDS = 'Mals/USen.Product.142.sarc.zs'
 FONTS = ['Font/Font.Nin_Ounce_NVN2.bfarc.zs', 'Font/Font_KRko.Nin_Ounce_NVN2.bfarc.zs']
 TABLE = 'System/Resource/ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs'
 PICTURE = 64
+LAYOUT = 400   # (the action prompt's place in the Common archive)
+LETTER = 0xA760   # (host/prompts_totk.h HOS_TOTK_LETTER_CODE)
 OWN = bytes([201, 202, 203, 204])   # (the byte of the diamond each of A, B, X and Y has on its Switch side)
 
 
@@ -71,6 +78,27 @@ def font_archive(font, more):
     return b.ljust(data, b'\0') + font + bytes(range(more)), node, data
 
 
+def action_prompt():
+    """a layout of three panes a button (a plain one, a text, a base image), what the build lists of them, and the bytes that put each
+    button on another side"""
+    lay, panes, moves = bytearray(b'FLYT'.ljust(0x20, b'\0')), [], []
+    for b in range(4):
+        for kind in range(3):
+            who = (b'N_Btn%c_00', b'T_Guide%c_00', b'P_Base%c_00')[kind] % b'ABXY'[b:b + 1]
+            at = len(lay)
+            sides = [struct.pack('<8f', *(10 * kind + s + i / 8 for i in range(8))) + bytes([s, 4 + s if kind == 1 else 0, 0, 0]) for s in range(4)]
+            sections = []
+            for side in sides:
+                section = bytearray(0x60)
+                section[9], section[12:36], section[0x2C:0x4C], section[0x5C] = side[32], who.ljust(24, b'\0'), side[:32], side[33]
+                sections.append(section)
+            lay += sections[b]
+            moves += [(LAYOUT + at + i, was, new, b, s) for s in range(4) for i, (was, new) in enumerate(zip(sections[b], sections[s])) if was != new]
+            panes.append(who.ljust(24, b'\0') + struct.pack('<IBBH', LAYOUT + at, b, kind, 0) + b''.join(sides))
+    lay[12:16] = struct.pack('<I', len(lay))
+    return bytes(lay), panes, moves
+
+
 def restbl(entries):
     hashed = sorted((zlib.crc32(k[:-3].encode()), v) for k, v in entries.items())
     return struct.pack('<6sIIII', b'RESTBL', 1, 160, len(hashed), 0) + b''.join(struct.pack('<II', *e) for e in hashed)
@@ -95,6 +123,9 @@ def main():
         common[200:200 + PICTURE] = b'S' * PICTURE
         common[300:302] = b'B\0'
         common[310:314] = OWN
+        layout_bytes, panes, moves = action_prompt()
+        common += layout_bytes
+        common[:12] = struct.pack('<4sII', b'SARC', 0, len(common))
         words = bytearray(b'-' * 40)
         words[10:14] = b'A\0Y\0'
         fonts = [font_archive(b'old font' * 3, m) for m in (0, 50)]
@@ -114,14 +145,18 @@ def main():
         plan += name(COMMON) + struct.pack('<II', len(common), 2)
         for at, shows in ((100, 0), (200, 0x101)):
             plan += struct.pack('<IIQ', at, shows, fnv(common[at:at + PICTURE]))
-        plan += struct.pack('<III', 1, 300, 1) + struct.pack('<I', 12)
+        plan += struct.pack('<III', 1, 300, 1) + struct.pack('<I', 12 + len(moves))
         plan += b''.join(struct.pack('<IBBBB', 310 + b, OWN[b], 10 * b + s, b, s) for b in range(4) for s in range(4) if s != b)
+        plan += b''.join(struct.pack('<IBBBB', *m) for m in moves)
         plan += struct.pack('<I', 1) + name(WORDS) + struct.pack('<IIIIII', len(words), 2, 10, 0, 12, 3)
         plan += struct.pack('<I', 2)
         for rel, (b, node, at) in zip(FONTS, fonts):
             plan += name(rel) + struct.pack('<IIIIQ', len(b), node, at, 24, fnv(b[at:at + 24]))
-        plan += struct.pack('<II', pictures, PICTURE) + b''.join(bytes([i]) * PICTURE for i in range(pictures))
-        plan = struct.pack('<4sIIII', b'HPTK', 3, 20 + len(plan), FACES, PADS) + plan
+        # what the live part follows: the images' own pictures, the layout (made below) and two panes a button, at place 400 on
+        plan += struct.pack('<II', 121, 122) + struct.pack('<III', LAYOUT, len(layout_bytes), len(panes)) + b''.join(panes)
+        pictures = 123
+        plan += struct.pack('<II', pictures, PICTURE) + b''.join(bytes([i]) * PICTURE for i in range(121)) + b'A' * PICTURE + b'S' * PICTURE
+        plan = struct.pack('<4sIIII', b'HPTK', 4, 20 + len(plan), FACES, PADS) + plan
         (d / 'prompts/totk.bin').write_bytes(plan)
 
         exe = d / 'totk_prompts.exe'
@@ -132,12 +167,13 @@ def main():
                         '-I' + str(ROOT / 'host'), str(ROOT / 'tests/totk_prompts_test.c'), str(ROOT / 'host/restbl.c'),
                         '-o', str(exe), *posix], check=True)
 
-        def run(face, binds, *asks, keys_=KEYS, move=WASD, fresh=True):
+        def run(face, binds, *asks, keys_=KEYS, move=WASD, fresh=True, live='0'):
             if fresh:
                 for f in (d / 'made').iterdir():
                     f.unlink()
             numbers = ','.join(map(str, [*binds, *keys_, *move]))
-            r = subprocess.run([str(exe), str(d), str(face), numbers, *asks], capture_output=True, text=True, check=True)
+            r = subprocess.run([str(exe), str(d), str(face), numbers, *asks], capture_output=True, text=True, check=True,
+                               env={**os.environ, 'HOS_TOTK_PROMPTS_LIVE': live})
             run.log = r.stderr
             return r.stdout.split('\n')[:-1]
 
@@ -168,7 +204,7 @@ def main():
         c = bytes_of(layout)
         check(c[100:164] == bytes([17]) * 64 and c[200:264] == b'S' * 64, "A's image, and the stick's as it was")
         check(struct.unpack_from('<H', c, 300)[0] == 0x4000 + 18 and c[310:314] == diamond(1, 0, 3, 2), 'the letter and the diamond')
-        check(sum(a != b for a, b in zip(c, common)) == 64 + 2 + 4, 'nothing else changes')
+        check(sum(a != b for a, b in zip(c[:LAYOUT], common)) == 64 + 2 + 4, 'nothing else changes')
         run(1, LABELS, *every, fresh=False)
         check(run.log.count('as made before') == 4, 'made once: ' + run.log)
         run(2, LABELS, *every, fresh=False)
@@ -204,6 +240,58 @@ def main():
         check(run(1, LABELS, FONTS[0].lower(), f'mod:{TABLE.lower()}={mod}')[1] != '-' and
               table_of((d / 'made/rsizetable.zs').read_bytes())[zlib.crc32(b'Other/File')] == 77, "a mod's table asked after a font")
         check(run(1, LABELS, f'entry:{FONTS[1]}=2000', 'entry:Other/File.zs=5') == [str(2000 + want[1]), '5'], 'the entry asked')
+
+        # ---- changed while the game runs
+        def controls(binds, keys_=KEYS, move=WASD):
+            return ','.join(map(str, ['', *binds, *keys_, *move]))
+
+        def pane(kind, side, dirty):   # (what V says of a pane on this side)
+            return f'{10 * kind + side:g}/{side}/{4 + side if kind == 1 else 0}/{side if kind == 2 else -1}/{dirty}'
+
+        def on(sides, dirty=0, was=None):   # (every pane, with A, B, X and Y on these sides; dirty: those that moved)
+            return ' '.join(pane(k, s, int(was is not None and was[b] != s)) for b, s in enumerate(sides) for k in range(3))
+
+        served = run(0, SWITCH, *every, live='1')
+        check(all(a != '-' for a in served), "the Switch's face on the default controls: its files are served, to change")
+        w, c = bytes_of(served[3]), bytes_of(served[4])
+        check(struct.unpack_from('<HH', w, 10) == (LETTER, LETTER + 3) and struct.unpack_from('<H', c, 300)[0] == LETTER + 1,
+              'the letters are codes of their own')
+        check(c[100:164] == b'A' * 64 and c[310:314] == OWN, "the images and the diamond are the game's")
+        font = 'live:'
+        a = run(0, SWITCH, *every, font + 'Aa760 Aa763 Ae040 Ae06f Aa764 A41 T1 T200000000 ' + f'F1{controls(LABELS)} Aa760 Ae040 '
+                'T1 T1 T149999998 T1 T1000000000 ' + f'F1{controls(LABELS)} T1 F5{controls(SWITCH)} Aa760 Aa761 Ae040 T1', live='1')[5:]
+        check(a == [f'{0x4001:x}', f'{0x4002:x}', 'f701', 'e06f', 'a764', '41', 'again 0', 'again 0', 'face 1',
+                    f'{0x4000 + 17:x}', 'f720', 'again 1', 'again 0', 'again 0', 'again 1', 'again 0', 'face 1', 'again 0', 'face 5', '45', '51',
+                    f'{0xF700 + 5 * 32 + ord("E"):x}', 'again 1'], f'the codes and the resets: {a}')
+        # a mod's font has none of the build's icons
+        a = run(1, LABELS, f'mod:{FONTS[0].lower()}={d / "x"}', FONTS[1].lower(), font + 'Ae040 Aa760', live='1')
+        check(a[2:] == ['e040', f'{0x4000 + 17:x}'], "a mod's font: the game's own codes")
+        # the images and the diamond, where the game has them
+        first = f'B V C V F1{controls(LABELS)} V C V V F2{controls(SWITCH)} C V'
+        a = run(0, SWITCH, *every, font + first, live='1')[5:]
+        sides = (1, 0, 3, 2)
+        check(a == ['built', f'{ord("A")} 0 ' + on(range(4)), 'calculated', f'{ord("A")} 0 ' + on(range(4)), 'face 1', '17 64 ' + on(range(4)),
+                    'calculated', '17 64 ' + on(sides, was=range(4)), '17 64 ' + on(sides), 'face 2', 'calculated',
+                    f'{2 * 17 + 1} 128 ' + on(range(4), was=sides)], '\n'.join(a))
+        # every order of the four, from a start on another; a layout built again after a change starts from the start's sides
+        for order in itertools.permutations(range(4)):
+            to = tuple(SIDE[i] for i in order)
+            a = run(1, LABELS, *every, font + f'B F2{controls(list(order) + SWITCH[4:])} C V B C V', live='1')[5:]
+            check(a[3].split(' ', 2)[2] == on(to, was=sides) and a[6].split(' ', 2)[2] == on(to, was=sides), f'{order}: {a}')
+            check(a[3].split()[0] == a[6].split()[0] == str(2 * 17 + order[0]), "the archive read again: the images again")
+        # the keyboard's: the keys, the movement keys' picture, the diamond as on the Switch; and back
+        a = run(1, LABELS, *every, font + f'B F5{controls(LABELS)} C V F0{controls(SWITCH)} C V', live='1')[5:]
+        check(a[3] == f'{ord("E")} 128 ' + on(range(4), was=sides) and a[6] == f'{ord("A")} 256 ' + on(range(4)), f'the keyboard: {a}')
+        # the game builds the layout without the texts of the other languages (T_GuideA_TW in English): the others move; without
+        # another pane it is not the layout known, and nothing does
+        a = run(0, SWITCH, *every, font + f'O1 B F1{controls(LABELS)} C V', live='1')[5:]
+        want = ' '.join(pane(k, b if k == 1 else s, int(k != 1 and b != s)) for b, s in enumerate(sides) for k in range(3))
+        check(a[4] == '17 64 ' + want, f"without another language's texts: {a}")
+        a = run(0, SWITCH, *every, font + f'O0 B F1{controls(LABELS)} C V', live='1')[5:]
+        check(a[4] == '17 64 ' + on(range(4)), f'without its plain panes: {a}')
+        # what an animation has set, and an image that is not the build's, stay
+        a = run(0, SWITCH, *every, font + f'B W0 X F1{controls(LABELS)} C V', live='1')[5:]
+        check(a[5].startswith(f'{ord("x")} 0 777/1/0/-1/1 '), f'not what is known: {a}')
 
         # another version's bytes, where the build read others
         other = bytearray(common)

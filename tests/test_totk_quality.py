@@ -9,7 +9,8 @@ callback named by the engine, the Rust bindings and the C header. Then the callb
 settings made valid (a size outside 512..4096 or not a multiple of 8 is the game's, the ranges clamped), the values the
 rules read (0 at 100 %: the game's own), the grass textures' sides, the heaps' growth, the lightning scale (min(vsyncs,
 1), 0 at or below 60 fps or with it off), the shadow size written in w14 with a fixed size and left alone without, the
-steady detail's level 9 with its setting on and 0 by default, and nothing set in another game or where the sites are not
+grass's reach (each kind's distances further, none past the cells the game keeps loaded, off with HOS_TOTK_GRASS_REACH=0
+or with one site missing), the steady detail's level 9 with its setting on and 0 by default, and nothing set in another game or where the sites are not
 placed.
 
 Run with python -I -B tests/test_totk_quality.py [--cc clang].
@@ -44,6 +45,50 @@ SITES = {
                              0x1E270100),   # fmov s0, w8 (62.5)
     "totk.grassHalfHalf": ("f_8211d960", 0x5C, "after", "scale_f32", "totk.grassScale", ["s1:f32:out"],
                            0x1E270101),   # fmov s1, w8 (31.25)
+    "totk.grassBlade": ("f_80ec3628", 0xA0, "after", "scale_f32", "totk.grassBlades", ["s1:f32:out"],
+        0xBD404D41),   # ldr s1, [x10, #0x4c]
+    "totk.grassBladeDraw": ("f_80ec3b20", 0x42C, "after", "scale_f32", "totk.grassBlades", ["s1:f32:out"],
+        0xBD404D41),   # ldr s1, [x10, #0x4c]
+    "totk.grassTurf": ("f_80dd1644", 0x4C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassTurfDraw": ("f_80ec7540", 0x310, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassTurfCross": ("f_81fb4a0c", 0x58, "after", "scale_f32", "totk.grassFar", ["s5:f32:out"],
+        0xBD404D05),   # ldr s5, [x8, #0x4c]
+    "totk.grassTurfCrossDraw": ("f_81fb4b78", 0x16C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D60),   # ldr s0, [x11, #0x4c]
+    "totk.grassFlowerLong": ("f_81fb43f0", 0x2C, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassFlowerLongDraw": ("f_80ebc1a0", 0x11C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassFlower": ("f_81fb44c4", 0x2C, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassFlowerDraw": ("f_80ebe880", 0xEC, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassPetal": ("f_81fb4598", 0x2C, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassPetalDraw": ("f_80ec0f40", 0xEC, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassChips": ("f_81fb02d0", 0x28, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassChipsDraw": ("f_81fb033c", 0x158, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D60),   # ldr s0, [x11, #0x4c]
+    "totk.grassLeaves": ("f_81fb0fa4", 0x28, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassLeavesDraw": ("f_81fb1010", 0x15C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D40),   # ldr s0, [x10, #0x4c]
+    "totk.grassShells": ("f_81fb1a3c", 0x4C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassShellsDraw": ("f_81fb1e04", 0x15C, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D60),   # ldr s0, [x11, #0x4c]
+    "totk.grassStones": ("f_81fb2804", 0x28, "after", "scale_f32", "totk.grassFar", ["s1:f32:out"],
+        0xBD404D01),   # ldr s1, [x8, #0x4c]
+    "totk.grassStonesDraw": ("f_81fb2870", 0x168, "after", "scale_f32", "totk.grassFar", ["s0:f32:out"],
+        0xBD404D00),   # ldr s0, [x8, #0x4c]
+    "totk.grassRingStart": ("f_80a6e3b0", 0x45C, "after", "scale_f32", "totk.grassFar", ["s2:f32:out"],
+        0x1E221802),   # fdiv s2, s0, s2
+    "totk.grassRingEnd": ("f_80a6e3b0", 0x468, "after", "scale_f32", "totk.grassFar", ["s2:f32:out"],
+        0x1E221802),   # fdiv s2, s0, s2
     "totk.lightningFar": ("f_8070d674", 0x6BC, "after", "scale_f32", "totk.lightningScale", ["s2:f32:out"],
                           0xBD442902),   # ldr s2, [x8, #0x428] (0.013333)
     "totk.lightningNear": ("f_8070d674", 0x8F0, "after", "scale_f32", "totk.lightningScale", ["s9:f32:out"],
@@ -58,6 +103,8 @@ VALUES = {
     "totk.grassScale": "hos_totk_grass_scale_bits",
     "totk.grassMapPx": "hos_totk_grass_map_px",
     "totk.grassCutPx": "hos_totk_grass_cut_px",
+    "totk.grassBlades": "hos_totk_grass_blades_bits",
+    "totk.grassFar": "hos_totk_grass_far_bits",
     "totk.lightningScale": "hos_totk_lightning_scale_bits",
     "totk.lodSteady": "hos_totk_lod_steady",
 }
@@ -70,14 +117,16 @@ FIXTURE = r'''
 #include <string.h>
 typedef struct { uint64_t x[32]; } Ctx;
 static int totk = 1, placed = 1, logged;
-static const char *lightning_env;
-static char *fake_getenv(const char *name) { return !strcmp(name, "HOS_TOTK_LIGHTNING") ? (char *)lightning_env : NULL; }
+static const char *lightning_env, *reach_env, *missing = "";
+static char *fake_getenv(const char *name) {
+    return !strcmp(name, "HOS_TOTK_LIGHTNING") ? (char *)lightning_env : !strcmp(name, "HOS_TOTK_GRASS_REACH") ? (char *)reach_env : NULL;
+}
 #define getenv fake_getenv
 #include "ENV_ON_H"
 #undef getenv
 #include "QUALITY_H"
 static int hos_game_is_totk(void) { return totk; }
-static int game_site_placed(const char *name) { (void)name; return placed; }
+static int game_site_placed(const char *name) { return placed && strcmp(name, missing); }
 static void hos_log(const char *fmt, ...) { (void)fmt; logged++; }
 /* (the settings at the start: the rows' values, their defaults unless a case sets them) */
 static int setting_totk_shadow_resolution = 0, setting_totk_shadow_range = 100, setting_totk_grass_range = 100;
@@ -106,7 +155,7 @@ int main(int argc, char **argv) {
         assert(hos_totk_quality_from(0, 10, 50, 0).shadow_range == 50);
         assert(hos_totk_quality_from(0, 900, 900, 0).shadow_range == 400);
         assert(hos_totk_quality_from(0, 100, 50, 0).grass_range == 100);   /* (less grass is not offered) */
-        assert(hos_totk_quality_from(0, 100, 900, 0).grass_range == 400);
+        assert(hos_totk_quality_from(0, 100, 900, 0).grass_range == 200);   /* (nothing gained past it) */
         /* the rules' values: 0 at 100 %, the game's own */
         uint32_t cascade, grass, map, cut;
         q = hos_totk_quality_from(0, 100, 100, 1);
@@ -114,10 +163,21 @@ int main(int argc, char **argv) {
         assert(cascade == 0 && grass == 0 && map == 0 && cut == 0);
         q = hos_totk_quality_from(0, 200, 200, 1);
         hos_totk_quality_values(&q, &cascade, &grass, &map, &cut);
-        assert(f(cascade) == 2.0f && f(grass) == 2.0f && map == 512 && cut == 256);
+        assert(f(cascade) == 2.0f && f(grass) == 1.25f && map == 320 && cut == 160);   /* (the map follows the blades) */
         q = hos_totk_quality_from(0, 50, 150, 1);
         hos_totk_quality_values(&q, &cascade, &grass, &map, &cut);
-        assert(f(cascade) == 0.5f && f(grass) == 1.5f && map == 384 && cut == 192);
+        assert(f(cascade) == 0.5f && f(grass) == 1.25f && map == 320 && cut == 160);
+        /* the reach: no kind of grass past the cells the game keeps loaded round the camera, 31.25 m each way for the
+           blades (faded out at 25 m), the turf and the flowers (23.97 m at the most), 125 m for the crossed turf (40 m)
+           and the nearer far ring (50.8 m); the game's own at 100 % */
+        uint32_t blades, rest;
+        hos_totk_grass_reach(100, &blades, &rest);
+        assert(blades == 0 && rest == 0);
+        for (int pct = 125; pct <= 200; pct += 25) {
+            hos_totk_grass_reach(pct, &blades, &rest);
+            assert(f(blades) < 1.0f && 25.0f / f(blades) <= 31.25f);
+            assert(f(rest) == 100.0f / (float)pct && 50.8f / f(rest) <= 125.0f && 40.0f / f(rest) <= 125.0f);
+        }
         for (int pct = 100; pct <= 400; pct += 25) {   /* (sides multiples of 32, never under the game's) */
             hos_totk_grass_sizes(pct, &map, &cut);
             assert(map % 32 == 0 && cut % 32 == 0 && map >= 256 && cut >= 128);
@@ -127,7 +187,7 @@ int main(int argc, char **argv) {
         const uint32_t k3072 = hos_totk_shadow_heap_kib(3072), exact = (3072u * 3072 - 2048u * 2048) * 24 / 1024;
         assert(k3072 % 1024 == 0 && k3072 >= exact && k3072 < exact + 1024);   /* (123 MiB) */
         assert(hos_totk_grass_heap_kib(9318, 100) == 0);
-        assert(hos_totk_grass_heap_kib(9318, 200) == 28672);   /* (9318 * 3 = 27954 KiB, up to whole MiB: 28 MiB) */
+        assert(hos_totk_grass_heap_kib(9318, hos_totk_grass_blades_pct(200)) == 6144);   /* (at 125 %: 9318 * 0.5625 = 5241 KiB, up to whole MiB) */
         assert(hos_totk_grass_heap_kib(9318, 200) % 1024 == 0);
         /* the lightning scale: min(vsyncs, 1); 0 (the game's chances) at 60 fps or slower, at the game's own step, or off */
         assert(f(hos_totk_lightning_bits(0.5f, 1)) == 0.5f);
@@ -144,6 +204,8 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "bad")) *res = 7, *range = 1000, *grass = 20;
     if (!strcmp(mode, "unplaced")) *res = 3, *range = 150, *grass = 200, placed = 0, setting_totk_lod_steady = 1;
     if (!strcmp(mode, "oot")) *res = 3, *range = 150, *grass = 200, totk = 0, setting_totk_lod_steady = 1;
+    if (!strcmp(mode, "noreach")) *res = 3, *range = 150, *grass = 200, setting_totk_lod_steady = 1, reach_env = "0";
+    if (!strcmp(mode, "onemissing")) *res = 3, *range = 150, *grass = 200, setting_totk_lod_steady = 1, missing = "totk.grassRingEnd";
     if (!strcmp(mode, "nolightning")) lightning_env = "0";
     const TotkQuality *q = hos_totk_quality();
     assert(q == hos_totk_quality());
@@ -153,10 +215,13 @@ int main(int argc, char **argv) {
     assert(hos_site_totk_shadow_size(&c) == 0);
     assert(logged > 0);   /* (the game's size said, and in TotK the settings) */
     hos_totk_lightning_step(0.5f);
-    if (!strcmp(mode, "set")) {
+    if (strcmp(mode, "set")) assert(hos_totk_grass_blades_bits == 0 && hos_totk_grass_far_bits == 0);
+    const int no_reach = !strcmp(mode, "noreach") || !strcmp(mode, "onemissing");   /* (the map alone) */
+    if (!strcmp(mode, "set") || no_reach) {
+        if (!no_reach) assert(f(hos_totk_grass_blades_bits) == 0.8f && f(hos_totk_grass_far_bits) == 0.5f);
         assert(q->shadow == 2048 && c.x[14] == 2048);
-        assert(f(hos_totk_cascade_scale_bits) == 1.5f && f(hos_totk_grass_scale_bits) == 2.0f);
-        assert(hos_totk_grass_map_px == 512 && hos_totk_grass_cut_px == 256);
+        assert(f(hos_totk_cascade_scale_bits) == 1.5f && f(hos_totk_grass_scale_bits) == 1.25f);
+        assert(hos_totk_grass_map_px == 320 && hos_totk_grass_cut_px == 160);
         assert(hos_totk_lightning_scale_bits == b(0.5f));
         assert(q->lod_steady == 1 && hos_totk_lod_steady == 9);   /* (past the setup's cmp w10, #8: its walk skipped) */
         hos_totk_lightning_step(1.0f);   /* (back at 60: the game's chances) */
@@ -230,7 +295,7 @@ def main():
         source.write_text(fixture, encoding="utf-8")
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                         str(source), "-o", str(exe)], check=True)
-        for mode in ("pure", "default", "set", "bad", "unplaced", "oot", "nolightning"):
+        for mode in ("pure", "default", "set", "bad", "unplaced", "oot", "nolightning", "noreach", "onemissing"):
             r = subprocess.run([str(exe), mode], capture_output=True, text=True)
             if r.returncode:
                 sys.exit(f"FAIL: {mode}: {r.stdout}{r.stderr}")

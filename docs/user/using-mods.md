@@ -1,9 +1,5 @@
 # Mods
 
-> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
-> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
-> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
-
 TotK NS2E plays mods of two kinds: mods made for TotK NS2E (a folder or a file with a `mod.toml`), which can add to the
 game with scripts, and mods made for emulators, which replace or add the game's files: textures, models, texts,
 sounds and other data. Mods that change the game's code with patch files work too, once the game has been built again
@@ -16,10 +12,10 @@ they loaded.
 ## Before you start
 
 - **Back up your saves.** A mod can change what gets saved, and removing it later doesn't undo progress made with it.
-  See [where TotK NS2E keeps them](saves.md#where-longshot-keeps-them).
+  See [where TotK NS2E keeps them](saves.md).
 - **Stop the game.** Mods are found once, when the game starts: add, remove, rename or edit them with the game
   closed, then start it again.
-- **Each profile has its own mods.** The game plays a profile (the launcher's, or the builder's default `profile/`)
+- **Each profile has its own mods.** The game plays a profile (the `profile` folder beside the program)
   and loads only that profile's mods. A `mods` folder in the game folder is not read.
 
 ## Install mods from a source
@@ -31,10 +27,8 @@ you want. A source is one of:
 - a **repo**, a list of many mods (a `longshot-repo.json`), signed by its author;
 - a link to an **`.lsmod` file**, one mod in one file.
 
-**In the launcher**, open **Mods**, add the source's URL under **Repositories**, then find its mods in **Discover** and
-install them.
-
-**From the command line**, the same with `TotK-NS2E.exe mod` (add `--profile DIR` to pick the profile):
+Sources are added from a terminal in the program's folder, with `TotK-NS2E.exe mod` (the setup file, whatever its name
+is; add `--profile DIR` to pick another profile):
 
 ```text
 TotK-NS2E.exe mod source add https://git.example.org/mooki/heart-tracker
@@ -59,7 +53,7 @@ TotK-NS2E.exe mod install mooki/heart-tracker
 Installed mods are kept in TotK NS2E's own store (in the builder's cache), not in your profile's `mods` folder, so
 profiles share them. `mod gc` clears the versions no profile uses any more.
 
-Only add sources you trust. A mod's details (`mod details <id>`, or its page in the launcher) list its versions, its
+Only add sources you trust. A mod's details (`mod details <id>`) list its versions, its
 licences and the code it carries, and TotK NS2E asks you before a mod's code goes into the game or reaches the network
 ([below](#turn-a-mod-off)).
 
@@ -87,8 +81,7 @@ hold:
   work too, such as `mods/contents/<title id>/<name>/romfs`. One with an `exefs` folder is imported first
   ([below](#mods-that-change-the-games-code)).
 
-Or let TotK NS2E copy it in: the launcher's **Add mods** (a file, a folder, or an import from an emulator), or
-`TotK-NS2E.exe mod add <file.lsmod | folder>` for a TotK NS2E mod and `TotK-NS2E.exe mod import <folder | file.zip>` for
+Or let TotK NS2E copy it in: `TotK-NS2E.exe mod add <file.lsmod | folder>` for a TotK NS2E mod and `TotK-NS2E.exe mod import <folder | file.zip>` for
 an emulator mod. `TotK-NS2E.exe mod emulators` lists the emulators on this PC and their mods for this game.
 
 An update of the game keeps your profile and its `mods` folder. A mod made for an older version of the game files may
@@ -104,8 +97,11 @@ change applies at the next start: the list's first lines then include **Restart 
 restart too. A mod's **Permissions** page lists what it may do in plain words, the ones it needs first, then the ones
 it may ask for (a checkbox each, which you can switch), the risky ones marked; the help card says more about each.
 
+A mod's key has two fields on its page: the key, and the controller's button. Press the second one, then press the button,
+or hold two or more and let go (`l+r`). <kbd>Esc</kbd> stops it, <kbd>Delete</kbd> clears it.
+
 **Safe start** starts the game once with none of your mods (only TotK NS2E's own): for a mod that keeps the game from
-playing. Ask for it from your launcher (its Safe start) or with `TotK-NS2E.exe play --safe-start`; the Mods tab's last line
+playing. Ask for it with `TotK-NS2E.exe play --safe-start`; the Mods tab's last line
 then says "Started without mods (safe start)". Your list is kept as it is, and a normal start has your mods again.
 
 With the game closed you can also rename a mod's folder so that it starts with `_` or `-`, for example
@@ -114,7 +110,7 @@ back. Delete the folder (or `TotK-NS2E.exe mod remove mods/<folder>`) to remove 
 
 When you switch on a mod that talks to the internet or to your home network, TotK NS2E asks you first in a window of
 its own (not the game's menu): "A mod asks for the network", naming the mod and what it wants to reach. Say yes only
-for a mod you trust. A mod switched on in the launcher is asked about the first time it reaches for the network. Until
+for a mod you trust. A mod switched on outside the game is asked about the first time it reaches for the network. Until
 you say yes it has no network, even after a restart. If you say no, you are not asked again until the next start.
 Your answer is kept in your profile's `trust.json`, for that copy of the mod: if the mod is replaced by another with the
 same id, comes from another source, or its files are changed, you are asked again.
@@ -148,7 +144,7 @@ working. The first start after you add large mods can take a few seconds longer 
 
 ## Check that a mod loaded
 
-Open `totk_ns2e_log.txt` in the game folder's `logs` folder after a start:
+Open `builds\default\diagnostics\logs\totk_ns2e_log.txt` after a start:
 
 | The log says | It means |
 |---|---|
@@ -178,7 +174,7 @@ TotK-NS2E.exe mod import <the mod's folder>
 
 1. **Import the mod.** A mod left in an emulator's layout in your profile's `mods` folder (`romfs`, `exefs` or
    `cheats` folders and no `mod.toml`) is left out: TotK NS2E says so at each start, naming it, until it is imported.
-2. **Start Longshot.** It builds the patches of the mods that are on into the game. Only the game code the patches
+2. **Start TotK NS2E.** It builds the patches of the mods that are on into the game. Only the game code the patches
    change is rebuilt, so this takes seconds to a minute or two.
 3. The Mods tab says for each mod whether its patches are built into the game.
 
@@ -216,18 +212,15 @@ listed as such.
   is left out, and the mod's page in the Mods tab says so for each module on its **Code modules** line ("built in",
   "waits for a build" or "left out: ... not supported yet").
 
-TotK NS2E rewords one of the game's texts for a PC (a hint that names the console's built-in microphone). A mod that
-has its own copy of that text file wins over the rewording.
-
 ## For mod authors
 
 The [file mod contract](../dev/reference/mods.md) covers discovery, the order, conflicting files, the size table,
 disabling and what the loader does not provide, with an example checked without the game. Also:
 
 - **Code patches** apply when their file's name (IPS) or its `@nsobid` line (pchtxt) is the game code's build id,
-  `E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348`. `exefs_patches.txt` in the game folder lists what the build applied.
+  `6FC84352F8FF29908D3E708F11BE183A9593C8E6`. `exefs_patches.txt` in the game folder lists what the build applied.
   Bytes a patch writes into a word the game's loader relocates are left out, and that file says how many.
 - **Cheats** run as Atmosphere runs them, every frame (opcodes 0 to A and C0 to C3), from
-  `mods/<name>/cheats/E0F3CCFAF50065AE.txt`. `{Master}` codes are always on.
+  `mods/<name>/cheats/6FC84352F8FF2990.txt`. `{Master}` codes are always on.
 - **The size table** TotK NS2E makes at each start is written to `modcache/rsizetable.zs` in the game folder.
-- **Elsewhere:** no switch names another mods folder: the mods are the profile's. `HOS_TEXTS=0` shows the game's own texts instead of the ones reworded for a PC.
+- **Elsewhere:** no switch names another mods folder: the mods are the profile's.

@@ -260,6 +260,18 @@ void note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Tex
     k.valid = true;
 }
 
+void give_camera(const float current[16], const float projection[16], const float jitter[2], uint32_t width, uint32_t height,
+                 Texture* depth, uint64_t depth_gen) {
+    State& s = st();
+    std::lock_guard lk(s.mu);
+    Camera& k = s.cam;
+    std::memcpy(k.current, current, sizeof k.current);
+    std::memcpy(k.projection, projection, sizeof k.projection);
+    k.jitter[0] = jitter[0], k.jitter[1] = jitter[1];
+    k.width = width, k.height = height, k.depth = depth, k.depth_gen = depth_gen, k.frame = texture_frame_no();
+    k.valid = depth != nullptr;
+}
+
 bool is_scene(const Texture* in) {
     State& s = st();
     std::lock_guard lk(s.mu);

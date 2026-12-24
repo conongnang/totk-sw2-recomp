@@ -515,22 +515,24 @@ pub fn report_plan(o: &BuildOptions, work: &Work, jobs: usize, launching: bool, 
                 (build.compile_seconds / uncached).clamp(20.0 * cpu, 1800.0 * cpu)
             })
         })
-        .unwrap_or(305.0 * cpu);
+        .unwrap_or(84.0 * cpu);
+    // (the baselines: whole builds of TotK, 2026-12-24, with 31 workers on a Ryzen 9 9950X3D and an RX 9070 XT: read 1 to
+    // 4 s, lift 18, compile 63 to 69, finish 1, shaders about 200, most of it the driver's own compiler on every thread)
     let mut plan = Vec::new();
     if unpack {
         plan.push((Stage::Tools, 12.0));
     }
     plan.extend([
-        (Stage::Read, time("read", 76.0)),
-        (Stage::Lift, time("lift", 57.0 * cpu)),
+        (Stage::Read, time("read", 6.0)),
+        (Stage::Lift, time("lift", 23.0 * cpu)),
         // Use a full compile baseline until the compiler knows how many objects it needs.
         (Stage::Compile, compile),
-        (Stage::Finish, time("finish", if program.is_file() { 5.0 } else { 66.0 })),
+        (Stage::Finish, time("finish", 3.0)),
     ]);
     if shaders {
         // The saved shader time can be only the tail of work done during compile, or a cached read.
         // Use the cold baseline until this run can measure its own preparation rate.
-        plan.push((Stage::Shaders, 311.0));
+        plan.push((Stage::Shaders, 250.0 * cpu));
     }
     if launching {
         // A managed launch also loads cached pipelines before presenting its first frame.
@@ -644,10 +646,19 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
         env_settings.ngx_sdk.as_deref(),
         env_settings.sl_sdk.is_some(),
         o.streamline,
+        o.cache_only,
         &layout::cache_root(crate::env_os),
         &p.out,
         r,
     )?;
+    // (an upscaler whose files could not be downloaded: left out of this build, said, not refused: the player's Play
+    // must not stop on it; built in at a later play once its files are on this PC, crate::play::RebuildReason::Upscaler)
+    let mut o = o.clone();
+    for (u, why) in &fetched.left_out {
+        r.warn("upscaler_left_out", runtimes::left_out_text(*u, why, env_settings.windows));
+        o.upscalers.retain(|x| x != u);
+    }
+    let o = &o;
     let read = st.game.read_exefs(&o.game, &p.work.exefs, &p.work.finish(), r)?;
     let oot = oot_assets(&read.build_id);
     r.progress(0.3);
@@ -1042,6 +1053,7 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
         r.log(format!("the note of what the builder put in the game folder could not be written ({why})"));
     }
     let mut record = Record::new(&release, &o.game, &o.upscalers);
+    record.left_out = fetched.left_out.iter().map(|(u, _)| *u).collect();
     record.stamp = o.stamp.clone();
     record.features = folder::features(&features);
     // (the mods whose code is in this build, as the game will compare them at its start)
@@ -1156,6 +1168,7 @@ pub fn update_options(out: &Path) -> Result<BuildOptions> {
 /// build is. Its `done` event, as a build's.
 fn shaders_again(o: &BuildOptions, p: &Places, r: &Reporter) -> Result<Built> {
     let t = Instant::now();
+    build_core::stay_awake(); // (minutes, as a build's own preparation)
     std::fs::create_dir_all(&p.work.dir).at(&p.work.dir)?;
     let _lock = build_core::lock::WorkLock::take(&p.work.dir)?;
     let _game_lock = build_core::lock::GameLock::take(&p.out)?;
@@ -1322,6 +1335,16 @@ pub fn compile_only(
         build_compile::Mode::RendererOnly | build_compile::Mode::DryRun | build_compile::Mode::ThirdPartySet(_) => None,
     };
     c.ir_text = texts.clone().map(|t| build_compile::IrSource(t as std::sync::Arc<dyn build_compile::IrText>));
+    // (the set with the runtime's own objects: the lift's runtime headers, which they are compiled against, are the tree's own
+    // files (builder/rt), nothing of a game. The builder compiled from this tree writes the same bytes into a player's gen/rt)
+    if matches!(c.mode, build_compile::Mode::ThirdPartySet(_)) && c.settings.own_objects == Some(true) {
+        let rt = p.work.gen_dir.join("rt");
+        std::fs::create_dir_all(&rt).at(&rt)?;
+        for name in ["a64_config.h", "a64.h"] {
+            let from = p.root.join("builder/rt").join(name);
+            fsx::write_atomic(&rt.join(name), &std::fs::read(&from).at(&from)?)?;
+        }
+    }
     let outcome = st.compile.compile(&c, r);
     if let Some(t) = &texts {
         t.note(r, matches!(outcome, Ok(Outcome::Built(_))));

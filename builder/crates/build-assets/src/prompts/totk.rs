@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// The recipe's version ([`crate::cache`]).
-const RECIPE: &str = "prompts totk 3";
+const RECIPE: &str = "prompts totk 4";
 /// The button font in a font archive.
 const FONT: &str = "scft/External.bfotf";
 /// The text font whose letters the keys' words and the diamond take.
@@ -370,6 +370,51 @@ fn diamond(d: &[u8], l: &Layout) -> Result<Vec<Move>> {
     Ok(out)
 }
 
+/// A pane of the diamond and what it holds with its button on each side, for the host to move it where the game has the
+/// layout loaded (`host/prompts_totk.c`).
+#[derive(Clone, Debug, PartialEq)]
+struct Follow {
+    name: [u8; 24],
+    /// Its section's place in the archive.
+    at: u32,
+    /// The Switch button it belongs to (0 A, 1 B, 2 X, 3 Y).
+    button: u8,
+    /// 0 a pane, 1 a text pane, 2 a base image (its texture is that of the side's).
+    kind: u8,
+    /// By side (right, bottom, top, left): its translation, rotation and scale, its origin, its text's place.
+    sides: [([f32; 8], u8, u8); 4],
+}
+
+/// The panes [`diamond`]'s bytes (`moves`) are in, with their values for each side.
+fn follow(d: &[u8], l: &Layout, moves: &[Move]) -> Vec<Follow> {
+    let mut out = Vec::new();
+    for (name, p) in &l.panes {
+        let text = &p.kind == b"txt1";
+        let base = name.starts_with("P_Base");
+        let inside = |at: u32| (p.at..p.at + if text { 0x5D } else { 0x4C }).contains(&(at as usize));
+        // (a base's texture is in its material, not here: its button is its name's)
+        let named = || ["A", "B", "X", "Y"].iter().position(|k| base && name[6..].starts_with(k)).map(|b| b as u8);
+        let Some(button) = moves.iter().find(|m| inside(m.0)).map(|m| m.3).or_else(named) else { continue };
+        let Some(section) = d.get(p.at..p.at + if text { 0x5D } else { 0x4C }) else { continue };
+        let sides = std::array::from_fn(|side| {
+            let mut b = section.to_vec();
+            for m in moves.iter().filter(|m| inside(m.0) && (m.3, usize::from(m.4)) == (button, side)) {
+                b[m.0 as usize - p.at] = m.2;
+            }
+            let float = |i: usize| f32::from_le_bytes(b[0x2C + 4 * i..][..4].try_into().expect("4 bytes"));
+            (std::array::from_fn(float), b[9], if text { b[0x5C] } else { 0 })
+        });
+        out.push(Follow {
+            name: section[12..36].try_into().expect("24 bytes"),
+            at: p.at as u32,
+            button,
+            kind: if text { 1 } else { 2 * u8::from(base) },
+            sides,
+        });
+    }
+    out
+}
+
 /// An image's bytes in its block-linear layout, with how it is laid out: the Tegra X1's GOBs (the archive says
 /// platform `NX`, on the Switch 2 too).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -563,18 +608,26 @@ struct Plan {
     diamond: Vec<Move>,
     messages: Vec<Messages>,
     fonts: Vec<FontPlace>,
+    /// The game's own picture of each target, among the pictures.
+    own: Vec<u32>,
+    /// The action prompt's layout in the Common archive (its place, its length) and its panes to follow.
+    layout: (u32, u32),
+    follow: Vec<Follow>,
     shape: Shape,
     pictures: Vec<Vec<u8>>,
 }
 
 impl Plan {
-    /// `totk.bin`, little-endian: `HPTK`, u32 version (3), the file's size, the faces, the pad inputs; each face's image
+    /// `totk.bin`, little-endian: `HPTK`, u32 version (4), the file's size, the faces, the pad inputs; each face's image
     /// numbers then its letters (u16 a pad input, 0xffff none), the keys' images then letters (256 each), the
     /// movement's image and a zero (u16); the Common archive's name, its size unpacked; its images (u32 count; each:
     /// place, what it shows, u64 hash), letters (count; place, button) and diamond (count; place, then the byte there,
     /// the new one, the button and the side of [`Move`]); the message archives (count; each: name, size, letters);
     /// the font archives (count; each: name, size, its record's place in the file table, the font's place and length,
-    /// u64 hash); then u32 pictures, each one's bytes, and the pictures. A name is a u32 length and its bytes, padded to 4.
+    /// u64 hash); what the host changes where the game has it loaded: the picture of each image as the game has it (u32
+    /// each), the layout's place and length, its panes (count; each a [`Follow`]: 24 bytes of name, u32 place, the
+    /// button, the kind, two zeros, then for each side eight floats, the origin, the text's place, two zeros); then u32
+    /// pictures, each one's bytes, and the pictures. A name is a u32 length and its bytes, padded to 4.
     fn bytes(&self) -> Vec<u8> {
         fn w(out: &mut Vec<u8>, v: u32) {
             out.extend_from_slice(&v.to_le_bytes());
@@ -592,7 +645,7 @@ impl Plan {
             }
         }
         let mut out = b"HPTK".to_vec();
-        for v in [3, 0, self.images.len() as u32, PADS.len() as u32] {
+        for v in [4, 0, self.images.len() as u32, PADS.len() as u32] {
             w(&mut out, v);
         }
         let mut halves: Vec<u16> = Vec::new();
@@ -629,6 +682,19 @@ impl Plan {
                 w(&mut out, v);
             }
             out.extend_from_slice(&f.hash.to_le_bytes());
+        }
+        self.own.iter().for_each(|&p| w(&mut out, p));
+        for v in [self.layout.0, self.layout.1, self.follow.len() as u32] {
+            w(&mut out, v);
+        }
+        for f in &self.follow {
+            out.extend_from_slice(&f.name);
+            w(&mut out, f.at);
+            out.extend_from_slice(&[f.button, f.kind, 0, 0]);
+            for (floats, origin, text) in &f.sides {
+                floats.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+                out.extend_from_slice(&[*origin, *text, 0, 0]);
+            }
         }
         w(&mut out, self.pictures.len() as u32);
         w(&mut out, self.shape.bytes() as u32);
@@ -695,13 +761,14 @@ fn build(
     let common = read(&files.common)?;
     let bntx = member(&common, TEXTURES, &files.common)?;
     let (targets, shape) = targets(&common, bntx.start, bntx.end)?;
-    let lay = member(&common, LAYOUT, &files.common)?;
-    let lay = layout(&common, lay.start, lay.end)?;
+    let lay_at = member(&common, LAYOUT, &files.common)?;
+    let lay = layout(&common, lay_at.start, lay_at.end)?;
     let common_letters = pane_letters(&common, &lay);
     let diamond = diamond(&common, &lay).unwrap_or_else(|e| {
         report.log(format!("prompts: {e}: the action prompt keeps the Switch's places"));
         Vec::new()
     });
+    let follow = follow(&common, &lay, &diamond);
     let mut messages = Vec::new();
     for rel in &files.messages {
         let letters = read(rel).and_then(|d| {
@@ -750,7 +817,15 @@ fn build(
         let whole = keys::STICKS.iter().position(|s| s.0 == 0xE05E).expect("the left stick");
         move_image = picture(keys::STICK_KEYS + whole as u32);
     }
+    let own = targets.iter().map(|t| {
+        pictures.push(common[t.at as usize..][..shape.bytes()].to_vec());
+        pictures.len() as u32 - 1
+    });
+    let own = own.collect();
     let plan = Plan {
+        own,
+        layout: (lay_at.start as u32, lay_at.len() as u32),
+        follow,
         images,
         letters,
         key_images,
@@ -1193,6 +1268,33 @@ mod tests {
         assert!(diamond(&d, &Layout { panes: BTreeMap::new(), ..layout(&d, 0, d.len()).unwrap() }).is_err());
     }
 
+    /// Every pane the diamond's bytes are in is there to follow, and holds for each side what the bytes make of it.
+    #[test]
+    fn the_panes_followed_hold_what_the_bytes_say() {
+        let d = bflyt();
+        let l = layout(&d, 0, d.len()).unwrap();
+        let moves = diamond(&d, &l).unwrap();
+        let followed = follow(&d, &l, &moves);
+        let find = |n: &str| followed.iter().find(|f| text(&f.name) == n).unwrap_or_else(|| panic!("{n}"));
+        for side in 0..4usize {
+            let mut new = d.clone();
+            moves.iter().filter(|m| usize::from(m.4) == side).for_each(|m| new[m.0 as usize] = m.2);
+            for f in &followed {
+                let at = f.at as usize;
+                let floats: Vec<u8> = f.sides[side].0.iter().flat_map(|v| v.to_le_bytes()).collect();
+                assert_eq!(new[at + 0x2C..at + 0x4C], floats[..], "{} on side {side}", text(&f.name));
+                assert_eq!(new[at + 9], f.sides[side].1);
+                assert!(f.kind != 1 || new[at + 0x5C] == f.sides[side].2);
+            }
+        }
+        // (none of the bytes is left out: each in a pane followed, or a base image's texture)
+        let left = |m: &&Move| !followed.iter().any(|f| (f.at..f.at + 0x5D).contains(&m.0));
+        let bases: Vec<usize> = l.materials.iter().map(|m| m + 0x2C).collect();
+        assert!(moves.iter().filter(left).all(|m| bases.contains(&(m.0 as usize & !1))));
+        assert_eq!((find("P_BaseA_01").kind, find("T_GuideY_00").kind, find("N_BtnX_00").kind), (2, 1, 0));
+        assert_eq!((find("P_BaseX_00").button, find("T_B_00").button, find("N_LoopA_03").button), (2, 1, 0));
+    }
+
     #[test]
     fn an_image_goes_into_the_switch_1s_gobs_and_back() {
         let s = Shape { width: 108, height: 108, gobs: 16 };
@@ -1227,7 +1329,9 @@ mod tests {
             (bflyt(), |b| {
                 if let Ok(l) = layout(b, 0, b.len()) {
                     pane_letters(b, &l);
-                    let _ = diamond(b, &l);
+                    if let Ok(moves) = diamond(b, &l) {
+                        follow(b, &l, &moves);
+                    }
                 }
             }),
             (msbt(), |b| drop(message_letters(b, 0, b.len()))),

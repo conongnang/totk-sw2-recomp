@@ -73,9 +73,15 @@ is copied by a thread after the Commit instead of moved by it, and the names hav
 
 `swkbd_answer.h` (the software keyboard's ShowKeyboardArg offsets, UTF-8 / UTF-16 conversions, disabled-key filter and
 result code, used by `nn_swkbd.c`) is from TotK Recomp's `runtime/swkbd.c` (github.com/valentderah/totk-pc-recomp at
-`95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames' `games/totk/runtime/swkbd_host.c`
+`95d97d4`, its surrogate rules at `62b4b1b1`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames' `games/totk/runtime/swkbd_host.c`
 @ `b75be8cf` (MIT, Copyright (c) 2026 MacNativeGames contributors). The notices and the MIT licence text are in the
 header, with what changed (no window: the answer is a switch, the game's initial text or a default name).
+
+`swkbd_window.c` and `swkbd_field.h` (the text entry window ShowKeyboard opens) are after TotK Recomp's
+`runtime/swkbd_win.c` and `runtime/swkbd_sdl.c` (same repository at `dec303ba`, `LICENSE-MIT`), the copyright line in
+`swkbd_window.c`: the owned window whose owner is disabled meanwhile, the timer that polls the controller, inputs that count
+once let go, the grid of keys for a controller. Written anew: one window on a thread of its own that draws text and keys
+itself, with no EDIT control.
 
 `totk_camera.c` (TotK's direct mouse camera: the mouse after the camera input update's dead zone, clamp and exponent,
 the free orbit's final angles and the aiming camera's stick and base loads, for the site table's `totk.cameraInput`,
@@ -91,6 +97,14 @@ the Empire's `engine/runtime/pc_mouse.cpp`), the sample of a camera input step, 
 stick-and-base pair of loads, rewritten for the Switch 2 build's sites (C callbacks on the context, not a patch page's
 veneers) and Longshot's mouse (sensitivity, the Invert mouse rows, the script's motion). The copyright line is kept in
 the file's header.
+`totk_menu.c` and `totk_menu.h` (the mouse in TotK's own menus) are adapted from TotK Recomp's `runtime/menu_cursor.c` and
+the wheel and dialogue clicks of its `runtime/input.c` @ `dec303ba` (github.com/valentderah/totk-pc-recomp; MIT, Copyright
+(c) 2026 Valiantsin Dzerakh), the former itself adapted from Weeping of the Empire's
+`engine/runtime/totk_menu_cursor.cpp` @ `df0586cd` (github.com/daniel-madrid-07/weeping-of-the-empire; MIT, Copyright (c)
+2026 daniel-madrid-07): the focus read, the hit test, the stale hit panes' fallback, the focus writes, the wheel's timing.
+Changed: the addresses and offsets read in the Switch 2 main, the code's words and the BoxCursorMgr checked before
+anything is written, a list that does not hold together refused, Longshot's window pointer, the input script's pointer,
+the middle button. The notice is in the file.
 `totk_display.c` (TotK's picture at the Output resolution and the screen's shape, the camera's aspect ratio and field
 of view with Vert+, the full map's view bounds) follows the method of TotK Recomp's `runtime/resolution.c` and its patch
 sets `output`, `scene`, `aspect`, `fov` and `mapview` (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026
@@ -102,7 +116,10 @@ MacNativeGames contributors): its pane list, distances and checks; the pane name
 community TOTK-Ultrawide mod found (only those values, no code). `prompts_totk.c` (TotK's button prompts) serves what
 `builder/crates/build-assets/src/prompts/totk.rs` found by TotK Recomp's `tools/make_romfs_patches.py` and
 `tools/button_icons.py` (MIT, Copyright (c) 2026 Valiantsin Dzerakh; the latter adapted from MacNativeGames, MIT,
-Copyright (c) 2026 MacNativeGames contributors), written anew. `totk_heap.c` (the HeapDef's dynamic texture heap grown
+Copyright (c) 2026 MacNativeGames contributors), written anew. `totk_prompts_live.c` (the prompts changed while the game
+runs) follows TotK Recomp's `12eac022` (MIT, Copyright (c) 2026 Valiantsin Dzerakh; there after IamSwan's and dx09271's
+pull requests and Weeping of the Empire, MIT): the codes changed at the font engine, the glyph cache's reset, the panes
+moved; its sites found again in the Switch 2 build, the code written anew. `totk_heap.c` (the HeapDef's dynamic texture heap grown
 with the picture) copies the BYML reader of TotK Recomp's `runtime/resolution.c` (`u32_at`, `key_name`, `field`,
 `heap_size_field`) and follows its `res_heap_extra_kib` and `res_heapdef_build` (MIT, Copyright (c) 2026 Valiantsin
 Dzerakh, after MacNativeGames' `games/totk/runtime`, MIT, Copyright (c) 2026 MacNativeGames contributors), measured
@@ -111,7 +128,10 @@ size, the cascade range, the grass range, the lightning chances above 60 fps) fo
 `cascade`, `grass` and `lightning` (`recomp/patches-v143.txt`) and `runtime/resolution.c` (`shadow_init`,
 `res_shadow_range`, `res_grass_range`, `shadow_kib`, `res_grass_heap_extra_kib`; MIT, Copyright (c) 2026 Valiantsin
 Dzerakh): their Switch 1 sites found again in the Switch 2 build by their code's shape, the method written anew as
-site callbacks and inline rules, the grass heap's growth added to `totk_heap.c`'s HeapDef rewrite.
+site callbacks and inline rules, the grass heap's growth added to `totk_heap.c`'s HeapDef rewrite; the grass's own reach (fix/view) follows
+its 3a44f29b, 254c87a7 and 131d914b, with each kind held to the cells the game loads.
+`totk_distance.c` (the scenery's radii in TotK's actor table, fix/view) follows TotK Recomp's `runtime/draw_distance.c`
+(00f2d1d4; MIT, Copyright (c) 2026 Valiantsin Dzerakh): its method, kinds of actor and limits.
 `totk_dynres.c` (TotK's dynamic resolution held at 100 %) follows
 TotK Recomp's patch set `fixres` and `runtime/resolution.c` `res_dynres_live` (MIT, Copyright (c) 2026 Valiantsin
 Dzerakh, after MacNativeGames' `patch_fixed_res`, MIT, Copyright (c) 2026 MacNativeGames contributors): the tier's

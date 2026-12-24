@@ -581,7 +581,12 @@ Presses are `<seconds>:<button>[+<button>...][/<ms>]`, comma-separated: `2:A,5.5
 `A B X Y L R ZL ZR PLUS MINUS LS RS LEFT UP RIGHT DOWN`, and sticks at their edge `LUP LDOWN LLEFT LRIGHT RUP RDOWN
 RLEFT RRIGHT`. `SPRINT` holds the Sprint control's key (it runs only with the Controls tab's Sprint row on); the game
 never sees it as a button. `MX=<counts>` and `MY=<counts>` move the mouse that many counts a frame while held, for the
-native mouse camera (`60:MX=40/1000` turns it for a second). A press is held 200 ms unless `/<ms>` says otherwise; names are case-sensitive. Scripted and bridge
+native mouse camera (`60:MX=40/1000` turns it for a second). `PX=<0..1920>` and `PY=<0..1080>` put the pointer over TotK's
+menus at a place of the picture (1920x1080 from its top left, whatever the picture's size), where it stays; `KEY_LBUTTON`,
+`KEY_RBUTTON` and `KEY_MBUTTON` click there, and `WHEEL=<notches>` turns the wheel once (positive: away from the player):
+`20:PX=960+PY=620,21:KEY_LBUTTON/100,24:WHEEL=-2`. Windows' own pointer is not moved, and the window can be behind others.
+`HOS_TOTK_MENU_LOG=1` logs the open screens and their entries' boxes in the same coordinates; `HOS_TOTK_MENU_PANES=1` beside it
+logs every pane those screens show, with its name and box, once a menu stands. A press is held 200 ms unless `/<ms>` says otherwise; names are case-sensitive. Scripted and bridge
 presses count while the window is in the background; the game still has to be in a state that reads the controller.
 Switches that name a file or press buttons are taken only from the environment or `HOS_ENV_FILE`, never from
 `longshot_env.txt` ([switches](reference/switches.md#longshot_envtxt)).

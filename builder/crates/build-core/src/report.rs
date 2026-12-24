@@ -204,6 +204,15 @@ pub enum Event {
         /// Typed diagnostic fields.
         fields: serde_json::Map<String, serde_json::Value>,
     },
+    /// How far the download of an optional part (an upscaler's files) is.
+    Download {
+        /// What is downloaded, for the player.
+        name: &'static str,
+        /// Bytes had so far.
+        bytes: u64,
+        /// Bytes in all.
+        total: u64,
+    },
     /// Something the player may want to know or fix, that does not stop the build.
     Warning {
         /// Stable id.
@@ -885,6 +894,15 @@ fn launcher_line(
     Some(launcher.line(shown, at, stage_text, matches!(event, Event::Stage { .. }), now))
 }
 
+/// What an event adds to the build's log as a person reads it: its text as `--output text` says it, but the progress
+/// and the time left, which a window shows itself.
+pub fn log_text(event: &Event) -> Option<String> {
+    match event {
+        Event::Progress { .. } | Event::Eta { .. } | Event::Download { .. } => None,
+        _ => text_line(event, &mut -1, &mut 0),
+    }
+}
+
 fn text_line(event: &Event, shown_percent: &mut i64, shown_eta: &mut u64) -> Option<String> {
     Some(match event {
         Event::Stage { text, .. } => format!("== {text}"),
@@ -898,6 +916,16 @@ fn text_line(event: &Event, shown_percent: &mut i64, shown_eta: &mut u64) -> Opt
         }
         Event::CompilePlan { changed, total } => format!("compile: {changed} of {total} units to build"),
         Event::Unit { name, seconds, result } => format!("  {name:<28} {seconds:7.1} s  {result:?}"),
+        Event::Download { name, bytes, total } => {
+            // (each tenth, once)
+            let tenth = (*bytes * 10).checked_div(*total).unwrap_or(10) as i64;
+            let now = -100 - tenth;
+            if now == *shown_percent {
+                return None;
+            }
+            *shown_percent = now;
+            format!("{name}: {} of {} MB downloaded", *bytes / 1_000_000, *total / 1_000_000)
+        }
         Event::Eta { seconds } => {
             let min = seconds.div_ceil(60);
             if min == *shown_eta {

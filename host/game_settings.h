@@ -11,10 +11,13 @@ const LsSettings *game_settings(void);       /* game/crates/longshot-game settin
 
 const LsRendererStatus *rx_status(void);     /* host/rx_backend.c: what the renderer does now, NULL with none */
 
-/* Whether the Insert menu or the mods' UI holds the game's input (the renderer's status; not held with none) */
+int hos_swkbd_open(void);                    /* host/swkbd_window.c: the text entry window is up */
+
+/* Whether the Insert menu or the mods' UI holds the game's input (the renderer's status; not held with none), or the
+   text entry window does */
 static inline int hos_input_held(void) {
     const LsRendererStatus *s = rx_status();
-    return s ? s->input_held : 0;
+    return (s && s->input_held) || hos_swkbd_open();
 }
 
 /* The setting `field` (its .ini key), else `otherwise` before the game's first snapshot */

@@ -452,7 +452,7 @@ pub fn folders_check(places: &[(&'static str, PathBuf, Result<(), String>)]) -> 
 
 /// Whether a file can be made in `dir` (or, when it isn't there yet, the nearest folder above it that is): one empty
 /// file made and removed.
-fn writable(dir: &Path) -> Result<(), String> {
+pub fn writable(dir: &Path) -> Result<(), String> {
     let at = game_files::disk::existing_parent(dir);
     let probe = at.join(format!(".longshot-doctor-{}", std::process::id()));
     std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| e.to_string())?;

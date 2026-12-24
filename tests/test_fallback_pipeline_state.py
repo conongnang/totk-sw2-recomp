@@ -116,7 +116,7 @@ void driver_fault_note(uint64_t) {}
 constexpr VkResult kDriverFault = static_cast<VkResult>(-77);
 bool driver_cache_only = false, quick_build = false, gate_busy = false, slow_full_build = false;
 int test_slow_ms() { return 0; }
-VkPipelineCache pcache = VK_NULL_HANDLE, driver_ask_cache = VK_NULL_HANDLE;
+VkPipelineCache pcache = VK_NULL_HANDLE, driver_ask_cache = VK_NULL_HANDLE, own_library_cache = VK_NULL_HANDLE;
 uint64_t pcache_built_since_save = 0, st_pipelines = 0, st_pipeline_us = 0;
 
 // The Windows-only optimizer workaround is not the behavior under test.

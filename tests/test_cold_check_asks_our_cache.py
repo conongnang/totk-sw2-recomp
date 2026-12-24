@@ -65,6 +65,7 @@ static std::string logged;
 struct { struct { bool pipelineCreationCacheControl = true; } vk13; VkDevice device = nullptr; } dev;
 thread_local bool driver_cache_only = false;
 thread_local VkPipelineCache driver_ask_cache = VK_NULL_HANDLE;
+thread_local VkPipelineCache own_library_cache = VK_NULL_HANDLE;   // (the libraries play makes later: none here)
 
 static VkResult vkCreatePipelineCache(VkDevice, const VkPipelineCacheCreateInfo*, const void*, VkPipelineCache* c) {
     scratch_made++;

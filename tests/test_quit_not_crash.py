@@ -143,13 +143,13 @@ void predict() {
 @PREDICT_TAIL@
 }
 
-bool warm_libraries(void (*)(size_t done, size_t total)) {
+bool warm_libraries(void (*)(size_t done, size_t total), bool) {
     work();
     return !prepare_stopped();
 }
 bool libraries_alone(void (*progress)(size_t done, size_t total)) {   // (prepare_run's driver's part alone)
     const std::string warming = prepared_path() + ".warming";
-    const bool libraries = true;
+    const bool libraries = true, later = false;   // (none left to play: libraries_later.h)
 @LIBRARIES@
     return true;
 }

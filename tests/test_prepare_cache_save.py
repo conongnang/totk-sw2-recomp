@@ -53,7 +53,8 @@ void state_list_prepare(void(*progress)(size_t,size_t),bool open_seed=false){
 }
 int seed_open(){std::exit(8);}
 void logf(const char*,...){std::exit(9);}
-bool warm_libraries(void(*)(size_t,size_t)){std::exit(10);}
+bool warm_libraries(void(*)(size_t,size_t),bool){std::exit(10);}
+std::string later_path(){std::exit(12);}
 struct PreparedFor {int warmed=1;};
 void prepared_write(const std::string&, PreparedFor){std::exit(11);}
 bool fresh_seed=true;
@@ -61,7 +62,7 @@ bool reuse_seed(void(*progress)(size_t,size_t),bool background,bool refresh_stat
  const PreparedFor already{};
  PreparedFor prepared_for=already;
  const int warmed=already.warmed;
- const bool libraries=false;
+ const bool libraries=false,later=false;
  const std::string warming="warming",path="prepared";
  """+already_prepared+r"""
 }

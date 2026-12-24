@@ -30,7 +30,7 @@ inline bool noted(uint64_t gpu, uint64_t guest_size, uint32_t levels) {
 constexpr uint32_t kRgba8 = 0x25;            // (NVN_FORMAT_RGBA8)
 constexpr uint32_t kLinearTarget = 0x40;     // (nvn_texdesc.flags: a linear render target)
 constexpr uint32_t cut_map_side(int grass_percent) {
-    const uint32_t pct = grass_percent < 100 ? 100 : grass_percent > 400 ? 400 : (uint32_t)grass_percent;
+    const uint32_t pct = grass_percent < 100 ? 100 : grass_percent > 125 ? 125 : (uint32_t)grass_percent;   // (hos_totk_grass_blades_pct)
     return (128 * pct / 100 + 16) / 32 * 32;
 }
 /// The far one, "MowL (CPU)": the same over a larger area, 256 a side whatever the Grass distance. The only two textures the

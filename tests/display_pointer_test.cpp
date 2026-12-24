@@ -90,6 +90,8 @@ static void gm_cursor_off(HWND) {}
 
 static bool shown = true;
 static void gm_mouse_used() { shown = true; }
+static void mouse_hand() {}   // (totk: the mouse used last, host/nn_hid.c)
+static int hos_game_is_totk() { return 0; }
 [[maybe_unused]] static void gm_mouse_moved(HWND) { gm_mouse_used(); }   // (the move's own rule: tests/test_cursor_hidden_in_play.py)
 static int gm_cursor_shown() { return shown; }
 static LONG mouse_dx, mouse_dy;

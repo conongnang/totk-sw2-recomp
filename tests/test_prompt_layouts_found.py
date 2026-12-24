@@ -280,6 +280,11 @@ enum { HOS_PROMPTS_LIVE_TEXTURES = 1, HOS_PROMPTS_LIVE_LAYOUTS = 2, HOS_PROMPTS_
 static struct { uint32_t found; } tex;
 static uint64_t layout_at;
 static uint64_t game_prompts_layouts_at(void) { return layout_at; }
+static int hos_game_is_totk(void) { return 0; }   /* (its files' live part is another: tests/test_totk_prompts.py) */
+static int hos_totk_prompts_live_ready(void) { return 0; }
+static void hos_totk_prompts_live_set(int face, const int *bind) { (void)face; (void)bind; }
+enum { HOS_PROMPT_KEYBOARD = 9, HOS_SW_N = 0 };
+static void hos_totk_menu_keys(int *key) { (void)key; }
 static uint64_t game_prompts_font_at(void) { return 0; }
 static int game_prompts_textures_found(uint32_t *found) { if (found) *found = 0; return 0; }
 static void game_prompts_now(int face, const int *bind) { (void)face; (void)bind; }

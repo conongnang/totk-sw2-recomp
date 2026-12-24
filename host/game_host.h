@@ -108,6 +108,13 @@ uint64_t hos_guest_tls_get(uint32_t slot);
 void hos_guest_tls_set(uint32_t slot, uint64_t value);
 /* Frees what the host allocated and handed the game side (`hos_romfs_read`'s, `hos_zs_read_romfs`'s buffers). */
 void hos_free(void *p);
+/* The end of the game side's wait for memory at the commit limit (host/mkw_glue.c): the out-of-memory line and notice
+   (waited for), then the game stops with a FATAL line that says out of memory. `n` is the bytes asked for (0: not known),
+   `what` names the allocations. Does not return. */
+void hos_alloc_gave_up(size_t n, const char *what);
+/* hos_alloc_gave_up for the game's Rust allocations (game/crates/host-sys/src/alloc.rs): on Windows the same; on Linux the
+   line and the FATAL with no notice, as Linux's notice is shown through the game's Rust (host/mkw_glue.c). Does not return. */
+void hos_alloc_gave_up_rust(size_t n, const char *what);
 /* The claimed channel's ends handed to their one owner (host/builder_channel.c): 1 with `rd` and `wr` set, 0 none,
    -1 not a usable pair. */
 int bc_take(long long *rd, long long *wr);
@@ -413,6 +420,12 @@ uint32_t hos_pad_raw(void);
 int hos_keyboard_counts(int vk);
 /* The face of the prompts in use (HOS_PROMPT_*). */
 int hos_prompts_face(void);
+/* The system keyboard's layout (game/crates/binds' KEYBOARDS: 0 QWERTY, also where keys are read by their place,
+   1 AZERTY, 2 QWERTZ, 3 Dvorak, 4 Colemak): the Keyboard layout setting's Auto. -1 on Windows until a window of the
+   game's is in front: its thread's layout is the one its keys are read with. */
+int hos_keyboard_layout(void);
+/* What a change of the Button prompts row changes at once (gpu/vk/vk_api.h HOS_PROMPTS_LIVE_*: 7 all of it). */
+int hos_prompts_live_parts(void);
 /* Presses for the game, as the input movie's text writes them (`"0:A/200"`). */
 void hos_hid_tap(const char *presses);
 /* 1 while the player's input is not the game's (the Insert menu is open, or another window is in front). */
@@ -592,6 +605,18 @@ int hos_defer_native_output_rebuild(Ctx *c);
 /* `totk.bounceTest`, TotK's bounce test made the value it has at 60 fps while the real-time step is on
    (host/totk_frame.c). */
 int hos_site_totk_bounce(Ctx *c);
+/* `totk.fontFrame`, the game's texts made to ask for their glyphs again after a change of the button prompts
+   (host/totk_prompts_live.c). */
+int hos_site_totk_font_frame(Ctx *c);
+/* `totk.glyphFind` and `totk.glyphAdd`, a button's glyph kept by the icon it shows now
+   (host/totk_prompts_live.c). */
+int hos_site_totk_glyph(Ctx *c);
+/* `totk.layoutBuild`, the action prompt's layout and its archive found
+   (host/totk_prompts_live.c). */
+int hos_site_totk_layout_build(Ctx *c);
+/* `totk.layoutCalc`, the action prompt's buttons moved to the sides of the controls now
+   (host/totk_prompts_live.c). */
+int hos_site_totk_layout_calc(Ctx *c);
 /* `totk.audioDrain`, TotK's audio thread sent back to its command ring after each list, so it drains every queued list
    (host/totk_frame.c). */
 int hos_site_totk_audio_drain(Ctx *c);

@@ -338,12 +338,16 @@ static void free_handle(uint64_t id) {
 
 /* (longshot, ported from Hookshot 7d22d4fb, pixl27) Whether the game is writing a file now: one is open for writing and
    was written in the last second. Every close (hos_close.c hos_close_finish) waits up to 3 s for such a write
-   to end before the process exits. The game's threads go on meanwhile */
+   to end before the process exits. The game's threads go on meanwhile.
+   A save's files count until the Commit that publishes them, not only while one is open: the game writes them one after
+   the other, and a close that came between two of them, or before the Commit, let no Commit start any more
+   (hos_fs_hold_saves), so the save under way was lost */
 static int writes_open;
+static int save_unpublished;   /* a save's file was written and no Commit went through since */
 static int64_t last_write_ns;
 static void wrote_now(void) { __atomic_store_n(&last_write_ns, hos_now_ns(), __ATOMIC_RELAXED); }
 static int fs_writing(void) {
-    return __atomic_load_n(&writes_open, __ATOMIC_RELAXED) > 0 &&
+    return (__atomic_load_n(&writes_open, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&save_unpublished, __ATOMIC_RELAXED)) &&
            hos_now_ns() - __atomic_load_n(&last_write_ns, __ATOMIC_RELAXED) < 1000000000LL;
 }
 void hos_fs_wait_writes(void) {
@@ -920,7 +924,17 @@ static int save_journal(SavePlan *p) {
     if (!CloseHandle(h)) ok = 0;
     return ok && MoveFileExA(tmp, p->save->journal, MOVEFILE_WRITE_THROUGH);
 }
+/* A Commit that failed is said without HOS_FS_TRACE too, with Windows' error (a full disk, a file another program holds):
+   the game asks again without end and shows nothing but its saving mark, so the log is the only word of it */
+static LONG commits_failed;   /* in a row (under save_lock) */
+static int say_failed(LONG n);
+static void save_commit_failed(DWORD error, const char *why) {
+    if (say_failed(++commits_failed))
+        hos_log("fs: save: the save could not be written (%s, error %lu; %ld in a row): the save before it stays, the game tries again",
+                why, error, commits_failed);
+}
 static int save_commit_refused(Save *s, int64_t start, const char *why) {
+    save_commit_failed(GetLastError(), why);
     if (fs_trace()) hos_log("fs: Commit: 0 files, 0 ops, %d open writers, result %#x in %.3f ms: %s",
                            s->writers, 0x2EE202, (hos_now_ns() - start) / 1e6, why);
     return 0;
@@ -946,6 +960,8 @@ static int save_slot_of(const char *rel, char *out, size_t cap) {
     out[i] = 0;
     return 1;
 }
+/* The count alone, without waiting for a Commit under way (it holds save_lock for its whole time): for the pad's reads */
+uint32_t hos_fs_save_commits_now(void) { return (uint32_t)InterlockedCompareExchange(&save_commits, 0, 0); }
 uint32_t hos_fs_save_commits(char *slot, size_t cap, char *dir, size_t dir_cap) {
     AcquireSRWLockShared(&save_lock);
     const uint32_t n = (uint32_t)save_commits;
@@ -1006,6 +1022,7 @@ static int save_publish(Save *s) {
     }
     if (ok && p.count) ok = save_journal(&p);
     if (ok && p.count) ok = save_apply(&p);
+    const DWORD why = GetLastError();
     /* (once J exists, only replay may consume staging; before that C still has its old entries) */
     DWORD ja;
     if (!ok && save_attr(s->journal, &ja) && ja == INVALID_FILE_ATTRIBUTES) {
@@ -1021,15 +1038,110 @@ static int save_publish(Save *s) {
     if (fs_trace()) hos_log("fs: Commit: %u files, %u ops, %d failed paths, %d open writers, result %#x in %.3f ms",
                            p.files, p.count, failed, s->writers, ok ? 0 : 0x2EE202, ms);
     if (ok && p.count) hos_log("fs: save: published %u files in %.3f ms", p.files, ms);
-    if (ok && p.count && slot[0]) {   /* (save_lock is held exclusive here) */
+    if (!ok) save_commit_failed(why, p.count ? "writing or moving its files" : "reading its files");
+    else if (commits_failed) {
+        hos_log("fs: save: the save went through after %ld failed tries", commits_failed);
+        commits_failed = 0;
+    }
+    /* (save_lock is held exclusive here. A Commit that ends what the one before it left in the journal writes the slot too,
+       with nothing of its own left to do: the replay asked for the backup then) */
+    if (ok && (p.count || replay > 0) && slot[0]) {
         snprintf(save_commit_slot, sizeof save_commit_slot, "%s", slot);
         if (!save_join(save_commit_dir, s->committed, slot)) save_commit_dir[0] = 0;
         InterlockedIncrement(&save_commits);
-        backup_ask(s->committed);
+        if (p.count) backup_ask(s->committed);
     }
     if (ok && !failed) save_clear(s);
     save_plan_free(&p);
     return ok;
+}
+
+/* ---- the game's own file unreadable (Longshot 8699dba8f, its issue 4227). The .nup is read in
+   place, so a bad block of its drive is met only when the game asks for what is there: the game then waited for good on a black, white or loading screen, with nothing
+   in the log on why. The log has the place and the system's error, and the player is told what to do, once a run */
+/* (whose fault it is. OURS: the process's own, such as no memory for the read, where nothing is wrong with the file: the log
+   alone. Every other error is told, OTHER with the words for one not known here) */
+enum { FAULT_OURS, FAULT_DRIVE, FAULT_AWAY, FAULT_LOCKED, FAULT_DAMAGED, FAULT_OTHER, FAULTS };
+/* error in words, and whose fault; windows: one of GetLastError's, else errno's. The words are the builder's
+   (builder/crates/game-files/src/nup.rs), with the errors a drive has in play: a time out, unplugged */
+static const char *game_file_fault(int windows, unsigned long error, int *fault) {
+    *fault = FAULT_DAMAGED;
+    if (error == ROMFS_DAMAGED) return "the data there is damaged";
+    *fault = FAULT_DRIVE;
+    if (windows) switch (error) {
+        case 23: return "a read failed its data check";
+        case 27: return "the drive could not find a sector";
+        case 30: return "the drive could not read";
+        case 31: return "the drive stopped responding";
+        case 121: return "the drive did not answer in time";
+        case 483: case 1117: return "the drive reported an I/O error";
+        case 1392: return "the file is corrupted and unreadable";
+        case 21: case 433: case 1006: case 1167: *fault = FAULT_AWAY; return "the drive is not ready (unplugged, or asleep)";
+        case 32: case 33: *fault = FAULT_LOCKED; return "another program has that part of the file locked";
+        /* (ERROR_NOT_ENOUGH_MEMORY, _OUTOFMEMORY, _COMMITMENT_LIMIT) */
+        case 8: case 14: case 1455: *fault = FAULT_OURS; return "there was no memory for it";
+        /* (ERROR_INVALID_HANDLE, _INVALID_PARAMETER, _OPERATION_ABORTED, _NOACCESS, _NO_SYSTEM_RESOURCES, _WORKING_SET_QUOTA,
+           _NOT_ENOUGH_QUOTA) */
+        case 6: case 87: case 995: case 998: case 1450: case 1453: case 1816: *fault = FAULT_OURS; break;
+        default: *fault = FAULT_OTHER;
+    }
+    else switch (error) {
+        case 5: return "the drive reported an I/O error";   /* (EIO) */
+        case 6: case 19: *fault = FAULT_AWAY; return "the drive is not ready (unplugged, or asleep)";   /* (ENXIO, ENODEV) */
+        case 12: *fault = FAULT_OURS; return "there was no memory for it";   /* (ENOMEM) */
+        case 4: case 9: case 14: case 22: *fault = FAULT_OURS; break;   /* (EINTR, EBADF, EFAULT, EINVAL) */
+        default: *fault = FAULT_OTHER;
+    }
+    return "the system refused the read";
+}
+/* the notice's text for error */
+static void game_file_text(char *out, size_t cap, int windows, unsigned long error) {
+    int fault;
+    const char *why = game_file_fault(windows, error, &fault), *todo;
+    char code[32] = "";
+    if (error != ROMFS_DAMAGED) snprintf(code, sizeof code, " (error %lu)", error);
+    if (fault == FAULT_LOCKED) todo = "Close backup, sync and antivirus programs that may be using the file, then start TotK NS2E again.";
+    else if (fault == FAULT_AWAY) todo = "Reconnect the drive that holds the game file, then start TotK NS2E again.";
+    else if (fault == FAULT_DAMAGED) todo = "Dump the game again, put the new file in the old one's place, and start TotK NS2E again.";
+    else if (fault == FAULT_DRIVE)   /* (EIO, and some of Windows', come from a drive unplugged too) */
+        todo = "Close TotK NS2E and check that the drive that holds the game file is connected. Then copy the game file to another "
+               "drive, and in profile.json (in the profile folder) write where the copy is, at \"game\", with / between "
+               "the folders. The next start builds the game from it.\n\n"
+               "If the copy fails with the drive connected, the drive may be failing: back up your saves and other files from it, "
+               "and dump the game again onto another drive.";
+    else todo = "Close any program that may be using the file, then start TotK NS2E again. If this comes back, copy the game file to "
+                "another drive, and in profile.json (in the profile folder) write where the copy is, at \"game\", with / between the "
+                "folders.";
+    snprintf(out, cap, "TotK NS2E could not read part of your game file: %s%s. The game may now stay on a black, white or "
+                       "loading screen.\n\n%s", why, code, todo);
+}
+#ifdef _WIN32
+enum { ON_WINDOWS = 1 };
+#else
+enum { ON_WINDOWS = 0 };
+#endif
+static char told_text[768];   /* (the notice's: written by the one thread that shows it, before it starts) */
+static DWORD WINAPI game_file_notice(LPVOID unused) {
+    (void)unused;
+    MessageBoxA(NULL, told_text, "TotK NS2E: the game file can't be read", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+    return 0;
+}
+/* the times a line about a failing read is written: the first 8, then one in 256 (the game may ask many times a second) */
+static int say_failed(LONG n) { return n <= 8 || (n & 255) == 0; }
+void hos_romfs_unreadable(uint64_t at, uint64_t n, unsigned long error) {
+    static volatile LONG times[FAULTS], told;   /* (each kind counted alone: many of one leave another's first in the log) */
+    int fault;
+    const char *why = game_file_fault(ON_WINDOWS, error, &fault);
+    const LONG k = InterlockedIncrement(&times[fault]);
+    if (say_failed(k))
+        hos_log("romfs: the game file could not be read at %llu MB (%llu bytes at %llu): %s (error %lu) (%ld so far)",
+                (unsigned long long)(at >> 20), (unsigned long long)n, (unsigned long long)at, why, error, (long)k);
+    if (fault == FAULT_OURS || env_on("HOS_HEADLESS") || InterlockedCompareExchange(&told, 1, 0)) return;
+    game_file_text(told_text, sizeof told_text, ON_WINDOWS, error);
+    /* (on a thread of its own, as the out-of-memory notice: mkw_glue.c) */
+    HANDLE t = CreateThread(NULL, 0, game_file_notice, NULL, 0, NULL);
+    hos_log("romfs: %s", t ? "the player is told that the game file can't be read" : "no thread to tell the player that the game file can't be read");
+    if (t) CloseHandle(t);
 }
 
 /* ---- mounts --------------------------------------------------------------------------------------------------- */
@@ -1185,7 +1297,9 @@ static int save_mount(const char *name, const char *uid) {
             ok = snprintf(tmp, sizeof tmp, "%s.tmp", s->journal) < (int)sizeof tmp && save_remove(tmp);
         }
         if (ok) {
-            ok = save_remove(work);
+            /* (a virus scanner or a backup program may have one of its files open for a moment: tried for a second, as the
+               Commit's moves are, before the game is told that it has no save) */
+            for (int tries = 0; !(ok = save_remove(work)) && tries < 20; tries++) Sleep(50);
             if (!ok) {
                 hos_log("fs: save: could not remove old work copy; refusing mount");
                 pending = 1;
@@ -1350,6 +1464,7 @@ HLE(_ZN2nn2fs6CommitEPKc) {
     const int away = s ? hos_vcore_away() : 0;
     if (s) AcquireSRWLockExclusive(&save_lock);
     int ok = !s || save_publish(s);
+    if (s && ok) __atomic_store_n(&save_unpublished, 0, __ATOMIC_RELAXED);
     if (s && ok) game_save_note(5, NULL);   /* (what was staged is the slot's save now) */
     if (!s && fs_trace()) hos_log("fs: Commit(%s): in place, 0 staged files, result 0", gstr(ARG(0)));
     if (s) ReleaseSRWLockExclusive(&save_lock);
@@ -1402,7 +1517,6 @@ int hos_fs_resolve_read(const char *guest, char *path, size_t cap) {
    copies the file into save-work/, and a failed write puts that copy back at the close. With no copy on the disk the change
    is refused and the file left as it is: a save through the work copy needs room for a second file too. save_lock is held
    in all of these. */
-static int say_failed(LONG n) { return n <= 8 || (n & 255) == 0; }   /* (the game may try again without end) */
 /* the file a record is for, or INVALID_HANDLE_VALUE (*other: its path names another one now). Its own handle: on Windows a
    read the game makes at the same time moves the file pointer of the game's */
 static HANDLE save_kept_file(const SaveKept *k, DWORD access, int *other) {
@@ -1691,7 +1805,12 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
     if (fh->rom) {   /* (longshot) from the RomFS (romfs.h), at the file's offset: a positional read, no lock */
         const int64_t got = hos_romfs_file_read(fh->rom, (uint64_t)off, GP(buf), size);
         done = got > 0 ? (uint64_t)got : 0;
-        if (got < 0) *error = R_READ_FAILED;
+        if (got < 0) {   /* (the game may ask again and again) */
+            static volatile LONG failed;
+            *error = R_READ_FAILED;
+            if (say_failed(InterlockedIncrement(&failed)))
+                hos_log("fs: RomFS read failed for %s at %lld, %llu bytes", fh->path, (long long)off, (unsigned long long)size);
+        }
     }
     if (fh->save || fh->kept) AcquireSRWLockShared(&save_lock);
     while (!fh->rom && done < size) {
@@ -1772,6 +1891,7 @@ static void fs_write_file(Ctx *c, Handle *fh) {
             RET(R_OUT_OF_MEMORY);
             return;
         }
+        if (fh->save) __atomic_store_n(&save_unpublished, 1, __ATOMIC_RELAXED);
         wrote_now();
         ok = save_kept_ready(fh) && WriteFile(fh->h, GP(ARG(2)), (DWORD)ARG(3), &put, &ov) && put == ARG(3);
         wrote_now();
@@ -1787,6 +1907,7 @@ HLE(_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE) { save_handl
 static void fs_set_file_size(Ctx *c, Handle *fh) {
     LARGE_INTEGER sz;
     sz.QuadPart = (LONGLONG)ARG(1);
+    if (fh->save) __atomic_store_n(&save_unpublished, 1, __ATOMIC_RELAXED);
     wrote_now();
     const int ok = save_kept_ready(fh) && SetFilePointerEx(fh->h, sz, NULL, FILE_BEGIN) && SetEndOfFile(fh->h);
     fh->written = 1;

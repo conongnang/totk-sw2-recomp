@@ -1,26 +1,17 @@
 # ReShade FX presets
 
-> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
-> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
-> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
-
 Open **Graphics → Post-processing** in the Insert menu. The **ReShade preset** row offers Off, Warm, Cool, User and
 twenty Clarity presets adapted to the game's SDR gameplay scene, HDR Vibrance, Depth View and Depth Haze.
 Warm and Cool are built-in SDR grades. The renderer prepares an effect after it sees the gameplay scene at its
 current size. The row shows the preparation result. If an import fails, the last working preset can continue at
 the same scene size until you select Off or another preset.
 
-During gameplay, open **Compare ReShade Preset** to see the scene with a compact toolbar. **Enabled** toggles the
-effect. Use Up and Down to move between rows and Left and Right to browse presets, or click the arrows. When you
-reach **User**, a third row lets you browse the imported INI files. **Back** returns to Graphics and restores the
-saved preset and user file.
-
 ## Clarity for the game
 
 Clarity is a collection of looks from the community Breath of the Wild graphics pack. TotK NS2E adapts the grades to
-The game's already tone-mapped SDR image. Exposure, levels, gamma, color balance, contrast and sharpening are
+the game's already tone-mapped SDR image. Exposure, levels, gamma, color balance, contrast and sharpening are
 tuned for that input. The Cemu profiles also affect earlier stages such as bloom and tone mapping, so their look
-varies in Longshot. Clarity Base uses the published starting values for the user-defined profile.
+varies here. Clarity Base uses the published starting values for the user-defined profile.
 
 Try **Serfrost (Recommended)** for a balanced grade, **t3nka Neutral+** for a lighter change, or **Filmic** for softer
 color with a stronger midtone curve. The Serfrost display variants and the two Survival of the Wild variants offer
@@ -38,9 +29,9 @@ generated game's `licenses` directory. Imported presets, shaders and textures ar
 
 ## Import a preset
 
-Select User and activate **Rescan ReShade presets** to create the folders beside the active `longshot_options.ini`.
-Place the original INI in `reshade/presets`, FX and FXH files in `reshade/shaders`, and PNG textures in
-`reshade/textures`. Rescan again and select the file on **User preset file**. The file name is saved separately so
+Select User and activate **Rescan ReShade presets** to create a `reshade` folder beside your settings (`profile\settings\reshade`).
+Place the original INI in its `presets` folder, FX and FXH files in `shaders`, and PNG textures in
+`textures`. Rescan again and select the file on **User preset file**. The file name is saved separately so
 adding a new preset preserves the selection. Rescan also reloads the selected user preset after an edit.
 
 TotK NS2E reads `Techniques`, `TechniqueSorting`, global and per-effect `PreprocessorDefinitions`, and numeric

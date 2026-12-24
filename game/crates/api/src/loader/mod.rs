@@ -576,8 +576,13 @@ pub struct Resolved {
     pub result: Resolution,
 }
 
-/// Why a built-in Rust mod is held back in this game build ([`sites_not_here`] with its manifest's sites).
+/// Why a built-in Rust mod is held back in this game build: its manifest's `[game]` builds name others (as the resolver
+/// holds a script mod to its own), or a hook site it needs is not there ([`sites_not_here`] with its manifest's sites).
 fn native_not_here(man: &crate::mods::Manifest) -> Option<String> {
+    let build = host_sys::info::build_id();
+    if !build.is_empty() && !man.builds.iter().any(|b| b == "*" || b.eq_ignore_ascii_case(&build)) {
+        return Some("not available for your game version: it is written for another game".to_owned());
+    }
     sites_not_here(&man.id, &man.sites)
 }
 
@@ -1457,8 +1462,9 @@ impl Loader {
                 let ver = Version::parse(&m.version, false).unwrap_or_default();
                 let settings = services.settings.get_mut();
                 settings.declare_native(&id, ver, &m.settings);
-                // (a native mod switched off: its rows hidden until it starts)
-                settings.set_shown(&id, self.rows[i].enabled);
+                // (a native mod switched off: its rows hidden until it starts; one held back in this game build never
+                // starts, so its rows would do nothing: hidden, its settings at their defaults for the game)
+                settings.set_shown(&id, self.rows[i].enabled && self.rows[i].held.is_none());
             }
             let system = self.rows[i].system;
             services.perms.get_mut().listed(&id, self.rows[i].listed_granted.as_deref(), system);

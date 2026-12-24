@@ -26,7 +26,7 @@ export type Entry =
       /** A page of the layout: the link shows how many of its rows are on, of how many ("3 / 11"). */
       readonly count?: string;
       /** With shownWith: the link shows while that row is shown, whatever its value (Ray tracing settings, while the
-       *  Ray tracing row is: the GPU can trace rays) */
+       *  Ray tracing row is: the GPU can trace rays; a page whose rows are another game's, while one of them is) */
       readonly whateverValue?: boolean }
   | Placed & { readonly own: "microphone_level" | "no_recordings" | "play_time" };
 
@@ -54,23 +54,24 @@ export const TABS: readonly Panel[] = [
     // (the rest on pages of their own, each a section of this tab's rows (PAGES' `from`))
     { heading: "more", label: "More graphics settings" },
     { link: "graphics_hdr", opens: "graphics_hdr", label: "HDR", value: "hdr",
-      help: "HDR: on or off, paper white, peak brightness, contrast and the tone mapper." },
+      help: "HDR: on or off, paper white, peak brightness and contrast." },
     { link: "graphics_post", opens: "graphics_post", label: "Post-processing", value: "reshade_preset",
       help: "Post-processing: the ReShade presets." },
     { link: "graphics_detail", opens: "graphics_detail", label: "Detail",
-      help: "Detail: texture filtering, grass, shadows and the simulated turf." },
+      help: "Detail: texture filtering, grass and shadows." },
     { link: "graphics_accessibility", opens: "graphics_accessibility", label: "Accessibility", value: "colour_vision",
       help: "Accessibility: colour vision correction." },
     { link: "graphics_gpu", opens: "graphics_gpu", label: "GPU and memory",
       help: "GPU and memory: the graphics card and the headset." },
   ] },
   { key: "audio", label: "Audio", entries: [
-    { link: "controller_speaker", opens: "controller_speaker", label: "Controller speaker", after: "audio_output",
-      help: "Plays Navi and other game sounds on a DualSense's own speaker, or on headphones in its jack: which sounds, and how loud. The controller must be on a USB cable, or on Bluetooth with DualSense HD Haptics on. It also works through a Pico 2 W dongle running DS5Dongle (awalol)." },
+    { link: "controller_speaker", opens: "controller_speaker", label: "Controller headphones", after: "audio_output",
+      help: "The headphones in a DualSense's own jack: whether the game plays on them, and how loud. The controller must be on a USB cable, or on Bluetooth with DualSense HD Haptics on. It also works through a Pico 2 W dongle running DS5Dongle (awalol)." },
     { own: "microphone_level", after: "test_microphone" },
   ] },
   { key: "gameplay", label: "Gameplay", entries: [
     { link: "discord_settings", opens: "discord_settings", label: "Discord status", before: "bug_report", order: 650,
+      shownWith: "modsMaySet", whateverValue: true,
       help: "Opens the Discord status page: the status's text, its picture and the picture's text, the Discord application it shows as, and whether other mods may set it. The Discord status mod's switch is its line on the Mods tab." },
     // (fix/quicksave: the play time, read only, above Bug report)
     { own: "play_time", before: "bug_report", order: 900 },
@@ -101,7 +102,8 @@ export const TABS: readonly Panel[] = [
   { key: "mods", label: "Mods", entries: [] },
   { key: "debug", label: "Debug", entries: [
     // (the cheats on a page of their own, Debug's first line)
-    { link: "cheats", opens: "cheats", label: "Cheats", value: "debug_tools" },
+    { link: "cheats", opens: "cheats", label: "Cheats", value: "debug_tools", shownWith: "debug_tools",
+      whateverValue: true },
     // (the FPS counter's rows after it (their mod's place), then its details' page)
     { link: "fps_details", opens: "fps_details", label: "FPS counter details", after: "fps_counter_size",
       help: "Which lines the FPS counter's Dev level shows, and whether the version and hardware show at every level." },
@@ -109,14 +111,15 @@ export const TABS: readonly Panel[] = [
     { link: "developer", opens: "developer", label: "Developer",
       help: "Workarounds to try when a helper asks you to." },
     { heading: "input_recording", label: "Input recording" },
-    { link: "play_recording", opens: "recordings", label: "Play recording", after: "record_input" },
+    { link: "play_recording", opens: "recordings", label: "Play recording", after: "record_input", shownWith: "record_input",
+      whateverValue: true },
   ] },
 ];
 
 /** The pages the links open. */
 export const PAGES: readonly Panel[] = [
   { key: "motion", label: "Motion", entries: [] },
-  { key: "controller_speaker", label: "Controller speaker", entries: [] },
+  { key: "controller_speaker", label: "Controller headphones", entries: [] },
   { key: "fps_details", label: "FPS counter details", entries: [] },
   { key: "dlss5_settings", label: "DLSS 5 settings", entries: [] },
   { key: "recordings", label: "Play recording", entries: [
@@ -127,9 +130,10 @@ export const PAGES: readonly Panel[] = [
   { key: "graphics_post", label: "Post-processing", from: { tab: "graphics", section: "post_processing" }, entries: [] },
   { key: "graphics_detail", label: "Detail", from: { tab: "graphics", section: "detail" }, entries: [
     { link: "sim_turf_settings", opens: "sim_turf_settings", label: "Simulated turf", order: 1000,
-      value: "sim_turf_actor_preset",
+      value: "sim_turf_actor_preset", shownWith: "sim_turf_actor_preset", whateverValue: true,
       help: "Opens the Simulated turf page: the grass drawn around Link, its renderer, preset, density, reach and where it fades." },
     { link: "fog_settings", opens: "fog_settings", label: "Volumetric Fog", after: "sim_turf_settings",
+      shownWith: "fog_preset", whateverValue: true,
       help: "Opens the Volumetric Fog settings." },
     { link: "ray_tracing_settings", opens: "ray_tracing_settings", label: "Ray tracing settings", after: "ray_tracing_preset", order: 1001,
       shownWith: "ray_tracing_preset", whateverValue: true,

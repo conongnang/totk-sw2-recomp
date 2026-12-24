@@ -158,6 +158,7 @@ uint8_t *hos_zs_read(const char *path, size_t *n, size_t limit) {
 /* (longshot) romfs.c: a zstd-stored file of the .nup decoded at its open (a plain frame, the .nup's own wrapping) */
 size_t hos_zs_frame(void *dst, size_t cap, const void *src, size_t n) {
     const size_t got = ZSTD_decompress(dst, cap, src, n);
+    if (ZSTD_getErrorCode(got) == ZSTD_error_memory_allocation) return HOS_ZS_NO_MEMORY;
     return ZSTD_isError(got) ? (size_t)-1 : got;
 }
 

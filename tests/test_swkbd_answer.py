@@ -4,7 +4,8 @@ ShowKeyboardArgs; no game.
 The cases: TotK's horse-naming config (UserName, at most 9 units, '@' '%' '\\' disabled, UTF-16, no initial text) gets
 the default name; the game's initial text wins over it; HOS_SWKBD_ANSWER wins over both, has its disabled keys dropped
 and is cut to the length asked; "<cancel>" cancels; a minimum length the answer does not reach cancels; a numeric pad
-gets digits; the String is always terminated and a surrogate pair is never split, in both encodings.
+gets digits and no surrogate pair; half a pair alone is dropped; the String is always terminated and a surrogate pair is
+never split, in both encodings.
 
 python -I -B tests/test_swkbd_answer.py [--cc clang]
 """
@@ -58,6 +59,19 @@ int main(void) {
     CHECK(s.confirmed && utf8_is(&s, "0"));
     swkbd_answer(a, NULL, 0, "a1b2", &s);
     CHECK(s.confirmed && utf8_is(&s, "12"));
+    /* surrogates: a half alone is dropped, a pair that just fits is kept, a number pad takes no pair and goes on after it */
+    horse(a);
+    put32(a, SWKBD_MAX_LEN, 3);
+    const uint16_t lone[] = {0xd83d, 'A', 0xdc34, 'B', 0xd83d, 0};
+    swkbd_answer(a, lone, 5, NULL, &s);
+    CHECK(s.confirmed && s.len == 2 && utf8_is(&s, "AB"));
+    swkbd_answer(a, NULL, 0, "A\xf0\x9f\x90\xb4", &s);
+    CHECK(s.len == 3 && utf8_is(&s, "A\xf0\x9f\x90\xb4"));
+    swkbd_answer(a, NULL, 0, "AB\xf0\x9f\x90\xb4", &s);
+    CHECK(s.len == 2 && utf8_is(&s, "AB"));
+    put32(a, SWKBD_TYPE, SWKBD_TYPE_NUMPAD);
+    swkbd_answer(a, NULL, 0, "1\xf0\x9f\x90\xb4" "23", &s);
+    CHECK(s.len == 3 && utf8_is(&s, "123"));
     /* the String: UTF-16 cut before a pair it cannot hold whole, terminated */
     horse(a);
     swkbd_answer(a, NULL, 0, "Ab\xf0\x9f\x90\xb4", &s);   /* (A, b, a horse face: a surrogate pair) */

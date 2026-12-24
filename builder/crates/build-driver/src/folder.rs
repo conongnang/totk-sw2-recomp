@@ -355,6 +355,21 @@ pub fn ours_of(out: &Path, dsts: impl Iterator<Item = PathBuf>) -> Vec<(PathBuf,
     .collect()
 }
 
+/// The note of the game folder `to`, a whole copy of `from`, brought up to it: a copy has other file ids, and its files
+/// would be taken for the player's own. One that was changed in `from` stays the player's.
+pub fn note_copied(from: &Path, to: &Path) -> std::result::Result<(), String> {
+    let was = read_note(from);
+    let mut note = read_note(to);
+    for (rel, i) in note.iter_mut().filter(|(rel, _)| !rel.ends_with('/')) {
+        if was.get(rel).is_some_and(|h| still_noted(h, &from.join(rel)).is_some())
+            && let Some(now) = stat_of(&to.join(rel))
+        {
+            i.stat = now;
+        }
+    }
+    if note.is_empty() { Ok(()) } else { write_note(to, &note) }
+}
+
 /// The names the installed note holds (what the builder put in the game folder).
 pub fn installed(out: &Path) -> Vec<String> {
     read_note(out).into_keys().collect()
@@ -980,6 +995,11 @@ pub struct Record {
     pub game: GameSource,
     /// The upscalers built in.
     pub upscalers: Vec<Upscaler>,
+    /// The upscalers asked for but left out because their files could not be downloaded
+    /// (crate::runtimes::Fetched::left_out): built in at a later play once their files are on this PC
+    /// (crate::play::RebuildReason::Upscaler). Empty in a record of an earlier builder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<Upscaler>,
     /// What play's fast check compares with now (crate::play::check): written by a build or an update for a profile
     /// (play, `build`/`update --profile`); none from one without, which the next play updates again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -990,8 +1010,9 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
     /// NVIDIA Streamline's runtime, for a build asked for it (crate::runtimes::takes_streamline): `placed` beside the
-    /// game, `kept` (a file of it is the player's: all left as they were) or `skipped` (left out: a later play tries
-    /// again when it is time, crate::runtimes::sl_retry_due and crate::play::RebuildReason::Streamline). None for a
+    /// game, `kept` (a file of it is the player's: all left as they were), `skipped` (left out: a later play tries
+    /// again when it is time, crate::runtimes::sl_retry_due and crate::play::RebuildReason::Streamline) or `deferred`
+    /// (not in the cache for a play's recovery of an upscaler, which downloads nothing: a Rebuild gets it). None for a
     /// build not asked for it. A launcher offers DLSS Frame Generation through Streamline on `placed` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streamline: Option<String>,
@@ -1023,6 +1044,7 @@ impl Record {
             builder: builder.to_string(),
             game: game.clone(),
             upscalers: upscalers.to_vec(),
+            left_out: Vec::new(),
             stamp: None,
             features: Vec::new(),
             streamline: None,

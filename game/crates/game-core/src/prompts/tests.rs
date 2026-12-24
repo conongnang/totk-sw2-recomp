@@ -273,6 +273,37 @@ fn fonts_are_bound_and_pointed_as_the_c_bound_them() {
     }
 }
 
+/// The codes [`font_shown`] names have, in the font as built, the glyphs [`bind_font`] points the game's codes at: a host
+/// that asks for them instead shows what the bound font shows, for any face and controls.
+#[test]
+fn the_codes_shown_are_the_glyphs_bound() {
+    let built = font();
+    let glyph = |otf: &[u8], code: u32| {
+        let (off, len) = cmap_of(otf).unwrap().unwrap();
+        let cmap = &otf[off..off + len];
+        let (so, sn) = cmap4_subtables(cmap)[0];
+        cmap4_glyph(&cmap[so..so + sn], code)
+    };
+    // (nothing bound: no pad input, no key)
+    let unbound = core::array::from_fn(|i| if i < SW_N { -1 } else { 0 });
+    let mut remapped = 0;
+    for face in 0..FACES {
+        for bind in [default_bind(), other_bind(), unbound] {
+            let mut bound = built.clone();
+            bind_font(&mut bound, face, &bind);
+            let shown = font_shown(&built, face, &bind).unwrap();
+            assert_eq!(font_shown(&bound, face, &bind).unwrap(), shown, "from a font bound before");
+            for (i, &to) in shown.iter().enumerate() {
+                let code = SHOWN_AT + i as u32;
+                let asked = if to == 0 { code } else { u32::from(to) };
+                assert_eq!(glyph(&built, asked), glyph(&bound, code), "face {face}, {code:#x} as {asked:#x}");
+                remapped += usize::from(to != 0);
+            }
+        }
+    }
+    assert!(remapped > 300, "{remapped} codes");
+}
+
 #[test]
 fn stick_icons_follow_the_movement_keys() {
     assert_eq!(stick_shows(0, &MOVE_DEFAULT), STICK_KEYS);

@@ -66,7 +66,10 @@ using VkPipeline = void*;
 using VkPipelineCache = void*;
 using VkPrimitiveTopology = int;
 
+constexpr int VK_DRIVER_ID_AMD_PROPRIETARY = 1;
+
 struct {
+    int driver_id = 0;
     struct { bool pipelineCreationCacheControl = true; } vk13;
     bool eds3_blend = true, eds3_polygon = true, eds3_clamp = true, eds3_a2c = true;
 } dev;
@@ -136,7 +139,9 @@ struct NoteRef {
 };
 
 struct PipeNote {
-    uint64_t key = 0;
+    uint64_t key = 0, prog = 0, variant = 0;
+    uint32_t n = 1;
+    NvnState s{};
 };
 
 struct ComputePlan {
@@ -164,6 +169,7 @@ static struct {
     std::atomic<int64_t> pipes_taken{0};
     std::atomic<int64_t> load_pipes_cold{0};
     std::atomic<int64_t> load_computes_cold{0};
+    std::atomic<int64_t> load_pipes_retried{0}, load_pipes_reused{0};
     std::atomic<int64_t> play_pipes_new{0};
     std::atomic<int64_t> play_from_start{0};
     std::atomic<int64_t> play_from_driver{0};
@@ -277,8 +283,8 @@ inline bool pipe_same(uint64_t, uint64_t, int, uint32_t, int, uint32_t, const ui
                       uint32_t, uint32_t) {
     return false;
 }
-inline uint64_t pipeline_key(const Program& p, const NvnState&, const Targets&, VkPrimitiveTopology topo) {
-    return (p.key << 16) ^ (p.variant << 4) ^ (uint64_t)topo;
+inline uint64_t pipeline_key(const Program& p, const NvnState&, const Targets& at, VkPrimitiveTopology topo) {
+    return ((uint64_t)at.n << 48) ^ (p.key << 16) ^ (p.variant << 4) ^ (uint64_t)topo;
 }
 inline bool pipeline_note(uint64_t, const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, const uint8_t*) {
     return stub_fresh_note;
@@ -291,7 +297,9 @@ inline bool program_cache_complete_graphics(const Program&) { return true; }
 inline VkPipeline gpl_link(const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, uint64_t[2]) { return nullptr; }
 inline void gpl_build_cold(const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, int, uint64_t) {}
 inline uint64_t texture_frame_no() { return stub_frame_no; }
-inline VkPipeline build_graphics(const Program& p, const NvnState&, const Targets&, VkPrimitiveTopology, int = -1, bool* cold = nullptr) {
+inline bool env_on_or(const char*, bool) { return true; }
+static uint64_t cached_blend = 0;
+inline VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets&, VkPrimitiveTopology, int = -1, bool* cold = nullptr) {
     ++stub_build_calls;
     if (cold) {
         ++stub_build_probe_calls;
@@ -303,7 +311,7 @@ inline VkPipeline build_graphics(const Program& p, const NvnState&, const Target
             *cold = true;
             return nullptr;
         }
-        if (!stub_probe_hits) {
+        if (!stub_probe_hits || s.blend[0] != cached_blend) {
             *cold = true;
             return nullptr;
         }
@@ -319,7 +327,7 @@ inline void jobs_push(std::function<void()>, bool = false, std::atomic<bool>* = 
 inline void jobs_push_late(std::function<void()>, std::atomic<bool>* = nullptr, std::function<void()> = {}) { std::abort(); }
 
 // ---- Production blocks cut from gpu/vk/vk_draw.cpp ----
-#include "graphics_pipeline.inc"
+void later_start() {}   // (the libraries left to play: tests/test_libraries_later.py)
 #include "pipeline_cache_play.inc"
 
 // ---- Production blocks cut from gpu/vk/vk_programs.cpp ----
@@ -357,10 +365,10 @@ static bool wait_marked = false, lacked_marked = false;
 // ---- Production programs_index() cut from gpu/vk/vk_programs.cpp (tested in isolation for one-shot idempotency) ----
 namespace prod_index {
 using Clock = std::chrono::steady_clock;
-struct IndexNote { int64_t at; uint64_t variant, key; };
+struct NoteAt { int64_t at; uint64_t variant, key; };
 struct Signature { uint32_t vattr[16]{}; uint8_t color_types[8]{}; };
 static std::atomic<bool> index_ready{false};
-static std::unordered_map<uint64_t, std::vector<IndexNote>> index_notes;
+static std::unordered_map<uint64_t, std::vector<NoteAt>> index_notes;
 static std::vector<Signature> index_signatures;
 static std::unordered_set<uint64_t> index_computes;
 static std::unordered_set<uint64_t> index_kept;
@@ -371,13 +379,36 @@ static inline uint32_t attribute_type_of(uint32_t a) { return a & 0xFFu; }
 static inline std::vector<std::pair<uint64_t, uint64_t>> compute_variants_learned() { return {{0x9999, 7}}; }
 static inline int workers_cap(bool) { return 0; }
 static inline void load_worker(int) {}
-struct PipeSource { const char* name() const { return "pipeline caches"; } };
+static PipeNote saved;
+static int reads = 0;
+static FILE* own_handle(const std::string&, int) { return nullptr; }
+static std::string pipe_notes_file() { return {}; }
+static bool pipe_note_at(FILE*, int64_t at, PipeNote* note) {
+    ++reads;
+    *note = saved;
+    return at == 64;
+}
+static bool note_key_holds(const Program& p, const PipeNote& note) {
+    Targets at;
+    at.n = (int)note.n;
+    return pipeline_key(p, note.s, at, 3) == note.key;
+}
+struct PipeSource {
+    const char* name() const { return "pipeline caches"; }
+    VkPipeline graphics(const Program& p, const PipeNote& note) {
+        bool cold = false;
+        return build_graphics(p, note.s, {}, 3, -1, &cold);
+    }
+};
 static inline PipeSource pipeline_source() { return {}; }
 static inline double ms_between(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
 }
 #include "programs_index.inc"
+#include "programs_retry_deferred.inc"
 } // namespace prod_index
+using prod_index::programs_retry_deferred;
+#include "graphics_pipeline.inc"
 
 static int fails = 0;
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++fails; } } while (0)
@@ -541,6 +572,46 @@ int main() {
     CHECK(e2 && !e2->ready.load());
     CHECK(stub_build_probe_calls == 1 && census.load_pipes_cold.load() == 1 && stub_jobs_pushed == 1);
 
+    // 6b. On AMD's driver a pipeline's cache entry can hang on the blend state it names, though the draw sets it dynamically and
+    //     the key leaves it out: a miss is asked once more with the prepared note's state, and only where the note is this draw's.
+    enum Trial { Restored, Warm, Busy, Stale, ChangedTargets, Unreadable, Static, Cold, OtherDriver, SameState };
+    for (const Trial trial : {Restored, Warm, Busy, Stale, ChangedTargets, Unreadable, Static, Cold, OtherDriver, SameState}) {
+        const int fails_before = fails;
+        reset_pipe_counters();
+        Program prog{0x80 + (uint64_t)trial, 7, false, false};
+        NvnState live{};
+        live.blend[0] = 123;
+        const uint64_t key = pipeline_key(prog, live, at, 3);
+        kept_ready[key] = nullptr;
+        kept_ready_n = kept_ready.size();
+        prod_index::index_notes[prog.key] = {{64, prog.variant, key}};
+        prod_index::saved = PipeNote{key, prog.key, prog.variant};
+        prod_index::reads = 0;
+        cached_blend = trial == Warm ? live.blend[0] : 0;
+        stub_probe_busy = trial == Busy;
+        if (trial == Stale) prod_index::saved.variant++;
+        if (trial == ChangedTargets) prod_index::saved.n++;   // (the header matches, the state makes another key)
+        if (trial == Unreadable) prod_index::index_notes[prog.key][0].at++;
+        if (trial == SameState) prod_index::saved.s = live;
+        dev.driver_id = trial == OtherDriver ? 0 : VK_DRIVER_ID_AMD_PROPRIETARY;
+        dev.eds3_blend = trial != Static;
+        stub_probe_hits = trial != Cold;
+        PipeEntry* e = graphics_pipeline(prog, live, at, 3, types);
+        const bool ready = trial == Restored || trial == Warm;
+        const bool retry = trial == Restored || trial == Cold;
+        const bool read = retry || trial == Stale || trial == ChangedTargets || trial == Unreadable || trial == SameState;
+        CHECK(e->ready.load() == ready);
+        CHECK(stub_jobs_pushed == !ready);
+        CHECK(stub_build_probe_calls == (retry ? 2 : 1));
+        CHECK(prod_index::reads == read);
+        CHECK(census.load_pipes_cold.load() == !ready);
+        CHECK(live.blend[0] == 123);
+        if (fails != fails_before) std::fprintf(stderr, "  (in trial %d)\n", (int)trial);
+    }
+    dev.driver_id = 0, dev.eds3_blend = true;
+    cached_blend = 0;
+    stub_probe_hits = true, stub_probe_busy = false;
+
     // 7. RX_VK_PIPE_FAST=1 fast L1 path: creates once and hits L1 on repeat without re-probing or pushing jobs.
     reset_pipe_counters();
     pipe_fast_mode = 1;
@@ -579,6 +650,7 @@ def main():
     lwn_inc = block(progs, "void load_wait_note(int64_t ns) {")
     pfn_inc = block(progs, "void programs_frames_note() {")
     pi_inc = block(progs, "void programs_index(")
+    prd_inc = block(progs, "VkPipeline programs_retry_deferred(")
 
     with tempfile.TemporaryDirectory(prefix="saveload-warm-cache-") as tmp:
         tmp = Path(tmp)
@@ -587,6 +659,7 @@ def main():
         (tmp / "load_wait_note.inc").write_text(lwn_inc + "\n", encoding="utf-8")
         (tmp / "programs_frames_note.inc").write_text(pfn_inc + "\n", encoding="utf-8")
         (tmp / "programs_index.inc").write_text(pi_inc + "\n", encoding="utf-8")
+        (tmp / "programs_retry_deferred.inc").write_text(prd_inc + "\n", encoding="utf-8")
         cpp = tmp / "fixture.cpp"
         exe = tmp / ("fixture.exe" if os.name == "nt" else "fixture")
         cpp.write_text(FIXTURE.replace("@SETTINGS_CXX@", SETTINGS_CXX), encoding="utf-8")

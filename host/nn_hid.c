@@ -56,6 +56,7 @@ _Static_assert(sizeof(HosMotionState) == sizeof(((MovieMotion *)0)->v), "a motio
 #include "../game/game.h"   /* (the game's hooks this file calls) */
 #include "../third_party/renhdrum/include/renhdrum.h"   /* (RENHDRUM_ITEM_*: game_trigger_state's item on ZR) */
 #include "pad_mods.h"   /* (the mods' controller: hos_pad_hook, hos_pointer_held) */
+#include "totk_menu.h"   /* (the mouse in TotK's own menus) */
 #include "game_settings.h"   /* the game's settings snapshot */
 /* Controller in background (system/controls), off while Pause in background (system/gameplay) is on: a held game is not
    played from behind (host/background_pause.c) */
@@ -123,6 +124,31 @@ static void script_devices_on(const char *why) {
     if (InterlockedExchange(&script_devices, 1) == 0)
         hos_log("hid: the input script's keys and mouse stand for the keyboard and mouse (%s): the real keyboard, mouse "
                 "and controllers are not read, the game's window counts as in front and the mouse as captured", why);
+}
+/* The system keyboard's layout (game/crates/binds' KEYBOARDS), the Keyboard layout setting's Auto, from
+   the keys Windows gives the US Q, W, E, R and Y places (scan codes 0x10 to 0x15): AZERTY's A and Z, QWERTZ's Z,
+   Dvorak's comma, Colemak's F and P. Elsewhere 0: the keys are read by their place (host/posix/display_sdl.c).
+   The layout is that of the thread owning the game's window, once that window is in front: the layout that names the
+   keys GetAsyncKeyState reads while the game has them. Windows may keep a layout per app, so neither the caller (the
+   settings' thread at the start, no window of its own, the default input language) nor the app the game was started
+   from says it. -1 until a window of the game's is in front: the settings lay Auto out then (game/crates/longshot-game
+   settings_now.rs keyboard_layout). tests/test_keyboard_layout_detect.py */
+int hos_keyboard_layout(void) {
+#ifdef _WIN32
+    const HWND front = GetForegroundWindow();
+    DWORD pid = 0;
+    const DWORD thread = front ? GetWindowThreadProcessId(front, &pid) : 0;
+    if (!front || pid != GetCurrentProcessId()) return -1;
+    const HKL hkl = GetKeyboardLayout(thread);
+    const UINT q = MapVirtualKeyExW(0x10, MAPVK_VSC_TO_VK, hkl), w = MapVirtualKeyExW(0x11, MAPVK_VSC_TO_VK, hkl),
+               e = MapVirtualKeyExW(0x12, MAPVK_VSC_TO_VK, hkl), r = MapVirtualKeyExW(0x13, MAPVK_VSC_TO_VK, hkl),
+               y = MapVirtualKeyExW(0x15, MAPVK_VSC_TO_VK, hkl);
+    if (q == 'A' && w == 'Z') return 1;
+    if (y == 'Z') return 2;
+    if (w == VK_OEM_COMMA) return 3;
+    if (e == 'F' && r == 'P') return 4;
+#endif
+    return 0;
 }
 /* (the Insert menu takes the keyboard while it is open) */
 static int key(int vk) { return !hos_input_held() && keyboard_counts(vk) &&
@@ -433,6 +459,7 @@ int hos_hid_key_down(int vk) { return vk > 0 && vk < 256 && (script_devices || g
    script's syntax, their times counted from when the line is read ("0:LUP/2000,2:A"): a test can steer the game
    by looking at its screenshots. */
 typedef struct { int64_t start_ms, end_ms; uint64_t buttons; int32_t stick[4]; int32_t mouse[2]; int host;
+                 int16_t at[2]; int16_t has_at, wheel;   /* (PX=, PY=: at, a bit of has_at each; WHEEL=: taken once) */
                  uint8_t keys[HID_SCRIPT_KEYS_A_PRESS]; } Press;   /* (host: hos_hid_tap's; keys: KEY_<name>'s codes) */
 #define MAX_PRESSES 1024
 static Press presses[MAX_PRESSES];
@@ -548,6 +575,12 @@ static int parse_presses(const char *s, int64_t base_ms, int live) {
                hos_script_mouse_take) */
             if (n > 3 && s[0] == 'M' && (s[1] == 'X' || s[1] == 'Y') && s[2] == '=')
                 p.mouse[s[1] == 'Y'] = (int32_t)strtol(s + 3, NULL, 10);
+            /* (totk: PX=<0..1920>, PY=<0..1080>, WHEEL=<notches>: the pointer over the game's menus, put there and left
+               there, and the wheel: hos_script_pointer) */
+            if (n > 3 && s[0] == 'P' && (s[1] == 'X' || s[1] == 'Y') && s[2] == '=')
+                p.at[s[1] == 'Y'] = (int16_t)strtol(s + 3, NULL, 10), p.has_at |= s[1] == 'Y' ? 2 : 1;
+            if (n > 6 && !strncmp(s, "WHEEL=", 6)) p.wheel = (int16_t)strtol(s + 6, NULL, 10);
+            if (p.has_at || p.wheel) script_devices_on("PX=, PY= or WHEEL= in the script");
             /* (KEY_<name>: a key of the keyboard or a button of the mouse held, as the real one: script_devices) */
             if (n > 4 && !strncmp(s, "KEY_", 4)) {
                 const int vk = hid_script_key_vk(s + 4, n - 4);
@@ -598,6 +631,19 @@ int hos_script_mouse_take(int32_t *dx, int32_t *dy) {
     return *dx || *dy;
 }
 
+/* (totk, host/totk_menu.c) The script's pointer over the game's menus: PX= and PY= put it at a place of the picture, as
+   1920x1080 from its top left, where it stays; KEY_LBUTTON, KEY_RBUTTON and KEY_MBUTTON are its buttons; WHEEL= turns the wheel that
+   many notches once, away from the player positive. No window has to be in front and Windows' own pointer stays alone */
+static int32_t script_at[2], script_wheel;
+static int script_has_at;   /* (bits 1 and 2: PX= and PY= were given) */
+int hos_script_pointer(float at[2], uint32_t *held, int *wheel) {
+    at[0] = (float)__atomic_load_n(&script_at[0], __ATOMIC_RELAXED), at[1] = (float)__atomic_load_n(&script_at[1], __ATOMIC_RELAXED);
+    *held = (script_key_down(VK_LBUTTON) ? HOS_MOUSE_LEFT : 0) | (script_key_down(VK_RBUTTON) ? HOS_MOUSE_RIGHT : 0) |
+            (script_key_down(VK_MBUTTON) ? HOS_MOUSE_MIDDLE : 0);
+    *wheel = __atomic_exchange_n(&script_wheel, 0, __ATOMIC_RELAXED);
+    return __atomic_load_n(&script_has_at, __ATOMIC_RELAXED) == 3;
+}
+
 static void scripted_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
     if (npresses < 0) parse_script();
     live_input();
@@ -611,6 +657,10 @@ static void scripted_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) 
             *(presses[i].host ? taps : buttons) |= presses[i].buttons;
             for (int k = 0; k < 4; k++)
                 if (presses[i].stick[k]) stick[k] = presses[i].stick[k];
+            for (int k = 0; k < 2; k++)
+                if (presses[i].has_at >> k & 1) __atomic_store_n(&script_at[k], presses[i].at[k], __ATOMIC_RELAXED);
+            if (presses[i].has_at) __atomic_fetch_or(&script_has_at, presses[i].has_at, __ATOMIC_RELAXED);
+            if (presses[i].wheel) __atomic_fetch_add(&script_wheel, __atomic_exchange_n(&presses[i].wheel, 0, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
             if (presses[i].mouse[0]) __atomic_fetch_add(&script_mouse[0], presses[i].mouse[0], __ATOMIC_RELAXED);
             if (presses[i].mouse[1]) __atomic_fetch_add(&script_mouse[1], presses[i].mouse[1], __ATOMIC_RELAXED);
         }
@@ -1052,6 +1102,22 @@ static int pads_in_background(const char *env, int menu) {
     return env ? !env_value_off(env) : menu != 0;
 }
 
+/* The controllers' inputs now (1 << HOS_PAD_*, the left stick's ways among them), read without the game and leaving the
+   game's own reads as they are: for the text entry window's thread (host/swkbd_window.c), while the game's frame waits.
+   front: a window of the game's is in front, else they count as Controller in background says; before: the last answer.
+   XInput as pads_read asks it (a second thread asking xbox_mode_on at worst asks Windows twice). None in a scripted run,
+   whose player's controllers count nowhere */
+uint64_t hos_pads_now(int front, uint64_t before) {
+    int hos_sdl_pads(uint64_t *buttons, int32_t stick[4], int *deck_builtin_input);
+    if (script_devices || (!front && !pads_in_background(getenv("HOS_INPUT_BACKGROUND"), PADS_IN_BACKGROUND_SETTING))) return 0;
+    uint64_t raw = 0;
+    int32_t s[4] = {0};
+    int pads = 0;
+    const int64_t now = hos_now_ns();
+    if (!hos_sdl_pads(&raw, s, NULL) || env_on("HOS_XINPUT") || xbox_mode_on(now)) xinput_read(now, &raw, s, &pads);
+    return raw | pad_left_stick_way(s[0], s[1], before & HOS_PAD_LS_MASK);
+}
+
 /* Fast-forward trigger/key state (#2800). Defined here, after pads_in_background(), so it can share the same
    background-pad gate as read_input() and motion_counts() without a forward declaration.
    Modes:
@@ -1416,7 +1482,12 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
             *buttons |= (touched & 1 ? 1ULL << B_MINUS : 0) | (touched & 2 ? 1ULL << B_PLUS : 0);
     }
 
+    /* (totk) whether the keyboard and mouse or a controller were used last: the game's menus have the mouse's pointer only
+       for a player at the keyboard and mouse (host/totk_menu.c) */
+    static int kbm_last;
+    int32_t menu_push[4] = {0};
     if (!input_in_front) {   /* (the pads alone, when the player asked for them behind other windows) */
+        hos_totk_menu_read(0, kbm_last, 0, taps, menu_push);   /* (a menu open behind keeps its pointer for the way back) */
         static const char *env;
         static int looked;
         if (!looked) looked = 1, env = getenv("HOS_INPUT_BACKGROUND");
@@ -1436,6 +1507,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
     }
     int deck_builtin_input = 0;   /* (longshot) the Deck's built-in controls give gameplay input: its mouse must not */
     uint64_t down = 0;   /* (the pads' buttons and the bound keys down at this read) */
+    int32_t pads_stick[4] = {0};   /* (and the pads' sticks) */
     {   /* (longshot) while the Insert menu is open the pads are its own, as the keyboard is (key()), and after it
            closed each input it had waits until it is let go (the press that closed it never reaches the game); the
            others and the sticks count again at once, so one input that stays down (a worn trigger, a second pad)
@@ -1443,6 +1515,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
         uint64_t pb = 0;
         int32_t ps[4] = {0};
         if (!script_devices) pads_read(&pb, ps, &deck_builtin_input);   /* (the script's run: no player's controller) */
+        memcpy(pads_stick, ps, sizeof pads_stick);
         down = pb;
         static int menu_was;
         const int menu = hos_input_held();
@@ -1463,14 +1536,39 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
             ps[3] > 12000 || ps[3] < -12000)
             player_used();
     }
+    uint64_t keys_held = 0;   /* (the Button prompts' Auto: the bound keys and mouse buttons down, then the sticks' keys) */
+    const uint64_t pads_down = down;   /* (kbm_last, below) */
     for (int i = 0; i < HOS_SW_N; i++)
-        if (bound_down(i, 0)) *buttons |= 1ULL << i, down |= 1ULL << i;
+        if (bound_down(i, 0)) *buttons |= 1ULL << i, down |= 1ULL << i, keys_held |= 1ULL << i;
     /* (a button or a key counts as the player's input when it goes down, not at every read while it stays down: held, as
        ZL is for the ocarina's song sheet, it kept the game menus' cursor hidden, which the mouse shows by moving: Longshot
        #1253) */
     static uint64_t down_was;
     if (down & ~down_was) player_used();
     down_was = down;
+    {
+        int64_t hos_mouse_hand_ns(void);   /* (display.c: the mouse moved, clicked or turned its wheel) */
+        static uint64_t pads_was, keys_was;
+        static int64_t hand_was;
+        const int64_t hand = hos_mouse_hand_ns();
+        const uint64_t keys_down = down & ~pads_down;
+        int tilted = 0;   /* (a stick: the keys' and the mouse's come below) */
+        for (int i = 0; i < 4; i++) tilted |= stick[i] > 12000 || stick[i] < -12000;
+        if ((pads_down & ~pads_was) || tilted) kbm_last = 0;
+        if ((keys_down & ~keys_was) || hand != hand_was || script_devices) kbm_last = 1;
+        pads_was = pads_down, keys_was = keys_down, hand_was = hand;
+    }
+    /* (totk) One of the game's menus has the pointer: the mouse turns no camera and moves no stick, and its left and right
+       buttons are the menu's; on the map its motion is the left stick's, the map's cursor (host/totk_menu.c) */
+    const int menu_state = hos_totk_menu_read(!hos_input_held(), kbm_last, script_devices != 0, taps, menu_push);
+    const int in_menu = menu_state == HOS_TOTK_MENU_POINTER;
+    stick_max(stick, menu_push);
+    if (in_menu) {   /* (its motion dropped, not kept for the camera) */
+        int32_t dx, dy;
+        hos_mouse_take(&dx, &dy);
+        hos_script_mouse_take(&dx, &dy);
+        look_x = look_y = 0;
+    }
     int32_t mouse[4] = {0};
     /* the mouse's motion: the camera itself (mouse_native.c) with the menu's Mouse camera on Native, else the right
        stick; also the stick while the game does not give the camera free control (a menu, a lock-on, the pause menu,
@@ -1501,7 +1599,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
     static uint64_t last_buttons;
     int captured = 0, as_stick = mode == 0 || deck_builtin_input || (mode == 1 && !native && !totk_native);
 
-    if (totk_native) {
+    if (totk_native && !in_menu) {
         mouse_setup();
         mouse_sens_keys();
         captured = hos_totk_mouse_native((int)((*buttons | *taps | toggles.latched) >> B_L & 1));
@@ -1511,7 +1609,7 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
         if (captured < 0) captured = 0, as_stick = 1;
         else if (script_devices) captured = 1;   /* (the script's mouse is captured, as mouse_stick has it) */
     }
-    if (native) {
+    if (native && !in_menu) {
         mouse_setup();
         mouse_sens_keys();
         /* (a button held by the hold-to-toggle counts as held: ZR's aim and L's wheel too) */
@@ -1521,11 +1619,12 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
         captured = hos_mouse_native();
         if (captured < 0) captured = 0, as_stick = 1;
     }
-    if (as_stick) {
+    if (as_stick && !in_menu) {
         captured = mouse_stick(&mouse[2], &mouse[3], (int)((*buttons | *taps | toggles.latched) >> B_L & 1));
         if (deck_builtin_input) mouse[2] = mouse[3] = 0;   /* (taken for the pointer's sake, never the camera's) */
         int hos_mouse_item_choice(void);
         if (hos_mouse_item_choice()) mouse[2] = mouse[3] = 0;   /* (the item carousel: the wheel's, not the motion's) */
+        if (menu_state == HOS_TOTK_MENU_MAP) mouse[0] = mouse[2], mouse[1] = mouse[3], mouse[2] = mouse[3] = 0;
         if (captured) stick_max(stick, mouse);
     }
     /* (TotK, Native: a shake of the mouse while Ultrahand holds an object swings the right stick side to side with it,
@@ -1537,16 +1636,17 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
     }
     /* (the side buttons in the game's menus; not with Mouse camera Off, where no button of the mouse is a control) */
     int hos_mouse_in_game_menu(void);   /* display.c */
-    const int menu_mouse = mode != 2 && hos_mouse_in_game_menu();
+    const int menu_mouse = mode != 2 && (hos_mouse_in_game_menu() || in_menu);
     /* (the Deck's built-in controls put gameplay actions on the mouse's buttons as well: in its desktop layout R2 is
        a left click and L2 a right one, and the pad's own buttons already carry those actions, so the mouse interface
        must not fire them too. Menus keep their pointer and clicks. Arm every read, so a button held while this
        applies is let go before counting again: a press that counted is forgotten too, which a key never has to be.) */
     if (deck_builtin_input) memset(mouse_counts, 0, sizeof mouse_counts);
     mouse_buttons_arm(captured && !deck_builtin_input, menu_mouse);
+    hos_totk_menu_clicks(menu_state, mouse_counts, taps);   /* (totk: the map's and the dialogue's, A and B) */
     hud_shortcut(!hos_input_held(), 1);   /* (as for the other controls: the held presses decide, mouse_counts) */
     for (int i = 0; i < HOS_SW_N; i++)   /* (captured or not: a press held as the capture ended still counts) */
-        if (bound_down(i, 1)) *buttons |= 1ULL << i;
+        if (bound_down(i, 1)) *buttons |= 1ULL << i, keys_held |= 1ULL << i;
     last_buttons = *buttons;   /* (the mouse's bound buttons included: the next read's native camera gate) */
     if (bound_down(HOS_KEY_SPRINT, 1)) sprint_now |= SPRINT_KEY, player_used();
     /* (the left stick's and the camera's keys: WASD and the arrows or IJKL by default; the movement keys tilt the stick
@@ -1560,6 +1660,17 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
     const int32_t keys[4] = {move[0], move[1], cx * 32767, cy * 32767};
     stick_max(stick, keys);
     if (keys[0] || keys[1] || keys[2] || keys[3]) player_used();
+    {   /* (longshot, prompts.c) the device last used, for the Button prompts row's Auto. While the Insert menu is open they are
+           the menu's; the mouse does not count with Mouse camera Off, nor when the Deck's own controls drive it, and the
+           sticks count by how far they are pushed, not as the inputs they can be bound as */
+        void hos_prompts_input(uint64_t pad, const int32_t stick[4], uint64_t keys, uint32_t mouse);
+        uint32_t hos_mouse_moved(void);   /* display.c */
+        for (int i = 0; i < 4; i++) keys_held |= (keys[i] > 0 ? 1ULL : keys[i] < 0 ? 2ULL : 0) << (HOS_SW_N + 2 * i);
+        const uint32_t moved = hos_mouse_moved();
+        const uint64_t pads = script_devices ? 0 : (uint32_t)pad_raw_now & ~pad_after_menu & ~(uint64_t)(HOS_PAD_LS_MASK | HOS_PAD_RS_MASK);
+        if (!hos_input_held()) hos_prompts_input(pads, pads_stick, keys_held, mode == 2 || deck_builtin_input ? 0 : moved);
+    }
+    if (keys[0] || keys[1] || keys[2] || keys[3]) kbm_last = 1;
 done:
     /* (longshot, mouse_native.c) the keys and the pads are the right stick too: while they turn the camera, its angles are
        the native mouse's new start, so the two do not undo each other. On every way out, behind another window too: there

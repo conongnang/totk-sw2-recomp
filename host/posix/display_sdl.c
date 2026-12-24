@@ -64,6 +64,10 @@ int hos_mouse_take(int32_t *dx, int32_t *dy) {
     return mouse_captured;
 }
 
+/* (nn_hid.c, the Button prompts' Auto) how far the mouse moved over the window since this was last asked, captured or not */
+static volatile LONG mouse_moved;
+uint32_t hos_mouse_moved(void) { return (uint32_t)InterlockedExchange(&mouse_moved, 0); }
+
 /* (nn_hid.c) the game's menus do not take the mouse here: its capture, and with it its buttons, stay the game's */
 int hos_mouse_in_game_menu(void) { return 0; }
 
@@ -1115,6 +1119,7 @@ void hos_display_loop(void) {
                     if (menu_open) pointer_update(0, (int)(e.wheel * 120));
                     break;
                 case HOS_SDL_EV_MOUSE_MOTION:
+                    InterlockedExchangeAdd(&mouse_moved, (LONG)((e.dx < 0 ? -e.dx : e.dx) + (e.dy < 0 ? -e.dy : e.dy)));
                     if (!mouse_captured) ptr_in = 1, gm_mouse_moved(e.x, e.y);
                     if (mouse_captured) {   /* (SDL3's motion comes in fractions of a pixel: the remainders kept for the next) */
                         static float rx, ry;

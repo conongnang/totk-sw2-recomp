@@ -6,8 +6,14 @@ and a clock and a present count the check moves. The quick save's folder is a re
 - quick save (F6) while a quick load's files are still being read: refused with a line in the log, no autosave asked of
   the game, the quick save's folder and the reads' redirect left as they are; so is a second quick load (F7);
 - once the load is over, F6 saves again and the quick save is the new one;
-- a quick load whose presses never reached the load (no file read) holds the keys for as long as its reads could still
-  begin, not for the redirect's whole two minutes, and the redirect ends before the quick save starts.
+- a quick load whose presses never reached the load (no file read) holds the keys, and the redirect, for as long as its
+  reads could still begin, not for two minutes: a save loaded from the game's own list after it is the one chosen there;
+- a game that ended between the two renames of a quick save left the one before as slot.old: a new quick save that cannot
+  be copied does not cost it;
+- a quick save's folder that another program has a file of open for a moment is replaced all the same;
+- while the autosave is awaited, a read of the pad never asks for the save's lock, which a Commit holds for its whole time;
+- an autosave the game held back for five seconds is withdrawn, and the game's own wait before its next autosave goes on;
+  but once the AutoSaveMgr that took the request is gone (a load, the title screen), its memory is left alone.
 
 python -I -B tests/test_totk_quicksave_overlap.py [--cc CC] [--source host/totk_quicksave.c]
 """
@@ -53,6 +59,7 @@ void *test_ptr(uint64_t a) {
 static char saves[600], slot_dir[700], from[1200], logs[1 << 16];
 static int64_t now = 1000000000;
 static int key, hits, requests;
+static uint64_t mgr_at = MGR_AT;   /* the AutoSaveMgr the game has now */
 static uint32_t commits;
 volatile LONG64 hos_present_count;
 
@@ -61,7 +68,7 @@ int hos_mem_region(uint64_t a, uint64_t n) { (void)a, (void)n; return 1; }
 int game_has(uint64_t fn) { (void)fn; return 1; }
 int game_call(Ctx *c, uint64_t fn, uint64_t sp, int n, const uint64_t *args, uint64_t *ret) {
     (void)c, (void)sp, (void)n, (void)args;
-    *ret = fn == COMPONENT ? MGR_AT : 1;
+    *ret = fn == COMPONENT ? mgr_at : 1;
     if (fn == AUTOSAVE_REQ) requests++, *(uint8_t *)GP(FLAGS_AT + 5) |= 1;
     return 1;
 }
@@ -77,7 +84,10 @@ void hos_log(const char *fmt, ...) {
     va_end(ap);
     strcat(logs, "\n");
 }
+static int locked;   /* the save's lock was asked for */
+uint32_t hos_fs_save_commits_now(void) { return commits; }
 uint32_t hos_fs_save_commits(char *slot, size_t cap, char *dir, size_t dir_cap) {
+    locked++;
     if (slot) snprintf(slot, cap, "slot_02");
     if (dir) snprintf(dir, dir_cap, "%s", slot_dir);
     return commits;
@@ -110,6 +120,7 @@ static int saved(const char *want) {   /* the autosave commits, and its copy, on
     }
     return 0;
 }
+static DWORD WINAPI let_go(void *h) { Sleep(200); CloseHandle(h); return 0; }
 static void load_presses(void) {
     press(VK_F7);
     for (int i = 0; i < 5000 && m.step >= 0; i++) hos_present_count++, pad_read();
@@ -129,7 +140,11 @@ int main(int argc, char **argv) {
 
     put(progress, "first");
     press(VK_F6);
-    CHECK(requests == 1 && saved("first"));
+    CHECK(requests == 1);
+    locked = 0;
+    pad_read(), pad_read();
+    CHECK(!locked);                       /* a pad read while the game saves waits for no Commit */
+    CHECK(saved("first"));
 
     /* a load whose files are being read */
     load_presses();
@@ -160,10 +175,56 @@ int main(int argc, char **argv) {
     CHECK(from[0]);
     press(VK_F6);
     CHECK(requests == 2 && from[0]);
-    now += 11000000000LL;
+    now += 9000000000LL;
+    pad_read();
+    CHECK(from[0]);                       /* (the load's reads may still begin) */
+    now += 2000000000LL;
+    pad_read();
+    CHECK(!from[0]);                      /* a Load from the game's list now reads the save chosen there */
     put(progress, "third");
     press(VK_F6);
     CHECK(requests == 3 && !from[0] && saved("third"));
+
+    /* an autosave the game holds back */
+    uint8_t *flag = GP(FLAGS_AT + 5);
+    float *timer = GP(MGR_AT + MGR_TIMER);
+    *flag = 0x10, *timer = 300;
+    press(VK_F6);
+    CHECK(requests == 4 && *flag == 0x11 && *timer == 0);
+    now += 6000000000LL;
+    pad_read();
+    CHECK(!saving && *flag == 0x10 && strstr(logs, "; the request is withdrawn"));
+    CHECK(*timer == 300);                 /* else the game autosaves on its own at once */
+    /* the same, but another AutoSaveMgr is there by then */
+    press(VK_F6);
+    CHECK(requests == 5 && *flag == 0x11);
+    *flag = 0xff, *timer = 0;             /* (the old one's memory, used for something else) */
+    mgr_at = MGR_AT + 0x1000;
+    G64(mgr_at) = VT_AT, G64(mgr_at + MGR_REQ_FLAGS) = FLAGS_AT + 0x100;
+    now += 6000000000LL;
+    pad_read();
+    CHECK(!saving && *flag == 0xff && *timer == 0);
+    CHECK(*(float *)GP(mgr_at + MGR_TIMER) == 0);
+
+    /* slot.old is the only quick save, and the new one cannot be copied (the slot's file held by another program) */
+    char slot[1300], old[1300], held[1400];
+    path_of(slot, sizeof slot, "slot"), path_of(old, sizeof old, "slot.old");
+    CHECK(MoveFileExA(slot, old, 0));
+    mgr_at = MGR_AT, *flag = 0;
+    HANDLE other = CreateFileA(progress, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(other != INVALID_HANDLE_VALUE);
+    press(VK_F6);
+    CHECK(saved("third"));
+    CloseHandle(other);
+    /* a file of the quick save held for 0.2 s */
+    put(progress, "fourth");
+    snprintf(held, sizeof held, "%s\\progress.sav", slot);
+    other = CreateFileA(held, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(other != INVALID_HANDLE_VALUE);
+    CloseHandle(CreateThread(NULL, 0, let_go, other, 0, NULL));
+    *flag = 0;
+    press(VK_F6);
+    CHECK(saved("fourth"));
     printf("PASS: a quick save and a quick load do not overlap\n");
     return 0;
 }

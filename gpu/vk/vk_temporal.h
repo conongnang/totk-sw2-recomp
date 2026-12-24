@@ -40,6 +40,11 @@ bool temporal_wanted();       // (temporal_mode() != GAME)
 /// the motion at the gameplay upscale's dispatch for that interpolation (actor motion in it), leaving the picture to the
 /// network. Its inputs are then as good as with an engine drawing
 bool temporal_fg_inputs();
+/// (TotK NS2E) RX_VK_TOTK_FG_INPUTS, on by default: TotK's scene gives FSR 3.1's frame interpolation its depth and motion.
+/// Those are made at the gameplay upscale's dispatch, which TotK has not: without it every made frame of the FSR 3.1 row is the
+/// renderer's own interpolation, from the colour alone. With it they are made where the engine runs, before TotK's bloom
+/// (temporal_pre_bloom), with an engine or without. False in another game
+bool totk_fg_inputs_on();
 /// The Upscaler row's Off or MAKO Scaler (upscaler_rows.h OFF, MAKO) with no engine running over it for this run
 /// (temporal_mode() is GAME): the spatial choices. temporal_upscale then leaves the game's network out too and scales its input
 /// to its output from the one frame: with Off a plain linear filter, with MAKO its shader. No depth, motion or jitter

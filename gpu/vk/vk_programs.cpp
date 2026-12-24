@@ -361,6 +361,27 @@ PipelineSource& pipeline_source() {
     return caches;
 }
 
+// (Longshot 3a526f324) A deferred draw can have the prepared pipeline's key and another dynamic blend equation. The loader's
+// request is made once more with the note's own state, after checking that the indexed note is still this draw's.
+VkPipeline programs_retry_deferred(const Program& p, uint64_t key, const NvnState& s) {
+    if (!index_ready.load(std::memory_order_acquire)) return VK_NULL_HANDLE;
+    const auto it = index_notes.find(p.key);
+    if (it == index_notes.end()) return VK_NULL_HANDLE;
+    for (const NoteAt& ref : it->second) {
+        if (ref.key != key || ref.variant != p.variant) continue;
+        auto note = std::make_unique<PipeNote>();
+        if (!pipe_note_at(own_handle(pipe_notes_file(), 1), ref.at, note.get()) ||
+            note->key != key || note->prog != p.key || note->variant != p.variant || !note_key_holds(p, *note))
+            return VK_NULL_HANDLE;
+        if (!std::memcmp(note->s.blend, s.blend, note->n * sizeof s.blend[0])) return VK_NULL_HANDLE;   // (the same request again)
+        census.load_pipes_retried++;
+        const VkPipeline pl = pipeline_source().graphics(p, *note);
+        census.load_pipes_reused += pl != VK_NULL_HANDLE;
+        return pl;
+    }
+    return VK_NULL_HANDLE;
+}
+
 /// RX_VK_LOAD, or the default (load_default.h): create where no earlier session's first uses waited too long for loads (with
 /// mesh shaders or through the compute fallback), start otherwise. Decided once the device is up (vk_main.cpp); start until then
 std::atomic<int> load_mode{-1};
@@ -564,6 +585,7 @@ void load_at_create(const nvn_prog& prog, const CreatedProgram& made) {
             // of is read at its first draw, as there. RX_VK_LOAD_UNLISTED=1 loads those here too: 680 MB more host heap a
             // minute into play on the full tour, and no fewer first uses needing work)
             static const bool unlisted = getenv("RX_VK_LOAD_UNLISTED") && atoi(getenv("RX_VK_LOAD_UNLISTED")) != 0;
+            if (key && index_kept.count(key) && !index_notes.count(key)) libraries_later_want(key);   // (vk_draw.cpp)
             if (key && index_kept.count(key) && (unlisted || index_notes.count(key)) &&
                 std::find(keys.begin(), keys.end(), key) == keys.end())
                 keys.push_back(key);
@@ -793,11 +815,13 @@ void programs_census_log(const char* when) {
          "ms and %.1f MB read in all); %lld programs (%lld of them compute variants without their code, %lld graphics programs no note names), %lld graphics pipelines (%lld not in a cache), %lld compute pipelines (%lld "
          "not in a cache); a first use ran %lld itself and waited for %lld (%.1f ms); %lld pipelines made at create taken by "
          "draws; %lld create calls with nothing kept for their stages, %lld before the index; units %zu (%zu ready, %zu "
-         "loading), %zu programs alive; %lld noted graphics pipeline probes deferred to first use",
+         "loading), %zu programs alive; %lld noted graphics pipeline probes deferred to first use, %lld of them asked again with the "
+         "prepared blend state (%lld answered)",
          when, n(c.units_queued), n(c.units_loaded), median, p99, worst, c.load_ns.load() / 1e6, c.load_bytes.load() / 1048576.0,
          n(c.load_programs), n(c.load_light), n(c.load_unlisted), n(c.load_pipes), n(c.load_pipes_cold), n(c.load_computes), n(c.load_computes_cold),
          n(c.units_run_by_draw), n(c.units_waited), c.unit_wait_ns.load() / 1e6, n(c.pipes_taken), n(c.units_nothing),
-         n(c.units_early), units, ready, loading, alive, n(c.load_pipes_deferred));
+         n(c.units_early), units, ready, loading, alive, n(c.load_pipes_deferred),
+         n(c.load_pipes_retried), n(c.load_pipes_reused));
     if (drop_loaded_modules_on())
         logf("vk: program loads at create (%s): %lld shader modules let go once their programs' noted pipelines were built, %lld "
              "programs' modules made again for a new pipeline state (RX_VK_DROP_LOADED_MODULES=0 keeps them)",

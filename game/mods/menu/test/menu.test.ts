@@ -117,8 +117,13 @@ const isPicked = (k: string) => system.some((d) => d.picks === k);
 
 const isRecording = (k: string) => k === "stop_playback" || k === "last_recording" || /^recording_\d+$/.test(k);
 
-/** TotK's own rows (`hideWhen = "!game.totk"`): hidden on the fake game, which is not TotK. */
-const totkOnly = (d: Decl): boolean => d.hideWhen === "!game.totk";
+/** Whether the test runs on Windows (`game.hostOs`, the host build's own, not the `os.windows` fact a row hides by):
+ *  set by `started` below. */
+let onWindows = false;
+
+/** The rows hidden here: TotK's own (`hideWhen = "!game.totk"`: the fake game is not TotK), and, off Windows, the
+ *  Keyboard layout's. */
+const hiddenHere = (d: Decl): boolean => d.hideWhen === "!game.totk" || (d.hideWhen === "os.windows == 0" && !onWindows);
 
 /** The focus keys a tab or page of the layout should have, in its order: its rows (each one the renderer has), its
  *  links; the empty recordings line while the fake host has no recordings. */
@@ -145,7 +150,7 @@ function wantKeys(page: string): string[] {
       out.push(e.own);
     } else if (typeof e === "string") {
       const d = declOf(e);
-      if (d && totkOnly(d))
+      if (d && hiddenHere(d))
         continue;
       if (d)
         out.push(...keysOfRow(d));
@@ -169,7 +174,7 @@ function wantSections(page: string): string[] {
       && (e === "bindings_reset" || declOf(e)?.kind === "binding");   // (on the Keyboard and Controller pages)
     const d = typeof e === "string" ? declOf(e) : undefined;
     // (a row of TotK's alone is hidden in the fake game, and a section of nothing else with it)
-    if (pending && !bindRow && (typeof e !== "string" || (d && !totkOnly(d)))) {
+    if (pending && !bindRow && (typeof e !== "string" || (d && !hiddenHere(d)))) {
       out.push(pending);
       pending = null;
     }
@@ -186,6 +191,7 @@ function links(): { from: string; link: string; opens: string; label: string }[]
 
 /** The renderer's declarations given (a text a literal, or `{ key, vars }`: made from a format), the menu open on them. */
 async function started(game: Game, decls: readonly Record<string, unknown>[]) {
+  onWindows = game.hostOs === "windows";
   game.menu.declare(decls).open(true);
   game.ui.host(MENU);
   // (the declarations are read in a frame of their own, the page's rows the frame after: drawn by the third at most)
@@ -278,6 +284,27 @@ async function press(game: Game, key: string) {
   await drawn(game);
 }
 
+/** The menu opened with the Controls tab's bindings `keys`, each with two gamepad inputs and a key. */
+async function startedBindings(game: Game, keys: readonly string[]) {
+  await started(game, [
+    { page: "", kind: "tab", key: "controls", label: "Controls", opens: "" },
+    ...keys.map((key) => ({ page: "controls_page", section: "bindings", kind: "binding", key, label: key, opens: "" })),
+  ]);
+  for (const key of keys)
+    game.menu.setBinding(key, { pad: [0, 1], keys: [0x20, 0] });
+}
+
+/** A direction or a button pressed `times`: the focused control's key after each. */
+async function walked(game: Game, nav: string, times: number): Promise<(string | undefined)[]> {
+  const seen: (string | undefined)[] = [];
+  for (let i = 0; i < times; i++) {
+    game.ui.nav(nav);
+    await game.frames(2);
+    seen.push(focusedKey(game));
+  }
+  return seen;
+}
+
 /** The focus walked down to a row. */
 async function focusOn(game: Game, key: string) {
   for (let i = 0; i < 120 && game.ui.focused().control !== input(game, key).id; i++) {
@@ -357,35 +384,46 @@ const STEADY_FRAMES = 60;
 
 
 // (the settings page's table, docs/user/graphics-and-controls.md: a line for each row of these tabs and the Controls
-//  page, in the layout's order; the Debug tab's lines end it, unchecked here but for Damage taken)
+//  page, in the layout's order; the Debug tab's lines end it, unchecked here)
 const TABLE_PAGES = ["graphics", "graphics_hdr", "graphics_post", "graphics_detail", "graphics_accessibility",
   "graphics_gpu", "audio", "gameplay", "controls", "controls_page", "nfc"];
 // (Restart and Quit are actions with no choice to list; the menu's own lines by their labels)
 const ACTIONS = new Set(["Restart", "Quit"]);
-const OWN_LABELS: Record<string, string> = { microphone_level: "Microphone level", play_time: "Play time" };
+const OWN_LABELS: Record<string, string> = { play_time: "Play time" };
 // (the lines with no default: actions, the meter and the play time)
-const NO_DEFAULT = new Set(["Motion", "Controller speaker", "Controls", "Keyboard", "Controller", "Discord status", "Bug report", "Tap tag", "Remove tag",
-  "Scan tag on controller", "Rescan ReShade presets", "Microphone level", "Play time"]);
+const NO_DEFAULT = new Set(["Motion", "Controller headphones", "Controls", "Keyboard", "Controller", "Bug report", "Tap tag", "Remove tag",
+  "Scan tag on controller", "Rescan ReShade presets", "Play time"]);
 
-/** The table's lines ([tab, option, choices, default]), up to the Debug tab's unless `debug`. */
-function tableLines(game: Game, debug = false): string[][] {
+/** The table's lines ([tab, option, choices, default]), up to the Debug tab's. */
+function tableLines(game: Game): string[][] {
   const lines = game.menu.settingsTable() as string[][];
   const at = lines.findIndex((c) => c[0] === "Debug");
-  return debug || at < 0 ? lines : lines.slice(0, at);
+  return at < 0 ? lines : lines.slice(0, at);
 }
 
-/** The labels of a page's rows and links in the layout's order (the bindings' grid has lines of its own; a row no
- *  system mod declares, none). */
+/** The built-in mods the game holds back in TotK, their hook sites Ocarina of Time's alone: their rows are not in the
+ *  menu there (tests/test_totk_rows.py works them out and holds the guide's table to the same). */
+const HELD = new Set(["area-names", "camera-centering", "controller-speaker", "damage", "discord", "fog",
+  "grass", "save-slots", "shadows", "skip-title", "sprint-walk", "text", "widescreen"].map((m) => `system/${m}`));
+
+/** Whether TotK's menu, the one the guide describes, can show a row. */
+const inTotk = (d: Decl): boolean => !HELD.has(d.mod) && d.needs !== "rayTracing"
+  && !(d.hideWhen ?? "").split("||").some((t: string) => ["game.totk", "!game.oot"].includes(t.trim()));
+
+/** The labels of a page's rows and links in the layout's order, those TotK's menu has (the bindings' grid has lines of
+ *  its own; a row no system mod declares, none; a link shown with a row that is not there, none). */
 function tableRows(page: string, decls: ReadonlyMap<string, Decl>): string[] {
   const out: string[] = [];
   for (const e of panelOf(page).entries) {
     if (typeof e === "string") {
       const d = decls.get(e);
-      if (d && d.kind !== "binding")
+      if (d && d.kind !== "binding" && inTotk(d))
         out.push(d.label);
     } else if ("link" in e) {
-      out.push(e.label);
-    } else if ("own" in e) {
+      const w = e.shownWith ? decls.get(e.shownWith) : undefined;
+      if (!e.shownWith || (w && inTotk(w)))
+        out.push(e.label);
+    } else if ("own" in e && e.own !== "microphone_level") {   // (it shows while Test microphone runs, not a TotK row)
       out.push(OWN_LABELS[e.own] ?? e.own);
     }
   }
@@ -417,7 +455,7 @@ const PLACED: Record<string, readonly string[]> = {
   graphics_detail: [
     "anisotropic_filtering", "grass_distance", "shadow_resolution", "shadow_steady_fit", "tree_shadow_smoothing",
     "tree_shadow_radius", "character_shadow_bias", "sun_shadow_bias", "totk_shadow_resolution", "totk_shadow_range",
-    "totk_grass_range", "totk_lod_steady", "> sim_turf_settings", "> fog_settings", "ray_tracing_preset",
+    "totk_grass_range", "totk_draw_distance", "totk_lod_steady", "> sim_turf_settings", "> fog_settings", "ray_tracing_preset",
     "> ray_tracing_settings",
   ],
   graphics_accessibility: [
@@ -453,7 +491,7 @@ const PLACED: Record<string, readonly string[]> = {
     "invert_aim_y", "ocarina_controls", "vibration",
     "rumble_strength", "test_vibration", "dualsense_hd_haptics", "dualsense_hd_triggers", "dualsense_light_bar", "touchpad_map_pause", "hookshot_deep_fire", "hookshot_cancel", "> motion", "dualsense_crisp_notes", "rumble_low_boost", "xbox_rumble_direct", "xbox_rumble_detail", "xbox_rumble_accents", "xbox_trigger_mix",
     "controller_menu_button",
-    "# keyboard_mouse", "keyboard", "mouse_camera", "mouse_sensitivity", "mouse_aim_sensitivity",
+    "# keyboard_mouse", "keyboard", "mouse_camera", "menu_mouse", "talk_mouse", "mouse_sensitivity", "mouse_aim_sensitivity",
     "invert_mouse_vertical",
     "invert_mouse_horizontal", "walk_mode", "walk_speed", "menu_shortcut", "compact_menu_key", "command_palette_key",
     "quicksave_key", "quickload_key",
@@ -550,7 +588,7 @@ const PLACED: Record<string, readonly string[]> = {
     "text", "image", "imageText", "appId", "modsMaySet",
   ],
   controls_page: [
-    "layout_preset", "face_ab", "face_xy", "button_prompts", "> controls_keys", "> controls_pad", "# bindings", "bind_a", "bind_b", "bind_x", "bind_y", "bind_l", "bind_r",
+    "layout_preset", "face_ab", "face_xy", "keyboard_layout", "button_prompts", "> controls_keys", "> controls_pad", "# bindings", "bind_a", "bind_b", "bind_x", "bind_y", "bind_l", "bind_r",
     "bind_zl", "bind_zr", "bind_plus", "bind_minus", "bind_ls", "bind_rs", "bind_up", "bind_down", "bind_left",
     "bind_right", "bind_move_up", "bind_move_down", "bind_move_left", "bind_move_right", "bind_cam_up",
     "bind_cam_down", "bind_cam_left", "bind_cam_right", "bind_walk", "bind_sprint", "bind_note_l", "bind_note_r",
@@ -610,7 +648,7 @@ export default {
       for (const e of panelOf(tab.key).entries) {
         const d = typeof e === "string" ? declOf(e) : undefined;
         if (!d || !INPUT[d.kind] || isPicked(d.key) || d.key === "dlss5" || d.key === "dlss_fg_through" || d.key === "drs_min_scale"
-          || d.key === "restart" || d.key === "quit" || totkOnly(d))
+          || d.key === "restart" || d.key === "quit" || hiddenHere(d))
           continue;   // (Restart and Quit: the banner's power menu's)
         const n = input(game, d.key);
         assert.equal(n.kind, INPUT[d.kind], `${d.key}'s input`);
@@ -689,19 +727,6 @@ export default {
       assert.equal(c.length, 4, `${c[1]}: four cells`);
       assert.ok(c[2] && (c[3] || NO_DEFAULT.has(c[1])), `${c[1]}: its choices and its default`);
     }
-  },
-
-  "docs: Damage taken is listed on the Debug tab, where its mod places it": async (game: Game, assert: Assert) => {
-    let tab = "";
-    const found: string[][] = [];
-    for (const c of tableLines(game, true)) {
-      tab = c[0] || tab;
-      if (c[1].includes("Damage taken"))
-        found.push([tab, c[1], c[3]]);
-    }
-    assert.deepEqual(found, [["Debug", "Player: Damage taken", "Normal"]], "its line");
-    const d = (game.menu.systemSettings() as Decl[]).find((x) => x.key === "damage_taken");
-    assert.ok(d && d.page === "cheats" && (d.choices as string[]).includes("Normal"), "system/damage places it on Debug's Cheats page");
   },
 
   "layout: every section keeps a row on every PC": async (game: Game, assert: Assert) => {
@@ -1057,14 +1082,19 @@ export default {
       { page: "graphics", kind: "text", key: "cost_name", label: "Name", opens: "" }]);
     await game.frames(5);
     const cost: string[] = [];
-    let worst = 0;
+    // (the script engine's collections apart, with a ceiling of their own: one falls in a measured frame or not by what
+    //  was allocated before, so any change of the menu's rows moved the most frame between 1.0 and 1.8 ms)
+    let worst = 0, collected = 0;
     const measure = async (what: string, step: (f: number) => void, frames: number) => {
       const from = game.scriptTime.frames.length;
       for (let f = 0; f < frames; f++) {
         step(f);
         await game.frames(1);
       }
-      const most = mostSince(game, from + 1), median = medianSince(game, from + 1);
+      const { frames: all, gc } = game.scriptTime as { frames: number[]; gc: number[] };
+      const most = Math.max(0, ...all.slice(from + 1).map((ms, i) => ms - gc[from + 1 + i]!));
+      const median = medianSince(game, from + 1);
+      collected = Math.max(collected, ...gc.slice(from + 1));
       cost.push(`${what} ${median.toFixed(3)}/${most.toFixed(3)}`);
       worst = Math.max(worst, most);
     };
@@ -1115,8 +1145,10 @@ export default {
     game.ui.nav("back");
     await game.frames(1);
     const cpuScale = game.cpuScale;
-    log.info(`menu frame cost (median/most ms): ${cost.join(", ")}; x${cpuScale.toFixed(2)} (cpuScale)`);
+    log.info(`menu frame cost (median/most ms): ${cost.join(", ")}; the longest collection ${collected.toFixed(3)}; `
+      + `x${cpuScale.toFixed(2)} (cpuScale)`);
     assert.ok(worst < 2 * cpuScale, `every frame's script under ${(2 * cpuScale).toFixed(2)} ms: ${cost.join(", ")}`);
+    assert.ok(collected < 3 * cpuScale, `a collection under ${(3 * cpuScale).toFixed(2)} ms: ${collected.toFixed(3)}`);
   },
 
   "layout: every page a link opens draws its rows under Back, and Back comes up again": async (game: Game,
@@ -1141,6 +1173,25 @@ export default {
       if (via)
         await press(game, "@back");   // (Back goes to the page that linked it, then to the tab)
       assert.equal(game.ui.findAll({ kind: "Tabs" }).length, 1, `Back from ${p.key}: the tabs again`);
+    }
+  },
+
+  "links: a page whose rows are all another game's has no link to it": async (game: Game, assert: Assert) => {
+    // (TotK: Discord status, Cheats of the Debug tab, Volumetric Fog, Simulated turf and Play recording opened empty
+    //  pages; tests/test_totk_rows.py finds the pages. A row its mod does not bring here, or its hideWhen hides, is no
+    //  row of the host's: declared or not, the same to the link; Record input's state is the recordings' own:
+    //  settings_host.rs a_hidden_record_input_row_stays_hidden)
+    const with_ = [["gameplay", "discord_settings", "modsMaySet"], ["debug", "cheats", "debug_tools"],
+      ["graphics_detail", "fog_settings", "fog_preset"], ["graphics_detail", "sim_turf_settings", "sim_turf_actor_preset"]] as const;
+    const all = menuDecls(game);
+    for (const gone of [false, true]) {
+      await started(game, gone ? all.filter((d) => !with_.some(([, , row]) => row === d.key)) : all);
+      for (const [tab, link] of with_) {
+        await showTab(game, TABS.findIndex((t) => t.key === (tab === "graphics_detail" ? "graphics" : tab)));
+        if (tab === "graphics_detail")
+          await openLink(game, tab);
+        assert.equal(drawnKeys(game).includes(link), !gone, `${link}, its page ${gone ? "empty" : "with rows"}`);
+      }
     }
   },
 
@@ -1681,9 +1732,8 @@ export default {
     // (Game frame rate cap in Russian: its help is 918 bytes (strings/ru.json), its frame generation hint at 180 Hz
     //  153; the UI takes a help of 1024 bytes at most, and the menu faulted making the row until it was stopped)
     const help = "Limits frames rendered by the game. Generated frames are additional. Changes at once. Past 60 is "
-      + "experimental: the game keeps real time, but some cutscenes and bosses can misbehave (Gohma, the intro's "
-      + "narration). 60 is the safe choice. Uncapped: as fast as the PC can, still at real time; with V-Sync on, the "
-      + "display's refresh rate is the limit. Sub-60 caps (30-59 FPS) use real-time game speed, even when Game speed "
+      + "experimental: the game keeps real time, but some cutscenes and bosses can misbehave. 60 is the safe choice. "
+      + "Uncapped: as fast as the PC can, still at real time; with V-Sync on, the display's refresh rate is the limit. Sub-60 caps (30-59 FPS) use real-time game speed, even when Game speed "
       + "is Per frame.";
     const hint = "> 60 -> 180 FPS (3x): ровный ритм. Фиксированный 3x снижает задержку ввода, если ПК держит 60 FPS.";
     const why = "Недоступно на этом ПК: этот параметр задаёт рендерер, а выбранный апскейлер его не поддерживает.";
@@ -2326,16 +2376,64 @@ export default {
 
   "the Keyboard and Controller pages: every control's inputs reached by the keys, the page's own Reset hint": async (
     game: Game, assert: Assert) => {
-    await started(game, menuDecls(game));
+    await startedBindings(game, ["bind_a", "bind_b"]);
     await showTabOf(game, "controls");
     await press(game, "controls_page");
     for (const sub of ["controls_keys", "controls_pad"]) {
       await press(game, sub);
+      await reread(game);
+      // (a page with no binding drawn would miss none)
+      assert.ok(drawnKeys(game).includes("bind_b:toggle"), `${sub}: its bindings are drawn: ${drawnKeys(game)}`);
       const { missed } = game.ui.reachable({ surface: "settings", focusKeyOnly: true });
       assert.deepEqual(missed.map((n: Node) => n.props?.focusKey), [], `${sub}: none missed: ${JSON.stringify(missed.map((n: Node) => n.props?.focusKey))}`);
       assert.deepEqual(game.ui.hints().map((h: { label: string }) => h.label), ["Reset"], `${sub}: its hint`);
       await press(game, "@back");
     }
+  },
+
+  "the Controller and Keyboard pages: Up and Down go from a control to its Toggle and the next control": async (
+    game: Game, assert: Assert) => {
+    await startedBindings(game, ["bind_a", "bind_b"]);
+    await showTabOf(game, "controls");
+    await press(game, "controls_page");
+    for (const [page, slot] of [["controls_pad", "pad0"], ["controls_keys", "key2"]] as const) {
+      await press(game, page);
+      await reread(game);
+      const order = ["bind_a", "bind_b"].flatMap((k) => [`${k}:${slot}`, `${k}:toggle`]);
+      await focusOn(game, order[0]!);
+      assert.deepEqual(await walked(game, "down", 3), order.slice(1), `${page}: Down`);
+      assert.deepEqual(await walked(game, "up", 3), order.slice(0, -1).reverse(), `${page}: Up`);
+      await press(game, "@back");
+    }
+  },
+
+  "the Controller page: A enters a control, Left and Right choose its input, A opens its list, B leaves": async (
+    game: Game, assert: Assert) => {
+    await startedBindings(game, ["bind_a", "bind_b"]);
+    await showTabOf(game, "controls");
+    await press(game, "controls_page");
+    await press(game, "controls_pad");
+    await reread(game);
+    await focusOn(game, "bind_a:pad0");
+    const values = () => ["bind_a:pad0", "bind_a:pad1"].map((k) => input(game, k).value);
+    const were = values();
+    assert.deepEqual(await walked(game, "right", 1), ["bind_a:pad0"], "Right does nothing before A");
+    assert.deepEqual(await walked(game, "confirm", 1), ["bind_a:pad0"], "A enters the row");
+    assert.ok(!game.ui.dropdown(), "and opens nothing yet");
+    assert.deepEqual(await walked(game, "right", 2), ["bind_a:pad1", "bind_a:pad1"], "Right: the second input");
+    assert.deepEqual(await walked(game, "left", 1), ["bind_a:pad0"], "Left: the first");
+    await walked(game, "right", 1);
+    assert.deepEqual(values(), were, "no input changed by Left and Right");
+    await walked(game, "confirm", 1);
+    assert.equal(game.ui.dropdown()?.control, input(game, "bind_a:pad1").id, "A again: the second input's list");
+    await walked(game, "back", 1);
+    assert.ok(!game.ui.dropdown(), "B shuts the list");
+    assert.deepEqual(await walked(game, "left", 1), ["bind_a:pad0"], "the row still entered");
+    assert.deepEqual(await walked(game, "down", 2), ["bind_a:pad1", "bind_a:pad1"], "Down stays in it");
+    assert.deepEqual(await walked(game, "up", 2), ["bind_a:pad0", "bind_a:pad0"], "and Up");
+    await walked(game, "back", 1);
+    assert.deepEqual(await walked(game, "right", 1), ["bind_a:pad0"], "B left the row, not the page");
+    assert.deepEqual(await walked(game, "down", 1), ["bind_a:toggle"], "Down goes on from it");
   },
 
   "Sprint's Toggle cell says what its toggle does": async (game: Game, assert: Assert) => {

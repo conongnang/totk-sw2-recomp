@@ -100,6 +100,11 @@ pub fn per_user_place(get: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>
     new_place(get)
 }
 
+/// The per-user folder of this process's environment ([`PER_USER`]).
+pub fn per_user() -> Option<PathBuf> {
+    new_place(&|k| std::env::var_os(k))
+}
+
 /// The place the saves of a game started with nothing are kept: `<data>/<PER_USER_UNIX>` (Linux:
 /// `$XDG_DATA_HOME` when a whole path, else `~/.local/share`) or `%APPDATA%\<PER_USER>` (a drive's or a share's path);
 /// `None` when there is none.

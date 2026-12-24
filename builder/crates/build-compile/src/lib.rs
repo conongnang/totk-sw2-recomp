@@ -462,7 +462,18 @@ fn prepare(o: &Options, r: &Reporter) -> Result<Prepared> {
         )?;
         let pre = generated::reshade_preprocessor(&o.root.join("third_party/reshade_fx/source"))?;
         generated::write(&l.made.join("reshade_preprocessor.cpp"), pre.as_bytes())?;
-        Some(generated::shader_stamp::stamp(&o.root.join("gpu/vk"))?)
+        let vk = o.root.join("gpu/vk");
+        let (own, stamp) =
+            (generated::shader_stamp::source_stamp(&vk)?, generated::shader_stamp::stamp(&o.root.join("gpu/vk"))?);
+        r.log(format!(
+            "the shader translator's stamp: {stamp}{}",
+            if own == stamp {
+                String::new()
+            } else {
+                format!(" ({own} translates alike: {})", generated::shader_stamp::SAME)
+            }
+        ));
+        Some(stamp)
     } else {
         None
     };
@@ -478,12 +489,6 @@ fn prepare(o: &Options, r: &Reporter) -> Result<Prepared> {
     } else {
         o.settings.vk_pgo.clone()
     };
-    let inputs = plan::Inputs { options: o, tc: &tc, layout: &l, version, shader_stamp, vk_pgo };
-    let p = plan::plan(&inputs)?;
-    for n in &p.notes {
-        r.log(n.as_str());
-    }
-    let store = store::Store::open(&o.store_dir());
     let set_dir = match &o.mode {
         // (the release's set: compiled, but for the objects a set named outright (LONGSHOT_THIRD_PARTY_OBJECTS: the last
         // release's, `longshot-packager release last-objects`) holds by their keys, taken as they are; never the set written now)
@@ -496,6 +501,23 @@ fn prepare(o: &Options, r: &Reporter) -> Result<Prepared> {
         _ => prebuilt::folder(&o.settings.third_party_objects, &o.root),
     };
     let set = set_dir.as_deref().and_then(prebuilt::Prebuilt::open);
+    // (the tree's own units from the set, where it holds them, or into it: Windows only, whose renderer is built file by file)
+    let own = tc.windows
+        && !o.settings.tracy
+        && vk_pgo != options::Pgo::Generate
+        && match &o.mode {
+            Mode::ThirdPartySet(_) => o.settings.own_objects == Some(true),
+            _ => o.settings.own_objects != Some(false) && set.as_ref().is_some_and(|s| s.own),
+        };
+    if own && !matches!(o.mode, Mode::ThirdPartySet(_)) {
+        r.log("the runtime and the renderer: the release's prebuilt objects, for x86-64-v3 (LONGSHOT_OWN_OBJECTS=0: compiled here for this CPU)");
+    }
+    let inputs = plan::Inputs { options: o, tc: &tc, layout: &l, version, shader_stamp, vk_pgo, own };
+    let p = plan::plan(&inputs)?;
+    for n in &p.notes {
+        r.log(n.as_str());
+    }
+    let store = store::Store::open(&o.store_dir());
     let anchors = anchors(o, &tc, &p);
     Ok(Prepared { l, state, tc, p, store, set, compilers, anchors })
 }
@@ -645,7 +667,7 @@ pub fn run(o: &Options, r: &Reporter) -> Result<Outcome> {
     if let Mode::ThirdPartySet(out) = &o.mode {
         let made: Vec<(&Unit, String, String)> =
             units.iter().enumerate().filter_map(|(i, u)| Some((u, base[i].clone()?, key[i].clone()?))).collect();
-        let objects = prebuilt::write(out, &o.root, &store, &made)?;
+        let objects = prebuilt::write(out, &o.root, &store, &made, o.settings.own_objects == Some(true))?;
         let bytes = objects.values().map(|h| h.size).sum();
         r.log(format!("the third-party objects: {} in {} ({} MB)", objects.len(), out.display(), bytes >> 20));
         return Ok(Outcome::ThirdPartySet { objects: objects.len(), bytes });

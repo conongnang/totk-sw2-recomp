@@ -128,6 +128,10 @@ impl FakeUi {
     fn tick(&self, input: &Input) {
         with(|g| {
             let mut input = input.clone();
+            // (the controls held: the test's controller (setPad) as the game last read it, as the game fills it)
+            if let host_sys::input::PadRead::Read(p) = host_sys::input::pad_read() {
+                input.pad |= p.buttons & 0xFFFF;
+            }
             if let Some(h) = &g.host {
                 input.flags |= flag::MENU_OPEN | flag::HOSTED;
                 input.host = Some(h.clone());
@@ -340,9 +344,9 @@ impl FakeUi {
             }
             "focused" => {
                 let (w, f) = with(|g| g.core.focused());
-                Ok(
-                    json!({ "window": w.map(|k| k.1), "control": f.map(|k| k.1), "pointer": with(|g| g.core.pointer_mode()) }),
-                )
+                let (pointer, entered) = with(|g| (g.core.pointer_mode(), g.core.entered()));
+                Ok(json!({ "window": w.map(|k| k.1), "control": f.map(|k| k.1), "pointer": pointer,
+                    "entered": entered.map(|k| k.1) }))
             }
             // (the pointer moved onto a node's middle (null: off every window), and what it hovers: a control's id)
             "hover" => {

@@ -176,6 +176,9 @@ pub struct Settings {
     pub obj_store: Option<PathBuf>,
     /// `LONGSHOT_THIRD_PARTY_OBJECTS`: the prebuilt third-party set (`None`: the tools' own; `Some(None)`: off).
     pub third_party_objects: Option<Option<PathBuf>>,
+    /// `LONGSHOT_OWN_OBJECTS`: `1` where the prebuilt set is made, the runtime's and the renderer's own objects go into it; `0`, a
+    /// build compiles them itself though the set holds them.
+    pub own_objects: Option<bool>,
     /// `LONGSHOT_JOBS`, as given (the driver's `--jobs` wins).
     pub jobs_env: Option<String>,
     /// `LONGSHOT_VERSION`: the release's name, else the tree's `VERSION` file or git's.
@@ -251,6 +254,7 @@ impl Settings {
             mem_gate: get("LONGSHOT_MEM_GATE").as_deref() != Some("0"),
             obj_store: path(get("LONGSHOT_OBJ_STORE")).filter(|p| p.as_os_str() != "0"),
             third_party_objects,
+            own_objects: get("LONGSHOT_OWN_OBJECTS").and_then(|v| build_core::switch(&v)),
             jobs_env: get("LONGSHOT_JOBS"),
             version: get("LONGSHOT_VERSION"),
             build_stamp: None,

@@ -18,6 +18,7 @@
 #include "hos_paths.h"
 #include "../game/game.h"
 #include "totk_quality.h"
+#include "totk_distance.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,6 +114,27 @@ int hos_totk_heapdef_grow(uint8_t *d, size_t n, uint32_t pw, uint32_t ph, uint32
     return 1;
 }
 
+/* A HeapDef's ActorInstanceHeap and Actor, which holds it, grown by `more` KiB in place (fix/view: a longer draw distance
+   loads more actors): 1 with the first's size before and after in *was / *now, 0 with nothing changed when they are not there */
+int hos_totk_heapdef_grow_actors(uint8_t *d, size_t n, uint32_t more, int32_t *was, int32_t *now) {
+    Byml b = {d, n, 0};
+    uint32_t root, heaps;
+    size_t at[2];
+    int32_t size[2];
+    if (!more || n < 16 || memcmp(d, "YB", 2) || !u32_at(&b, 4, &b.keys) || !u32_at(&b, 12, &root) ||
+        !(at[0] = field(&b, root, "Heaps", 0xc1)) || !u32_at(&b, at[0], &heaps))
+        return 0;
+    at[0] = heap_size_field(&b, heaps, "ActorInstanceHeap"), at[1] = heap_size_field(&b, heaps, "Actor");
+    if (!at[0] || !at[1]) return 0;
+    for (int i = 0; i < 2; i++) {
+        memcpy(&size[i], d + at[i], 4);
+        if (size[i] <= 0) return 0;
+    }
+    *was = size[0], *now = size[0] + (int32_t)more;
+    for (int i = 0; i < 2; i++) size[i] += (int32_t)more, memcpy(d + at[i], &size[i], 4);
+    return 1;
+}
+
 /* The game folder, with its separator */
 static int game_dir(char *out, size_t cap) {
     char path[MAX_PATH];
@@ -122,6 +144,10 @@ static int game_dir(char *out, size_t cap) {
     slash[1] = 0;
     return snprintf(out, cap, "%s", path) < (int)cap;
 }
+
+/* The game was given a HeapDef with the actor heaps grown (host/totk_distance.c asks, before it lengthens the radii) */
+static volatile LONG actors_grown;
+int hos_totk_heap_actors_grown(void) { return actors_grown != 0; }
 
 /* (host/totk_layout.c hos_ultrawide_redirect, for host/nn_fs.c OpenFile) The file to read in place of the RomFS file
    `rel`: TotK's HeapDef with its dynamic texture heap grown for the picture. 1 with *out; 0 the game's own */
@@ -138,14 +164,16 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
         hos_totk_scene_now(&sw, &sh);
         size_t n = 0;
         uint8_t *d = env_on_or("HOS_TOTK_HEAP", 1) ? hos_zs_read_romfs(rel, &n, 64u << 20) : NULL;
-        int32_t was[2] = {0}, now[2] = {0}, grass[2] = {0};
+        int32_t was[2] = {0}, now[2] = {0}, grass[2] = {0}, actors[2] = {0};
         const TotkQuality *q = hos_totk_quality();   /* (fix/shadowq: a larger sun shadow map, a longer grass range) */
         const uint32_t more = hos_totk_shadow_heap_kib(q->shadow);
+        const int actors_more = d && hos_totk_heapdef_grow_actors(d, n, hos_totk_distance_heap_kib(hos_totk_distance_choice()),
+                                                                  &actors[0], &actors[1]);
         if (!env_on_or("HOS_TOTK_HEAP", 1)) {
             hos_log("totk: heap: the game's own HeapDef (HOS_TOTK_HEAP=0)");
         } else if (!d) {
             hos_log("totk: heap: %s could not be read: the game's own sizes", rel);
-        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, more, q->grass_range, was, now, grass)) {
+        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, more, hos_totk_grass_blades_pct(q->grass_range), was, now, grass) && !actors_more) {
             hos_log("totk: heap: the game's own HeapDef for the %ux%u picture, scene %ux%u%s", pw, ph, sw, sh,
                     was[0] > 0 ? "" : " (its DynamicTextureAllocatorMem and Graphics sizes not found)");
             if (was[0] > 0) hos_log("totk: heap: DynamicTextureAllocatorMem %d KiB, Graphics %d KiB (none grown)", was[0], was[1]);
@@ -157,10 +185,12 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
                 snprintf(sub, sizeof sub, "%scache/totk-heap/%ux%u-%ux%u", dir, pw, ph, sw, sh), CreateDirectoryA(sub, NULL);
                 snprintf(path, sizeof path, "%s/%s", sub, strrchr(rel, '/') + 1);
                 if (hos_zs_write(path, d, n)) result = 2;
+                if (result == 2 && actors_more) InterlockedExchange(&actors_grown, 1);
             }
             hos_log("totk: heap: HeapDef for the %ux%u picture, scene %ux%u%s: DynamicTextureAllocatorMem %d -> %d KiB, "
                     "Graphics %d -> %d KiB%s", pw, ph, sw, sh, more ? " and the sun shadow map" : "", was[0], now[0], was[1],
                     now[1], result == 2 ? "" : " (the file could not be written: the game's own sizes)");
+            if (actors_more) hos_log("totk: heap: ActorInstanceHeap %d -> %d KiB (Draw distance)", actors[0], actors[1]);
             if (grass[1]) hos_log("totk: heap: the grass heap %d -> %d KiB (Grass distance)", grass[0], grass[1]);
             else if (q->grass_range > 100) hos_log("totk: heap: no grass heap in the HeapDef: a longer grass range may run out of memory");
         }

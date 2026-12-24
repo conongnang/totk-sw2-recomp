@@ -54,3 +54,22 @@ fn the_stamp_covers_the_translator_and_nothing_else() {
     assert_ne!(notes, changed, "a file that is not C, byte for byte");
     assert_ne!(edit(&vk, "vk_state.h", "struct State { int a, b; };\n"), notes);
 }
+
+#[test]
+fn a_state_said_to_translate_alike_keeps_the_earlier_stamp_until_the_next_edit() {
+    use build_compile::generated::shader_stamp::{SAME, source_stamp};
+    let vk = tree("same");
+    let first = stamp(&vk).unwrap();
+    let second = edit(&vk, "vk_shader.cpp", "#include \"vk_state.h\"\nint shader = 0;\n");
+    assert_ne!(first, second);
+    std::fs::write(vk.join(SAME), format!("# why\n\n{second} {first} zero either way\n")).unwrap();
+    assert_eq!(stamp(&vk).unwrap(), first, "players' programs are kept");
+    assert_eq!(source_stamp(&vk).unwrap(), second);
+    // (any other edit is not what the line was checked for)
+    let third = edit(&vk, "vk_shader.cpp", "#include \"vk_state.h\"\nint shader = 1;\n");
+    assert!(third != first && third != second);
+    for bad in [format!("{third} {first}"), format!("{third} v0.5.1 same"), "same".into()] {
+        std::fs::write(vk.join(SAME), bad).unwrap();
+        assert!(stamp(&vk).is_err());
+    }
+}

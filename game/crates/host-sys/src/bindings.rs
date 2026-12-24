@@ -281,22 +281,20 @@ fn clear(set: Set, button: i32, slot: i32) {
     }
 }
 
-/// The controller whose names the gamepad's inputs take (`HOS_PROMPT_*`): the Button prompts setting's (`prompts`: 0
-/// Auto, else its controller + 1), Auto the face the host shows; -1 none known (by their places).
+/// The controller whose names the gamepad's inputs take (`HOS_PROMPT_*`): the face the host shows (a new one at once
+/// where the prompts are live), else the Button prompts setting's (`prompts`: 0 Auto, else its controller + 1); -1 none
+/// known (by their places).
 #[must_use]
 pub fn prompt_face(prompts: i64) -> i32 {
-    if prompts > 0 {
-        return i32::try_from(prompts - 1).unwrap_or(-1);
-    }
     #[cfg(not(feature = "fake"))]
     {
         // SAFETY: the host's own reader.
-        unsafe { ffi::hos_prompts_face() }
+        let shown = unsafe { ffi::hos_prompts_face() };
+        if shown >= 0 {
+            return shown;
+        }
     }
-    #[cfg(feature = "fake")]
-    {
-        -1
-    }
+    i32::try_from(prompts - 1).unwrap_or(-1).max(-1)
 }
 
 /// A gamepad input's name on the controller `face` ([`prompt_face`]), else by its place; `"None"` for none.

@@ -213,6 +213,23 @@ struct PrepareBar {
     size_t done[3]{}, total[3]{};
     bool counted[3]{}, skipped[3]{};
     double shown = 0;
+    // (TotK NS2E) the driver's part of the programs, after part 0 and counted apart (prepare_libraries): a program variant's two
+    // libraries cost 2.5 programs (242 s for 44,000 on 16 threads against 52 s for 24,000 on 32). Counted as part 0 again, the
+    // bar stood still for most of them: their share was less than what the programs had already shown
+    static constexpr double kLibraries = 2.5;
+    double lib_done = 0, lib_total = 0;
+    bool lib_counted = false;
+
+    /// The libraries' guess, until they are counted
+    void libraries_guess(size_t n) {
+        if (!lib_counted) lib_total = (double)n;
+    }
+    /// The libraries' progress; the programs are over, or there were none to prepare
+    void libraries(size_t d, size_t t) {
+        if (counted[0]) done[0] = total[0];
+        else skip(0);
+        lib_counted = true, lib_total = (double)t, lib_done = (double)std::min(d, t);
+    }
 
     /// A part's guess, until it is counted
     void guess(int part, size_t n) {
@@ -222,23 +239,25 @@ struct PrepareBar {
     void skip(int part) { skipped[part] = true, done[part] = total[part] = 0; }
     /// A part's progress (done of total, its count now); the parts before it are over
     void at(int part, size_t d, size_t t) {
-        for (int k = 0; k < part; k++)
-            if (!skipped[k]) counted[k] = true, done[k] = total[k];
+        reach(part);
         counted[part] = true, total[part] = t, done[part] = std::min(d, t);
     }
     /// The parts before this one over (it is not counted yet)
     void reach(int part) {
+        if (part > 0) lib_done = lib_counted ? lib_total : (lib_total = 0);   // (made, or left out)
         for (int k = 0; k < part; k++)
             if (!skipped[k]) counted[k] = true, done[k] = total[k];
     }
     /// Every part over
     void finish() {
+        lib_done = lib_total;
         for (int k = 0; k < 3; k++)
             if (!skipped[k]) counted[k] = true, done[k] = total[k];
     }
-    double units_done() const { return done[0] * kCost[0] + done[1] * kCost[1] + done[2] * kCost[2]; }
-    double units_total() const { return total[0] * kCost[0] + total[1] * kCost[1] + total[2] * kCost[2]; }
+    double units_done() const { return done[0] * kCost[0] + done[1] * kCost[1] + done[2] * kCost[2] + lib_done * kLibraries; }
+    double units_total() const { return total[0] * kCost[0] + total[1] * kCost[1] + total[2] * kCost[2] + lib_total * kLibraries; }
     bool over() const {
+        if (lib_done < lib_total) return false;
         for (int k = 0; k < 3; k++)
             if (!skipped[k] && (!counted[k] || done[k] < total[k])) return false;
         return true;
@@ -330,6 +349,17 @@ struct PrepareProgramsDone {
 inline PrepareProgramsDone& prepare_programs_done() {
     static PrepareProgramsDone d;
     return d;
+}
+
+/// (TotK NS2E) The libraries' step of prepare_run (warm_libraries), whose progress comes as part 0's: while it runs, that count is
+/// PrepareBar::libraries'. guess: the program variants it will go through, said before the programs are prepared
+struct PrepareLibraries {
+    std::atomic<bool> running{false};
+    std::atomic<size_t> guess{0};
+};
+inline PrepareLibraries& prepare_libraries() {
+    static PrepareLibraries l;
+    return l;
 }
 
 /// The screen for a state. The first second shows the wordmark alone: a start with next to nothing to prepare is over by then

@@ -957,7 +957,7 @@ def check_wiring():
     need("gpu/vk/switches.def", switches, "SW(RX_VK_DRS,")
 
     menu = renderer_text()
-    need("gpu/vk/vk_menu.cpp", menu, 'env_on_or("RX_VK_DRS", 1)')
+    need("gpu/vk/vk_menu.cpp", menu, 'env_on_or("RX_VK_DRS", !totk)')   # (off in TotK: its 3D has one size a run)
     need("gpu/vk/vk_menu.cpp", menu, "std::atomic<uint32_t> drs_snapshot")
     need("gpu/vk/vk_menu.cpp", menu, "std::atomic<bool> drs_probe_dirty")
     need("gpu/vk/vk_menu.cpp", menu, "void drs_publish_snapshot()")

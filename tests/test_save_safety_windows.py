@@ -26,6 +26,14 @@ backup: the last three saves are kept in modstore/save-backup.
 - the process ended in the middle of a copy leaves no folder with a backup's name; the close waits for a copy;
 - none is made, or finished, once the game writes the save folder itself.
 
+commit: one that fails (a full disk, a file another program holds) is said in the log, a few times and not at each of the
+game's tries, and so is the one that goes through; a slot whose Commit was ended by the next one counts as written, as
+quick save must find it.
+
+mount: a file of the last run's work copy that another program has open for a moment does not cost the game its save.
+
+close: the window closed between two of a save's files, none of them open: the close waits for the rest and the Commit.
+
 python -I -B tests/test_save_safety_windows.py [--cc CC] [--source host/nn_fs.c] [--case NAME]
 """
 import argparse
@@ -442,7 +450,9 @@ def case_backup_during_saves(lib, root):
     release()
     f.wait()
     assert f.kept_saves() == [3], "a backup of a save folder that is half published"
+    assert lib.hos_fs_save_commits(slot, 64, folder, 1100) == 3
     assert f.commit() == 0 and f.of(f.c) == 7
+    assert lib.hos_fs_save_commits(slot, 64, folder, 1100) == 4, "the slot was written, but no quick save would find it"
     assert f.kept_saves() == [3, 7]
     f.clean()
     # saves one after the other, the copier always in the middle: never a mixed one
@@ -509,6 +519,63 @@ def case_backup_then_in_place(lib, root):
     assert f.commit() == 0
     assert f.kept_saves() == [], "a backup of a save being written in place"
     assert "copying.tmp" not in f.names()
+
+
+def case_mount_work_held(lib, root):
+    f = Backups(lib, root)
+    f.save(1)
+    f.wait()
+    f.unmount()
+    release = alone(f.w / "slot_01/progress.sav")
+    threading.Timer(0.3, release).start()
+    f.mount()
+    assert "refusing mount" not in f.text(), "the save was refused for a file held 0.3 s"
+    f.save(3)
+
+
+def case_commit_failed_then_through(lib, root):
+    f = Backups(lib, root)
+    f.save(1)
+    assert f.kept_saves() == [1]
+    # (another program has a file of the slot and shares nothing of it)
+    for name in ("caption.sav", "footprint.sav", "progress.sav"):
+        f.replace("slot_01/" + name, b"3" * 100000)
+    release = alone(f.c / "slot_01/footprint.sav")
+    assert f.commit() == ERROR
+    said = [n for n in f.text().splitlines() if "could not be written" in n]
+    assert len(said) == 1 and ("error 5;" in said[0] or "error 32;" in said[0]), "a failed save was not said: %s" % said
+    release()
+    assert f.commit() == 0 and f.of(f.c) == 3
+    assert f.kept_saves() == [1, 3] and "went through after 1 failed" in f.text()
+    # (a full disk, tried again without end)
+    f.replace("slot_01/progress.sav", b"5" * 100000)
+    for _ in range(40):
+        assert f.full(16, f.commit, "longshot-new") == ERROR
+    said = [n for n in f.text().splitlines() if "could not be written" in n]
+    assert len(said) == 9 and "error 112;" in said[-1], said
+
+
+def case_close_between_files(lib, root):
+    f = Backups(lib, root)
+    f.save(1)
+    f.wait()
+    names = ("caption.sav", "footprint.sav", "progress.sav")
+    f.replace("slot_01/" + names[0], b"3" * 100000)
+    closed = threading.Thread(target=lambda: (lib.hos_fs_wait_writes(), lib.hos_fs_hold_saves()))
+    closed.start()
+    time.sleep(0.1)
+    committed = []
+
+    def rest():   # (the game's save thread goes on)
+        for name in names[1:]:
+            f.replace("slot_01/" + name, b"3" * 100000)
+        committed.append(f.commit())
+    game = threading.Thread(target=rest, daemon=True)
+    game.start()
+    game.join(5)
+    closed.join(8)
+    assert f.of(f.c) == 3, "the save the game was writing was lost at the close"
+    assert committed == [0] and not closed.is_alive()
 
 
 CASES = {n[5:].replace("_", "-"): v for n, v in list(globals().items()) if n.startswith("case_")}

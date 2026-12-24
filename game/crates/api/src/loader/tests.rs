@@ -380,6 +380,7 @@ static CLOCK_MANIFEST: LazyLock<Manifest> = LazyLock::new(|| Manifest {
     version: Cow::Borrowed("1.0.0"),
     permissions: Cow::Borrowed(&["state.read"]),
     sites: Cow::Borrowed(&[]),
+    builds: Cow::Borrowed(&[Cow::Borrowed("*")]),
     settings: Cow::Borrowed(&[]),
     enabled: Enabled::Always,
     required: false,
@@ -445,6 +446,7 @@ fn lamp_manifest(id: &'static str, required: bool) -> Manifest {
         version: Cow::Borrowed("1.0.0"),
         permissions: Cow::Borrowed(&[]),
         sites: Cow::Borrowed(&[]),
+        builds: Cow::Borrowed(&[Cow::Borrowed("*")]),
         settings: Cow::Owned(vec![decl]),
         enabled: Enabled::Always,
         required,
@@ -822,6 +824,7 @@ static LOST_MANIFEST: LazyLock<Manifest> = LazyLock::new(|| Manifest {
     version: Cow::Borrowed("1.0.0"),
     permissions: Cow::Borrowed(&["hooks.unsafe"]),
     sites: Cow::Borrowed(&["camera.lens", "lost.step"]),
+    builds: Cow::Borrowed(&[Cow::Borrowed("*")]),
     settings: Cow::Borrowed(&[]),
     enabled: Enabled::Always,
     required: false,
@@ -882,6 +885,53 @@ fn a_built_in_mod_whose_own_table_has_a_site_is_held_in_a_build_the_tables_do_no
     let mut l = Loader::new(config(&disk, &OWNS));
     l.start(&main, &mut services);
     assert!(l.rows()[0].held.is_none(), "{:?}", l.rows()[0]);
+    host_sys::fake::set_build("", "");
+}
+
+/// The rows of a built-in mod held back in this game build leave the menu, as a switched off one's do: shown, they would
+/// do nothing (TotK's menu had Sprint, Disable camera centering and Autosaves to keep, whose hooks are Ocarina of Time's).
+#[test]
+fn a_held_built_in_mods_rows_are_not_in_the_menu() {
+    let disk = Arc::new(MemDisk::new());
+    disk.make_dirs(Path::new("/u"));
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    host_sys::fake::set_build("1.0.0", TOTK);
+    let mut l = Loader::new(config(&disk, &OWNS));
+    l.start(&main, &mut services);
+    l.frame(&main, &mut services, &mut Scripts::default());
+    assert_eq!(l.rows()[0].state, State::Held);
+    assert!(l.rows()[0].enabled, "its switch stays on");
+    assert_eq!(menu_rows_of(&services, "system/text"), 0);
+    host_sys::fake::set_build("", "");
+}
+
+const TOTK: &str = "6fc84352f8ff29908d3e708f11be183a9593c8e6";
+const OOT: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
+static OTHERS_MANIFEST: LazyLock<Manifest> = LazyLock::new(|| Manifest {
+    builds: Cow::Borrowed(&[Cow::Borrowed(OOT)]),
+    ..lamp_manifest("system/others", false)
+});
+static OTHERS: [NativeMod; 1] =
+    [NativeMod { name: "others", json: "", parsed: &OTHERS_MANIFEST, ctor: || Box::new(Clock) }];
+
+/// A built-in Rust mod's `[game]` builds are taken as a script mod's are: `system/grass`, Ocarina of Time's alone, ran in
+/// TotK with its Grass distance beside TotK's own.
+#[test]
+fn a_built_in_rust_mod_for_another_game_build_is_held() {
+    let disk = Arc::new(MemDisk::new());
+    disk.make_dirs(Path::new("/u"));
+    let main = MainThread::for_tests();
+    for (build, runs) in [(TOTK, false), (OOT, true)] {
+        let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+        host_sys::fake::set_build("1.0.0", build);
+        let mut l = Loader::new(config(&disk, &OTHERS));
+        l.start(&main, &mut services);
+        l.frame(&main, &mut services, &mut Scripts::default());
+        assert_eq!(l.rows()[0].state, if runs { State::Running } else { State::Held }, "{build}");
+        assert_eq!(menu_rows_of(&services, "system/others"), usize::from(runs), "{build}");
+    }
     host_sys::fake::set_build("", "");
 }
 

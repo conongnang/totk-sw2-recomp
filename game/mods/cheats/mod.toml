@@ -22,6 +22,7 @@ presetExempt = true
 
 [[settings]]
 id = "heart_protection"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Heart protection"
 help = "Protects Link's hearts. Hits can still knock him back."
@@ -34,6 +35,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "invincible"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Invincible"
 help = "Hits pass Link by: no damage, no knockback."
@@ -45,6 +47,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "movement_speed"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Movement speed"
 help = "How fast Link walks, runs and swims, as a multiple of his own speed. Choose with Left or Right."
@@ -58,6 +61,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "switch_age"
+hideWhen = "!game.oot"
 type = "button"
 label = "Switch age"
 help = "Switches Link between the child and the adult. The map loads again."
@@ -68,6 +72,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "no-clip_flight"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "No-clip flight"
 help = "Link flies, through walls too. Hold Jump or R to climb, L to descend."
@@ -80,6 +85,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "double-tap_to_fly"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Double-tap to fly"
 help = "Press Jump twice quickly to take off or to land, without opening this menu. It does nothing during cutscenes."
@@ -91,6 +97,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "free_camera"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Free camera"
 help = "Move and look with your usual controls. Page Up / Page Down or R / L changes height."
@@ -103,6 +110,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "mark_position"
+hideWhen = "!game.oot"
 type = "button"
 label = "Mark position"
 help = "Remembers where Link stands, to come back to with Return to mark."
@@ -113,6 +121,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "return_to_mark"
+hideWhen = "!game.oot"
 type = "button"
 label = "Return to mark"
 help = "Takes Link back to the position marked last."
@@ -123,6 +132,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "set_time"
+hideWhen = "!game.oot"
 type = "button"
 label = "Time of day"
 picks = "clock_hour"
@@ -134,6 +144,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "clock_hour"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Time of day"
 help = "The hour Time of day sets the world's clock to; while a save is loaded it follows the clock."
@@ -171,6 +182,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "teleport"
+hideWhen = "!game.oot"
 type = "button"
 label = "Teleport"
 help = "Takes Link to the place you choose. Close the menu to see him arrive. Gerudo Fortress: adult only."
@@ -182,6 +194,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "teleport_to"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Teleport to"
 help = "The place Teleport takes Link to. Choose with Left or Right. Gerudo Fortress: adult only."
@@ -227,6 +240,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_kokiri_sword"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Kokiri Sword"
 default = false
@@ -237,6 +251,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_master_sword"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Master Sword"
 default = false
@@ -247,6 +262,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_giants_knife"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Giant's Knife"
 default = false
@@ -257,6 +273,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_biggorons_sword"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Biggoron's Sword"
 default = false
@@ -267,6 +284,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_deku_shield"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Deku Shield"
 default = false
@@ -277,6 +295,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_hylian_shield"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Hylian Shield"
 default = false
@@ -287,6 +306,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mirror_shield"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Mirror Shield"
 default = false
@@ -297,6 +317,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_goron_tunic"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Goron Tunic"
 default = false
@@ -307,6 +328,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_zora_tunic"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Zora Tunic"
 default = false
@@ -317,6 +339,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_iron_boots"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Iron Boots"
 default = false
@@ -327,6 +350,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_hover_boots"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Hover Boots"
 default = false
@@ -337,6 +361,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_deku_sticks"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Deku Sticks"
 min = 0
@@ -351,6 +376,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_deku_nuts"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Deku Nuts"
 min = 0
@@ -365,6 +391,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_bombs"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Bombs"
 min = 0
@@ -379,6 +406,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_bombchus"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Bombchus"
 min = 0
@@ -393,6 +421,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_deku_seeds"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Deku Seeds"
 min = 0
@@ -407,6 +436,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_arrows"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Arrows"
 min = 0
@@ -421,6 +451,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_magic_beans"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Magic Beans"
 min = 0
@@ -435,6 +466,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_slingshot"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Fairy Slingshot"
 default = false
@@ -445,6 +477,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_bow"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Fairy Bow"
 default = false
@@ -455,6 +488,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_hookshot"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Hookshot"
 options = ["None", "Hookshot", "Longshot"]
@@ -466,6 +500,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_boomerang"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Boomerang"
 default = false
@@ -476,6 +511,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_hammer"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Megaton Hammer"
 default = false
@@ -486,6 +522,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_lens_of_truth"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Lens of Truth"
 default = false
@@ -496,6 +533,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_ocarina"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Ocarina"
 options = ["None", "Fairy Ocarina", "Ocarina of Time"]
@@ -507,6 +545,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_empty_bottles"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Empty Bottle"
 min = 0
@@ -521,6 +560,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_letter"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Zelda's Letter"
 default = false
@@ -531,6 +571,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_fire_arrow"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Fire Arrow"
 default = false
@@ -541,6 +582,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_ice_arrow"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Ice Arrow"
 default = false
@@ -551,6 +593,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_light_arrow"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Light Arrow"
 default = false
@@ -561,6 +604,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_dins_fire"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Din's Fire"
 default = false
@@ -571,6 +615,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_farores_wind"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Farore's Wind"
 default = false
@@ -581,6 +626,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_nayrus_love"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Nayru's Love"
 default = false
@@ -591,6 +637,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_keaton"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Keaton Mask"
 default = false
@@ -601,6 +648,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_skull"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Skull Mask"
 default = false
@@ -611,6 +659,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_spooky"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Spooky Mask"
 default = false
@@ -621,6 +670,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_bunny"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Bunny Hood"
 default = false
@@ -631,6 +681,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_goron"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Goron Mask"
 default = false
@@ -641,6 +692,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_zora"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Zora Mask"
 default = false
@@ -651,6 +703,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_gerudo"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Gerudo Mask"
 default = false
@@ -661,6 +714,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_mask_truth"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Mask of Truth"
 default = false
@@ -671,6 +725,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_gauntlets"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Bracelet and gauntlets"
 options = ["None", "Goron's Bracelet", "Silver Gauntlets", "Golden Gauntlets"]
@@ -682,6 +737,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_scale"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Scale"
 options = ["None", "Silver Scale", "Golden Scale"]
@@ -693,6 +749,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_wallet"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Wallet"
 options = ["None", "Adult's Wallet", "Giant's Wallet"]
@@ -704,6 +761,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_rupees"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Rupees"
 min = 0
@@ -718,6 +776,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_quiver"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Quiver"
 options = ["None", "Quiver", "Big Quiver", "Biggest Quiver"]
@@ -729,6 +788,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_bullet_bag"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Bullet Bag"
 options = ["None", "Bullet Bag", "Big Bullet Bag", "Biggest Bullet Bag"]
@@ -740,6 +800,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_bomb_bag"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Bomb Bag"
 options = ["None", "Bomb Bag", "Big Bomb Bag", "Biggest Bomb Bag"]
@@ -751,6 +812,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_stick_bag"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Deku Stick Bag"
 options = ["None", "Deku Stick Bag", "Big Deku Stick Bag", "Biggest Deku Stick Bag"]
@@ -762,6 +824,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_nut_bag"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Deku Nut Bag"
 options = ["None", "Deku Nut Bag", "Big Deku Nut Bag", "Biggest Deku Nut Bag"]
@@ -773,6 +836,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_magic_meter"
+hideWhen = "!game.oot"
 type = "choice"
 label = "Magic Meter"
 options = ["None", "Magic Meter", "Double Magic"]
@@ -784,6 +848,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_double_defense"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Double Defense"
 default = false
@@ -794,6 +859,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_stone_forest"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Kokiri's Emerald"
 default = false
@@ -804,6 +870,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_stone_fire"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Goron's Ruby"
 default = false
@@ -814,6 +881,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_stone_water"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Zora's Sapphire"
 default = false
@@ -824,6 +892,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_forest"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Forest Medallion"
 default = false
@@ -834,6 +903,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_fire"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Fire Medallion"
 default = false
@@ -844,6 +914,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_water"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Water Medallion"
 default = false
@@ -854,6 +925,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_shadow"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Shadow Medallion"
 default = false
@@ -864,6 +936,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_spirit"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Spirit Medallion"
 default = false
@@ -874,6 +947,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_medal_light"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Light Medallion"
 default = false
@@ -884,6 +958,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_lullaby"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Zelda's Lullaby"
 default = false
@@ -894,6 +969,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_eponasong"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Epona's Song"
 default = false
@@ -904,6 +980,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_sariasong"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Saria's Song"
 default = false
@@ -914,6 +991,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_sunsong"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Sun's Song"
 default = false
@@ -924,6 +1002,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_timesong"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Song of Time"
 default = false
@@ -934,6 +1013,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_stormsong"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Song of Storms"
 default = false
@@ -944,6 +1024,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_forestminuet"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Minuet of Forest"
 default = false
@@ -954,6 +1035,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_firebolero"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Bolero of Fire"
 default = false
@@ -964,6 +1046,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_waterserenade"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Serenade of Water"
 default = false
@@ -974,6 +1057,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_shadownocturne"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Nocturne of Shadow"
 default = false
@@ -984,6 +1068,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_spiritrequiem"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Requiem of Spirit"
 default = false
@@ -994,6 +1079,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_song_lightprelude"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Prelude of Light"
 default = false
@@ -1004,6 +1090,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_stone_of_agony"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Stone of Agony"
 default = false
@@ -1014,6 +1101,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_gerudos_card"
+hideWhen = "!game.oot"
 type = "toggle"
 label = "Gerudo's Card"
 default = false
@@ -1024,6 +1112,7 @@ shownIf = "debug_tools"
 
 [[settings]]
 id = "inv_skulltula_tokens"
+hideWhen = "!game.oot"
 type = "slider"
 label = "Gold Skulltula Tokens"
 min = 0

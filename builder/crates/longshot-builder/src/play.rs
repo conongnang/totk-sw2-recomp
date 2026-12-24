@@ -14,7 +14,7 @@
 //!   exits normally: the game again with the same arguments, through the fast check; built first when it asked for a
 //!   build (a mod's code), a few builds in a row at most.
 //! - No copy in the profile: a message (run Easy Setup, or `build --profile <dir> --game <file>` once), exit status
-//!   [`NOT_BUILT`] (a file picker comes with the builder's own windows).
+//!   [`NOT_BUILT`]; under `--output user` the setup window asks for it first (setup.rs).
 //!
 //! The game starts in its folder with the game's arguments (every one but this program's own, all after a `--`), with
 //! `LONGSHOT_PROFILE=<the profile>` and `LONGSHOT_BUILDER_CHANNEL` in its environment (its saves folder the
@@ -49,7 +49,7 @@ const TITLE: &str = "TotK NS2E";
 
 /// The builder's commands: under a play name, a first word that is none of these starts the game with it. Every
 /// command main.rs takes is here (main.rs's `every_command_it_takes_is_one_play_leaves_alone` checks it).
-pub const COMMANDS: [&str; 21] = [
+pub const COMMANDS: [&str; 23] = [
     "game",
     "sandbox-revoke",
     "build",
@@ -60,9 +60,11 @@ pub const COMMANDS: [&str; 21] = [
     "perf-report",
     "dev",
     "play",
+    "setup",
     "doctor",
     "from-source",
     "fetch",
+    "runtimes",
     "info",
     "diagnostics",
     "mod",
@@ -98,7 +100,7 @@ pub fn wanted(exe: &Path, args: &[String]) -> Option<Vec<String>> {
 /// (`carries`, a release's) and is not named as the builder (`longshot-builder...`, whose usage that is). A release
 /// downloaded on its own (TotK NS2E's GitHub release, `TotK-NS2E-Setup-<version>-windows-x64.exe`:
 /// scripts/release_github.py) is started so the first time, before its folder has a `builds/` or `profile/`: it plays
-/// there, so its folder becomes the version folder, and the player is asked for their copy (`after::pick`).
+/// there, and the setup asks for the player's copy and the game's folder (setup.rs).
 pub fn alone(exe: &Path, args: &[String], carries: bool) -> bool {
     let builder =
         exe.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("longshot-builder"));
@@ -381,21 +383,35 @@ pub fn shown_build(
     if format != Format::Json
         && let Some(t) = text
     {
-        ui.lock().unwrap_or_else(|p| p.into_inner()).step(t, 0.0);
+        ui.lock().unwrap_or_else(|p| p.into_inner()).step(&crate::progress::View::of(t, 0.0));
     }
-    let seen = Mutex::new((String::new(), 0.0));
+    let who = crash::redact::Who::here();
+    let seen = Mutex::new(crate::progress::View::default());
     let shown = ui.clone();
+    // (the upscalers the build left out, said once it is done: after::left_out)
+    let left_out = Arc::new(Mutex::new(Vec::<String>::new()));
+    let noted = left_out.clone();
     let observer: build_core::report::Observer = Arc::new(move |e| {
         crate::after::build_event(e);
+        if let build_core::report::Event::Warning { code: "upscaler_left_out", text } = e {
+            noted.lock().unwrap_or_else(|p| p.into_inner()).push(text.clone());
+        }
+        if !windows {
+            return;
+        }
+        // (the log as a player may copy it: without their name and home folder)
+        if let Some(line) = build_core::report::log_text(e) {
+            shown.lock().unwrap_or_else(|p| p.into_inner()).log(who.redact(&line));
+        }
         let mut s = seen.lock().unwrap_or_else(|p| p.into_inner());
-        let (step, fraction) = &mut *s;
-        if windows && crate::progress::shown(e, step, fraction) {
-            shown.lock().unwrap_or_else(|p| p.into_inner()).step(step, *fraction);
+        if s.take(e) {
+            shown.lock().unwrap_or_else(|p| p.into_inner()).step(&s);
         }
     });
     let done = run_build(o, format, Some(observer), launching);
     if done.is_ok() {
         ui.lock().unwrap_or_else(|p| p.into_inner()).done();
+        crate::after::left_out(&left_out.lock().unwrap_or_else(|p| p.into_inner()));
     }
     done
 }
@@ -421,6 +437,11 @@ fn update_text(why: RebuildReason, new_release: bool) -> Option<&'static str> {
             "TotK NS2E is getting NVIDIA's files for DLSS Frame Generation (a few minutes). The game starts by \
              itself when it's done.",
         ),
+        // (an upscaler a build left out, its files on this PC now: built in)
+        RebuildReason::Upscaler => Some(
+            "TotK NS2E is adding the upscaler whose files you added (a few minutes). The game starts by itself when \
+             it's done.",
+        ),
         // (an update that only prepares the shaders again: a driver update, another GPU. Minutes, said)
         RebuildReason::Shaders => Some(
             "TotK NS2E is preparing the shaders for your graphics driver (a few minutes). The game starts by \
@@ -439,6 +460,11 @@ struct Player<'a> {
     env: &'a [(std::ffi::OsString, std::ffi::OsString)],
     /// The version folder.
     version: &'a Path,
+    /// Pass the foreground grant on to the next start after a window restart.
+    foreground_restart: bool,
+    /// A long build has ended for a player who wants to start the game themselves ("Start the game when it's ready"
+    /// not ticked): asked before it starts.
+    ask: bool,
 }
 
 impl Host for Player<'_> {
@@ -464,8 +490,35 @@ impl Host for Player<'_> {
             _ => crash::build_report::REBUILD,
         };
         crate::after::build_began(&o, kind);
+        // (the player's ticks of the setup window are a person's plays' alone: a launcher has its own workers' choice)
+        let person = crate::output::chosen().windows();
+        let kept = if person { crate::kept::Kept::read(self.version) } else { crate::kept::Kept::default() };
+        if person {
+            crate::after::ui().again();
+            crate::setup::details(self.version, &o.out.join(LOG));
+        }
+        // (a priority that can't be taken back would stay the game's: then only fewer workers)
+        let spare = kept.spare && o.jobs.is_none() && build_driver::env("LONGSHOT_JOBS").is_none();
+        if spare {
+            o.jobs = Some(crate::pc::spare_jobs());
+            if cfg!(windows) {
+                build_core::lower_priority();
+            }
+        }
+        let began = std::time::Instant::now();
         let done = shown_build(&o, self.run_build, crate::output::chosen().format(), text, true);
+        if spare {
+            build_core::normal_priority();
+        }
+        let whole = crate::pc::whole(began.elapsed().as_secs(), o.jobs.unwrap_or_else(build_core::jobs::default_jobs));
+        if person && done.is_ok() && whole && (why == RebuildReason::NotBuilt || new_release) {
+            // (read again: the log's button may have been pressed meanwhile)
+            let mut k = crate::kept::Kept::read(self.version);
+            k.took = Some((began.elapsed().as_secs(), spare));
+            k.write(self.version);
+        }
         crate::after::build_ended(&done, self.release, self.builder);
+        self.ask = done.is_ok() && (why == RebuildReason::NotBuilt || new_release) && person && !kept.start;
         done
     }
 
@@ -481,6 +534,19 @@ impl Host for Player<'_> {
         profile: &Path,
         again: bool,
     ) -> std::io::Result<play::Started> {
+        let foreground = std::mem::take(&mut self.foreground_restart);
+        if std::mem::take(&mut self.ask) {
+            crate::after::ui().done();
+            let page = crash::flow::Page {
+                title: "TotK NS2E: the game is ready",
+                text: "Start it now, or any time later with the program in its folder or a shortcut.",
+                block: None,
+                buttons: &["Play", "Close"],
+            };
+            if matches!(crate::after::ui().page(&page), Ok(hit) if hit != Some(0)) {
+                return Ok(play::Started { status: 0, restart: build_driver::channel::Restart::No });
+            }
+        }
         let mut c = std::process::Command::new(program);
         let format = crate::output::chosen().format();
         let indexed = program.parent().and_then(|folder| {
@@ -560,6 +626,9 @@ impl Host for Player<'_> {
         let status = build_core::run_game_with(
             &mut c,
             &mut |pid| {
+                if foreground {
+                    build_core::allow_game_foreground(pid);
+                }
                 // (started: the builder's copies of the game's ends close first, before the watch starts anything, so the
                 // game's closing is the end of the stream)
                 if let Some(ch) = &mut channel {
@@ -591,7 +660,8 @@ impl Host for Player<'_> {
                 return Err(e);
             }
         };
-        let restart = channel.map_or(build_driver::channel::Restart::No, GameChannel::end);
+        let restart = channel.map_or_else(Default::default, GameChannel::end);
+        self.foreground_restart = restart.foreground;
         // (the log finished: the crash record and its report read it whole)
         drop(stderr_tee);
         if let Some((pid, watch)) = run {
@@ -599,7 +669,7 @@ impl Host for Player<'_> {
             let end = block.as_ref().map(build_core::crash_block::Block::end).unwrap_or_default();
             crate::after::after_game(&paths, pid, started, status, watch.oom(), end);
         }
-        Ok(play::Started { status: exit_status(status), restart })
+        Ok(play::Started { status: exit_status(status), restart: restart.action })
     }
 
     fn too_many_restarts(&mut self) {
@@ -683,14 +753,14 @@ pub(crate) struct GameChannel {
 
 impl GameChannel {
     /// The game ended: nothing more is served. What it asked of its next start (`restart`).
-    pub(crate) fn end(self) -> build_driver::channel::Restart {
+    pub(crate) fn end(self) -> build_driver::channel::RestartRequest {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
         drop(self.child);
         // (the thread ends with the game's end of the pipe, which closed with it; one that something else holds open is
         // left, not waited for long. The restart is the shared flag's either way)
         let _ = self.served.recv_timeout(std::time::Duration::from_millis(500));
         let restart = self.restart.get();
-        match restart {
+        match restart.action {
             build_driver::channel::Restart::Build => crate::output::log("the game asked to be built again"),
             build_driver::channel::Restart::Start => crate::output::log("the game asked to be started again"),
             build_driver::channel::Restart::No => {}
@@ -794,6 +864,11 @@ pub fn run(exe: &Path, args: &[String], run_build: RunBuild, release: Option<&st
     run_with(exe, args, run_build, release, builder, &[])
 }
 
+/// `longshot-builder setup`: [`run`] with the setup options first.
+pub fn setup(exe: &Path, args: &[String], run_build: RunBuild, release: Option<&str>, builder: &str) -> i32 {
+    run_after(exe, args, run_build, release, builder, &[], true)
+}
+
 /// [`run`] with `env` given to the game besides its own (a dev run's: [`request`]).
 pub fn run_with(
     exe: &Path,
@@ -802,6 +877,19 @@ pub fn run_with(
     release: Option<&str>,
     builder: &str,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
+) -> i32 {
+    run_after(exe, args, run_build, release, builder, env, false)
+}
+
+/// [`run_with`], the setup options shown first when `options`.
+fn run_after(
+    exe: &Path,
+    args: &[String],
+    run_build: RunBuild,
+    release: Option<&str>,
+    builder: &str,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    options: bool,
 ) -> i32 {
     let t = std::time::Instant::now();
     let mut args = args.to_vec();
@@ -845,7 +933,8 @@ pub fn run_with(
         }
         build_driver::set_flag(play::BUILDS_DIR_VAR, &dir);
     }
-    let resolved = match resolve_profile(exe, profile.as_deref()) {
+    let profile_asked = profile;
+    let resolved = match resolve_profile(exe, profile_asked.as_deref()) {
         Ok(r) => r,
         Err(error) => {
             say(&error, true, true);
@@ -857,6 +946,10 @@ pub fn run_with(
     }
     let version = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let upscalers = resolved.upscalers(&version);
+    let launched = resolved.managed.is_some()
+        || upscalers.is_some()
+        || play::launcher_cache(&version, build_driver::env_os).is_some();
+    let own = profile_asked.is_none() && !launched;
     let profile = resolved.dir;
     // (the file of switches is the builder's too: HOS_ENV_FILE's, else the profile's longshot_env.txt, answers the
     // builder's own switches, the build's included, as it answers the game's: build_driver::env)
@@ -865,15 +958,26 @@ pub fn run_with(
         _ => env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).or_else(|| std::env::var_os(k)),
     };
     build_driver::use_switches_file(&real, &std::env::current_dir().unwrap_or_default(), None);
+    // (a person at the desktop: what is left to choose is asked, and Shift held at the start opens the options)
+    let mut chosen = Settings::default();
+    let mut force = None;
+    if crate::output::chosen().windows() && !launched {
+        let start = crate::setup::Start { exe, version: &version, profile: &profile, release, own, args: &rest };
+        match crate::setup::before(&start, options || build_core::shift_held()) {
+            crate::setup::Next::Play(set, why) => (chosen, force) = (*set, why),
+            crate::setup::Next::Stop(status) => return status,
+        }
+    } else if options {
+        say("setup shows a window: start it from the desktop, or with --output user.", true, true);
+        return FAILED;
+    }
     // (one copy per profile: held while it builds and while the game runs; a second start, or a build of it, stops
     // here: single.rs)
     let _held = match crate::single::hold(&profile) {
         Ok(held) => held,
         Err(status) => return status,
     };
-    // (--output user: the builder's picker of the player's .nup)
-    let pick = crate::after::pick;
-    let mut p = match profile_for(&profile, &Settings::default(), &pick) {
+    let mut p = match profile_for(&profile, &chosen, &|| None) {
         Ok(p) => p,
         Err((status, text)) => {
             say(&text, true, true);
@@ -887,7 +991,18 @@ pub fn run_with(
     for folder in crate::after::game_folders(&version) {
         crate::after::at_start(&crate::after::paths(&folder, &profile));
     }
-    let mut host = Player { run_build, release, builder, env, version: &version };
+    let mut host =
+        Player { run_build, release, builder, env, version: &version, foreground_restart: false, ask: false };
+    // (the setup options' repair, or an upscaler to try again)
+    if force.is_some() {
+        let mut update = |o: &BuildOptions, why| play::Host::update(&mut host, o, why);
+        let get = &build_driver::env;
+        if let Err(text) = play::ensure_built(&version, &profile, &p, builder, force, get, &mut |_, _| {}, &mut update)
+        {
+            say(&text, true, true);
+            return FAILED;
+        }
+    }
     let mut first = true;
     let mut checked = |stale: Option<RebuildReason>, took: std::time::Duration| {
         // (the first check's time from this program's start: longshot.json read and checked)
@@ -966,6 +1081,7 @@ mod tests {
             R::GameRequested,
             R::Repair,
             R::Streamline,
+            R::Upscaler,
         ];
         for why in every {
             for new_release in [false, true] {

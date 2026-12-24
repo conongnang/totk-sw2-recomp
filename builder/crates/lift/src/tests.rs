@@ -556,6 +556,51 @@ fn a_called_import_stub_does_not_read_its_slot_and_a_branched_to_one_does() {
     assert!(loads(&f) && !f.to_string().contains(&format!("f_{:08x}", BASE + 28)), "{f}");
 }
 
+/// A jump to a function that calls setjmp takes the host setjmp a call of it does, so its longjmps find a slot to come
+/// back to. An owner's code that comes round to its start keeps the host setjmp it runs in, and a function the owner may
+/// jump round to takes none, as far as the lift can tell. The functions' keys tell them apart.
+#[test]
+fn an_owners_own_jump_to_its_start_takes_no_second_setjmp() {
+    // 0x00: bl setjmp (0x10); 0x04: cbz x0, #-4; 0x08: ret; 0x0c: b 0x00; 0x10: ret
+    let img = image(&[0x9400_0004, 0xb4ff_ffe0, RET, 0x17ff_fffd, RET]);
+    let mut p = plan(&[(BASE, 3), (BASE + 4, 2), (BASE + 0xc, 1), (BASE + 0x10, 1)]);
+    p.setjmp_owners.insert(BASE, vec![BASE + 4]);
+    let taken = |e: u64| lifted(&img, &p, &NONE, BASE + e).body.to_string().contains("setjmp");
+    assert!(taken(0xc), "another function");
+    assert!(!taken(4), "the owner's own code");
+    let key = |p: &Plan| Program::new(&img, p, &NONE).inputs(BASE + 4);
+    let mut apart = p.clone();
+    apart.functions.insert(BASE, cfg::plan::Function::from_pcs([BASE + 0x10], BTreeSet::new()));
+    assert_ne!(key(&p), key(&apart), "whether it is the owner's is in its inputs");
+    let round = |ends: u32, switched: &BTreeSet<u64>| {
+        // 0x00: bl setjmp (0x14); 0x04: what the owner ends in; 0x08: ret; 0x0c: b 0x00; 0x10: b 0x0c; 0x14: ret
+        let img = image(&[0x9400_0005, ends, RET, 0x17ff_fffd, B_BACK_4, RET]);
+        let mut p = plan(&[(BASE, 3), (BASE + 8, 1), (BASE + 0xc, 1), (BASE + 0x10, 1), (BASE + 0x14, 1)]);
+        p.setjmp_owners.insert(BASE, vec![BASE + 4]);
+        p.jump_tables.insert(BASE + 4, vec![BASE + 8]);
+        let program = Program::new(&img, &p, &NONE).switching(switched);
+        let taken = program.lift(BASE + 0xc).unwrap().body.to_string().contains("setjmp");
+        assert_eq!(program.inputs(BASE + 0xc).contains(":plain"), !taken, "its key says so");
+        taken
+    };
+    let none = BTreeSet::new();
+    assert!(round(RET, &none));
+    assert!(round(0x1400_0004, &none), "b 0x14, which returns");
+    assert!(!round(B_FWD_8, &none), "b 0x0c: round at once");
+    assert!(!round(0xb400_0060, &none), "cbz x0, 0x10: round through another");
+    assert!(!round(0xd61f_0100, &none), "br x8: anywhere, whatever table it has");
+    assert!(!round(0x1400_0004, &BTreeSet::from([BASE + 0x14])), "b 0x14, which a mod's switch changes");
+    // 0x00: bl setjmp (0x14); 0x04: cbz x0, #8; 0x08: ret; 0x0c: bl 0x14, which ends the function: a call that does not
+    // return (__stack_chk_fail), and what follows it is another function's: 0x10: b 0x00; 0x14: ret
+    let img_end = image(&[0x9400_0005, 0xb400_0040, RET, 0x9400_0002, 0x17ff_fffc, RET]);
+    let mut p_end = plan(&[(BASE, 4), (BASE + 4, 3), (BASE + 0x10, 1), (BASE + 0x14, 1)]);
+    p_end.setjmp_owners.insert(BASE, vec![BASE + 4]);
+    let end = lifted(&img_end, &p_end, &NONE, BASE + 0x10).body.to_string();
+    assert!(end.contains("setjmp"), "the function after a call that does not return: {end}");
+    p.setjmp_owners.insert(BASE, vec![BASE + 4; mir::SETJMP_RETS + 1]);
+    assert!(Program::new(&img, &p, &NONE).lift(BASE + 0xc).is_err(), "more returns than a slot holds");
+}
+
 #[test]
 fn a_replaced_blr_sets_its_return_address() {
     let img = image(&[BLR_X8, RET]);

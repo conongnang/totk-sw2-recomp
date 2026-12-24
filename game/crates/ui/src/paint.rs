@@ -37,9 +37,17 @@ pub struct Hit {
     pub scrollers: Vec<Key>,
     /// A Slider's track (its `part: "track"`), target px from its start to its end: what a drag maps to its range.
     pub track: Option<[f32; 2]>,
+    /// It is laid out from right to left.
+    pub rtl: bool,
 }
 
 impl Hit {
+    /// Up, Down, Left and Right can give it the focus.
+    #[must_use]
+    pub fn takes_focus(&self) -> bool {
+        self.kind.focusable() && !self.props.disabled || self.kind == Kind::List
+    }
+
     /// A Section's title (the kit's: its `focusKey` starts "@section:"): a page's or a tab's focus starts at its first
     /// row, not at the title over it.
     #[must_use]
@@ -281,6 +289,7 @@ impl P<'_, '_> {
             props: Arc::clone(props),
             scrollers: Vec::new(),
             track: None,
+            rtl: false,
         });
         if let Some(pp) = self.cx.popup.filter(|pp| pp.id == id) {
             self.popups.push((pp, a, Arc::clone(props)));
@@ -547,6 +556,7 @@ impl P<'_, '_> {
                 props: Arc::clone(&props),
                 scrollers: scrollers.to_vec(),
                 track: None,
+                rtl,
             });
         }
         // (the hosted page's top Tabs: their titles in the banner's room, the group's span their hit)

@@ -1625,6 +1625,15 @@ bool dlssg_takes_hud() { return dlssg_hudless_wanted() && dlssg_making() == 1 &&
 /// through NGX (dlss_fg_takes_hud, vk_dlss.h DlssFgHud) or through Streamline (dlssg_takes_hud, vk_dlssg.h dlssg_hudless)
 bool framegen_hud_wanted() { return fsr3fi::frames_wanted() || dlss_fg_takes_hud() || dlssg_takes_hud(); }
 
+/// (TotK NS2E; declared where it is used, vk_draw.cpp) The same for TotK, whose HUD copy is made after its own last draw of
+/// the picture (totk_picture.h), not at a network's dispatch. FSR 3.1's frame interpolation asks for it only where TotK gives
+/// it its depth and motion (vk_temporal.h totk_fg_inputs_on): without them the renderer's own interpolation makes the frames,
+/// which reads no HUD mark. RX_VK_TOTK_FG_HUD=0: no copy, the HUD moved with the picture, as before
+bool framegen_totk_hud_wanted() {
+    static const bool on = env_on_or("RX_VK_TOTK_FG_HUD", 1);
+    return on && (dlss_fg_takes_hud() || dlssg_takes_hud() || (totk_fg_inputs_on() && fsr3fi::frames_wanted()));
+}
+
 // (longshot) The HUD for AMD FSR 3.1's frame interpolation. The game draws its HUD (hearts, minimap, button
 // prompts) into the same picture as the scene, after its gameplay upscale, and has no HUD-less colour. Guessing the HUD
 // as the pixels the same in both frames while the scene moves fails for the see-through parts (the minimap, the prompts'
@@ -1883,7 +1892,7 @@ bool hudless_pq(VkCommandBuffer cmd, int x0, int y0, uint32_t w, uint32_t h) {
 
 /// This present's interpolation source with the HUD marked (hud.source), from the game's frame cropped into frame (in
 /// frame_format: framegen_record's fg.frames[cur], or Streamline's hud.frame; at x0, y0 of the presented picture, sw x sh):
-/// when this frame's upscale filled the presented texture, or for FSR 3.1 its zero-origin crop. False: the frame as it is,
+/// when this frame's upscale filled the presented texture, or its zero-origin crop. False: the frame as it is,
 /// the HUD guessed. And its HUD layer (hud_layer: hud.layered)
 bool hud_source(VkCommandBuffer cmd, VkImageView frame, VkFormat frame_format, uint32_t sw, uint32_t sh, int x0, int y0,
                 uint32_t w, uint32_t h, bool pq) {
@@ -1893,11 +1902,14 @@ bool hud_source(VkCommandBuffer cmd, VkImageView frame, VkFormat frame_format, u
     const bool fresh = hud.fresh;
     hud.fresh = false;
     const int k = hud.k;
-    // FSR 3.1 can use a compact capture that covers a zero-origin crop of the presented texture.
+    // A compact capture that covers a zero-origin crop of the presented texture serves as one of the whole texture does: the
+    // passes below read it at the crop's size. A reduced Output resolution in Ocarina of Time, and TotK always at its own
+    // 2560x1440 picture, which it presents as that crop of a 3840x2160 window texture. (DLSS-G's too, through NGX and
+    // Streamline: only FSR 3.1 took such a capture, so DLSS-G never had TotK's picture from before the HUD)
     const bool covers_present = hud.pw == sw && hud.ph == sh;
     const bool covers_crop = x0 == 0 && y0 == 0 && hud.pw == w && hud.ph == h;
     if (!fresh || hud.failed || !hud.picture ||
-        !(covers_present ? framegen_hud_wanted() : covers_crop && fsr3fi::frames_wanted()) ||
+        !((covers_present || covers_crop) && framegen_hud_wanted()) ||
         !texture_alive(hud.gpu, hud.tex, hud.picture))   // (the picture destroyed since, or moved: nothing to copy from)
         return hud.prev = false;
     if (!hud.init) {
@@ -1981,6 +1993,15 @@ const DlssFgHud* hud_for_dlss_fg(bool native_pq, DlssFgHud& out) {
 // (#1075) The copy is made while framegen_hud_wanted: for FSR 3.1's HUD mark, and for DLSS-G's HUD-less picture, through
 // NGX while this file's frame generation runs, or through Streamline while it makes the frames instead (dlssg_takes_hud)
 void framegen_hud_before(VkCommandBuffer cmd, Texture* picture, uint32_t level) {
+    if (picture && picture->image && !level && framegen_on() && framegen_hud_wanted() &&
+        (picture->samples != VK_SAMPLE_COUNT_1_BIT || picture->levels != 1 || picture->layers != 1 ||
+         picture->type != VK_IMAGE_TYPE_2D)) {
+        static std::atomic<bool> told{false};   // (a picture the copy cannot take was refused without a word)
+        if (!told.exchange(true))
+            logf("vk: frame generation: no copy of the picture without the HUD: %ux%u format %d has %u levels, %u layers, %u "
+                 "samples", picture->width, picture->height, (int)picture->format, (unsigned)picture->levels,
+                 (unsigned)picture->layers, (unsigned)picture->samples);
+    }
     if (!picture || level || !picture->image || picture->samples != VK_SAMPLE_COUNT_1_BIT || picture->levels != 1 ||
         picture->layers != 1 || picture->type != VK_IMAGE_TYPE_2D ||
         (picture->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && picture->format != VK_FORMAT_R16G16B16A16_SFLOAT) ||
@@ -2019,8 +2040,8 @@ void framegen_hud_before(VkCommandBuffer cmd, Texture* picture, uint32_t level) 
 /// (framegen_scale, where allow_scale), the HDR pass (framegen_hdr, while the swapchain is HDR10), into rect of an image of
 /// the swapchain's size and format (hud.bb, black beside rect), in VK_IMAGE_LAYOUT_GENERAL. True: *image and *out_view hold
 /// it. False: none this present (DLSS-G not making frames, RX_VK_DLSSG_HUDLESS=0; no copy before the HUD since the last
-/// present: a menu, a movie, a reduced Output resolution as for NGX; a mod's output effect on the picture, which would run
-/// twice a present)
+/// present: a menu, a movie; a copy that is not the presented crop's size; a mod's output effect on the picture, which would
+/// run twice a present)
 bool framegen_hudless_for_dlssg(VkCommandBuffer cmd, VkImageView view, uint32_t sw, uint32_t sh, const int crop[4],
                                 bool native_pq, bool allow_scale, const PresentRect& rect, uint32_t full_w, uint32_t full_h,
                                 VkFormat full_format, VkImage* image, VkImageView* out_view) {
@@ -2052,11 +2073,13 @@ bool framegen_hudless_for_dlssg(VkCommandBuffer cmd, VkImageView view, uint32_t 
             hud.bb_w = full_w, hud.bb_h = full_h, hud.bb_format = full_format, hud.bb_failed = false;
         }
         // (what keeps this present from using a copy before the HUD, and the next ones until it changes: no view of the
-        // picture, a mod's output effect, an image not made at this size, a copy that is not the presented picture's size
-        // (a reduced Output resolution, as for NGX), Native HDR's mask, encode, 10-bit copy or HDR pass not made.
+        // picture, a mod's output effect, an image not made at this size, a copy that is neither the presented picture's size
+        // nor its zero-origin crop's (hud_source), Native HDR's mask, encode, 10-bit copy or HDR pass not made.
         // framegen_hud_before makes no copy meanwhile (sl_unused). Either way a copy left from before is not this frame's)
         hud.sl_unused = !view || !w || !h || !rect.w || !rect.h || !full_w || !full_h || fx || hud.failed || hud.sl_failed ||
-                        hud.frame_failed || hud.bb_failed || (hud.pw && (hud.pw != sw || hud.ph != sh)) ||
+                        hud.frame_failed || hud.bb_failed ||
+                        (hud.pw && (hud.pw != sw || hud.ph != sh) &&
+                         (source.x || source.y || hud.pw != w || hud.ph != h)) ||
                         (native_pq && (hud.mask_pq_failed || hud.pq_failed || hdr.failed || !init_pq_framegen()));
         if (hud.sl_unused || !hud.fresh) return hud.fresh = false;   // (not fresh: no copy before the HUD this frame)
         const VkSampler nearest = hud_nearest();

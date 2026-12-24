@@ -1,5 +1,6 @@
 // The builder's windows (builder/crates/ui): a build's progress, a page (an error, the crash window and its pages),
-// and the first run's picker of the game's .nup. Plain and small, in the Longshot Launcher's layout (LongshotLauncher's
+// and the setup (the first run's choices: the game's .nup, the upscalers; the same window changes them later). Every
+// button and field takes the keyboard's focus (Tab, a gold ring; Enter or Space presses). Plain and small, in the Longshot Launcher's layout (LongshotLauncher's
 // App/App.axaml: its dark palette, Inter, Noto Sans Black headings, cards with 14 px corners, 40 px buttons with 8 px
 // corners, Go-green for the button that starts the build, the build page's bar) in TotK NS2E's colours: the logo's
 // teal (assets/longshot.png, the "S2" on a dark rounded square) for the primary buttons, the bar and the line across
@@ -37,6 +38,11 @@ global Theme {
     out property <color> go-ink: #13210D;
     out property <color> go-line: #FFFFFF40;
     out property <color> go-glow: #00000066;
+    // (off: grey, its letters still easy to read)
+    out property <color> go-off: #2A2E35;
+    out property <color> go-off-ink: #B4BAC3;
+    // a log's letters, all of one width (on every Windows since Vista)
+    out property <string> mono: "Consolas";
     // the keyboard focus ring: the brand's gold
     out property <color> focus-ring: #F3C24F;
     // warn and bad boxes: a tint (#33), a line (#55), a chip's line (#38 on gold; #40 on red)
@@ -101,18 +107,72 @@ component Card inherits Rectangle {
     border-radius: 14px;
 }
 
+// A dialog over the window (a licence, "stop the build?"): while it is open, only what is in it takes the focus.
+global Modal {
+    in-out property <bool> open;
+}
+
+// Where the control that just took the focus is, in the window: a window that scrolls brings it into view.
+global Reveal {
+    in-out property <length> top;
+    in-out property <length> bottom;
+    in-out property <int> tick;
+}
+
+// What takes a control's focus, keys and clicks: Tab reaches it, Enter or Space (never a held key's repeat) or a click
+// presses it.
+component Press inherits FocusScope {
+    // (in a dialog: it takes the focus while the dialog is open, the window behind it not)
+    in property <bool> in-dialog;
+    in property <bool> usable: true;
+    out property <bool> hover: touch.has-hover;
+    out property <bool> down: touch.pressed;
+    callback clicked();
+    enabled: root.usable && (!Modal.open || root.in-dialog);
+    focus-on-click: false;
+    changed has-focus => {
+        if (self.has-focus) {
+            Reveal.top = self.absolute-position.y;
+            Reveal.bottom = self.absolute-position.y + self.height;
+            Reveal.tick += 1;
+        }
+    }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == "\u{d}" || event.text == Key.Space) {
+            if (!event.repeat) {
+                root.clicked();
+            }
+            return accept;
+        }
+        return reject;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component ButtonBase inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <bool> in-dialog;
+    out property <bool> has-key: press.has-focus;
     callback clicked();
     min-width: max(88px, label.preferred-width + 36px);
     height: 40px;
     border-radius: 8px;
-    border-width: 1px;
+    border-width: press.has-focus ? 2px : 1px;
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.text;
     background: root.primary
-        ? (touch.pressed ? Theme.brand-pressed : touch.has-hover ? Theme.brand-hover : Theme.brand)
-        : (touch.pressed ? Theme.quiet-pressed : touch.has-hover ? Theme.glass-hover : Theme.quiet-fill);
-    border-color: root.primary ? Theme.primary-line : touch.has-hover ? Theme.glass-line-strong : Theme.quiet-line;
+        ? (press.down ? Theme.brand-pressed : press.hover ? Theme.brand-hover : Theme.brand)
+        : (press.down ? Theme.quiet-pressed : press.hover ? Theme.glass-hover : Theme.quiet-fill);
+    border-color: press.has-focus ? Theme.focus-ring
+        : root.primary ? Theme.primary-line : press.hover ? Theme.glass-line-strong : Theme.quiet-line;
     label := Text {
         text: root.text;
         color: Theme.ink;
@@ -121,7 +181,9 @@ component ButtonBase inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea {
+    press := Press {
+        usable: root.enabled;
+        in-dialog: root.in-dialog;
         clicked => { root.clicked(); }
     }
 }
@@ -136,31 +198,39 @@ component PrimaryButton inherits ButtonBase {
 // renderer has no shadows. Bold is drawn as Inter SemiBold (the one heavier face the builder embeds).
 component GoButton inherits Rectangle {
     in property <string> text;
+    in property <bool> enabled: true;
+    out property <bool> has-key: press.has-focus;
     callback clicked();
     min-width: max(120px, label.preferred-width + 68px);
     height: 53px;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.text;
     Rectangle {
         y: 3px;
         height: 50px;
         border-radius: 10px;
         background: Theme.go-glow;
+        visible: root.enabled;
     }
     Rectangle {
         y: 0;
         height: 50px;
         border-radius: 10px;
-        border-width: 1px;
-        border-color: Theme.go-line;
-        background: touch.pressed ? Theme.go-pressed : touch.has-hover ? Theme.go-hover : Theme.go;
+        border-width: press.has-focus ? 3px : 1px;
+        border-color: press.has-focus ? Theme.focus-ring : root.enabled ? Theme.go-line : Theme.glass-line-strong;
+        background: !root.enabled ? Theme.go-off
+            : press.down ? Theme.go-pressed : press.hover ? Theme.go-hover : Theme.go;
         label := Text {
             text: root.text;
-            color: Theme.go-ink;
+            color: root.enabled ? Theme.go-ink : Theme.go-off-ink;
             font-size: 16px;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        touch := TouchArea {
+        press := Press {
+            usable: root.enabled;
             clicked => { root.clicked(); }
         }
     }
@@ -169,6 +239,82 @@ component GoButton inherits Rectangle {
 // The launcher's plain Button: a quiet glass fill.
 component SecondaryButton inherits ButtonBase {
     primary: false;
+}
+
+// A tick box.
+component Tick inherits Rectangle {
+    in property <bool> on;
+    in property <bool> focused;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border-width: root.focused ? 2px : 1px;
+    border-color: root.focused ? Theme.focus-ring : root.on ? Theme.primary-line : Theme.glass-line-strong;
+    background: root.on ? Theme.brand : Theme.well;
+    if root.on: Text {
+        text: "\u{2713}";
+        color: Theme.ink;
+        font-size: 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A tick box and its words, one control.
+component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> usable: true;
+    callback clicked();
+    height: 28px;
+    forward-focus: press;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Tick { on: root.on; focused: press.has-focus; }
+        }
+        Text {
+            text: root.text;
+            color: Theme.ink;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    press := Press {
+        usable: root.usable;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A dialog's shade over its window, and its card in the middle.
+component Dialog inherits Rectangle {
+    background: #0A0C0FE0;
+    // (nothing under it is pressed)
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: min(600px, root.width - 48px);
+                background: #1D2025;
+                border-color: Theme.glass-line-strong;
+                border-width: 1px;
+                border-radius: 14px;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    @children
+                }
+            }
+        }
+    }
 }
 
 // The build page's bar: a 10 px track, its ends round, and the fill as round at both ends (its width at least the
@@ -191,51 +337,279 @@ component ProgressBar inherits Rectangle {
     }
 }
 
-// A build's progress: its step, how far, a bar, Cancel. Shown only once a build has gone on for a moment.
+// A build's progress: its step, how far, a bar, the time left, Cancel (asked again before it stops anything). Shown only
+// once a build has gone on for a moment.
 export component ProgressWindow inherits Window {
-    in property <string> step;
-    in property <float> fraction;
+    in-out property <string> step;
+    // (which step of how many, a download's bytes)
+    in-out property <string> detail;
+    // (the time left; empty until there is an estimate)
+    in-out property <string> left;
+    in-out property <float> fraction;
+    in-out property <bool> asking;
+    // (Details: the build's log, log.rs. `log`: the lines in view; `log-at` and `log-part`: the view in the whole)
+    in-out property <bool> details-open;
+    in property <[string]> log;
+    in property <float> log-at;
+    in property <float> log-part: 1;
+    // (as many lines as the screen has room for: lib.rs)
+    in property <int> log-rows: 13;
+    in-out property <bool> copied;
+    callback scrolled(int);
+    callback details-toggled(bool);
+    callback copy-log();
+    callback open-logs();
     callback cancel();
+    // (Cancel, or the window's close: asks first)
+    public function ask-stop() {
+        root.asking = true;
+        Modal.open = true;
+    }
+    // How the build stands now. The background asked for again draws the whole window, not only what changed: after 1,024
+    // texts (a few seconds of the log), Slint 1.18.1 forgets those it did not draw in the last two frames, and none of
+    // them is drawn again when it changes. The step and the time left stood still so. (tests/repaint.rs)
+    public function say(step: string, detail: string, left: string, fraction: float) {
+        root.step = step;
+        root.detail = detail;
+        root.left = left;
+        root.fraction = fraction;
+        root.again();
+    }
+    // (all of the window drawn anew: also what lay outside the screen when it was drawn: lib.rs's Place)
+    public function again() {
+        root.beat = !root.beat;
+    }
+    property <bool> beat;
     title: "TotK NS2E";
-    width: 560px;
-    height: layout.preferred-height;
-    background: Theme.page;
+    width: root.details-open ? 860px : 640px;
+    height: max(layout.preferred-height, 270px);
+    background: root.beat ? Theme.page : Theme.page;
     default-font-family: "Inter";
-    layout := VerticalLayout {
-        padding: 28px;
-        spacing: 16px;
-        HorizontalLayout {
-            spacing: 24px;
-            Title {
-                text: "Getting the game ready";
-                sub: "TotK NS2E starts the game by itself when it's done.";
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && !event.repeat) {
+                if (root.asking) {
+                    root.asking = false;
+                    Modal.open = false;
+                } else {
+                    root.ask-stop();
+                }
+                return accept;
             }
-            Text {
-                text: floor(root.fraction * 100) + " %";
-                color: Theme.ink;
-                font-size: 40px;
-                font-weight: 600;
-                horizontal-alignment: right;
-                vertical-alignment: bottom;
-            }
+            return reject;
         }
-        ProgressBar { value: root.fraction; }
-        HorizontalLayout {
+        layout := VerticalLayout {
+            padding: 28px;
             spacing: 16px;
-            Text {
-                text: root.step;
-                color: Theme.ink-soft;
-                font-size: 13px;
-                overflow: elide;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 24px;
+                Title {
+                    text: "Getting the game ready";
+                    sub: "You can use your PC meanwhile. It stays awake until this is done.";
+                }
+                Text {
+                    text: floor(root.fraction * 100) + " %";
+                    color: Theme.ink;
+                    font-size: 40px;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    vertical-alignment: bottom;
+                }
             }
-            SecondaryButton {
-                text: "Cancel";
-                clicked => { root.cancel(); }
+            ProgressBar { value: root.fraction; }
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.step;
+                        color: Theme.ink;
+                        font-size: 14px;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.detail + (root.detail != "" && root.left != "" ? " \u{b7} " : "") + root.left;
+                        color: Theme.ink-soft;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    SecondaryButton {
+                        text: "Cancel";
+                        clicked => { root.ask-stop(); }
+                    }
+                }
+            }
+            if root.details-open: Rectangle {
+                height: root.log-rows * 17px + 20px;
+                background: Theme.well;
+                border-width: view.has-focus ? 2px : 1px;
+                border-color: view.has-focus ? Theme.focus-ring : Theme.glass-line;
+                border-radius: 10px;
+                clip: true;
+                view := FocusScope {
+                    enabled: !Modal.open;
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if (event.text == Key.UpArrow) { root.scrolled(-1); return accept; }
+                        if (event.text == Key.DownArrow) { root.scrolled(1); return accept; }
+                        if (event.text == Key.PageUp) { root.scrolled(1 - root.log-rows); return accept; }
+                        if (event.text == Key.PageDown) { root.scrolled(root.log-rows - 1); return accept; }
+                        if (event.text == Key.Home) { root.scrolled(-100000); return accept; }
+                        if (event.text == Key.End) { root.scrolled(100000); return accept; }
+                        return reject;
+                    }
+                    TouchArea {
+                        scroll-event(event) => {
+                            root.scrolled(event.delta-y > 0 ? -3 : 3);
+                            return accept;
+                        }
+                    }
+                }
+                for line[i] in root.log: Text {
+                    x: 12px;
+                    y: 10px + i * 17px;
+                    width: parent.width - 32px;
+                    height: 17px;
+                    text: line;
+                    font-family: Theme.mono;
+                    color: Theme.ink-soft;
+                    font-size: 12px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.log-part < 1: Rectangle {
+                    x: parent.width - 9px;
+                    width: 4px;
+                    border-radius: 2px;
+                    background: Theme.glass-line-strong;
+                    y: 4px + (parent.height - 8px - self.height) * (root.log-at / (1 - root.log-part));
+                    height: max(18px, (parent.height - 8px) * root.log-part);
+                }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                HorizontalLayout {
+                    SecondaryButton {
+                        text: root.details-open ? "Hide details" : "Details";
+                        clicked => {
+                            root.details-open = !root.details-open;
+                            root.copied = false;
+                            root.details-toggled(root.details-open);
+                        }
+                    }
+                }
+                if root.details-open: HorizontalLayout {
+                    spacing: 10px;
+                    SecondaryButton {
+                        text: root.copied ? "Copied" : "Copy";
+                        clicked => { root.copy-log(); }
+                    }
+                    SecondaryButton {
+                        text: "Open log folder";
+                        clicked => { root.open-logs(); }
+                    }
+                }
             }
         }
     }
     Stripes { width: root.width; }
+    if root.asking: Dialog {
+        width: root.width;
+        height: root.height;
+        Text {
+            text: "Stop for now?";
+            color: Theme.ink;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        Text {
+            text: "What is done so far is kept. Start TotK NS2E again to go on from there.";
+            color: Theme.ink-soft;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 10px;
+            SecondaryButton {
+                text: "Stop";
+                in-dialog: true;
+                clicked => { root.cancel(); }
+            }
+            keep := PrimaryButton {
+                text: "Keep going";
+                in-dialog: true;
+                init => { self.focus(); }
+                clicked => {
+                    root.asking = false;
+                    Modal.open = false;
+                    keys.focus();
+                }
+            }
+        }
+    }
+}
+
+// A row of a page that can be on: a tick, or one choice of several.
+export struct RowItem {
+    text: string,
+    detail: string,
+    // (a path, its end cut when there is no room)
+    place: string,
+    on: bool,
+}
+
+component PageRow inherits Rectangle {
+    in property <RowItem> item;
+    callback clicked();
+    height: words.preferred-height + 20px;
+    background: press.hover ? Theme.glass-hover : Theme.quiet-fill;
+    border-radius: 10px;
+    border-width: press.has-focus ? 2px : 1px;
+    border-color: press.has-focus ? Theme.focus-ring : root.item.on ? Theme.teal : Theme.glass-line;
+    accessible-role: checkbox;
+    accessible-label: root.item.text + ". " + root.item.detail;
+    accessible-checked: root.item.on;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Tick { on: root.item.on; focused: false; }
+        }
+        words := VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.text;
+                color: Theme.ink;
+                font-size: 14px;
+                font-weight: 600;
+                wrap: word-wrap;
+                height: self.preferred-height;
+            }
+            if root.item.detail != "": Text {
+                text: root.item.detail;
+                color: Theme.ink-soft;
+                font-size: 13px;
+                wrap: word-wrap;
+                height: self.preferred-height;
+            }
+            if root.item.place != "": Text {
+                text: root.item.place;
+                color: Theme.ink-faint;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+    press := Press { clicked => { root.clicked(); } }
 }
 
 // A page: what happened, a block shown as it is (a report), and its buttons, the first (primary) Enter's and the
@@ -246,12 +620,27 @@ export component PageWindow inherits Window {
     in property <string> text;
     in property <string> block;
     in property <[string]> buttons;
+    // (what can be ticked, or chosen: the caller's list)
+    in property <[RowItem]> rows;
+    callback row-pressed(int);
+    // (the most the screen has room for: lib.rs)
+    in property <length> most: 4000px;
     callback pressed(int);
     callback key(int, bool);
+    // (a page just opened: its first button is Enter's again, whatever had the focus on the one before)
+    public function start() {
+        body.content-y = 0px;
+        keys.focus();
+    }
     title: root.window-title;
-    width: max(760px, row.preferred-width + 56px);
-    height: page.preferred-height;
-    background: Theme.page;
+    width: max(760px, row-of-buttons.preferred-width + 56px);
+    height: min(page.preferred-height, root.most);
+    // (all of the window drawn anew: lib.rs's Place)
+    public function again() {
+        root.beat = !root.beat;
+    }
+    property <bool> beat;
+    background: root.beat ? Theme.page : Theme.page;
     default-font-family: "Inter";
     forward-focus: keys;
     keys := FocusScope {
@@ -262,6 +651,14 @@ export component PageWindow inherits Window {
             }
             if (event.text == Key.Escape) {
                 root.key(1, event.repeat);
+                return accept;
+            }
+            if (event.text == Key.DownArrow || event.text == Key.PageDown) {
+                body.content-y = max(min(0px, body.height - body.content-height), body.content-y - 60px);
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.PageUp) {
+                body.content-y = min(0px, body.content-y + 60px);
                 return accept;
             }
             return reject;
@@ -277,37 +674,61 @@ export component PageWindow inherits Window {
                     padding-bottom: 22px;
                     spacing: 12px;
                     Title { text: root.heading; }
-                    Text {
-                        text: root.text;
-                        color: Theme.ink-soft;
-                        font-size: 14px;
-                        wrap: word-wrap;
-                    }
-                    if root.block != "": Rectangle {
-                        min-height: 160px;
-                        preferred-height: 280px;
-                        background: Theme.well;
-                        border-width: 1px;
-                        border-color: Theme.glass-line;
-                        border-radius: 10px;
-                        Flickable {
-                            x: 12px;
-                            y: 10px;
-                            width: parent.width - 24px;
-                            height: parent.height - 20px;
-                            content-height: shown.preferred-height;
-                            shown := Text {
-                                width: parent.width;
-                                text: root.block;
-                                color: Theme.ink;
-                                font-size: 12px;
+                    // (what is longer than the screen scrolls, the buttons under it always there)
+                    body := Flickable {
+                        min-height: 40px;
+                        preferred-height: inner.preferred-height;
+                        content-height: inner.preferred-height;
+                        inner := VerticalLayout {
+                            width: body.width;
+                            spacing: 12px;
+                            alignment: LayoutAlignment.start;
+                            if root.text != "": Text {
+                                text: root.text;
+                                color: Theme.ink-soft;
+                                font-size: 14px;
                                 wrap: word-wrap;
+                                height: self.preferred-height;
+                            }
+                            if root.block != "": Rectangle {
+                                height: max(48px, min(min(520px, shown.preferred-height + 20px), root.most - 330px));
+                                background: Theme.well;
+                                border-width: 1px;
+                                border-color: Theme.glass-line;
+                                border-radius: 10px;
+                                Flickable {
+                                    x: 12px;
+                                    y: 10px;
+                                    width: parent.width - 24px;
+                                    height: parent.height - 20px;
+                                    content-height: shown.preferred-height;
+                                    shown := Text {
+                                        width: parent.width;
+                                        text: root.block;
+                                        font-family: Theme.mono;
+                                        color: Theme.ink;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                            for r[i] in root.rows: PageRow {
+                                item: r;
+                                clicked => { root.row-pressed(i); }
                             }
                         }
                     }
                 }
+                if body.content-height > body.height + 2px: Rectangle {
+                    x: parent.width - 12px;
+                    width: 5px;
+                    y: 22px + (parent.height - 44px) * (-body.content-y / body.content-height);
+                    height: (parent.height - 44px) * (body.height / body.content-height);
+                    border-radius: 2.5px;
+                    background: Theme.glass-line-strong;
+                }
             }
-            row := HorizontalLayout {
+            row-of-buttons := HorizontalLayout {
                 alignment: end;
                 spacing: 10px;
                 for label[i] in root.buttons: HorizontalLayout {
@@ -326,85 +747,705 @@ export component PageWindow inherits Window {
     Stripes { width: root.width; }
 }
 
-// The first run: the player's .nup, by its path or the system's file chooser (Browse).
-export component PickWindow inherits Window {
+// A path: typed, pasted, or chosen with the button beside it (the caller's).
+component PathField inherits Rectangle {
     in-out property <string> path;
-    in property <string> note;
-    callback browse();
-    callback done(bool);
-    title: "TotK NS2E";
-    width: 640px;
-    height: layout.preferred-height;
-    background: Theme.page;
+    in property <string> hint;
+    in property <bool> usable: true;
+    callback edited();
+    callback accepted();
+    height: 40px;
+    horizontal-stretch: 1;
+    background: Theme.well;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.focus-ring : Theme.glass-line-strong;
+    border-radius: 8px;
+    clip: true;
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        enabled: root.usable && !Modal.open;
+        text <=> root.path;
+        color: Theme.ink;
+        selection-background-color: Theme.brand;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+    if root.path == "": Text {
+        x: 12px;
+        text: root.hint;
+        color: Theme.ink-faint;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+// What was found of a path: `state` 1 being checked, 2 right, 3 wrong, 4 right with a warning (0: nothing said).
+component Said inherits Text {
+    in property <int> state;
+    color: root.state == 3 ? Theme.bad : root.state == 2 ? Theme.teal : root.state == 4 ? Theme.warn : Theme.ink-soft;
+    font-size: 13px;
+    wrap: word-wrap;
+    height: self.preferred-height;
+}
+
+// An upscaler the setup offers (lib.rs's Module).
+export struct ModuleItem {
+    name: string,
+    // (what it is and what it needs, a sentence or two)
+    what: string,
+    // (its download's size, or that it is there)
+    size: string,
+    installed: bool,
+    // (this PC's card and it: "Recommended for your ..."; empty: nothing to say)
+    fits: string,
+    // (what the player accepts, and the licence's page; empty: none to accept)
+    licence: string,
+    url: string,
+    on: bool,
+}
+
+// What was found of this PC, a sentence each (`state` as Said has it).
+export struct PcItem {
+    state: int,
+    text: string,
+}
+
+component PcRow inherits Rectangle {
+    in property <PcItem> item;
+    height: words.height;
+    accessible-role: text;
+    accessible-label: root.item.text;
+    Text {
+        x: 0;
+        y: 0;
+        width: 16px;
+        text: root.item.state == 2 ? "\u{2713}" : root.item.state == 1 ? "\u{2026}" : "!";
+        color: words.color;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+    words := Said {
+        x: 24px;
+        y: 0;
+        width: parent.width - 24px;
+        text: root.item.text;
+        state: root.item.state;
+    }
+}
+
+component ModuleRow inherits Rectangle {
+    in property <ModuleItem> item;
+    in property <bool> usable: true;
+    callback clicked();
+    background: press.hover ? Theme.glass-hover : Theme.quiet-fill;
+    border-radius: 10px;
+    border-width: press.has-focus ? 2px : 1px;
+    border-color: press.has-focus ? Theme.focus-ring : root.item.on ? Theme.teal : Theme.glass-line;
+    accessible-role: checkbox;
+    accessible-label: root.item.name + ". " + root.item.what;
+    accessible-checked: root.item.on;
+    // (said outright: a column's preferred height counts one line alone of a text that wraps in a repeated row)
+    height: words.preferred-height + 20px;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Tick { on: root.item.on; focused: false; }
+        }
+        words := VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: root.item.name;
+                    color: Theme.ink;
+                    font-size: 15px;
+                    font-weight: 600;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: root.item.fits;
+                    color: Theme.teal;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.item.size;
+                    color: root.item.installed ? Theme.teal : Theme.ink-soft;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+            }
+            Text {
+                text: root.item.what;
+                color: Theme.ink-soft;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+    }
+    press := Press {
+        usable: root.usable;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Heading inherits Text {
+    color: Theme.ink;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+// (its height said outright: a column's preferred height counts one line alone of a text that wraps)
+component Soft inherits Text {
+    color: Theme.ink-soft;
+    font-size: 13px;
+    wrap: word-wrap;
+    height: self.preferred-height;
+}
+
+// The setup: the first run's choices, and (`options`) the same ones changed later, with the tools for a build that is
+// there. Its middle scrolls when the screen is too small for it; its buttons stay in view.
+export component SetupWindow inherits Window {
+    in property <bool> options;
+    in-out property <string> path;
+    // (what the game file is: 0 nothing said, 1 being checked, 2 the right one, 3 not)
+    in-out property <int> state;
+    in-out property <string> said;
+    in-out property <[ModuleItem]> modules;
+    // (where the game goes, when it is still to be chosen; its state as Said has it)
+    in property <bool> pick-folder;
+    in-out property <string> folder;
+    in-out property <int> folder-state;
+    in-out property <string> folder-said;
+    // (where the game is built and the room there)
+    in property <string> place;
+    in property <bool> place-short;
+    // (nothing can be built here: `place` says why)
+    in property <bool> blocked;
+    // (the ticks, and what the first one means here)
+    in-out property <bool> portable;
+    in property <string> portable-what;
+    in-out property <bool> start-after: true;
+    in-out property <bool> desktop;
+    in-out property <bool> menu;
+    in-out property <bool> spare;
+    in-out property <bool> bring;
+    // (this PC against what the game needs; nothing: not shown)
+    in property <[PcItem]> pc;
+    // (how long a whole build takes here, and with a part of the PC left free)
+    in property <string> takes;
+    in property <string> takes-spare;
+    // (a file is held over the window)
+    in property <bool> dropping;
+    // (how much the builder's files take, once it is known)
+    in property <string> usage;
+    // (what a tool said; `busy`: one is at work, nothing else can be pressed)
+    in-out property <string> note;
+    in-out property <bool> busy;
+    // (the module whose licence is being asked; -1: none)
+    in-out property <int> asked: -1;
+    callback browse(bool);
+    callback path-edited();
+    callback browse-folder();
+    callback folder-edited();
+    // (what a folder must have room for depends on it)
+    callback portable-toggled();
+    callback open-url(string);
+    callback tool(string);
+    callback set-module(int, bool);
+    callback done(int);
+    title: root.options ? "TotK NS2E: setup options" : "TotK NS2E: setup";
+    min-width: 560px;
+    preferred-width: 1040px;
+    min-height: 360px;
+    preferred-height: self.wanted;
+    // (the height that shows everything, known once the text has its width: lib.rs's grow)
+    out property <length> wanted: body.preferred-height + foot.preferred-height + 3px;
+    callback wants-more();
+    changed wanted => { root.wants-more(); }
+    // (all of the window drawn anew: lib.rs's Place)
+    public function again() {
+        root.beat = !root.beat;
+    }
+    property <bool> beat;
+    background: root.beat ? Theme.page : Theme.page;
     default-font-family: "Inter";
-    layout := VerticalLayout {
-        padding: 28px;
-        spacing: 18px;
-        Card {
-            VerticalLayout {
+    forward-focus: keys;
+
+    // (opened: at its top, no licence asked)
+    public function reset() {
+        root.asked = -1;
+        Modal.open = false;
+        scroll.content-y = 0px;
+        keys.focus();
+    }
+    // (whether a file may be dropped now)
+    public function open-to-files() -> bool {
+        return !root.busy && !Modal.open;
+    }
+    public function can-go() -> bool {
+        return root.ready();
+    }
+    public function to-end() {
+        scroll.content-y = min(0px, scroll.height - scroll.content-height);
+    }
+    pure function ready() -> bool { return root.state == 2 && !root.busy && !root.blocked && (!root.pick-folder || root.folder-state == 2 || root.folder-state == 4); }
+    function ask(i: int) {
+        if (root.modules[i].on) {
+            root.set-module(i, false);
+        } else if (root.modules[i].licence == "") {
+            root.set-module(i, true);
+        } else {
+            root.asked = i;
+            Modal.open = true;
+        }
+    }
+    function answered(yes: bool) {
+        if (yes) {
+            root.set-module(root.asked, true);
+        }
+        root.asked = -1;
+        Modal.open = false;
+        keys.focus();
+    }
+    property <int> reveal: Reveal.tick;
+    changed reveal => {
+        // (a control of the scrolled part is brought whole into view; the buttons below it always are)
+        if (!Modal.open && !cancel.has-key && !play.has-key && !save-key) {
+            if (Reveal.bottom > scroll.absolute-position.y + scroll.height) {
+                scroll.content-y = max(scroll.height - scroll.content-height,
+                    scroll.content-y - (Reveal.bottom - scroll.absolute-position.y - scroll.height + 16px));
+            } else if (Reveal.top < scroll.absolute-position.y) {
+                scroll.content-y = min(0px, scroll.content-y + (scroll.absolute-position.y - Reveal.top + 16px));
+            }
+        }
+    }
+    property <bool> save-key;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && !event.repeat) {
+                if (root.asked >= 0) {
+                    root.answered(false);
+                } else if (!root.busy) {
+                    root.done(0);
+                }
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding-top: 3px;
+            scroll := Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                content-height: body.preferred-height;
+                interactive: self.content-height > self.height;
+                body := Rectangle {
+                    // (two columns where the window has the width: every choice in view at 1080p; else one)
+                    property <bool> wide: root.width >= 900px;
+                    property <length> gap: 14px;
+                    property <length> column: self.wide ? (self.width - 48px - self.gap) / 2 : self.width - 48px;
+                    width: scroll.width;
+                    preferred-height: max(left.y + left.height, right.y + right.height) + 12px;
+                    top := Title {
+                        x: 24px;
+                        y: 20px;
+                        width: parent.width - 48px;
+                        height: self.preferred-height;
+                        text: root.options ? "Setup options" : "Set up TotK NS2E";
+                        sub: root.options
+                            ? "Change what the game is built from and with. Your saves and settings stay as they are."
+                            : "TotK NS2E builds the game on this PC from your own copy of it. Nothing of it leaves this PC.";
+                    }
+                    left := VerticalLayout {
+                        x: 24px;
+                        y: top.y + top.height + body.gap;
+                        width: body.column;
+                        height: self.preferred-height;
+                        spacing: body.gap;
+                        Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                Heading { text: "Your copy of the game"; }
+                                Soft {
+                                    text: "One .nup file: Tears of the Kingdom, Nintendo Switch 2 Edition, version 1.4.3, with its upgrade pack. The game reads it while you play, so keep it where it is.";
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    PathField {
+                                        path <=> root.path;
+                                        hint: "Browse, or drop your .nup here";
+                                        usable: !root.busy;
+                                        edited => { root.path-edited(); }
+                                        accepted => { if (root.ready()) { root.done(1); } }
+                                    }
+                                    SecondaryButton {
+                                        text: "Browse";
+                                        enabled: !root.busy;
+                                        clicked => { root.browse(false); }
+                                    }
+                                }
+                                if root.state != 0: Said {
+                                    text: root.said;
+                                    state: root.state;
+                                }
+                            }
+                        }
+                        if root.pick-folder: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                Heading { text: "Where the game goes"; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    PathField {
+                                        path <=> root.folder;
+                                        hint: "The folder the game is built in";
+                                        usable: !root.busy;
+                                        edited => { root.folder-edited(); }
+                                        accepted => { if (root.ready()) { root.done(1); } }
+                                    }
+                                    SecondaryButton {
+                                        text: "Browse";
+                                        enabled: !root.busy;
+                                        clicked => { root.browse-folder(); }
+                                    }
+                                }
+                                if root.folder-state != 0: Said {
+                                    text: root.folder-said;
+                                    state: root.folder-state;
+                                }
+                            }
+                        }
+                        if root.pc.length > 0: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                Heading { text: "This PC"; }
+                                for p in root.pc: PcRow { item: p; }
+                            }
+                        }
+                        if root.options: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                Heading { text: "Your game and saves"; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    SecondaryButton {
+                                        text: "Open game folder";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("game"); }
+                                    }
+                                    SecondaryButton {
+                                        text: "Open saves folder";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("saves"); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    SecondaryButton {
+                                        text: "Bring a save...";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("bring"); }
+                                    }
+                                    SecondaryButton {
+                                        text: "Move...";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("move"); }
+                                    }
+                                    SecondaryButton {
+                                        text: "Remove...";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("remove"); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.options: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                Heading { text: "If something is wrong"; }
+                                Soft {
+                                    text: "Repair checks every file of the built game and puts back what is damaged. Clearing the builder's files frees space, but the next build takes as long as the first." + (root.usage == "" ? "" : " They take " + root.usage + ".");
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    SecondaryButton {
+                                        text: "Repair";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("repair"); }
+                                    }
+                                    SecondaryButton {
+                                        text: "Clear builder files...";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("clear"); }
+                                    }
+                                    SecondaryButton {
+                                        text: "Last build's log";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("log"); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    right := VerticalLayout {
+                        x: body.wide ? left.x + left.width + body.gap : left.x;
+                        y: body.wide ? left.y : left.y + left.height + body.gap;
+                        width: body.column;
+                        height: self.preferred-height;
+                        spacing: body.gap;
+                        Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 6px;
+                                CheckRow {
+                                    text: "Keep everything in this folder";
+                                    on: root.portable;
+                                    usable: !root.busy;
+                                    clicked => {
+                                        root.portable = !root.portable;
+                                        root.portable-toggled();
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 32px;
+                                    Soft { text: root.portable-what; }
+                                }
+                                if !root.options: CheckRow {
+                                    text: "Bring a save from an emulator or TotK Recomp (asked next)";
+                                    on: root.bring;
+                                    usable: !root.busy;
+                                    clicked => { root.bring = !root.bring; }
+                                }
+                                if !root.options: CheckRow {
+                                    text: "Start the game when it's ready";
+                                    on: root.start-after;
+                                    usable: !root.busy;
+                                    clicked => { root.start-after = !root.start-after; }
+                                }
+                                CheckRow {
+                                    text: "Shortcut on the desktop";
+                                    on: root.desktop;
+                                    usable: !root.busy;
+                                    clicked => { root.desktop = !root.desktop; }
+                                }
+                                CheckRow {
+                                    text: "Shortcut in the Start menu";
+                                    on: root.menu;
+                                    usable: !root.busy;
+                                    clicked => { root.menu = !root.menu; }
+                                }
+                                CheckRow {
+                                    text: "Leave part of the PC free while it builds (slower)";
+                                    on: root.spare;
+                                    usable: !root.busy;
+                                    clicked => { root.spare = !root.spare; }
+                                }
+                            }
+                        }
+                        if root.modules.length > 0: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 8px;
+                                Heading { text: "Upscalers (optional)"; }
+                                Soft {
+                                    text: "More frames a second with a sharp picture. The game has AMD FSR 3 without any of them. " + (root.options
+                                        ? "Adding or removing one builds a part of the game again: a few minutes."
+                                        : "You can add one later.");
+                                }
+                                for m[i] in root.modules: ModuleRow {
+                                    item: m;
+                                    usable: !root.busy;
+                                    clicked => { root.ask(i); }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    SecondaryButton {
+                                        text: "I have the files already...";
+                                        enabled: !root.busy;
+                                        clicked => { root.browse(true); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            foot := VerticalLayout {
+                vertical-stretch: 0;
                 padding-left: 24px;
                 padding-right: 24px;
-                padding-top: 22px;
-                padding-bottom: 22px;
-                spacing: 14px;
-                Title {
-                    text: "Pick your game dump (.nup)";
-                    sub: "TotK NS2E builds the game from your own dump of it for Nintendo Switch 2: one .nup file of the Nintendo Switch 2 Edition, version 1.4.3 (program 0400F2C0115B6001, build 6fc84352), with its upgrade pack. Nothing of it leaves this PC.";
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Rectangle {
-                        height: 40px;
-                        background: Theme.well;
-                        border-width: 1px;
-                        border-color: input.has-focus ? Theme.focus-ring : Theme.glass-line-strong;
-                        border-radius: 8px;
-                        input := TextInput {
-                            x: 12px;
-                            width: parent.width - 24px;
-                            text <=> root.path;
-                            color: Theme.ink;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                            single-line: true;
-                            accepted => { root.done(true); }
-                        }
-                        if root.path == "": Text {
-                            x: 12px;
-                            text: "The path of your .nup";
-                            color: Theme.ink-faint;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                    }
-                    SecondaryButton {
-                        text: "Browse";
-                        clicked => { root.browse(); }
-                    }
+                padding-top: 12px;
+                padding-bottom: 18px;
+                spacing: 10px;
+                Rectangle {
+                    height: 1px;
+                    background: Theme.glass-line;
                 }
                 if root.note != "": Text {
                     text: root.note;
-                    color: Theme.bad;
+                    color: Theme.ink;
                     font-size: 13px;
                     wrap: word-wrap;
                 }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            // (what stops the button, said beside it too: its card may be scrolled out of sight)
+                            text: root.blocked ? root.place
+                                : root.state == 0 ? "Choose your copy of the game first."
+                                : root.state == 3 ? "Your copy of the game: " + root.said
+                                : root.pick-folder && root.folder-state == 3 ? "Where the game goes: " + root.folder-said
+                                : root.place + (root.place != "" && root.takes != "" ? " " : "")
+                                    + (root.spare ? root.takes-spare : root.takes);
+                            color: root.place-short || root.state == 3 || (root.pick-folder && root.folder-state == 3)
+                                ? Theme.bad : Theme.ink-soft;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        cancel := SecondaryButton {
+                            text: root.options ? "Close" : "Cancel";
+                            enabled: !root.busy;
+                            clicked => { root.done(0); }
+                        }
+                    }
+                    if root.options: VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        SecondaryButton {
+                            text: "Save";
+                            enabled: root.ready();
+                            changed has-key => { root.save-key = self.has-key; }
+                            clicked => { root.done(2); }
+                        }
+                    }
+                    play := GoButton {
+                        horizontal-stretch: 0;
+                        text: root.options ? "Save and play" : "Build the game";
+                        enabled: root.ready();
+                        clicked => { root.done(1); }
+                    }
+                }
+            }
+        }
+    }
+    // (there is more below: said, and a press goes there; and a thin bar at the side)
+    if scroll.content-height + scroll.content-y > scroll.height + 24px: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 3px + scroll.height - self.height - 6px;
+        width: more.preferred-width + 36px;
+        height: 30px;
+        border-radius: 15px;
+        border-width: 1px;
+        border-color: Theme.teal;
+        background: over.has-hover ? #333A43 : #262B32;
+        more := Text {
+            text: "More below \u{2193}";
+            color: Theme.ink;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        over := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                scroll.content-y = max(scroll.height - scroll.content-height, scroll.content-y - scroll.height * 0.8);
+            }
+        }
+    }
+    if scroll.content-height > scroll.height: Rectangle {
+        x: root.width - 8px;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.glass-line-strong;
+        y: 3px + scroll.height * (-scroll.content-y / scroll.content-height);
+        height: scroll.height * (scroll.height / scroll.content-height);
+    }
+    if root.dropping && !Modal.open && !root.busy: Rectangle {
+        background: #0A0C0FEC;
+        Rectangle {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
+            border-width: 2px;
+            border-color: Theme.teal;
+            border-radius: 14px;
+            Text {
+                text: "Drop your copy of the game here (.nup), or an upscaler's ZIP";
+                color: Theme.ink;
+                font-size: 18px;
+                font-weight: 600;
+            }
+        }
+    }
+    Stripes { width: root.width; }
+    if root.asked >= 0: Dialog {
+        width: root.width;
+        height: root.height;
+        Text {
+            text: "The licence of " + root.modules[root.asked].name;
+            color: Theme.ink;
+            font-size: 18px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.modules[root.asked].licence;
+            color: Theme.ink-soft;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            first := SecondaryButton {
+                text: "Read the licence (opens your browser)";
+                in-dialog: true;
+                init => { self.focus(); }
+                clicked => { root.open-url(root.modules[root.asked].url); }
             }
         }
         HorizontalLayout {
             alignment: end;
             spacing: 10px;
-            VerticalLayout {
-                alignment: center;
-                SecondaryButton {
-                    text: "Cancel";
-                    clicked => { root.done(false); }
-                }
+            SecondaryButton {
+                text: "Don't add it";
+                in-dialog: true;
+                clicked => { root.answered(false); }
             }
-            GoButton {
-                text: "Continue";
-                clicked => { root.done(true); }
+            PrimaryButton {
+                text: "I accept the licence";
+                in-dialog: true;
+                clicked => { root.answered(true); }
             }
         }
     }
-    Stripes { width: root.width; }
 }

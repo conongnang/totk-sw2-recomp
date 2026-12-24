@@ -281,6 +281,12 @@ struct MkwUiOutput;
 // The ints a `bind` holds: each Switch button's pad input, then its first key, then the movement keys' first keys.
 #define GAME_PROMPTS_BINDS 36
 
+// The first code [`game_prompts_font_shown`] answers for (`game_core::prompts::SHOWN_AT`).
+#define GAME_PROMPTS_SHOWN_AT 57408
+
+// How many codes from it.
+#define GAME_PROMPTS_SHOWN_N 48
+
 // The largest side a pack's image is given at (`game_texture_replacement_image`'s `max_side` 0).
 #define GAME_TEXTURE_PACK_MAX_SIDE 8192
 
@@ -1468,9 +1474,24 @@ int game_prompts_font_write(uint8_t *otf, size_t n, int face, const int *bind);
 // `otf` writable for `n` bytes; `bind` readable for `GAME_PROMPTS_BINDS` ints.
 int game_prompts_font_bind(uint8_t *otf, size_t n, int face, const int *bind);
 
+// The code to look up in the decrypted font (`otf`, `n` bytes, behind its header) in place of each of the game's
+// button icons (`GAME_PROMPTS_SHOWN_AT` on), so that it shows this face's icon on these controls, into `out`; 0: the
+// code itself. 1, or 0 when the font has none (`out` untouched).
+//
+// # Safety
+//
+// `otf` readable for `n` bytes; `bind` readable for `GAME_PROMPTS_BINDS` ints; `out` writable for
+// `GAME_PROMPTS_SHOWN_N` values.
+int game_prompts_font_shown(const uint8_t *otf, size_t n, int face, const int *bind, uint16_t *out);
+
 // 1 when the builder starts the game again (the host then exits with 0), else 0 (the host only exits). The host's
 // close of the window for a restart (`host/hos_close.c`), any thread.
 int game_restart_via_builder(void);
+
+#if defined(_WIN32)
+// Windows window close: -1 when refused, 0 when accepted without a foreground handoff, else the builder's PID.
+int64_t game_restart_window(int foreground);
+#endif
 
 // The ReShade presets installed now, the caller's own until [`game_reshade_release`]. Any thread, after the game's
 // start.

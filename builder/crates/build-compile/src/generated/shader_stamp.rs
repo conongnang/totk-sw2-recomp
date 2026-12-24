@@ -9,6 +9,11 @@
 //! A C or C++ file is stamped by its tokens ([`normal`]): its comments, blank lines and indentation leave the stamp as
 //! it is, as they leave the compiled translator. Any other file, and one the scanner is not sure of, byte for byte, so a
 //! doubt can only make the stamp move more often, never less. Windows line ends count as Unix ones.
+//!
+//! A change of code that makes the same programs (a crash fix in the translator's memory, 0.5.2's) still moves it, and every
+//! player then waits for a whole preparation. [`SAME`] says so of one state of the sources, by its stamp: they are then stamped
+//! as the earlier ones they translate alike. Any later edit has another stamp, which no line names, so a line never outlives
+//! what was checked.
 
 use super::version::crlf_to_lf;
 use build_core::{IoContext, Result};
@@ -16,6 +21,8 @@ use std::path::{Path, PathBuf};
 
 const DIRS: [&str; 3] = ["eden", "sirit", "compat"];
 const FILES: [&str; 3] = ["vk_shader.cpp", "vk_bank.cpp", "vk_state.h"];
+/// The states of the sources whose programs are an earlier state's, in `gpu/vk`: `<stamp> <the earlier stamp> <why>` a line.
+pub const SAME: &str = "shader_stamp_same.txt";
 const C_FAMILY: [&str; 9] = [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".inl"];
 /// Before a normal form in the hash, so it is never taken for a file's bytes.
 const NORMAL_TAG: &[u8] = b"\0tokens 1\0";
@@ -230,6 +237,34 @@ pub fn files(vk: &Path) -> Vec<PathBuf> {
 
 /// `LONGSHOT_SHADER_STAMP`'s 16 hex digits for the translator below `vk`.
 pub fn stamp(vk: &Path) -> Result<String> {
+    let own = source_stamp(vk)?;
+    let list = match std::fs::read_to_string(vk.join(SAME)) {
+        Ok(list) => list,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(own),
+        Err(e) => return Err(build_core::Error::io(vk.join(SAME), e)),
+    };
+    for (n, line) in list.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // (a line that does not say all three is a mistake to be seen, not one to be passed over)
+        let word: Vec<&str> = line.splitn(3, ' ').collect();
+        let stamps = word.len() == 3
+            && word[..2].iter().all(|w| w.len() == 16 && w.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        if !stamps {
+            let why = format!("line {}: not `<stamp> <the earlier stamp> <why>`", n + 1);
+            return Err(build_core::Error::format(SAME, why));
+        }
+        if word[0] == own {
+            return Ok(word[1].to_string());
+        }
+    }
+    Ok(own)
+}
+
+/// The stamp of the sources as they are, whatever [`SAME`] says of them.
+pub fn source_stamp(vk: &Path) -> Result<String> {
     let mut h = sha1_smol::Sha1::new();
     for f in files(vk) {
         let rel = f.strip_prefix(vk).unwrap_or(&f).to_string_lossy().replace('\\', "/");

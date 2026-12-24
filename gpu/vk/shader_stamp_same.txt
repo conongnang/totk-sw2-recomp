@@ -1,0 +1,6 @@
+# States of the shader translator's sources whose programs are an earlier state's, one a line:
+#   <stamp> <the earlier stamp> <why the programs are the same>
+# A build log says a tree's stamp ("the shader translator's stamp: ..."). A line keeps every player's prepared shaders through
+# an update whose translator change makes the same programs (a crash fix, a log line); without one all are translated again.
+# Only for a change that cannot reach a translated program: a wrong line leaves players the old shaders. The earlier stamp is the
+# last release's, as its build logged it (its own line followed). A line stops counting at the next edit of the sources.

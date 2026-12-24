@@ -717,6 +717,7 @@ void texture_pipelines_warm();                 // (vk_texture.cpp: the ASTC deco
 bool prepare_run(void (*progress)(size_t done, size_t total), bool background, bool refresh_states = false);
 bool prepare_is_update();
 void prepare_background();
+void libraries_later_want(uint64_t key);      // (vk_draw.cpp: a kept program no list names was made; libraries_later.h)
 void state_list_run();                        // (an update: the state list's pipelines noted before precompile_run)
 /// (longshot) A prediction a start began and did not finish (closed, or ended in it): the next start runs it again
 bool predict_pending();   // vk_draw.cpp

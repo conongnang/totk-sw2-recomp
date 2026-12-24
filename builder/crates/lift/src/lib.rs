@@ -101,12 +101,22 @@ pub struct Program<'a> {
     edits: &'a Edits,
     /// The version of a function this program lifts in place of the plan's ([`Program::version`]).
     version: Option<&'a switch::Version>,
+    /// The functions the mods' switches change ([`Program::switching`]).
+    switched: &'a BTreeSet<u64>,
 }
+
+/// No functions switched: [`Program::new`]'s.
+static NO_ENTRIES: BTreeSet<u64> = BTreeSet::new();
 
 impl<'a> Program<'a> {
     /// The program of this image and plan, with these edits (none: [`Edits::default`]).
     pub fn new(image: &'a image::Image, plan: &'a Plan, edits: &'a Edits) -> Program<'a> {
-        Program { image, plan, edits, version: None }
+        Program { image, plan, edits, version: None, switched: &NO_ENTRIES }
+    }
+
+    /// This program, where the functions in `switched` may run other code than the plan says: a version of theirs.
+    pub fn switching(self, switched: &'a BTreeSet<u64>) -> Program<'a> {
+        Program { switched, ..self }
     }
 
     /// This program, lifting the function at `v.entry` as `v` has it ([`switch::Version`]): its instructions, words
@@ -144,6 +154,48 @@ impl<'a> Program<'a> {
     /// The function PLT stubs lead to from `t` ([`cfg::plan::Plan::callee`]).
     pub fn callee(&self, t: u64) -> u64 {
         self.plan.callee(t)
+    }
+
+    /// Whether a jump from the function at `entry` to the setjmp owner `owner` takes a host setjmp: unless it is the
+    /// owner's own code (the owner itself, or its code after a setjmp), or the owner may jump round to it. Such a loop
+    /// of tail calls runs in one host frame, however long it is; a setjmp each time would keep a frame of each.
+    fn jump_takes_setjmp(&self, entry: u64, owner: u64) -> bool {
+        !self.plan.functions.get(&owner).is_some_and(|f| f.contains(entry)) && !self.may_jump_round(owner, entry)
+    }
+
+    /// Whether jumps alone, no call, may lead from the function at `from` to the one at `to`. An indirect jump may go
+    /// anywhere, and so may a function the mods' switches change.
+    fn may_jump_round(&self, from: u64, to: u64) -> bool {
+        let (mut seen, mut next) = (BTreeSet::from([from]), vec![from]);
+        while let Some(e) = next.pop() {
+            if self.switched.contains(&e) {
+                return true;
+            }
+            let mut targets = BTreeSet::new();
+            if let Some(stub) = self.plan.plt.get(&e) {
+                targets.insert(stub.target);
+            } else if let Some(f) = self.plan.functions.get(&e) {
+                for pc in f.pcs() {
+                    match a64::decode(self.image.insn(pc).unwrap_or(0)).map(|i| i.flow()) {
+                        Some(Flow::Jump { offset }) => _ = targets.insert(pc.wrapping_add(offset as u64)),
+                        Some(Flow::CondJump { offset }) => targets.extend([pc.wrapping_add(offset as u64), pc + 4]),
+                        // (one with a table too: what the table does not list, it jumps to as it is)
+                        Some(Flow::JumpReg) => return true,
+                        Some(Flow::Return | Flow::Trap) => {}
+                        // (a function that ends in a call does not come back from it, as __stack_chk_fail: the next
+                        // function only stands there. TotK's JpegDecoder, whose Decode's owner ends in one)
+                        Some(Flow::Call { .. } | Flow::CallReg) if !f.contains(pc + 4) => {}
+                        _ => _ = targets.insert(pc + 4),
+                    }
+                }
+            }
+            targets.extend(self.edits.get(&e).into_iter().flat_map(|e| e.targets()));
+            if targets.contains(&to) {
+                return true;
+            }
+            next.extend(targets.into_iter().filter(|t| self.plan.entries.contains(t) && seen.insert(*t)));
+        }
+        false
     }
 
     /// The function at `entry` as mid IR, with its edits, or why it is not lifted.
@@ -216,12 +268,15 @@ impl<'a> Program<'a> {
             targets.extend(e.targets());
         }
         for t in targets {
-            let entry = self.plan.entries.contains(&t);
+            let entry_there = self.plan.entries.contains(&t);
             let callee = self.callee(t);
-            if entry || callee != t {
+            if entry_there || callee != t {
                 let owned = self.plan.setjmp_owners.get(&callee);
                 let called = u8::from(self.plan.entries.contains(&callee));
-                let _ = write!(s, " ->{t:x}:{}:{callee:x}:{called}:{owned:x?}", u8::from(entry));
+                let _ = write!(s, " ->{t:x}:{}:{callee:x}:{called}:{owned:x?}", u8::from(entry_there));
+                if owned.is_some() && !self.jump_takes_setjmp(entry, callee) {
+                    s.push_str(":plain");
+                }
             }
         }
         s
@@ -288,6 +343,8 @@ struct Builder<'p, 'a> {
     guest_block: u64,
     /// The forms lowering does not do met so far ([`Lifted::unsupported`]).
     unsupported: Vec<&'static str>,
+    /// Why the function is not lifted, where what found it out had no way to say so ([`Builder::transfer`]).
+    skip: Option<Skip>,
 }
 
 impl<'p, 'a> Builder<'p, 'a> {
@@ -310,6 +367,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             at: entry,
             guest_block: entry,
             unsupported: Vec::new(),
+            skip: None,
         }
     }
 
@@ -358,13 +416,31 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
 
     /// The edge for control reaching `t` from the instruction at `from`.
-    fn transfer(&self, from: u64, t: u64) -> Edge {
+    ///
+    /// A jump to a setjmp owner takes the host setjmp as a call of it does, then returns: the owner's longjmps come back
+    /// to this function's frame, which lasts as long as the owner's caller's would (host/hos_setjmp.c lets the slot go
+    /// when the owner returns). But not where that would keep a frame for each turn of a loop
+    /// ([`Program::jump_takes_setjmp`]).
+    fn transfer(&mut self, from: u64, t: u64) -> Edge {
         let entries = &self.program.plan.entries;
         if self.body.contains(&t) && (!entries.contains(&t) || t == self.entry) {
             let b = self.blocks[&t];
             Edge::new(Dest::Block(b), t <= from)
         } else if entries.contains(&t) {
-            Edge::new(Dest::Tail(self.program.callee(t)), false)
+            let target = self.program.callee(t);
+            match self.program.plan.setjmp_owners.get(&target) {
+                Some(owned) if self.program.jump_takes_setjmp(self.entry, target) => {
+                    let rets = setjmp_rets(owned).unwrap_or_else(|| {
+                        self.skip = Some(Skip::SetjmpReturns { owner: target, count: owned.len() });
+                        Default::default()
+                    });
+                    let b = self.f.add_block_of(self.guest_block, BlockOrigin::Edit);
+                    self.f.push(b, Op::SetjmpCall { target, rets });
+                    self.f.terminate(b, Term::Return);
+                    Edge::new(Dest::Block(b), false)
+                }
+                _ => Edge::new(Dest::Tail(target), false),
+            }
         } else {
             Edge::new(Dest::BadTarget(t), false)
         }
@@ -422,7 +498,10 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
             self.f.start = head;
         }
-        Ok((self.f, self.unsupported))
+        match self.skip {
+            Some(skip) => Err(skip),
+            None => Ok((self.f, self.unsupported)),
+        }
     }
 
     /// The instruction at `pc` lowered into `b`, with its edits: the block control goes on in after it (a terminated

@@ -184,6 +184,19 @@ impl Shown {
         t
     }
 
+    /// What the window says, as a line at the end of the run's log: the log is what a bug report attaches, and a player
+    /// who closed the window can no longer say what it read. The run's own log, else (none of its lines name this run, a
+    /// start that failed early) the newest. Whether it was written.
+    pub fn keep_text(&self) -> bool {
+        let Some(log) = self.log.path.as_deref().or(self.paths.log.as_deref()) else { return false };
+        let line = format!(
+            "[builder crash] the crash window: {}. {}",
+            facts::headline(facts::title(self.verdict), self.stage),
+            self.cause.text()
+        );
+        build_core::game_log::append_line(log, &line).is_ok()
+    }
+
     /// The facts its log gave.
     pub fn facts(&self) -> &LogFacts {
         &self.log.facts

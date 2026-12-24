@@ -16,8 +16,8 @@
 //! a copy each time: the tree has no sharing, and so the writer shares nothing (the file can grow; the size table
 //! follows its size).
 //!
-//! **Limits.** [`DEPTH`] containers inside each other and [`NODES`] nodes in all, so a small file whose containers refer
-//! to each other many times over cannot make a large tree; [`BYTES`] bytes of strings, keys and binaries copied in all,
+//! **Limits.** [`DEPTH`] containers inside each other and [`NODES`] nodes in all (a file larger than that: one for each of
+//! its bytes), so a small file whose containers refer to each other many times over cannot make a large tree; [`BYTES`] bytes of strings, keys and binaries copied in all,
 //! so one long string referred to many times cannot either. A dictionary or hash map out of its keys' order is read
 //! sorted (the tree keeps them so); one with a key twice is refused. Not read: binary nodes with an alignment (0xA2)
 //! and any type not named here.
@@ -60,7 +60,9 @@ pub mod kind {
 /// Containers inside each other, at most (the root is at depth 0, and depth `DEPTH` is still read).
 pub const DEPTH: usize = 64;
 /// Nodes read, at most. (A container's children are counted once for the container and once each as they are read,
-/// as the C counted them: about half this many nodes in a document, in practice.)
+/// as the C counted them: about half this many nodes in a document, in practice.) A file of more bytes may have as many
+/// nodes as bytes: each takes four of them or more, so only one that shares its containers many times over is refused.
+/// Tears of the Kingdom's flag list needs it.
 pub const NODES: u64 = 1 << 20;
 /// Bytes of a written document, at most.
 pub const MAX: usize = 64 << 20;
@@ -104,7 +106,7 @@ pub enum BymlError {
     /// A container past the file's end.
     #[error("a container lies outside the file")]
     ContainerOutside,
-    /// More than [`NODES`] nodes.
+    /// More than [`NODES`] nodes, or than the file has bytes.
     #[error("too many nodes")]
     TooManyNodes,
     /// A dictionary's key index past the key table.
@@ -579,6 +581,8 @@ struct Reader<'a> {
     p: &'a [u8],
     be: bool,
     nodes: u64,
+    /// The nodes it may have: [`NODES`], or its bytes when it is larger.
+    most: u64,
     bytes: u64,
     keys: Vec<&'a [u8]>,
     strs: Vec<&'a [u8]>,
@@ -659,7 +663,7 @@ impl<'a> Reader<'a> {
             return Err(BymlError::ContainerOutside);
         }
         self.nodes += c64;
-        if self.nodes > NODES {
+        if self.nodes > self.most {
             return Err(BymlError::TooManyNodes);
         }
         let c = c as usize;
@@ -706,7 +710,7 @@ impl<'a> Reader<'a> {
 
     fn value(&mut self, ty: u8, word: u32, depth: usize) -> Result<Node, BymlError> {
         self.nodes += 1;
-        if self.nodes > NODES {
+        if self.nodes > self.most {
             return Err(BymlError::TooManyNodes);
         }
         let w = u64::from(word);
@@ -758,7 +762,15 @@ impl Document {
         if !(2..=7).contains(&version) {
             return Err(BymlError::Version);
         }
-        let mut r = Reader { p: data, be, nodes: 0, bytes: 0, keys: Vec::new(), strs: Vec::new() };
+        let mut r = Reader {
+            p: data,
+            be,
+            nodes: 0,
+            most: NODES.max(data.len() as u64),
+            bytes: 0,
+            keys: Vec::new(),
+            strs: Vec::new(),
+        };
         let (keys, strs, root) = (r.u32(4), r.u32(8), r.u32(12));
         r.keys = r.table(keys)?;
         r.strs = r.table(strs)?;
@@ -1010,6 +1022,36 @@ mod tests {
         wide.insert(u64::MAX, Node::string("Obj_A"));
         row.insert("Wide", Node::Hash64(wide));
         Document { big_endian: false, version: 7, root: Some(Node::Array(vec![Node::Dict(row), Node::Array(vec![])])) }
+    }
+
+    #[test]
+    fn a_large_file_may_have_more_nodes_and_a_small_one_that_shares_may_not() {
+        // (Tears of the Kingdom's flag list: more nodes than NODES, each of them in the file once)
+        let count = NODES as usize + 10;
+        let big = Document {
+            big_endian: false,
+            version: 7,
+            root: Some(Node::Array((0..count as u32).map(Node::UInt).collect())),
+        };
+        let read = Document::read(&big.write().unwrap()).unwrap();
+        assert_eq!(read.root.unwrap().as_array().unwrap().len(), count);
+
+        // arrays of eight times the next array, eight deep: 16 million nodes out of a file of a few hundred bytes
+        let mut b = Vec::new();
+        b.extend(b"YB");
+        b.extend(7u16.to_le_bytes());
+        for at in [0u32, 0, 16] {
+            b.extend(at.to_le_bytes());
+        }
+        for level in 0..8u32 {
+            b.extend([kind::ARRAY, 8, 0, 0]);
+            b.extend([if level == 7 { kind::UINT } else { kind::ARRAY }; 8]);
+            let next = b.len() as u32 + 32;
+            for _ in 0..8 {
+                b.extend(next.to_le_bytes());
+            }
+        }
+        assert!(matches!(Document::read(&b), Err(BymlError::TooManyNodes)));
     }
 
     #[test]

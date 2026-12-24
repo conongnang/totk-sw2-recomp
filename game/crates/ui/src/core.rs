@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::anim::{Group, Look, Motion, NodeAnim, prop};
-use crate::atlas::Atlas;
+use crate::atlas::{Atlas, Miss};
 use crate::doc::{ImageRef, ModDoc};
 use crate::draw::{DrawList, Frame, ImageInfo, RootGroup, Texture, Transform, root};
 use crate::events::{Event, Kind as Ev, Payload};
@@ -21,7 +21,9 @@ use crate::ops::{Action, Change, Kind, Surface, want};
 use crate::paint::{self, Hit, PaintCx, Painted};
 use crate::style::{Direction, Theme, state};
 use crate::text::{EditOutcome, Editor, Fonts};
-use crate::widgets::{Drag, Key, POPUP_ROW, Place, Popup, Widgets, choice_value, key_name, popup_row_at, slider_value};
+use crate::widgets::{
+    Drag, Key, POPUP_ROW, Place, Popup, Widgets, choice_value, key_name, pad_name, popup_row_at, slider_value,
+};
 
 /// Whether the control under the pointer takes the focus as the pointer moves onto it (as many game menus do), or
 /// only shows its hover while the focus stays where the keys or the controller left it (as a web page does: a click
@@ -171,6 +173,8 @@ pub const BUILTIN_THEMES: i32 = 3;
 const WAY_BACK_KEY: u16 = 0x79;
 const WAY_BACK_PRESSES: usize = 5;
 const WAY_BACK_SECONDS: f64 = 3.0;
+/// The Switch's sixteen controls in [`Input::pad`]: what a pad Keybind takes.
+const PAD_BUTTONS: u32 = 0xFFFF;
 
 /// How long the hosted page's density eases, seconds (the menu's frame's transitions are the same).
 pub const DENSITY_EASE: f32 = 0.18;
@@ -232,6 +236,9 @@ struct Root {
     dirty: bool,
     /// Painted again this tick, not laid out (an animation steps).
     repaint: bool,
+    /// The glyphs that found no room in its last paint, each once: its lists lack them until it is painted again with
+    /// room ([`Atlas::finish_frame`]'s `short`).
+    short: Vec<Miss>,
     shown: bool,
 }
 
@@ -246,6 +253,7 @@ impl Default for Root {
             density: 1.0,
             dirty: false,
             repaint: false,
+            short: Vec::new(),
             shown: false,
         }
     }
@@ -319,6 +327,9 @@ pub struct Core {
     bar_in: f32,
     /// The row the focus lights (keys and pad mode), as last painted: its mod's serial and id.
     lit_row: Option<Key>,
+    /// The `focusEnter` row the player entered with Confirm, the focus in it; `None` while the focus is on no such row or
+    /// on one as a whole.
+    entered: Option<Key>,
     /// Where on a Slider's thumb the drag grabbed it (target px from its centre).
     slider_grab: f32,
     /// Where it eases to.
@@ -376,6 +387,11 @@ pub struct Core {
     compacts: u32,
     /// The last present's input was the controller's (a `"grab"` hint is its Y).
     pad: bool,
+    /// The Switch's controls held in the last present ([`Input::pad`]): those held as a pad Keybind starts listening.
+    pad_held: u32,
+    /// A pad Keybind listening: the controls pressed since it began (its chord so far), and those held as it began,
+    /// each left out until let go ([`Core::listen_pad`]).
+    chord: [u32; 2],
     /// The themes there are and the player's place in them.
     themes: Arc<[Theme]>,
     chosen: i32,
@@ -517,6 +533,22 @@ fn look_of(l: &crate::layout::Laid) -> Look {
     k
 }
 
+/// The atlas pages a painted root draws from: its list's, and its titles' drawn in the host's banner (`bar`).
+fn pages_of(p: &Painted) -> impl Iterator<Item = u32> + '_ {
+    p.list.textures.iter().chain(&p.bar.textures).filter_map(|t| match t {
+        Texture::Page(id) => Some(*id),
+        _ => None,
+    })
+}
+
+/// The atlas pages held by exits, whose lists cannot be painted again.
+fn exit_pages(ghosts: &[Ghost]) -> impl Iterator<Item = u32> + Clone + '_ {
+    ghosts.iter().flat_map(|g| &g.list.textures).filter_map(|t| match t {
+        Texture::Page(id) => Some(*id),
+        _ => None,
+    })
+}
+
 fn inside(r: [f32; 4], p: [f32; 2]) -> bool {
     p[0] >= r[0] && p[0] < r[2] && p[1] >= r[1] && p[1] < r[3]
 }
@@ -544,6 +576,7 @@ impl Core {
             tab_focus: None,
             bar_in: 0.0,
             lit_row: None,
+            entered: None,
             slider_grab: 0.0,
             bar_to: 0.0,
             canvas_over: None,
@@ -579,6 +612,8 @@ impl Core {
             dense_reveal: false,
             compacts: 0,
             pad: false,
+            pad_held: 0,
+            chord: [0; 2],
             themes: Theme::built_in().into(),
             chosen: 0,
             language: String::new(),
@@ -699,6 +734,8 @@ impl Core {
             self.dirty_root_of(was);
         }
         self.widgets.listening = k;
+        // (a pad Keybind's chord starts empty; the controls held now, the A that started it, wait to be let go)
+        self.chord = [0, self.pad_held];
     }
 
     fn dirty_root_of(&mut self, k: Key) {
@@ -1119,6 +1156,7 @@ impl Core {
     fn mod_gone(&mut self, s: u32) {
         self.mods.remove(&s);
         let gone: Vec<Ghost> = self.ghosts.extract_if(.., |g| g.key.0 == s).collect();
+        self.roots_gone |= !gone.is_empty();
         for g in gone {
             self.release_images(&g.images);
         }
@@ -1311,6 +1349,12 @@ impl Core {
         (self.window_focus, self.focus)
     }
 
+    /// The `focusEnter` row the focus is in, entered by Confirm, for `mod test`.
+    #[must_use]
+    pub fn entered(&self) -> Option<Key> {
+        self.entered
+    }
+
     /// The control under the pointer (its hover state), for `mod test`.
     #[must_use]
     pub fn hovered(&self) -> Option<Key> {
@@ -1356,6 +1400,7 @@ impl Core {
     /// One present: the input acted on, what changed laid out and painted; a new frame, or `None` when the last one
     /// stands.
     pub fn tick(&mut self, input: &Input, w: u32, h: u32) -> Option<Frame> {
+        self.atlas.advance_tick();
         if [w, h] != self.size {
             self.size = [w, h];
             PICTURE.store(u64::from(w) << 32 | u64::from(h), std::sync::atomic::Ordering::Relaxed);
@@ -1374,6 +1419,7 @@ impl Core {
             }
         }
         self.pad = input.has(flag::PAD);
+        self.pad_held = input.pad;
         let bar_moved = self.ease_hint_bar(input);
         let hosted = self.host_page(input);
         self.pop_sync(input);
@@ -1423,7 +1469,8 @@ impl Core {
         // (a held item moved on: its list painted again)
         self.reorder_step(input, &order);
         let hidden = self.mark_dirty(&order);
-        let any_dirty = self.roots.values().any(|r| r.dirty || r.repaint);
+        // (a repack due: its frame comes, or a glyph that found no room stays missing)
+        let any_dirty = self.roots.values().any(|r| r.dirty || r.repaint) || self.atlas.repack_due();
         // (the density easing: the same lists, moved and scaled again, and once more as it ends)
         let dense = self.dense.is_some();
         if dense && self.dense_now().is_none() {
@@ -1461,6 +1508,7 @@ impl Core {
         let (pages, dropped_pages) = self.take_pages();
         self.events_after_paint();
         let f = self.build_frame(w, h, &order, &fillers, hud_end, hosted, pages, dropped_pages);
+        self.atlas.finish_frame(&f.list, exit_pages(&self.ghosts), self.roots.values().map(|r| r.short.as_slice()));
         self.work.frames += 1;
         self.finish_output(input);
         self.last = input.clone();
@@ -1928,23 +1976,25 @@ impl Core {
         hidden
     }
 
-    /// The atlas pages every kept list (and every exit's) draws from: this frame's too.
+    /// The atlas pages every exit's list and every kept list (its banner titles' too) draws from: this frame's too. A
+    /// repack due lets go of the pages no exit draws from (an exit's list is not painted again) first; then every kept
+    /// root is painted again in this frame, those whose glyphs all found no room too.
     fn touch_kept_pages(&mut self) {
         self.atlas.begin_frame();
-        for r in self.roots.values() {
-            if !r.dirty {
-                for t in &r.painted.list.textures {
-                    if let Texture::Page(p) = t {
-                        self.atlas.touch(*p);
-                    }
-                }
-            }
+        for p in exit_pages(&self.ghosts) {
+            self.atlas.touch(p);
         }
-        for g in &self.ghosts {
-            for t in &g.list.textures {
-                if let Texture::Page(p) = t {
-                    self.atlas.touch(*p);
-                }
+        let repacked = !self.atlas.repack().is_empty();
+        for r in self.roots.values_mut() {
+            if r.dirty {
+                continue;
+            }
+            if repacked {
+                r.repaint = true;
+                continue;
+            }
+            for p in pages_of(&r.painted) {
+                self.atlas.touch(p);
             }
         }
     }
@@ -2127,41 +2177,24 @@ impl Core {
         }
     }
 
-    /// The atlas's new and evicted pages; an evicted page a kept list still draws from: those roots painted again
-    /// (and the pages that takes added).
+    /// The atlas's pages, with what changed of them, and those let go. A page let go that a kept list still draws from:
+    /// that root painted again first (until no more go), so the one take has every page this frame made or changed.
     fn take_pages(&mut self) -> (Vec<crate::draw::PageInfo>, Vec<u32>) {
-        let (pages, dropped_pages) = self.atlas.take();
-        if !dropped_pages.is_empty() {
+        let mut seen = 0;
+        while self.atlas.dropped().len() > seen {
+            let gone = self.atlas.dropped()[seen..].to_vec();
+            seen += gone.len();
             let again: Vec<Key> = self
                 .roots
                 .iter()
-                .filter(|(_, r)| {
-                    r.painted.list.textures.iter().any(|t| matches!(t, Texture::Page(p) if dropped_pages.contains(p)))
-                })
+                .filter(|(_, r)| pages_of(&r.painted).any(|p| gone.contains(&p)))
                 .map(|(k, _)| *k)
                 .collect();
             for k in again {
                 self.repaint(k);
             }
         }
-        let (mut pages, dropped_pages) = if dropped_pages.is_empty() {
-            (pages, dropped_pages)
-        } else {
-            let (more, also) = self.atlas.take();
-            let mut p = pages;
-            for m in more {
-                if let Some(x) = p.iter_mut().find(|x| x.id == m.id) {
-                    *x = m;
-                } else {
-                    p.push(m);
-                }
-            }
-            let mut d = dropped_pages;
-            d.extend(also);
-            (p, d)
-        };
-        pages.retain(|p| !dropped_pages.contains(&p.id));
-        (pages, dropped_pages)
+        self.atlas.take()
     }
 
     /// The frame: each shown root's lists and group (the exits of HUD roots after the HUD roots, the windows' last),
@@ -2470,6 +2503,9 @@ impl Core {
         }
         if self.widgets.listening.is_some() {
             f |= out::LISTENS;
+            if self.listens_pad() {
+                f |= out::LISTENS_PAD;
+            }
         }
         #[allow(clippy::float_cmp)]
         if self.widgets.popup.is_some_and(|pp| pp.moving()) {
@@ -2698,7 +2734,17 @@ impl Core {
         }
     }
 
+    /// Paints root `k` again ([`Self::paint_lists`]), and keeps the glyphs it found no atlas room for.
     fn repaint(&mut self, k: Key) {
+        let mark = self.atlas.miss_mark();
+        self.paint_lists(k);
+        let short = self.atlas.misses_since(mark);
+        if let Some(r) = self.roots.get_mut(&k) {
+            r.short = short;
+        }
+    }
+
+    fn paint_lists(&mut self, k: Key) {
         let bar = self.bar_of(k);
         let popout = match self.pop_box(k) {
             None => 0,
@@ -2709,8 +2755,10 @@ impl Core {
         let Some(r) = self.roots.get(&k) else { return };
         let s = self.scale;
         self.fonts.set_density(r.density);
-        // (a slot's filler (the Mods tab's) shows the focus of the window it fills: the hosted page's)
-        let filler = matches!(r.surface, Some(Surface::Slot { .. })) && self.window_focus.is_some();
+        // (a slot's filler shows the focus of the window it fills, however deep: the Mods tab's, and a mod's own page
+        //  in that)
+        let filler = matches!(r.surface, Some(Surface::Slot { .. })) && self.window_focus.is_some()
+            || self.window_focus.is_some_and(|w| self.fills(w, k));
         let focus =
             self.focus.filter(|f| f.0 == k.0 && (self.window_focus == Some(k) || filler)).map(|f| (f.1, self.ring));
         // (its row: the nearest focusRow Box it is in, in the keys' and the pad's mode)
@@ -2738,8 +2786,11 @@ impl Core {
         if focus.is_some() {
             self.lit_row = focus_row.map(|r| (k.0, r));
         }
-        // (a row of more than one control (a binding's two keys): the row lit faintly, the focused control's ring too)
-        let row_multi = focus_row.is_some_and(|row| {
+        // (a row of more than one control (a binding's two keys): the row lit faintly, the focused control's ring too; a focusEnter
+        //  one's only once it is entered)
+        let whole =
+            |row: u32| doc.nodes.get(&row).is_some_and(|n| n.props.focus_enter) && self.entered != Some((k.0, row));
+        let row_multi = focus_row.filter(|row| !whole(*row)).is_some_and(|row| {
             let mut n = 0;
             let mut at = vec![row];
             while let Some(id) = at.pop() {
@@ -2877,7 +2928,9 @@ impl Core {
             let on_titles = self.focus.and_then(|f| self.hit(f)).is_some_and(|h| h.kind == Kind::Tabs);
             if took
                 && (self.window_focus != Some(k)
-                    || (!on_titles && self.focus.is_some_and(|f| f.0 == k.0 && self.hit(f).is_some())))
+                    || (!on_titles && self.focus.is_some_and(|f| f.0 == k.0 && self.hit(f).is_some()))
+                    // (nor while the focus is on a row in one of its slots: the menu opened on its Mods tab)
+                    || self.focus.is_some_and(|f| self.roots_out(f).iter().skip(1).any(|r| *r == k)))
             {
                 self.want_focus.remove(i);
                 return;
@@ -3059,18 +3112,38 @@ impl Core {
         out
     }
 
-    /// A window's (or the hosted page's) controls, and those of its slots' fillers after their slot's, in its Scrolls
-    /// and cut to its view.
+    /// The roots a control is shown in, its own first, then that of the slot it fills, and so on out (as deep as
+    /// [`Core::fillers_in`] follows them): a mod's own page, the Mods tab, the Insert menu.
+    fn roots_out(&self, k: Key) -> Vec<Key> {
+        let root_of = |k: Key| self.mods.get(&k.0).map(|d| (k.0, d.root_of(k.1)));
+        let mut out: Vec<Key> = root_of(k).into_iter().collect();
+        while let Some(r) =
+            out.last().filter(|_| out.len() <= 4).and_then(|r| self.filler_of.get(r)).and_then(|s| root_of(*s))
+        {
+            out.push(r);
+        }
+        out
+    }
+
+    /// A window's (or the hosted page's) controls, and those of its slots' fillers after their slot's, in the Scrolls
+    /// round every slot they are in (a mod's own page is in the Mods tab's slot, that in the menu's) and cut to their
+    /// views.
     fn hits_of(&self, w: Key) -> Vec<Hit> {
         let mut out = self.roots.get(&w).map(|r| r.painted.hits.clone()).unwrap_or_default();
         let mut inside = Vec::new();
         self.fillers_in(w, 0, &mut inside);
         for (f, slot) in inside {
             let (Some(r), Some(sa)) = (self.roots.get(&f), self.slot_at.get(&slot)) else { continue };
+            let round = self.slot_scrollers(f);
+            let view = self
+                .roots_out(slot)
+                .iter()
+                .filter_map(|r| self.filler_of.get(r))
+                .fold(sa.visible, |v, s| self.slot_at.get(s).map_or(v, |sa| crate::draw::intersect(v, sa.visible)));
             for h in &r.painted.hits {
                 let mut h = h.clone();
-                h.visible = crate::draw::intersect(h.visible, sa.visible);
-                h.scrollers.extend(sa.scrollers.iter().copied());
+                h.visible = crate::draw::intersect(h.visible, view);
+                h.scrollers.extend(round.iter().copied());
                 out.push(h);
             }
         }
@@ -3207,6 +3280,9 @@ impl Core {
             self.dirty_root_of(was);
         }
         self.focus = to;
+        if self.entered.is_some() && to.and_then(|k| self.enter_row(k)) != self.entered {
+            self.entered = None;
+        }
         if let Some(now) = to {
             self.post_if(now, want::FOCUS, Ev::Focus, Payload::None);
             self.dirty_root_of(now);
@@ -3490,8 +3566,15 @@ impl Core {
         self.set_ring(ring);
         self.pointer_at = p;
         // (a Keybind that listened before this tick takes a mouse button pressed now as its key, and the click does
-        //  nothing else; the click that started it is never its key: it began in an earlier tick's pointer)
+        //  nothing else; the click that started it is never its key: it began in an earlier tick's pointer. A pad
+        //  Keybind takes no mouse button: the click stops it and is a click)
         if let Some(k) = self.widgets.listening
+            && inp.pressed != 0
+            && self.listens_pad()
+        {
+            self.set_listening(None);
+            self.dirty_root_of(k);
+        } else if let Some(k) = self.widgets.listening
             && let Some(name) =
                 key_names::MOUSE.iter().find(|(b, _)| inp.pressed & b != 0).and_then(|(_, code)| key_name(*code))
         {
@@ -3551,7 +3634,11 @@ impl Core {
             return;
         }
         if let Some(k) = self.widgets.listening {
-            self.listen_key(k, inp);
+            if self.listens_pad() {
+                self.listen_pad(k, inp);
+            } else {
+                self.listen_key(k, inp);
+            }
             return;
         }
         // (a text being typed takes the keys and the text)
@@ -4106,6 +4193,47 @@ impl Core {
         }
     }
 
+    /// A pad Keybind waiting (`k`) takes a button or a chord of them ([`Input::pad`]): every control pressed while it
+    /// listens, named once all are let go ([`pad_name`]); one held as it began (the A that started it) only once let go
+    /// and pressed again. The controller's moves are no moves meanwhile (B, the D-pad and the shoulders are buttons to
+    /// take); the keyboard's Esc stops it, Delete clears it (`""`), and no other key is a button. The game's window no
+    /// longer in front ([`Input::pad_lost`]) stops it too, with no change: the buttons not seen held were not let go.
+    fn listen_pad(&mut self, k: Key, inp: &Input) {
+        let esc = inp.keys.contains(&vk::ESCAPE) || inp.pad_lost;
+        if esc || inp.keys.contains(&vk::DELETE) {
+            self.set_listening(None);
+            if !esc {
+                self.post_if(k, want::CHANGE, Ev::Change, Payload::Text(String::new()));
+            }
+            self.dirty_root_of(k);
+            return;
+        }
+        // (each present merged since the last tick in its order, then this one's: the chord ends at the first that let
+        // every control it took go)
+        for pad in inp.pad_trail.iter().chain([inp.pad]) {
+            let pad = pad & PAD_BUTTONS;
+            let [got, held_before] = self.chord;
+            let held_before = held_before & pad;
+            let held = pad & !held_before;
+            let got = got | held;
+            self.chord = [got, held_before];
+            if got != 0 && held == 0 {
+                self.set_listening(None);
+                self.post_if(k, want::CHANGE, Ev::Change, Payload::Text(pad_name(got)));
+                self.dirty_root_of(k);
+                return;
+            }
+        }
+    }
+
+    /// The Keybind listening is a pad's (`pad`): it takes the controller's buttons, not keys.
+    fn listens_pad(&self) -> bool {
+        self.widgets
+            .listening
+            .and_then(|k| self.mods.get(&k.0).and_then(|d| d.nodes.get(&k.1)))
+            .is_some_and(|n| n.props.pad)
+    }
+
     /// A text being typed (`k`) takes the keys and the text.
     fn edit_keys(&mut self, k: Key, inp: &Input) {
         if inp.nav & navb::BACK != 0 {
@@ -4162,12 +4290,30 @@ impl Core {
     /// The controller's and the keys' navigation in window `w`: Back, the control with the focus, Tabs, the focus moved.
     fn nav_input(&mut self, w: Key, inp: &Input) {
         let hits = self.hits_of(w);
+        let cur = self.focus.and_then(|f| hits.iter().find(|h| (h.serial, h.id) == f)).cloned();
+        // (this window's focus in the row entered: one entered in another window leaves Back to this one)
+        if inp.nav & navb::BACK != 0
+            && self.entered.is_some()
+            && cur.as_ref().and_then(|h| self.enter_row((h.serial, h.id))) == self.entered
+        {
+            self.enter(None);
+            return;
+        }
         if inp.nav & navb::BACK != 0 {
             if self.hosted.is_some_and(|h| h.0 == w) {
-                // (the hosted page: its "@back" or "@no" control pressed, else the host goes back)
-                let to = ["@back", "@no"].iter().find_map(|fk| {
-                    hits.iter().find(|h| h.props.focus_key.as_deref() == Some(*fk) && !h.props.disabled)
-                });
+                // (the hosted page: its "@back" or "@no" control pressed, else the host goes back. That of the page the
+                //  focus is in first, then of each page round it: a mod's sub-page before the Mods tab's)
+                let of = |root: Option<Key>| {
+                    ["@back", "@no"].iter().find_map(|fk| {
+                        hits.iter().find(|h| {
+                            h.props.focus_key.as_deref() == Some(*fk)
+                                && !h.props.disabled
+                                && root.is_none_or(|r| self.roots_out((h.serial, h.id)).first() == Some(&r))
+                        })
+                    })
+                };
+                let round = self.focus.map(|f| self.roots_out(f)).unwrap_or_default();
+                let to = round.into_iter().find_map(|r| of(Some(r))).or_else(|| of(None));
                 match to {
                     Some(h) => {
                         let k = (h.serial, h.id);
@@ -4180,18 +4326,11 @@ impl Core {
             self.close_box(w);
             return;
         }
-        let cur = self.focus.and_then(|f| hits.iter().find(|h| (h.serial, h.id) == f)).cloned();
         if self.page_keys(&hits, cur.as_ref(), inp) {
             return;
         }
-        let rtl = cur.as_ref().and_then(|h| {
-            self.roots
-                .get(&w)
-                .and_then(|r| r.layout.index.get(&h.id).and_then(|i| r.layout.nodes.get(*i)))
-                .map(|l| l.inh.direction == Direction::Rtl)
-        }) == Some(true);
         if let Some(h) = &cur
-            && self.nav_control(w, inp, h, rtl)
+            && (self.nav_entered(w, &hits, h, inp) || self.nav_control(w, inp, h, h.rtl))
         {
             return;
         }
@@ -4264,11 +4403,24 @@ impl Core {
         let Some(view) = hits.iter().find(|h| (h.serial, h.id) == sc).map(|h| h.visible) else { return true };
         let s = self.scale_of(sc);
         let ahead = (self.scroll_target(sc) - self.scroll_now(sc)) * s;
-        let rows: Vec<&Hit> = hits
+        let mut rows: Vec<&Hit> = hits
             .iter()
             .filter(|h| h.kind.focusable() && !h.props.disabled && !h.props.banner && scroll_of(h) == Some(sc))
             .filter(|h| h.props.focus_key.as_deref() != Some("@back") && !h.is_search())
+            // (nor a row a List of the page's has out of its view: the List walks those itself)
+            .filter(|h| {
+                h.scrollers.iter().filter(|sk| **sk != sc).all(|sk| {
+                    hits.iter().find(|x| (x.serial, x.id) == *sk).is_none_or(|l| {
+                        let y = (h.rect[1] + h.rect[3]) * 0.5;
+                        l.kind != Kind::List || (l.rect[1]..=l.rect[3]).contains(&y)
+                    })
+                })
+            })
             .collect();
+        // (a slot's fillers come after the page round them: the rows as they are on the screen, from the top)
+        if rows.iter().any(|h| h.serial != rows[0].serial) {
+            rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+        }
         // (where a control is once the scroll under way is done, from the view's top)
         let top = |h: &Hit| h.rect[1] - ahead - view[1];
         if rows.is_empty() {
@@ -4333,6 +4485,97 @@ impl Core {
         true
     }
 
+    /// The `focusEnter` row a control is in (the nearest up its tree).
+    fn enter_row(&self, k: Key) -> Option<Key> {
+        let nodes = &self.mods.get(&k.0)?.nodes;
+        let mut id = nodes.get(&k.1)?.parent;
+        for _ in 0..crate::caps::DEPTH {
+            let n = nodes.get(&id)?;
+            if n.props.focus_enter {
+                return Some((k.0, id));
+            }
+            id = n.parent;
+        }
+        None
+    }
+
+    /// The controls of a `focusEnter` row that take the focus, in reading order: line by line, when it wraps.
+    fn entered_controls<'h>(&self, hits: &'h [Hit], row: Key) -> Vec<&'h Hit> {
+        let mut left: Vec<&Hit> =
+            hits.iter().filter(|h| h.takes_focus() && self.enter_row((h.serial, h.id)) == Some(row)).collect();
+        let middle = |h: &Hit| (h.rect[1] + h.rect[3]) * 0.5;
+        left.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+        let mut out = Vec::with_capacity(left.len());
+        while let Some(first) = left.first() {
+            // (a line: the controls whose middles are over the foot of its highest one)
+            let foot = first.rect[3];
+            let n = left.iter().take_while(|h| middle(h) < foot).count().max(1);
+            let mut line: Vec<&Hit> = left.drain(..n).collect();
+            line.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            if line.first().is_some_and(|h| h.rtl) {
+                line.reverse();
+            }
+            out.append(&mut line);
+        }
+        out
+    }
+
+    /// A `focusEnter` row entered, or left (`None`): the focus's highlight drawn again.
+    fn enter(&mut self, row: Option<Key>) {
+        if self.entered != row {
+            self.entered = row;
+            if let Some(f) = self.focus {
+                self.dirty_root_of(f);
+            }
+        }
+    }
+
+    /// The navigation of a `focusEnter` row, the focus on its control `h`: Confirm enters it, and once entered the
+    /// directions go between its controls (Left and Up to the one before, Right and Down to the one after) and not out
+    /// of it, which Back does. A control that only the directions work keeps its own two: a Slider, a Compare and a Tabs
+    /// Left and Right, a List Up and Down until its ends. Before, Left and Right change nothing, and Up and Down go past
+    /// the row. True when it took it.
+    fn nav_entered(&mut self, w: Key, hits: &[Hit], h: &Hit, inp: &Input) -> bool {
+        let across = inp.nav & (navb::LEFT | navb::RIGHT) != 0;
+        let along = inp.nav & (navb::UP | navb::DOWN) != 0;
+        // (first: every tick comes here, and the row is looked for up the tree)
+        if !across && !along && inp.nav & navb::CONFIRM == 0 {
+            return false;
+        }
+        let k = (h.serial, h.id);
+        let Some(row) = self.enter_row(k) else { return false };
+        if self.entered != Some(row) {
+            if inp.nav & navb::CONFIRM != 0 {
+                self.enter(Some(row));
+                return true;
+            }
+            // (Up and Down pass the row, whichever control stands for it: a List would step its items)
+            if !across && let Some(dir) = nav_dir(inp.nav) {
+                self.move_focus(hits, Some(h), dir);
+            }
+            return true;
+        }
+        if !across && !along {
+            return false;
+        }
+        let own = match h.kind {
+            Kind::Slider | Kind::Compare | Kind::Tabs => across,
+            Kind::List => along,
+            _ => false,
+        };
+        if own && self.nav_control(w, inp, h, h.rtl) {
+            return true;
+        }
+        let controls = self.entered_controls(hits, row);
+        let at = controls.iter().position(|c| (c.serial, c.id) == k);
+        let on = if across { (inp.nav & navb::RIGHT != 0) != h.rtl } else { inp.nav & navb::DOWN != 0 };
+        let to = at.and_then(|i| if on { i.checked_add(1) } else { i.checked_sub(1) });
+        if let Some(to) = to.and_then(|i| controls.get(i)).map(|c| (c.serial, c.id)) {
+            self.set_focus(Some(to));
+        }
+        true
+    }
+
     /// The navigation of the control with the focus (`h`): a value stepped, a confirm or a reset. True when it took it.
     fn nav_control(&mut self, w: Key, inp: &Input, h: &Hit, rtl: bool) -> bool {
         let s = self.scale_of((h.serial, h.id));
@@ -4377,8 +4620,10 @@ impl Core {
             Kind::Tabs if horiz != 0 => {
                 let t = self.widgets.tab_of(k, &p);
                 let n = u32::try_from(p.options.len()).unwrap_or(1).max(1);
-                // (Right past the last tab or Left before the first: the banner's menu, when the page has one)
+                // (Right past the last tab or Left before the first: the banner's menu, when the page has one; not from
+                //  a focusEnter row, which Back alone leaves)
                 if (horiz > 0 && t + 1 >= n || horiz < 0 && t == 0)
+                    && self.enter_row(k).is_none()
                     && let Some(b) = self.hits_of(w).into_iter().find(|x| x.kind == Kind::Choice && x.props.banner)
                 {
                     self.set_focus(Some((b.serial, b.id)));
@@ -4454,11 +4699,9 @@ impl Core {
         //  rows reach its field, not the button beside it (its focus key's ":keys"): Right reaches that)
         let into_search = matches!(dir, Dir::Up | Dir::Down) && !cur.is_some_and(Hit::is_search);
         let side = |h: &Hit| h.is_search() && h.props.focus_key.as_deref().is_some_and(|k| k.ends_with(":keys"));
-        let focusable: Vec<&Hit> = hits
-            .iter()
-            .filter(|h| (h.kind.focusable() && !h.props.disabled || h.kind == Kind::List) && !h.props.banner)
-            .filter(|h| !(into_search && side(h)))
-            .collect();
+        let focusable: Vec<&Hit> =
+            hits.iter().filter(|h| h.takes_focus() && !h.props.banner).filter(|h| !(into_search && side(h))).collect();
+        let shows = |h: &Hit| h.visible[2] > h.visible[0] && h.visible[3] > h.visible[1];
         let items: Vec<Item> = focusable
             .iter()
             // (a control scrolled out of its Scroll's view is reached too, and the focus reveals it, so Down walks
@@ -4468,7 +4711,6 @@ impl Core {
                     .scrollers
                     .first()
                     .is_some_and(|sc| hits.iter().any(|x| (x.serial, x.id) == *sc && x.kind == Kind::Scroll));
-                let shows = h.visible[2] > h.visible[0] && h.visible[3] > h.visible[1];
                 // (a page's Back is its header's, across the page: Up from the first row reaches it wherever that row's
                 //  control is)
                 let mut rect = h.rect;
@@ -4478,13 +4720,79 @@ impl Core {
                 {
                     (rect[0], rect[2]) = (view[0], view[2]);
                 }
-                Item { rect, shown: shows || in_scroll }
+                Item { rect, shown: shows(h) || in_scroll }
             })
             .collect();
-        let at = cur.and_then(|c| focusable.iter().position(|h| (h.serial, h.id) == (c.serial, c.id)));
-        if let Some(to) = nav::nav_focus(&items, at, dir).and_then(|i| focusable.get(i)) {
-            let k = (to.serial, to.id);
-            self.set_focus(Some(k));
+        // (the stops: a control, or a focusEnter row as one, its box its controls' together: gone to at its first, left
+        //  from whichever has the focus)
+        let mut stops: Vec<(Item, &Hit, Option<Key>)> = Vec::with_capacity(items.len());
+        let mut at = None;
+        for (h, item) in focusable.iter().zip(items) {
+            let k = (h.serial, h.id);
+            let row = self.enter_row(k);
+            let i = match stops.iter().position(|s| row.is_some() && s.2 == row) {
+                Some(i) => {
+                    let (a, b) = (&mut stops[i].0, item.rect);
+                    a.rect = [a.rect[0].min(b[0]), a.rect[1].min(b[1]), a.rect[2].max(b[2]), a.rect[3].max(b[3])];
+                    a.shown |= item.shown;
+                    i
+                }
+                None => {
+                    stops.push((item, h, row));
+                    stops.len() - 1
+                }
+            };
+            if cur.is_some_and(|c| (c.serial, c.id) == k) {
+                at = Some(i);
+            }
+        }
+        let items: Vec<Item> = stops.iter().map(|s| s.0).collect();
+        // (Up and Down leave a Scroll, the innermost first, once none of its controls is out of view that way: one past a
+        //  long text is farther than the tab bar over the view, but comes before it)
+        let still_in = |to: usize| {
+            let c = cur.filter(|_| matches!(dir, Dir::Up | Dir::Down))?;
+            let to = stops.get(to)?.1;
+            let mut left = c.scrollers.iter().filter(|sc| !to.scrollers.contains(sc)).peekable();
+            left.peek()?;
+            // (the rows of a list the focus is not in are where the list is: those out of its view are laid over or under
+            //  it, past the focus, though the list is beside it or on its other side)
+            let lists: Vec<&Hit> = hits
+                .iter()
+                .filter(|h| matches!(h.kind, Kind::Scroll | Kind::List) && !c.scrollers.contains(&(h.serial, h.id)))
+                .collect();
+            // (half a pixel, as nav.rs has it: a list flush with the focus is past it however the edges round)
+            let that_way = |l: &Hit| match dir {
+                Dir::Up => l.rect[3] <= c.rect[1] + 0.5,
+                _ => l.rect[1] >= c.rect[3] - 0.5,
+            };
+            let in_box = |l: &Hit, r: [f32; 4]| (l.rect[1]..=l.rect[3]).contains(&((r[1] + r[3]) * 0.5));
+            let of_list = |sk: &Key, r: [f32; 4]| {
+                lists.iter().find(|l| (l.serial, l.id) == *sk).is_none_or(|l| that_way(l) || in_box(l, r))
+            };
+            left.find_map(|sc| {
+                let own: Vec<Item> = items
+                    .iter()
+                    .zip(&stops)
+                    .map(|(item, s)| Item {
+                        shown: item.shown
+                            && s.1.scrollers.contains(sc)
+                            && s.1.scrollers.iter().all(|sk| of_list(sk, item.rect)),
+                        ..*item
+                    })
+                    .collect();
+                // (one out of view that way keeps it in the Scroll, and it goes to the nearest there, one in view on the
+                //  way too; from a control out of view itself, any of the Scroll's)
+                let hidden = |s: &(Item, &Hit, Option<Key>)| !shows(c) || !shows(s.1);
+                let past: Vec<Item> =
+                    own.iter().zip(&stops).map(|(item, s)| Item { shown: item.shown && hidden(s), ..*item }).collect();
+                nav::nav_focus(&past, at, dir).and_then(|_| nav::nav_focus(&own, at, dir))
+            })
+        };
+        if let Some((_, h, row)) =
+            nav::nav_focus(&items, at, dir).map(|to| still_in(to).unwrap_or(to)).and_then(|i| stops.get(i))
+        {
+            let first = row.and_then(|r| self.entered_controls(hits, r).first().map(|h| (h.serial, h.id)));
+            self.set_focus(first.or(Some((h.serial, h.id))));
         }
     }
 
@@ -4541,7 +4849,7 @@ impl Core {
     /// Every mod's mounted trees as plain data, for `mod test` (`game.ui.tree()`): `[{mod, root, surface, node}]`,
     /// each node `{id, kind, text?, value?, props?, children}`: `value` a Keybind's or a TextInput's text, a Slider's,
     /// a Choice's or a Compare's number; `props` what a test finds a control by and reads, those given (focusKey,
-    /// label, help, title, options, selected, disabled, autoFocus, name, of, unit, dock, passInput, a handle's part).
+    /// label, help, title, options, selected, disabled, autoFocus, focusEnter, name, of, unit, dock, passInput, a handle's part).
     #[must_use]
     pub fn tree(&self) -> serde_json::Value {
         fn node(d: &ModDoc, id: u32, depth: usize, laid: Option<&RootLayout>) -> serde_json::Value {
@@ -4592,6 +4900,7 @@ impl Core {
                 ("autoFocus", p.auto_focus),
                 ("passInput", p.pass_input),
                 ("banner", p.banner),
+                ("focusEnter", p.focus_enter),
             ] {
                 if on {
                     props.insert(k.into(), true.into());

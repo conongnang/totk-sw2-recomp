@@ -9,6 +9,8 @@ the last second. The wait in host/nn_fs.c is compiled with a made-up clock and c
 - nothing open for writing, or a file open for writing but not written for a second: no wait;
 - a write 100 ms ago, then nothing: the close waits until a second after that write, and logs it;
 - a write that goes on: the close stops waiting at 3 s;
+- a save's file closed, but not published by a Commit yet: the close waits for the Commit, at most a second after the
+  last write (tests/test_save_safety_windows.py's close-between-files closes the real thing there);
 - OpenFile counts a file opened for writing, CloseFile uncounts it, WriteFile and SetFileSize mark a write.
 
 python -I -B tests/test_close_waits_for_save.py [--cc gcc]
@@ -34,11 +36,14 @@ static int64_t now_ns = 5000000000LL, write_every_ns, next_write_ns;
 static int sleeps, logs;
 static char last_log[256];
 static void wrote_now(void);
+static int save_unpublished;
+static int64_t publish_at_ns;
 int64_t hos_now_ns(void) { return now_ns; }
 void hos_sleep_ns(int64_t ns) {   /* (the game's threads go on meanwhile: one may write again) */
     sleeps++;
     now_ns += ns;
     if (write_every_ns && now_ns >= next_write_ns) next_write_ns = now_ns + write_every_ns, wrote_now();
+    if (publish_at_ns && now_ns >= publish_at_ns) save_unpublished = 0;
 }
 void hos_log(const char *fmt, ...) {
     va_list ap;
@@ -74,6 +79,17 @@ int main(void) {
     wrote_now();
     hos_fs_wait_writes();
     assert(!sleeps && !logs);   /* written just now, but closed */
+
+    save_unpublished = 1, publish_at_ns = now_ns + 200000000LL;
+    t0 = now_ns;
+    hos_fs_wait_writes();
+    assert(logs == 1 && !save_unpublished && now_ns - t0 <= 220000000LL);   /* a save's: until its Commit */
+
+    save_unpublished = 1, publish_at_ns = 0, logs = 0;
+    wrote_now();
+    t0 = now_ns;
+    hos_fs_wait_writes();
+    assert(logs == 1 && now_ns - t0 >= 990000000LL && now_ns - t0 <= 1020000000LL);   /* a Commit that never comes */
     puts("ok");
     return 0;
 }

@@ -280,7 +280,7 @@ shownOrder = [8, 1, 10, 0, 11, 12, 2, 13, 14, 3, 15, 4, 5, 6, 16, 7, 9]
 default = 2
 first = -2
 label = "Game frame rate cap"
-help = "Limits frames rendered by the game. Generated frames are additional. Changes at once. Past 60 is experimental: the game keeps real time, but some cutscenes and bosses can misbehave (Gohma, the intro's narration). 60 is the safe choice. Uncapped: as fast as the PC can, still at real time; with V-Sync on, the display's refresh rate is the limit. Sub-60 caps (30-59 FPS) use real-time game speed, even when Game speed is Per frame."
+help = "Limits frames rendered by the game. Generated frames are additional. Changes at once. Past 60 is experimental: the game keeps real time, but some cutscenes and bosses can misbehave. 60 is the safe choice. Uncapped: as fast as the PC can, still at real time; with V-Sync on, the display's refresh rate is the limit. Sub-60 caps (30-59 FPS) use real-time game speed, even when Game speed is Per frame."
 store = "options"
 presetExempt = true
 abi = ["renderer", "host"]
@@ -441,15 +441,15 @@ type = "choice"
 options = ["Custom", "Minimum (4GB)", "Low (6GB)", "Balanced (8GB)", "High (12GB)", "Ultra (16GB+)", "Auto (this PC)"]
 hints = [
   "Each row as you set it. Changing most rows yourself comes back to Custom.",
-  "Resolution 50%, Lanczos, Sharpness 30%, the Handheld Profile.",
-  "Resolution 75%, Lanczos, Sharpness 30%.",
-  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Catmull-Rom, Sharpness 30%.",
-  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Lanczos, Sharpness 40%.",
-  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Lanczos, Sharpness 50%.",
+  "Resolution 50%, Lanczos, the Handheld Profile.",
+  "Resolution 75%, Lanczos.",
+  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Catmull-Rom.",
+  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Lanczos.",
+  "Resolution 100% (92% with DLSS, FSR 4 or XeSS), Lanczos.",
   "Chosen for this PC from its graphics card, video memory and screen, and chosen again when they change. The log's \"Auto (this PC)\" line says why.",
 ]
 label = "Quality preset"
-help = "Sets the scaling rows and Shadow resolution for a GPU with that much memory. Frame generation stays yours, and so does the Upscaler, except that Auto (this PC) picks one. The other presets keep a chosen DLAA or native AA, at full size."
+help = "Sets the scaling rows for a GPU with that much memory. Frame generation stays yours, and so does the Upscaler, except that Auto (this PC) picks one. The other presets keep a chosen DLAA or native AA, at full size."
 store = "options"
 abi = ["renderer"]
 place = { tab = "graphics" }
@@ -553,21 +553,21 @@ options = [
   "MAKO Scaler",
 ]
 hints = [
-  "The game's own network.",
-  "NVIDIA's, from a smaller 3D. Softer than the game's own: set Sharpness to around 50–80%. Things that move by themselves can trail for now.",
-  "NVIDIA's, the 3D at full size with its edges smoothed; the slowest. Softer than the game's own: set Sharpness to around 50–80%. Things that move by themselves can trail for now.",
+  "The game's own upscaler.",
+  "NVIDIA's, from a smaller 3D. Things that move by themselves can trail for now.",
+  "NVIDIA's, the 3D at full size with its edges smoothed; the slowest. Things that move by themselves can trail for now.",
   "AMD's, from a smaller 3D, on any GPU: built from AMD's own shaders. Things that move by themselves can trail for now.",
   "AMD's machine-learned upscaler, from a smaller 3D, with AMD's files beside the game. Things that move by themselves can trail for now.",
   "AMD's machine-learned upscaler, the 3D at full size with its edges smoothed; the slowest.",
-  "No upscaler, not even the game's network: the 3D is stretched to the output with a plain linear filter. The fastest choice and the roughest picture, softer below 100%: edges are smoothed only as the Anti-aliasing row says.",
+  "No upscaler, not even the game's network: the 3D is stretched to the output with a plain linear filter. The fastest choice and the roughest picture, softer below 100%: edges are smoothed only by the game's own anti-aliasing.",
   "Intel's machine-learned upscaler, from a smaller 3D, with Intel's libxess.dll beside the game. Things that move by themselves can trail for now.",
   "Intel's machine-learned upscaler, the 3D at full size with its edges smoothed; the slowest.",
   "Qualcomm's lightweight upscaler, from a smaller 3D, on any GPU. Things that move by themselves can trail for now.",
-  "MAKO's lightweight spatial upscaler, from a smaller 3D, on any GPU. Each frame on its own: edges are smoothed only as the Anti-aliasing row says. Sharpness sets how crisp it is.",
+  "MAKO's lightweight spatial upscaler, from a smaller 3D, on any GPU. Each frame on its own: edges are smoothed only by the game's own anti-aliasing.",
 ]
 choiceNeeds = ["", "dlss", "dlaa", "fsr3", "fsr4", "fsr4Aa", "", "xess", "xessAa", "sgsr2", ""]
 label = "Upscaler"
-help = "What scales the 3D up to the Output resolution. DLSS, FSR, XeSS and GSR 2 also do anti-aliasing: for it at full size (DLAA, native AA), turn Dynamic resolution off and set Render resolution to 100%."
+help = "What scales the 3D up to the Output resolution. DLSS, FSR, XeSS and GSR 2 also do anti-aliasing: for it at full size (DLAA, native AA), turn Game's own 3D size off and set Render resolution to 100%."
 store = "options"
 abi = ["renderer"]
 place = { tab = "graphics", after = "handheld_profile", order = 10 }
@@ -673,6 +673,8 @@ place = { tab = "graphics", after = "handheld_profile", order = 32 }
 
 [[settings]]
 id = "skip_upscaler_wait"
+# (TotK's frame limiter is not the one the site frame.limiterWait waits in)
+hideWhen = "game.totk"
 switch = "HOS_FRAME_SKIP_TAIL"
 type = "toggle"
 default = true
@@ -691,7 +693,7 @@ place = { tab = "debug", after = "save_pipeline_list", order = 65 }
 id = "dynamic_resolution"
 hintWhen = [
   { when = "!start.known" },
-  { when = "value != 0", text = "Automatic: the game adjusts the 3D resolution dynamically to maintain frame rate." },
+  { when = "value != 0", text = "The 3D at 75% of the Output resolution." },
   { when = "value == 0", text = "Fixed render resolution: choose a steady scale on the Render resolution slider below." },
 ]
 valueFrom = "start.dynamicResolution"
@@ -702,15 +704,16 @@ textWhen = [
 ]
 type = "toggle"
 default = true
-label = "Dynamic resolution"
-help = "Lets the renderer adjust the 3D resolution automatically between the configured minimum (50% by default) and 100% when the GPU is busy, including with frame generation."
+label = "Game's own 3D size"
+help = "On: the 3D at 75% of the Output resolution, the share the game has on the console. Off: the share you choose on Render resolution. Applies after a restart."
 store = "run"
 codec = "view"
 place = { tab = "graphics", after = "handheld_profile", order = 35 }
 
 [[settings]]
 id = "drs_min_scale"
-hideWhen = "dlss == 0"
+# (TotK's 3D keeps one size for the run: host/totk_display.c)
+hideWhen = "game.totk || dlss == 0"
 hintWhen = [
   { when = "dlss == 1 && value == 1", text = "NVIDIA DLSS does not support 42%, so Dynamic resolution stops at 50% here. Choose 33% for a lower floor on DLSS." },
 ]
@@ -735,13 +738,13 @@ place = { tab = "graphics", after = "handheld_profile", order = 37 }
 id = "resolution"
 hintWhen = [
   { when = "value < 0 || value > 9" },
-  { when = "dlss == 1 && (value == 0)", text = "The game lowers it when the GPU is busy, and DLSS follows. Set Sharpness to around 50–80%." },
+  { when = "dlss == 1 && (value == 0)", text = "The game lowers it when the GPU is busy, and DLSS follows." },
   { when = "dlss == 1 && (value == 1)" },
   { when = "dlss == 1 && (value == 2 || value == 8 || value == 9)", text = "Between Native and Quality: sharper than Quality, a little slower." },
-  { when = "dlss == 1 && (value == 3)", text = "DLSS's Quality mode: its sharpest from a smaller 3D. Set Sharpness to around 50–80%." },
-  { when = "dlss == 1 && (value == 4)", text = "Faster, and softer. Set Sharpness to around 50–80%." },
-  { when = "dlss == 1 && (value == 5)", text = "Between Quality and Performance. Set Sharpness to around 50–80%." },
-  { when = "dlss == 1 && (value == 6)", text = "DLSS's fastest mode, and its softest. Set Sharpness to around 50–80%." },
+  { when = "dlss == 1 && (value == 3)", text = "DLSS's Quality mode: its sharpest from a smaller 3D." },
+  { when = "dlss == 1 && (value == 4)", text = "Faster, and softer." },
+  { when = "dlss == 1 && (value == 5)", text = "Between Quality and Performance." },
+  { when = "dlss == 1 && (value == 6)", text = "DLSS's fastest mode, and its softest." },
   { when = "dlss == 1 && (value == 7)", text = "Between Performance and Ultra Performance." },
   { when = "dlss == 2", text = "DLAA: the 3D at the picture's full size, anti-aliased by DLSS. The sharpest, and the heaviest." },
   { when = "dlss == 3 && (value == 0)", text = "The game lowers it when the GPU is busy, and FSR follows." },
@@ -762,7 +765,7 @@ hintWhen = [
   { when = "dlss == 4 && (value == 7)" },
   { when = "dlss == 5", text = "FSR 4's native AA: the 3D at the picture's full size. The sharpest, and the heaviest." },
   { when = "dlss == 6 && (value == 0)", text = "The game lowers it when the GPU is busy; the 3D is stretched from whatever size it draws." },
-  { when = "dlss == 6 && (value == 1)", text = "The 3D at the output's full size, not stretched: the sharpest, its edges smoothed only as the Anti-aliasing row says." },
+  { when = "dlss == 6 && (value == 1)", text = "The 3D at the output's full size, not stretched: the sharpest, its edges smoothed only by the game's own anti-aliasing." },
   { when = "dlss == 6 && (value == 2 || value == 3 || value == 4 || value == 5 || value == 6 || value == 7 || value == 8 || value == 9)", text = "A steady size, stretched to the output: lower is faster, and blurrier." },
   { when = "dlss == 7 && (value == 0)", text = "The game lowers it when the GPU is busy, and XeSS follows." },
   { when = "dlss == 7 && (value == 1 || value == 7)" },
@@ -774,7 +777,7 @@ hintWhen = [
   { when = "dlss == 7 && (value == 8 || value == 9)", text = "XeSS's Ultra Quality Plus mode, 1.3x: sharper than Ultra Quality, a little slower." },
   { when = "dlss == 8", text = "XeSS's Native AA: the 3D at the picture's full size. The sharpest, and the heaviest." },
   { when = "dlss == 9 && (value == 1)", text = "GSR 2's native AA: the 3D at the picture's full size. The sharpest, and the heaviest." },
-  { when = "dlss == 10 && (value == 1)", text = "The 3D at the output's full size: MAKO only sharpens it, its edges smoothed only as the Anti-aliasing row says." },
+  { when = "dlss == 10 && (value == 1)", text = "The 3D at the output's full size: MAKO only sharpens it, its edges smoothed only by the game's own anti-aliasing." },
   { when = "value == 0", text = "The game lowers it when the GPU is busy." },
   { when = "value == 1", text = "The 3D at the output's full size: the sharpest, and the slowest." },
   { when = "value == 2 || value == 3 || value == 4 || value == 5 || value == 6 || value == 7 || value == 8 || value == 9", text = "A steady size: lower is faster, and softer." },
@@ -1134,6 +1137,8 @@ place = { tab = "dlss5_settings", order = 120 }
 # (game/crates/api/src/settings/sim_turf.rs).
 [[settings]]
 id = "sim_turf_actor_renderer"
+# (the simulated turf grows from Ocarina of Time's grass programs)
+hideWhen = "game.totk"
 type = "choice"
 options = ["Game's", "Longshot"]
 default = 0
@@ -1147,6 +1152,8 @@ place = { tab = "sim_turf_settings", order = 0 }
 
 [[settings]]
 id = "sim_turf_actor_preset"
+# (the simulated turf grows from Ocarina of Time's grass programs)
+hideWhen = "game.totk"
 valueFrom = "simTurf.preset"
 textWhen = [
   { when = "value == 0", text = "Off" },
@@ -1170,6 +1177,8 @@ place = { tab = "sim_turf_settings", order = 1 }
 
 [[settings]]
 id = "sim_turf_actor_blades"
+# (the simulated turf grows from Ocarina of Time's grass programs)
+hideWhen = "game.totk"
 type = "slider"
 min = 0
 max = 150
@@ -1185,6 +1194,8 @@ place = { tab = "sim_turf_settings", order = 2 }
 
 [[settings]]
 id = "sim_turf_actor_reach"
+# (the simulated turf grows from Ocarina of Time's grass programs)
+hideWhen = "game.totk"
 type = "slider"
 min = 1
 max = 100
@@ -1200,6 +1211,8 @@ place = { tab = "sim_turf_settings", order = 3 }
 
 [[settings]]
 id = "sim_turf_actor_fade_start"
+# (the simulated turf grows from Ocarina of Time's grass programs)
+hideWhen = "game.totk"
 type = "slider"
 min = 0
 max = 43
@@ -1460,18 +1473,41 @@ id = "totk_grass_range"
 switch = "HOS_TOTK_GRASS_RANGE"
 type = "slider"
 min = 100
-max = 400
+max = 200
 step = 25
 default = 100
 unit = "%"
 label = "Grass distance"
-help = "How far around you grass grows, in percent of the game's (its grass map covers 62.5 m): higher keeps meadows grassy further out instead of growing grass a short way ahead of you, for more GPU time. Applies after a restart."
+help = "How far grass is drawn, in percent of the game's: higher gives thicker grass in the middle distance and turf and flowers further out, for more GPU time. The tall blades close to you reach up to a quarter further, as far as the game loads them. Applies after a restart."
 store = "options"
 restart = true
 presetExempt = true
 hideWhen = "!game.totk"
 abi = ["host"]
 place = { tab = "graphics", section = "detail", after = "totk_shadow_range", order = 30 }
+
+# (fix/view: the actor table's radii, host/totk_distance.c, after TotK Recomp's draw distance presets; read at the start)
+[[settings]]
+id = "totk_draw_distance"
+switch = "HOS_TOTK_DRAW_DISTANCE"
+switchValues = ["0", "120", "135", "150"]
+type = "choice"
+options = ["Game's", "120%", "135%", "150%"]
+default = 0
+label = "Draw distance"
+help = "How far rocks, trees, ruins and other scenery are drawn, in percent of the game's, up to 1000 m: more to see in the distance, for more memory, processor and GPU time. Creatures, people and items keep the game's distance. Applies after a restart."
+hints = [
+  "The game's own distances.",
+  "Up to a fifth further.",
+  "Up to a third further.",
+  "Up to half as far again: the most work for the PC.",
+]
+store = "options"
+restart = true
+presetExempt = true
+hideWhen = "!game.totk"
+abi = ["host"]
+place = { tab = "graphics", section = "detail", after = "totk_grass_range", order = 35 }
 
 # (fix/quality: TotK Recomp's set steady, host/totk_quality.c; read at the start, TotK only, off as in TotK Recomp)
 [[settings]]
@@ -1486,4 +1522,4 @@ restart = true
 presetExempt = true
 hideWhen = "!game.totk"
 abi = ["host"]
-place = { tab = "graphics", section = "detail", after = "totk_grass_range", order = 40 }
+place = { tab = "graphics", section = "detail", after = "totk_draw_distance", order = 40 }

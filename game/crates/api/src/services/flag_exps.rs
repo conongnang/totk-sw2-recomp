@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use content::byml::{Document, Node};
 use game_core::flag_exp::{Op, Table};
 
-/// The decoded list's bytes, at most (the game's is 1.4 MB).
-const LIST_MAX: usize = 16 << 20;
+/// The decoded list's bytes, at most (Ocarina of Time's is 1.4 MB, TotK's larger; the warning says a refused one's size).
+const LIST_MAX: usize = 128 << 20;
 
 /// The real game's table, kept with the file's path and size it was read from.
 type Kept = Option<(String, u64, Option<Arc<Table>>)>;
@@ -57,16 +57,27 @@ fn list_path() -> Option<String> {
 
 /// The list read and kept, by its path and size.
 fn load(path: String, size: u64) -> Option<Arc<Table>> {
-    let t = host_sys::romfs::read_zs(&path, LIST_MAX).and_then(|b| decode(&b));
-    if t.is_none() {
-        host_sys::log::warn(&format!("flags: {path} could not be read: flags.evaluate and enumValue answer nothing"));
+    let t = match host_sys::romfs::read_zs(&path, LIST_MAX) {
+        None => Err(format!("not unpacked ({} bytes unpacked)", host_sys::romfs::zs_content_size(&path))),
+        Some(b) => decode(&b),
+    };
+    if let Err(why) = &t {
+        host_sys::log::warn(&unread(&path, why));
     }
+    let t = t.ok();
     *KEPT.lock().unwrap_or_else(PoisonError::into_inner) = Some((path, size, t.clone()));
     t
 }
 
-fn decode(bytes: &[u8]) -> Option<Arc<Table>> {
-    Document::read(bytes).ok().and_then(|d| d.root.as_ref().and_then(read_table)).map(Arc::new)
+/// The table of a list's bytes; `Err` says what is wrong with them.
+fn decode(bytes: &[u8]) -> Result<Arc<Table>, String> {
+    let d = Document::read(bytes).map_err(|e| e.to_string())?;
+    d.root.as_ref().and_then(read_table).map(Arc::new).ok_or_else(|| "no \"Data\" in it".to_owned())
+}
+
+/// The log's line for a list that is not read.
+fn unread(path: &str, why: &str) -> String {
+    format!("flags: {path} could not be read: {why}: flags.evaluate and enumValue answer nothing")
 }
 
 /// Starts reading the game's list on a thread of its own, once (the game; nothing in the fake game).
@@ -114,11 +125,10 @@ pub(crate) fn table() -> Lookup {
             return t.clone().map_or(Lookup::Missing, Lookup::Ready);
         }
         let t = decode(&bytes);
-        if t.is_none() {
-            host_sys::log::warn(&format!(
-                "flags: {path} could not be read: flags.evaluate and enumValue answer nothing"
-            ));
+        if let Err(why) = &t {
+            host_sys::log::warn(&unread(&path, why));
         }
+        let t = t.ok();
         *kept = Some((bytes, t.clone()));
         t.map_or(Lookup::Missing, Lookup::Ready)
     })
@@ -129,7 +139,8 @@ pub(crate) fn table() -> Lookup {
 pub(crate) fn read_table(root: &Node) -> Option<Table> {
     let data = root.get("Data")?;
     let mut t = Table::default();
-    for e in data.get("BoolExp")?.as_array()? {
+    // (a list may be without rules or without named values: what it has is read)
+    for e in data.get("BoolExp").and_then(Node::as_array).map_or(&[][..], Vec::as_slice) {
         let Some(hash) = e.get("Hash").and_then(word) else { continue };
         let Some(values) = e.get("Values").and_then(Node::as_array) else { continue };
         let ops = values

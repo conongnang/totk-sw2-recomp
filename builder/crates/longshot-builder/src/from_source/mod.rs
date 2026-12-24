@@ -453,7 +453,7 @@ fn third_party_objects(src: &Path, fs: &Path, cache: &Path, jobs: usize, r: &Rep
         let k = k.to_string_lossy();
         if k.starts_with("RX_")
             || k.starts_with("A64_")
-            || (k.starts_with("LONGSHOT_") && !k.starts_with("LONGSHOT_MEM_"))
+            || (k.starts_with("LONGSHOT_") && !k.starts_with("LONGSHOT_MEM_") && k != "LONGSHOT_OWN_OBJECTS")
         {
             c.env_remove(&*k);
         }

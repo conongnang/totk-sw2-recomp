@@ -1,13 +1,9 @@
 # DLSS 5
 
-> This page comes from Longshot, the project TotK NS2E is a fork of, and is kept for the settings and switches the
-> two share. Parts of it still describe Ocarina of Time, Linux or Longshot's launcher, which TotK NS2E does not
-> have: [getting started](getting-started.md) and [help](common-issues.md) are TotK NS2E's own.
-
 DLSS 5 is NVIDIA's neural rendering model. It adds detail to faces, skin and surfaces after the upscaler, before the HUD.
-It costs a lot of GPU time: about 8.9 ms a frame at 3416x1440 on an RTX 5090.
+It costs a lot of GPU time: about 8.9 ms a frame at 3416x1440 on an RTX 5090, measured in another game.
 
-NVIDIA's own file holds its FP8 model, which runs on RTX 50 GPUs only. On Windows, RTX 20, 30 and 40 GPUs can run DLSS
+NVIDIA's own file holds its FP8 model, which runs on RTX 50 GPUs only. RTX 20, 30 and 40 GPUs can run DLSS
 5 with the community FP16 conversion of that file ([below](#rtx-20-30-and-40-the-fp16-file)).
 
 ## Put NVIDIA's file in place
@@ -15,7 +11,7 @@ NVIDIA's own file holds its FP8 model, which runs on RTX 50 GPUs only. On Window
 TotK NS2E does not include or download the model. Put NVIDIA's `nvngx_dlssnr.dll` in one of these folders:
 
 - the game's `ngx` folder, beside `nvngx_dlss.dll`;
-- `%LOCALAPPDATA%\TotK NS2E\ngx`, which a Launcher update does not touch;
+- `%LOCALAPPDATA%\TotK NS2E\ngx`, which an update does not touch;
 - the folder `RX_VK_DLSS_DIR` names.
 
 Start the game. TotK NS2E looks for the file once at each start. NVIDIA's runtime loads only a file that NVIDIA signed: a
@@ -23,7 +19,7 @@ changed or converted file does not start there. NVIDIA's FP8 model runs on RTX 5
 
 ## RTX 20, 30 and 40: the FP16 file
 
-On Windows, TotK NS2E also runs the community FP16 conversion of `nvngx_dlssnr.dll` (a modified NVIDIA file: it runs on
+TotK NS2E also runs the community FP16 conversion of `nvngx_dlssnr.dll` (a modified NVIDIA file: it runs on
 RTX 20, 30, 40 and 50 GPUs). TotK NS2E does not include or download it either. Put it, named `nvngx_dlssnr.dll`, in an
 `fp16` folder inside one of the folders above, for example `%LOCALAPPDATA%\TotK NS2E\ngx\fp16\nvngx_dlssnr.dll`.
 
@@ -36,7 +32,6 @@ RTX 20, 30, 40 and 50 GPUs). TotK NS2E does not include or download it either. P
 - NVIDIA's runtime refuses a modified file, so TotK NS2E loads this one itself and calls it through
   `longshot_nvngx.dll_nr.dll`, beside `longshot_vk.dll` (a build with NVIDIA DLSS makes it). It does not turn off any
   check of NVIDIA's and changes no setting of Windows.
-- Linux: no. The FP16 file is a Windows file.
 
 Which file runs:
 
@@ -52,9 +47,9 @@ the row shows).
 
 ## The rows
 
-The **DLSS 5** rows of the Graphics tab, under the Upscaler's rows (after Sharpness), show only when all of these are true:
+The **DLSS 5** rows of the Graphics tab, under the Upscaler's rows, show only when all of these are true:
 
-- the file (NVIDIA's, or on Windows the FP16 one) is in one of the folders above;
+- the file (NVIDIA's, or the FP16 one) is in one of the folders above;
 - the GPU is an NVIDIA GPU;
 - the build has NVIDIA DLSS;
 - the Upscaler is NVIDIA DLSS, NVIDIA DLAA or AMD FSR.
@@ -65,7 +60,7 @@ on an RTX 50 GPU with both files ([above](#rtx-20-30-and-40-the-fp16-file)). The
 it does not run.
 
 The rows are the DLSS 5 rows of the Bloodborne PC port. **DLSS 5 preset** is **Default**: the values below, tuned in
-the game (Kokiri Forest, an RTX 5090 at 5120x2160 with DLAA). Change a row and the preset says **Custom**: the values
+Ocarina of Time by Longshot, the project TotK NS2E is a fork of, and not yet for this game. Change a row and the preset says **Custom**: the values
 you set are your Custom set. Choose **Default** to put all the rows back; your Custom set is kept, and **Custom** gives
 it back, also after a restart (`dlss5_custom` in the graphics mod's table of `settings.toml`). A row changed while on
 Default makes a new Custom set. Until you have one, the preset row stays on Default. The preset does not set **DLSS 5 model**.
@@ -96,8 +91,7 @@ runtime allocates more of its own).
 `LONGSHOT_SET=system/graphics:dlss5=true` (or `false`) turns DLSS 5 on or off for one run (`RX_VK_DLSS_NR` is gone).
 `RX_VK_DLSS_NR_DEBUG=1..5` shows its input, the model's raw
 output, the difference x20, depth or motion vectors, for one run. `LONGSHOT_SET=system/graphics:dlss5_model=<auto,
-nvidia or fp16>` chooses the file on an RTX 50 GPU with both, for one run. On Linux the rows show only with
-`RX_VK_DLSS_NR_LINUX=1`, and the native NGX must offer neural rendering: the Windows file cannot be used there.
+nvidia or fp16>` chooses the file on an RTX 50 GPU with both, for one run.
 
 ## How it works
 
@@ -115,12 +109,12 @@ The model runs over the upscaler's picture, before the HUD, with the scene's dep
 comes back through a composition (`gpu/vk/shaders/dlss_nr_composite.comp`): the detail and colour strengths and the
 highlight guard, as the Bloodborne port composes it, except that the extra saturation above colour strength 1 follows
 the detail strength up to 1, so detail strength 0 is the upscaler's picture. Below 100% model resolution, and with HDR
-colour (DLAA before the bloom, Native HDR), the model sees a proxy and only its edit is laid over the picture. After the
+colour (Native HDR), the model sees a proxy and only its edit is laid over the picture. After the
 upscaler the picture has no jitter, so the model keeps its history from frame to frame; it starts again only on a cut or
 a change of size.
 
 Feature 18 and the `DLSSNR.*` parameter names are not in NVIDIA's public NGX SDK. They come from HypeZ85's Hookshot
-[pull request 1590](https://github.com/NotRexed/Hookshot/pull/1590) (commit `a1f730de`), which TheDevil brought to TotK NS2E
+[pull request 1590](https://github.com/NotRexed/Hookshot/pull/1590) (commit `a1f730de`), which TheDevil brought to Longshot
 (#173, #619, #620); the public [OptiScaler DLSS-NR fork](https://github.com/Dagherbou/OptiScaler_DLSSNR) (Dagherbou,
 GPL-3.0) drives the model the same way. The composition follows the Bloodborne PC port's, which follows that fork's; its
 blend between the picture's own colour and the model's follows RenoDX's DLSS 5 addon (clshortfuse). NVIDIA

@@ -54,6 +54,7 @@
 #include "page_table_census.h"
 #include "state_rules.h"
 #include "flat_map.h"
+#include "end_discards.h"
 #include "settings/options.h"          // (opts.anisotropy: the Anisotropic filtering row; resolution_scale)
 #include "settings/settings.h"         // (settings_now().game_aa: the Anti-aliasing row)
 #include "vk_program_hooks.h"   // (longshot: the mods' program hooks, gfx.programs)
@@ -85,8 +86,10 @@
 #include "vk_dump.h"
 #include "vk_gprof.h"
 #include "vk_jobs.h"
+#include "vk_progcache.h"
 #include "vk_shader.h"
 #include "vk_texture.h"
+#include "vk_totk_motion.h"
 #include "depth_twin.h"
 #include "movie_upscale_policy.h"
 #include "skip_code.h"
@@ -99,6 +102,7 @@
 #include "translate_wait.h"
 #include "precompile_save.h"   // (the pipeline cache written before the title after a long precompile)
 #include "bounded_wait.h"   // (the load-at-create start's wait for its builds, bounded by their progress)
+#include "libraries_later.h"   // (TotK NS2E: the stage libraries the preparation leaves for play)
 #include "start_steps.h"    // (a first start's warm and load at create on the bar as one count)
 #include "quick_pipe.h"
 #include "totk_picture.h" // (TotK NS2E: the draw that writes its picture, for ReShade)
@@ -1243,6 +1247,7 @@ struct PlayCache {
 };
 std::atomic<PlayCache*> play_cache{nullptr};   // (null before play, and without pipelineCreationCacheControl)
 uint32_t play_seq = 0;                         // (the highest play file number read or written)
+std::mutex play_save_mu;                       // (play_seq and the play files: a save's thread, the window's close, later_save)
 constexpr size_t kPlayFilesKept = 16;
 std::string play_path(uint32_t n) {
     return pcache_dir + "longshot_vk_pipelines_play_" + std::to_string(n) + ".bin";
@@ -1338,8 +1343,7 @@ void predicted_use_log();   // (below, with the predicted pipelines)
 /// generation for a next save, and neither the save nor a close behind it (mu) hangs. With the lock off the users are waited
 /// for as before. The close's worst case: wait_ms for the users, then wait_ms for each of play_file_write's two fetches
 void play_cache_save(int wait_ms = -1, bool queue = true) {
-    static std::mutex mu;   // (a save's thread and the window's close, pipeline_cache_close)
-    std::lock_guard lk(mu);
+    std::lock_guard lk(play_save_mu);
     static std::vector<PlayCache*> unsaved;
     if (PlayCache* g = play_cache.load(); g && g->built.load()) {
         unsaved.reserve(unsaved.size() + 1);   // (before it is taken away: it cannot then be lost to a failed allocation)
@@ -3357,6 +3361,18 @@ void state_record_compute(uint64_t key) {
 }
 /// (longshot) The player's own state list as it is now, whole records only (state_mu held, so no record is half written): what
 /// the menu's Save my pipeline list zips (settings/pipeline_list.cpp). *present: whether there is one
+/// (TotK NS2E) A preparation's own process (--prepare-shaders: nothing else runs) uses what the PC has: its steps after the
+/// translation run on as many threads as the translation (prepare_cpus: the free memory bounds them), not on half the CPUs or 16,
+/// and the texture pipelines are made beside them (texture_warm_begin). RX_VK_PREPARE_WIDE=0: as before
+bool prepare_wide() {
+    static const bool on = env_on("LONGSHOT_PREPARE_ONLY") && env_on_or("RX_VK_PREPARE_WIDE", 1);
+    return on;
+}
+/// The threads of such a step, which had `before`. Not on Intel, whose compiler's memory other rules bound (intel_compiles.h)
+unsigned prepare_step_threads(unsigned before) {
+    before = std::clamp(before, 1u, 32u);
+    return prepare_wide() && dev.props.vendorID != 0x8086 ? std::max(before, prepare_cpus()) : before;
+}
 /// Every pipeline of the state lists (the player's own and the shipped one): its program translated
 /// when the program cache lacks it, then noted in longshot_pipelines.bin for precompile_run to build. RX_VK_NO_STATE_LIST=1: off
 void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_seed = false) {
@@ -3424,7 +3440,7 @@ void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_s
         }
     };
     std::vector<std::thread> threads;
-    for (unsigned i = 0; i < std::clamp(half_cpus(), 1u, 32u); i++) threads.emplace_back(worker);
+    for (unsigned i = 0; i < prepare_step_threads(half_cpus()); i++) threads.emplace_back(worker);
     for (std::thread& t : threads) t.join();
     // then each pipeline, noted as a draw would note it
     std::unordered_set<uint64_t> keys;
@@ -3478,7 +3494,7 @@ void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_s
         }
     };
     threads.clear();
-    for (unsigned i = 0; i < std::clamp(half_cpus(), 1u, 32u); i++) threads.emplace_back(variant_worker);
+    for (unsigned i = 0; i < prepare_step_threads(half_cpus()); i++) threads.emplace_back(variant_worker);
     for (std::thread& t : threads) t.join();
     std::unordered_map<uint64_t, const Program*> plain_of;   // (by program key: the variant nothing bound makes)
     for (size_t i = 0; i < variant_of.size(); i++)
@@ -3575,6 +3591,9 @@ bool gpl_wanted() {
 }
 std::mutex gpl_mu;
 std::unordered_map<uint64_t, VkPipeline> gpl_libs;   // (null: cold and a worker's to build, or it failed. Not asked for again)
+/// (TotK NS2E) A cache this thread's stage libraries are built into instead of ours (later_build): play's own saves are then not
+/// set off by them, and theirs is written on its own
+thread_local VkPipelineCache own_library_cache = VK_NULL_HANDLE;
 /// cold_key: set to the library's key when the driver would have had to compile it (the caller has a worker build it: gpl_build_cold)
 VkPipeline gpl_part(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, int part, uint64_t key,
                     uint64_t* cold_key) {
@@ -3950,7 +3969,15 @@ PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets&
         if (deferred && dev.vk13.pipelineCreationCacheControl) {
             bool cold = false;
             const quick_pipe::Raise asking(ask_start_first);
-            if (const VkPipeline pl = build_graphics(p, s, at, topo, -1, &cold)) {
+            gate_busy = false;
+            VkPipeline pl = build_graphics(p, s, at, topo, -1, &cold);
+            // AMD's driver can key on the blend equation the pipeline names even where the draw sets it dynamically (or has
+            // blending off), so the prepared pipeline is missed: asked for once more as it was prepared.
+            // RX_VK_PIPE_RETRY_NOTE=0: not asked again, as before
+            static const bool retry_note = env_on_or("RX_VK_PIPE_RETRY_NOTE", 1);
+            if (!pl && cold && !gate_busy && retry_note && dev.eds3_blend && dev.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY)
+                pl = programs_retry_deferred(p, key, s);
+            if (pl) {
                 e->pipeline = pl;
                 e->ready.store(true, std::memory_order_release);
                 return remember(e);
@@ -4305,6 +4332,7 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
     if (slow_full_build && test_slow_ms() > 0) std::this_thread::sleep_for(std::chrono::milliseconds(test_slow_ms()));
     // (longshot) a quick build into no cache: an unoptimized pipeline saved would be what a later run's full build is answered with
     const VkPipelineCache cache = quick_build ? VK_NULL_HANDLE
+                                  : own_library_cache ? own_library_cache
                                   : lib_cached || (part < 0 && !driver_cache_only) ? pcache : driver_ask_cache;
     VkResult r = graphics_with(cache, &ci, &pl);
     // The AMD Windows compiler can reject ordinary graphics pipelines with its optimizer on. (A fault caught in it is kDriverFault
@@ -4329,7 +4357,7 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
             if (logged++ < 10) logf("vk: library %d of %016llx not made (%d)", part, (unsigned long long)p.key, (int)r);
             return VK_NULL_HANDLE;
         }
-        pcache_built_since_save += lib_cached && !cold;   // (one that was compiled, here or by a worker: the cache has something to save)
+        pcache_built_since_save += lib_cached && !cold && !own_library_cache;   // (one that was compiled, here or by a worker: the cache has something to save)
         return pl;
     }
     if (r != VK_SUCCESS) {
@@ -6929,6 +6957,20 @@ VkResult extern_guarded_compute(VkPipelineCache cache, const VkComputePipelineCr
     return made ? VK_SUCCESS : p == VK_SUCCESS ? r : p;
 }
 VkResult extern_guarded_shader_module(const VkShaderModuleCreateInfo* ci, VkShaderModule* m) {
+    // (RX_VK_DISCARD_ENDS=1, end_discards.h: here and not in the translation, whose stamp every kept program hangs on)
+    static const bool discards_end = env_on("RX_VK_DISCARD_ENDS");
+    VkShaderModuleCreateInfo changed;
+    std::vector<uint32_t> words;
+    if (discards_end) {
+        static std::atomic<uint32_t> programs{0}, discards{0}, ended{0};
+        end_discards::Count had;
+        if (end_discards::rewrite(ci->pCode, ci->codeSize / 4, &words, &had))
+            changed = *ci, changed.pCode = words.data(), changed.codeSize = words.size() * 4, ci = &changed;
+        if (had.discards) {
+            const uint32_t all = discards += had.discards, now = ended += had.ended, k = ++programs;
+            if (!(k & (k - 1))) logf("vk: %u fragment programs with a discard: %u of their %u discards end the pixel (RX_VK_DISCARD_ENDS)", k, now, all);
+        }
+    }
     if (!journal_wanted()) return guarded_shader_module(ci, m);
     // (a --prepare-shaders run with a journal: the module's program is the one make_module has just asked
     // driver_faulted_program about on this thread; 0 for a shader of the renderer's own)
@@ -7429,17 +7471,29 @@ void device_fault_report() {
     std::vector<VkDeviceFaultVendorInfoEXT> vendor(counts.vendorInfoCount);
     VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
     info.pAddressInfos = addrs.data(), info.pVendorInfos = vendor.data();
+    const VkDeviceSize binary = counts.vendorBinarySize;
     counts.vendorBinarySize = 0;
-    if (vkGetDeviceFaultInfoEXT(dev.device, &counts, &info) != VK_SUCCESS) return;
-    logf("vk: device fault: %s", info.description);
+    // (Longshot 42f7fa63f) VK_INCOMPLETE: there is vendor binary data, which this report does not ask for, or more entries
+    // than the first query counted; what was written is whole. NVIDIA's losses said no line here, most likely for this
+    const VkResult r = vkGetDeviceFaultInfoEXT(dev.device, &counts, &info);
+    if (r != VK_SUCCESS && r != VK_INCOMPLETE) {
+        logf("vk: device fault: no information (%d, from the second query)", (int)r);
+        return;
+    }
+    addrs.resize(std::min<size_t>(addrs.size(), counts.addressInfoCount));
+    vendor.resize(std::min<size_t>(vendor.size(), counts.vendorInfoCount));
+    const char* part = r != VK_INCOMPLETE ? (binary ? " (its vendor binary data left out)" : "")
+                       : binary          ? " (VK_INCOMPLETE: only part of it read, its vendor binary data left out)"
+                                         : " (VK_INCOMPLETE: only part of it read, entries may be missing)";
+    logf("vk: device fault: %.*s%s", (int)sizeof info.description, info.description, part);   // (a full one has no NUL)
     static const char* kinds[] = {"none", "read invalid", "write invalid", "execute invalid", "instruction pointer unknown",
                                   "instruction pointer invalid", "instruction pointer fault"};
     for (const auto& a : addrs)
         logf("vk:   %s at %#llx (precision %#llx)", (unsigned)a.addressType < 7 ? kinds[a.addressType] : "?",
              (unsigned long long)a.reportedAddress, (unsigned long long)a.addressPrecision);
     for (const auto& v : vendor)
-        logf("vk:   vendor: %s (code %#llx, data %#llx)", v.description, (unsigned long long)v.vendorFaultCode,
-             (unsigned long long)v.vendorFaultData);
+        logf("vk:   vendor: %.*s (code %#llx, data %#llx)", (int)sizeof v.description, v.description,
+             (unsigned long long)v.vendorFaultCode, (unsigned long long)v.vendorFaultData);
 }
 
 void checkpoint_mark(VkCommandBuffer cmd, uint64_t key, char kind) {
@@ -11294,6 +11348,38 @@ static void dlss_trace_draw(const NvnState& s, const Program& p, const DrawArgs&
     logf("%s", line);
 }
 
+/// (TotK NS2E) A solid draw of TotK's scene, for its per-object motion (vk_totk_motion.cpp): indexed triangles over the whole of the
+/// scene's targets, one sample, the depth tested and written. What tests or writes no depth is an effect, a decal or a screen
+/// pass, whose motion would land on the surface behind it
+static void totk_motion_check(const NvnState& s, const Program& p, const DrawArgs& d, const Targets& at, VkPrimitiveTopology topo) {
+    if (d.mesh || !d.indexed || d.indirect || d.count <= 0 || d.prim == NVN_DRAW_PRIMITIVE_QUADS || !at.n || !at.depth ||
+        at.depth_format != VK_FORMAT_D32_SFLOAT || at.samples != VK_SAMPLE_COUNT_1_BIT ||
+        s.raster_discard || (d.itype == 0 && !dev.index_uint8) || !temporal_scene_size(at.width, at.height) ||
+        !totk_taa::whole_viewport(s.viewport[0], at.width, at.height) || (!temporal_wanted() && !(totk_fg_inputs_on() && temporal_fg_inputs())))
+        return;
+    const bool solid = s.ds.dt && s.ds.dw;
+    totk_motion_seen(solid);
+    if (!solid) return;
+    uint32_t inputs = 0;
+    void* const wants = totk_motion_wants(p, &inputs);
+    if (!wants) return;
+    TotkMotionDraw m;
+    m.depth = at.depth, m.topology = topo;
+    m.restart = s.restart && topo != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    // (as dynamic_state sets them)
+    m.cull = s.poly.cull == NVN_FACE_FRONT ? VK_CULL_MODE_FRONT_BIT
+           : s.poly.cull == NVN_FACE_BACK ? VK_CULL_MODE_BACK_BIT
+           : s.poly.cull == NVN_FACE_FRONT_AND_BACK ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE;
+    m.front = s.poly.front == NVN_FRONT_FACE_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    m.near_z = std::clamp(s.depth_near, 0.0f, 1.0f), m.far_z = std::clamp(s.depth_far, 0.0f, 1.0f);
+    for (uint32_t i = 0; i < 16 && (int)i < s.nvattr; i++) {
+        if (!(inputs >> i & 1)) continue;
+        const VkFormat f = vertex_format(reinterpret_cast<const nvn_va_st*>(&s.vattr[i])->fmt);
+        if (f != VK_FORMAT_UNDEFINED) m.attribute[i] = supported_vertex_format(f);
+    }
+    totk_motion_note(s, p, d, m, wants);
+}
+
 /// (longshot) A skinned draw into the scene, for the temporal upscaler's actor motion (vk_temporal.cpp: DLSS's and FSR's). The game's characters and the things that
 /// move by themselves are indexed draws of one vertex stream: the position at attribute 0 (RGB32F or RGBA16F), the weights at 4
 /// (and 5, RGBA8), the joints at 6 (and 7, RGBA16UI or RGBA8UI), the bone palette in the vertex stage's uniform buffer 6 (NVN's
@@ -12214,6 +12300,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         if (hid) SKIP_HERE();
     }
     if (skinned.depth) temporal_note_skinned_draw(skinned);
+    if (totk_motion_on()) [[unlikely]] totk_motion_check(s, p, d, at, topo);
     // (a native mesh draw the scene part wants the triangles of: its fallback run for them once it is recorded, after the hooks
     // below, which are destroyed first)
     struct CaptureGuard {
@@ -12254,6 +12341,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         rt::mask_before_draw(cmd, s, p, d, ra);   // (the traced AO into the game's SSAO image, before the combine samples it)
         rt_guard.cmd = cmd, rt_guard.s = &s, rt_guard.p = &p, rt_guard.d = &d;
     }
+    // (TotK NS2E: and, after the preset, frame generation's copy of the picture without the HUD, vk_framegen.cpp
+    // framegen_hud_before: made at OoT's upscale alone, TotK's HUD was moved and smeared with the scene in every made frame)
     // (TotK NS2E, issue 19) ReShade's preset after the draw that writes TotK's picture, before its HUD (totk_picture.h): TotK
     // has no upscale network, whose dispatch hands it the picture in Ocarina of Time (finish_upscale_picture). A draw left out
     // (a pipeline still being made) wrote no picture: nothing then. Declared before the two
@@ -12271,12 +12360,19 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                 reshade_waiting.composite(tex, texture_frame_no());
                 return;
             }
-            if (!reshade_waiting.fxaa(texture_frame_no())) return;
+            if (reshade_waiting.fxaa(texture_frame_no())) picture_done(cmd, tex);
+        }
+        /// The picture is whole and the HUD not on it yet
+        static void picture_done(VkCommandBuffer cmd, Texture* tex) {
+            const bool preset = reshade::enabled.load(std::memory_order_relaxed), hudless = framegen_totk_hud_wanted();
+            if (!preset && !hudless) return;   // (turned off since the picture began to wait)
             end_pass(cmd);
-            if (reshade::record(cmd, tex, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
+            if (preset && reshade::record(cmd, tex, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
+            if (hudless) framegen_hud_before(cmd, tex, 0);
         }
     } reshade_guard;
-    if (reshade::enabled.load(std::memory_order_relaxed) && at.n > 0 && at.color[0]) {
+    if (at.n > 0 && at.color[0] && (p.key == totk_picture::kPictureDraw || p.key == totk_picture::kCompositeDraw) &&
+        (reshade::enabled.load(std::memory_order_relaxed) || framegen_totk_hud_wanted())) {
         static const bool totk = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr);
         if (totk && totk_picture::picture_draw(p.key, at.n, at.color_level[0], at.color_layer[0], at.width, at.height))
             reshade_guard.cmd = cmd, reshade_guard.tex = at.color[0];
@@ -12467,19 +12563,16 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     if (pre_recorded) cb.reset();
     if (pre_skip) reshade_guard.drawn = true;   // (the engine wrote the picture in the draw's place)
     if (pre_skip) SKIP_HERE();
-    // (TotK NS2E, issue 19: no FXAA in this frame, and this draw goes on the picture or reads it: the preset before it. The
-    // draw then binds all of its own again, as after an engine's passes above)
-    if (reshade_waiting.picture && reshade::enabled.load(std::memory_order_relaxed)) [[unlikely]] {
+    // (TotK NS2E, issue 19: no FXAA in this frame, and this draw goes on the picture or reads it: the preset, and frame
+    // generation's copy, before it. The draw then binds all of its own again, as after an engine's passes above)
+    if (reshade_waiting.picture) [[unlikely]] {
         const Texture* waits = static_cast<const Texture*>(reshade_waiting.picture);
         const std::vector<const Texture*>& reads = gfx_sampled();
         Texture* picture = nullptr;
         for (int i = 0; i < at.n && !picture; i++)
             if (at.color[i] == waits) picture = at.color[i];
         if (!picture && std::find(reads.begin(), reads.end(), waits) != reads.end()) picture = const_cast<Texture*>(waits);
-        if (reshade_waiting.before(p.key, picture != nullptr, texture_frame_no())) {
-            end_pass(cmd);
-            if (reshade::record(cmd, picture, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
-        }
+        if (reshade_waiting.before(p.key, picture != nullptr, texture_frame_no())) ReshadeGuard::picture_done(cmd, picture);
     }
     static const bool barrier_every = env_on("RX_VK_BARRIER_EVERY_DRAW");   // (an experiment: a pass each)
     if (barrier_every) end_pass(cmd);
@@ -14068,11 +14161,196 @@ bool prepare_is_update() {
     fclose(f);
     return read && have != program_cache_stamp();
 }
+namespace {
+// ---- (TotK NS2E) The stage libraries left to play (libraries_later.h) ----
+std::string later_path() { return cache_path("longshot_libraries_later.bin"); }
+/// Whether this preparation leaves them. RX_VK_LIBS_LATER=1; not with Compile shaders on All, which asks for everything before the
+/// game, nor where Intel's compiler takes one build at a time in play (a library built there would hold the draws' asks), nor
+/// where a draw could not ask for a library without compiling it
+bool libraries_later_wanted() {
+    static const bool on = env_on_or("RX_VK_LIBS_LATER", 0) && gpl_wanted() && gpl_ask_only() && gpl_libs_cached() &&
+                           !dev.policy.intel_compile_gate && !compile_level_all();
+    return on;
+}
+/// The record of a preparation that built the listed programs' libraries alone: those done, the others left. One that is there
+/// already for this translator and driver is added to: what play built since stays done
+bool later_leave(const std::vector<Program*>& loaded, const std::vector<uint64_t>& keys, size_t kept) {
+    const uint64_t stamp = warmed_stamp(true);
+    if (!libraries_later::read(later_path(), stamp).ours && !libraries_later::begin(later_path(), stamp)) return false;
+    libraries_later::Log log;
+    if (!log.open(later_path())) return false;
+    std::unordered_set<uint64_t> made(keys.begin(), keys.end());
+    for (const Program* p : loaded) made.insert(p->key);
+    for (const uint64_t key : made) log.add(key, libraries_later::kDone);
+    logf("vk: stage libraries: those of %zu programs left to play, which builds them behind the game (RX_VK_LIBS_LATER=0: all "
+         "before the game)", kept - loaded.size() - keys.size());
+    return true;
+}
+struct LaterPlay {
+    libraries_later::Wants wants;
+    libraries_later::Log log;
+    std::unordered_set<uint64_t> skip;   // (done, or given up: not changed once play runs)
+    std::shared_timed_mutex cache_mu;    // (shared: a library being built into cache; alone: cache taken away to be written)
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    std::atomic<int64_t> unsaved{0}, built{0}, there{0}, wanted{0}, rest{0};
+    std::atomic<bool> stop{false};
+};
+std::atomic<LaterPlay*> later_play{nullptr};   // (never freed: its threads run to the process's end)
+constexpr int64_t kLaterSaveEvery = 2048;                  // (libraries: about 10 MB on AMD)
+constexpr auto kLaterSaveAfter = std::chrono::minutes(5);  // (and what there is, after so long)
+VkPipelineCache later_cache_make() {
+    VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    return vkCreatePipelineCache(dev.device, &ci, nullptr, &cache) == VK_SUCCESS ? cache : VK_NULL_HANDLE;
+}
+/// What was built since the last save, into a play file of its own. wait: for a library under way, at most so long
+void later_save(LaterPlay& l, std::chrono::milliseconds wait) {
+    VkPipelineCache full = VK_NULL_HANDLE;
+    int64_t n = 0;
+    {
+        std::unique_lock lk(l.cache_mu, wait);
+        if (!lk.owns_lock() || !l.unsaved.load()) return;
+        const VkPipelineCache next = later_cache_make();
+        if (!next) return;
+        full = l.cache, l.cache = next, n = l.unsaved.exchange(0);
+    }
+    size_t wrote = 0;
+    {
+        std::lock_guard lk(play_save_mu);
+        if ((wrote = play_file_write(full, play_path(play_seq + 1)))) play_seq++;
+    }
+    vkDestroyPipelineCache(dev.device, full, nullptr);
+    logf("vk: stage libraries in play: %lld %s (%zu KB); this run %lld built, %lld were in the cache, of %lld programs the game made "
+         "and %lld of the rest", (long long)n, wrote ? "saved" : "NOT saved", wrote >> 10, (long long)l.built.load(),
+         (long long)l.there.load(), (long long)l.wanted.load(), (long long)l.rest.load());
+}
+/// The two libraries of each variant of a kept program, read through this thread's own handle (no lock a draw waits for). wanted:
+/// the game has just made the program, and the libraries are kept for its draws' links; else built and let go
+void later_build(LaterPlay& l, FILE* in, const NvnState& blank, uint64_t key, bool wanted) {
+    const std::vector<DiskRecord> recs = program_cache_records(key);
+    if (recs.empty()) return;   // (read in by play meanwhile: its draws ask for themselves)
+    l.log.add(key, libraries_later::kBegun);
+    std::vector<std::unique_ptr<Program>> made;
+    program_cache_read(in, nullptr, key, recs, made);
+    for (auto& p : made) {
+        const BorrowTplGuard tpl_guard{*p};
+        if (!p->failed && !p->compute && !p->fallback && !p->stages.empty()) {
+            ensure_layout(*p);
+            const Targets at{};
+            for (int part = 1; part <= 2; part++) {
+                uint64_t lib_key = mix(p->key, p->variant);   // (gpl_link's keys)
+                if (part == 2) lib_key = mix(lib_key, (uint64_t)at.samples);
+                lib_key = mix(lib_key, (uint64_t)part);
+                {
+                    std::lock_guard lk(gpl_mu);
+                    if (gpl_libs.count(lib_key)) continue;   // (a draw came first: there, or a worker's already)
+                }
+                bool cold = false;
+                VkPipeline lib = build_graphics(*p, blank, at, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, part, &cold);
+                if (lib) l.there++;
+                if (!lib && cold) {
+                    std::shared_lock lk(l.cache_mu);
+                    own_library_cache = l.cache;
+                    lib = build_graphics(*p, blank, at, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, part);
+                    own_library_cache = VK_NULL_HANDLE;
+                    if (lib) l.built++, l.unsaved++;
+                }
+                if (!lib) continue;
+                if (wanted) {
+                    std::lock_guard lk(gpl_mu);
+                    VkPipeline& at_key = gpl_libs[lib_key];
+                    if (!at_key) at_key = lib, lib = VK_NULL_HANDLE;
+                }
+                if (lib) vkDestroyPipeline(dev.device, lib, nullptr);
+            }
+        }
+        for (Stage& st : p->stages)
+            if (st.module) vkDestroyShaderModule(dev.device, st.module, nullptr);
+        if (p->layout) vkDestroyPipelineLayout(dev.device, p->layout, nullptr);
+        if (p->set_layout) vkDestroyDescriptorSetLayout(dev.device, p->set_layout, nullptr);
+    }
+    l.log.add(key, libraries_later::kDone);
+    (wanted ? l.wanted : l.rest)++;
+}
+/// first: the thread that also goes through the rest, `share` percent of its time
+void later_thread(LaterPlay& l, bool first, int share) {
+    ub_thread_off();   // (a background thread: see ub_thread_off)
+    // (below normal, not idle: the driver's compiler takes locks of the process, and a thread that never gets to run would hold them)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    FILE* in = fopen(program_cache_path().c_str(), "rb");
+    if (!in) return;
+    auto blank = std::make_unique<NvnState>();
+    blank->nvattr = 16;
+    std::vector<uint64_t> rest;
+    if (first && share > 0) {
+        std::vector<Program*> loaded;
+        rest = program_cache_keys(&loaded);
+        std::erase_if(rest, [&](uint64_t k) { return l.skip.count(k) != 0; });
+        logf("vk: stage libraries in play: %zu programs left", rest.size());
+    }
+    using clock = std::chrono::steady_clock;
+    const auto t0 = clock::now();
+    auto saved = t0;
+    size_t next = 0;
+    while (!l.stop.load() && !prepare_stopped()) {
+        uint64_t key = 0;
+        double sleep_ms = 0;
+        if (l.wants.take(&key)) {
+            later_build(l, in, *blank, key, true);
+        } else if (next < rest.size() && clock::now() - t0 > std::chrono::minutes(1) && !programs_in_load()) {
+            // (not in the first minute nor in a load: those are the game's)
+            const auto b0 = clock::now();
+            later_build(l, in, *blank, rest[next++], false);
+            sleep_ms = libraries_later::rest_sleep_ms(std::chrono::duration<double, std::milli>(clock::now() - b0).count(), share);
+            if (next == rest.size()) logf("vk: stage libraries in play: the last of the %zu programs left is done", rest.size());
+        } else {
+            sleep_ms = 50;
+        }
+        if (first && (l.unsaved.load() >= kLaterSaveEvery || clock::now() - saved > kLaterSaveAfter)) {
+            later_save(l, std::chrono::seconds(10));
+            saved = clock::now();
+        }
+        if (sleep_ms > 0) Sleep((DWORD)std::max(1.0, sleep_ms));
+    }
+    fclose(in);
+}
+/// Play begins (pipeline_cache_play): goes on with what the preparation left, if it left any
+void later_start() {
+    if (!libraries_later_wanted() || env_on("LONGSHOT_PREPARE_ONLY") || !play_cache_in_use() || pcache_no_save) return;
+    const libraries_later::Read had = libraries_later::read(later_path(), warmed_stamp(true));
+    if (!had.ours) return;
+    auto l = std::make_unique<LaterPlay>();
+    if (!l->log.open(later_path()) || !(l->cache = later_cache_make())) return;
+    l->skip = had.done;
+    l->skip.insert(had.given_up.begin(), had.given_up.end());
+    const char* set = getenv("RX_VK_LIBS_LATER_REST");
+    const unsigned threads = libraries_later::threads(usable_cpus());
+    const int share = libraries_later::rest_share(usable_cpus(), set && *set ? std::max(atoi(set), 0) : -1);
+    logf("vk: stage libraries in play: %zu programs done, %zu given up; %u threads for those the game makes, %d%% of one for the rest "
+         "(RX_VK_LIBS_LATER, RX_VK_LIBS_LATER_REST)", had.done.size(), had.given_up.size(), threads, share);
+    LaterPlay* const play = l.release();
+    later_play.store(play, std::memory_order_release);
+    for (unsigned i = 0; i < threads; i++) std::thread(later_thread, std::ref(*play), i == 0, share).detach();
+}
+/// The window's close: what is not saved yet, unless a library under way takes longer
+void later_close() {
+    LaterPlay* const l = later_play.load(std::memory_order_acquire);
+    if (!l) return;
+    l->stop = true;
+    later_save(*l, std::chrono::milliseconds(500));
+}
+} // namespace
+/// (vk_programs.cpp load_at_create) The game has made a graphics program that is kept and that no list names
+void libraries_later_want(uint64_t key) {
+    LaterPlay* const l = later_play.load(std::memory_order_acquire);
+    if (l && !l->skip.count(key)) l->wants.add(key);
+}
 /// (longshot) The driver's part of the graphics and mesh programs: the two shader libraries of every kept program variant, whoever
 /// made it (the seed, a state list, play), each built once and let go, for the driver's own cache (see prepare_run). It walks the
 /// program cache, not the seed, so it needs no translation: the same pass serves a first prepare, stage libraries switched on
 /// later and a new driver. The programs the notes name go first (what play is known to use: a pass that is closed, or a driver
-/// cache that fills, has those), the rest in the file's order. False: stopped (the window was closed)
+/// cache that fills, has those), the rest in the file's order. named_only: those the notes name alone, the rest left to play
+/// (libraries_later.h). False: stopped (the window was closed)
 /// The pipeline cache written now, and whether the file then holds what the cache did (a warm pass's libraries have to be on disk
 /// before the stamp says they are: a start that ended before the save would otherwise find them cold for good)
 bool pcache_saved_now() {
@@ -14101,7 +14379,7 @@ unsigned prepare_pipeline_threads(unsigned want, const char* step) {
          "free)", step, n, want, avail == compute_gate::kUnknownMB ? 0ull : (unsigned long long)avail);
     return n;
 }
-bool warm_libraries(void (*progress)(size_t done, size_t total)) {
+bool warm_libraries(void (*progress)(size_t done, size_t total), bool named_only) {
     const auto t0 = std::chrono::steady_clock::now();
     pcache_init();   // (before the workers: the libraries are built into it, and the start that only warms has not made it yet)
     // (a state list's programs are in memory by now, state_list_prepare read them in for the precompile: those as they are)
@@ -14113,6 +14391,13 @@ bool warm_libraries(void (*progress)(size_t done, size_t total)) {
         for (const auto& n : pipe_notes_read()) by_notes.insert(n->prog);
         named += std::stable_partition(keys.begin(), keys.end(), [&](uint64_t k) { return by_notes.count(k) != 0; }) - keys.begin();
     }
+    const size_t kept = loaded.size() + keys.size();
+    if (named_only) keys.resize(named - loaded.size());
+    // (the bar's and the screen's count from here on is this pass's: PrepareBar::libraries)
+    struct Running {
+        Running() { prepare_libraries().running = true; }
+        ~Running() { prepare_libraries().running = false; }
+    } running;
     // (a variant a state list made is in memory and has a record too, seed_variant_of: once)
     std::unordered_set<uint64_t> in_memory;
     for (const Program* p : loaded) in_memory.insert(mix(p->key, p->variant));
@@ -14150,7 +14435,8 @@ bool warm_libraries(void (*progress)(size_t done, size_t total)) {
         }
     };
     std::vector<std::thread> threads;
-    for (unsigned i = 0; i < std::clamp(half_cpus(), 1u, 32u); i++) threads.emplace_back(worker);
+    const unsigned workers = prepare_step_threads(half_cpus());
+    for (unsigned i = 0; i < workers; i++) threads.emplace_back(worker);
     while (done.load() < total && !prepare_stopped()) {
         if (progress) progress(done.load(), total);
         Sleep(100);
@@ -14162,8 +14448,8 @@ bool warm_libraries(void (*progress)(size_t done, size_t total)) {
              done.load(), total);
         return false;
     }
-    logf("vk: warmed %zu stage libraries of %zu kept shader program variants (%zu programs, the %zu the notes name first) in %.1f s",
-         libs.load(), variants.load(), total, named, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    logf("vk: warmed %zu stage libraries of %zu kept shader program variants (%zu programs of %zu, the %zu the notes name first) on "
+         "%u threads in %.1f s", libs.load(), variants.load(), total, kept, named, workers, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     if (gpl_libs_cached()) {
         const auto t1 = std::chrono::steady_clock::now();
         const bool saved = pcache_saved_now();
@@ -14173,7 +14459,7 @@ bool warm_libraries(void (*progress)(size_t done, size_t total)) {
              (unsigned long long)(ec ? 0 : size >> 20), std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count());
         if (!saved) return false;
     }
-    return true;
+    return !named_only || later_leave(loaded, keys, kept);
 }
 /// (longshot) Every kept compute program's variants given to warm, each variant an item of its own on every CPU (prepare_run, where
 /// the driver's compute compiles are gated): a thread takes the next program, borrows all its variants at once and queues them,
@@ -14250,6 +14536,25 @@ size_t warm_computes_apart(const std::function<void(size_t done, size_t total)>&
     return keys_done.load();
 }
 
+namespace {
+/// (TotK NS2E) The texture pipelines (texture_pipelines_warm: the ASTC decoder's 14 footprints and the BC encoders, one after the
+/// other, 17 s on AMD with an empty cache, every other CPU idle) made on a thread beside the programs, in a preparation's own
+/// process: nothing there uses a texture. precompile_run waits for them, or makes them itself as before
+std::thread* texture_warm = nullptr;   // (not freed when a preparation is stopped: the process ends with it)
+void texture_warm_begin() {
+    if (texture_warm || !prepare_wide()) return;
+    texture_warm = new std::thread([] {
+        ub_thread_off();   // (a background thread: see ub_thread_off)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        texture_pipelines_warm();
+    });
+}
+void texture_warm_end() {
+    if (!texture_warm) return texture_pipelines_warm();
+    texture_warm->join();
+    delete texture_warm, texture_warm = nullptr;
+}
+} // namespace
 /// Every shader of the game, before its first start (vk_shader.cpp, the seed): translated once for this translator, and the
 /// driver's part made once for this driver (see PreparedFor). True: prepared now, either of them.
 /// background: in play, behind the game: a few workers at idle priority, translation only (the driver's part is left to first use:
@@ -14268,6 +14573,13 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
     if (!background && pcache_drop_stale() && rewarm_once.exchange(false)) prepared_for.warmed = 0;   // (read as not made)
     const bool libraries = gpl_wanted();
     const uint64_t warmed = warmed_stamp(libraries);
+    // (TotK NS2E) the libraries no note names left to play (libraries_later.h), or, wanted before the game after all, the ones an
+    // earlier preparation left there made now
+    const bool later = libraries && !background && libraries_later_wanted();
+    if (libraries && !background && !later && prepared_for.warmed == warmed && libraries_later::read(later_path(), warmed).ours) {
+        logf("vk: the stage libraries the preparation left to play are made now (RX_VK_LIBS_LATER)");
+        prepared_for.warmed = 0;
+    }
     const std::string warming = path + ".warming";
     if (hash_ms > 0)
         logf("vk: the shader list was hashed (%.0f MB in %.0f ms): written since the last check, or too close to it to go by its time",
@@ -14290,7 +14602,7 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
                 logf("vk: the last start did not finish the driver's part of the shaders: left out");
             } else {
                 crash_markers::begin(warming, 1, crash_markers::none);
-                if (!warm_libraries(progress)) {
+                if (!warm_libraries(progress, later)) {
                     crash_markers::end(warming);
                     return false;
                 }
@@ -14299,6 +14611,7 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
         }
         prepared_for.warmed = warmed;
         prepared_write(path, prepared_for);
+        if (!later) remove(later_path().c_str());   // (all made: nothing is left to play)
         return true;
     }
     // (the translator is the same: what the program cache keeps stays, and seed_translate and seed_compute leave it out. The
@@ -14324,6 +14637,9 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
         crash_markers::begin(warming, 1, crash_markers::none);
     }
     pcache_init();   // (once, here: the workers below build compute pipelines into it)
+    // (the bar's guess of the libraries' part: a program keeps two variants on average (23,979: 44,186); the notes name one in ten)
+    texture_warm_begin();
+    if (warm) prepare_libraries().guess = later ? programs / 10 : programs * 2;
     std::atomic<size_t> next{0}, done{0}, made{0}, libs{0}, variants{0}, asking{0}, capped{0};
     PrepareSteps steps(programs);   // (the programs whose three steps are all done: the builder's count, PrepareSteps)
     // (longshot) The compute programs first: each is its texture variants, up to 64 translations and as many driver compiles, seconds
@@ -14497,7 +14813,7 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
         // (translated, whatever becomes of the libraries: a start that is closed in them goes on with them alone)
         prepared_for.warmed = 0;
         prepared_write(path, prepared_for);
-        if (!warm_libraries(progress)) {
+        if (!warm_libraries(progress, later)) {
             crash_markers::end(warming);
             return false;
         }
@@ -14507,6 +14823,7 @@ bool prepare_run(void (*progress)(size_t done, size_t total), bool background, b
     // (the driver's part left out, by a start that ended in it or in play, is not tried again for this driver: as before)
     prepared_for.warmed = warmed;
     prepared_write(path, prepared_for);
+    if (!later && !background) remove(later_path().c_str());   // (all made: nothing is left to play)
     return true;
 }
 /// (longshot) An update (prepare_is_update): the seed is prepared in play, behind the game, too late for the precompile; the pipelines
@@ -14666,7 +14983,7 @@ void precompile_warm(void (*progress)(size_t done, size_t total)) {
     const std::string notes_path = pipe_notes_path();
     auto log_at = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     std::chrono::steady_clock::time_point save_at{};   // (warm_save_tick: the cache written as it goes)
-    const unsigned threads = prepare_pipeline_threads(std::min(usable_cpus(), 16u), "the noted pipelines");
+    const unsigned threads = prepare_pipeline_threads(prepare_step_threads(std::min(usable_cpus(), 16u)), "the noted pipelines");
     warm_bounded::run(progs.size(), threads, [&](size_t i) {
         static thread_local bool off = (ub_thread_off(), true);   // (a background thread: see ub_thread_off)
         static thread_local FILE* in = fopen(notes_path.c_str(), "rb");
@@ -14988,7 +15305,7 @@ static bool pcache_in_file() {
 void precompile_run(void (*progress)(size_t done, size_t total)) {
     // (the texture pipelines first, into the start's pipeline cache: not compiled inside a frame of play, vk_texture.cpp)
     { pcache_init(); }
-    texture_pipelines_warm();
+    texture_warm_end();   // (or, begun beside the libraries by a preparation, waited for: TextureWarm)
     // (longshot, RX_VK_LOAD=create: only once every note has been built into the pipeline cache, so that a load from the
     // caches alone never meets a pipeline the prepare should have compiled. The first start after a preparation builds them
     // there and lets each go, precompile_warm: before the game, and never more of them alive than workers)
@@ -16480,6 +16797,7 @@ void pipeline_cache_play() {
         programs_index(std::move(refs), plan.none ? std::unordered_set<uint64_t>{} : plan.keys);
     }
     programs_play_begin();   // (the census: what is made from here on is made in play)
+    later_start();
 #ifdef __linux__
     // (longshot) On Linux with <= 20 GB of RAM (the Steam Deck's 16 GB shared memory and 16 GB PCs) or when memory pressure is
     // already active (or RX_VK_DROP_MODULES=1), the VkShaderModules of ready programs whose pipelines were built in precompile_run
@@ -16653,6 +16971,7 @@ std::string load_fallback_path() {
 void program_layout(Program& p) { ensure_layout(p); }
 std::vector<std::pair<uint64_t, uint64_t>> compute_variants_learned() { return compute_variants_read(); }
 void pipeline_cache_close() {
+    later_close();
     try {   // (with the fetch lock on, bounded: a build stuck in the driver costs the play file, not the close)
         if (play_cache.load()) play_cache_save(kFetchQueueMs);
     } catch (const std::exception& e) {

@@ -51,6 +51,12 @@ lower Quality preset in the Insert menu.
 **The game closed, and a window says "TotK NS2E closed unexpectedly".** The window says what went wrong when it knows.
 **Report manually** saves a report on your PC and opens a new issue for it; nothing is sent.
 
+**"TotK NS2E could not read part of your game file", or a black, white or loading screen that never ends.** The game
+reads its files from your `.nup` while you play. `totk_ns2e_log.txt` has a line starting `romfs: the game file could not
+be read`, with the reason. Check that the drive that holds the `.nup` is connected. If the message comes back, copy the
+`.nup` to another drive and write where the copy is in `profile\profile.json`, at `"game"` (with `/` between the
+folders): the next start builds from it. If the copy fails, the drive may be failing: back up your saves first.
+
 **The picture is stretched, or the HUD sits wrong on an ultrawide screen.** The Insert menu's Aspect ratio row: the
 monitor's shape (the default) or 16:9. It applies after a restart.
 

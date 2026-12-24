@@ -74,7 +74,7 @@ const NO_FORGE: &str = "TotK NS2E's updates come from its GitHub releases ({rele
 struct Quiet;
 
 impl crate::progress::UserUi for Quiet {
-    fn step(&mut self, _: &str, _: f64) {}
+    fn step(&mut self, _: &crate::progress::View) {}
     fn error(&mut self, _: &str) {}
     fn done(&mut self) {}
 }
@@ -110,7 +110,7 @@ pub fn fetch(a: &FetchArgs, r: &Reporter, cancel: &Cancel, show: bool) -> Result
         };
         let f = if p.total > 0 { p.bytes as f64 / p.total as f64 } else { 0.0 };
         if text != said || p.total > 0 {
-            ui.step(&text, f);
+            ui.step(&crate::progress::View::of(&text, f));
             said = text;
         }
     };

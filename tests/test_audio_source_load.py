@@ -54,6 +54,7 @@ void hos_log(const char *fmt, ...) {
     va_end(ap);
     strcat(logged, "\n");
 }
+void hos_romfs_unreadable(uint64_t at, uint64_t n, unsigned long error) { (void)at, (void)n, (void)error; }
 static uint64_t mapped_from = GUEST;
 static uint64_t asked_most;   /* (the most memory a search asked about) */
 static int far_asks;          /* (searches past where a first channel can start: as far as a later channel's header) */

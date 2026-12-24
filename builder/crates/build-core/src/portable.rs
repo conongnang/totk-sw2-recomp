@@ -18,6 +18,10 @@ pub const DATA_VAR: &str = "LONGSHOT_PORTABLE_DATA";
 /// The file a player puts beside the program to keep everything it writes in its folder. Its text is not read.
 pub const MARKER: &str = "portable.txt";
 
+/// The file in a program's `cache/` that says it is not the builder's any more: the player took [`MARKER`] back in the
+/// setup, and what is left there (a file that was in use) must not make it the cache again.
+pub const LEFT: &str = "not-used.txt";
+
 /// The folder of `program` when a [`MARKER`] in it makes it portable: the program's own, or the version folder whose
 /// `builds/` the game's program is in.
 #[must_use]

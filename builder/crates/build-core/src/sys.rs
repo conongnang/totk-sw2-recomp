@@ -27,6 +27,11 @@ pub(crate) fn available_memory() -> Option<u64> {
     imp::available_memory()
 }
 
+/// The memory this PC has, in bytes.
+pub fn total_memory() -> Option<u64> {
+    imp::total_memory()
+}
+
 /// The resident bytes of process `pid` and of the processes it started.
 pub(crate) fn tree_resident(pid: u32) -> Option<u64> {
     imp::tree_resident(pid)
@@ -36,6 +41,18 @@ pub(crate) fn tree_resident(pid: u32) -> Option<u64> {
 /// window's build at 0 % CPU) while the build runs. Nothing to do elsewhere.
 pub fn stay_awake() {
     imp::stay_awake();
+}
+
+/// Windows: the main screen without its taskbar, in pixels (left, top, width, height), as this process sees them;
+/// None elsewhere.
+pub fn work_area() -> Option<(i32, i32, i32, i32)> {
+    imp::work_area()
+}
+
+/// Windows: whether a Shift key is held down now (a player asking for the setup options as they start the program);
+/// false elsewhere.
+pub fn shift_held() -> bool {
+    imp::shift_held()
 }
 
 /// Windows: `path` (a file a running program holds) marked to be removed when the PC restarts: whether Windows took
@@ -58,6 +75,12 @@ pub(crate) fn file_id(path: &std::path::Path) -> Option<(u64, [u8; 16])> {
 /// starts inherit. Whether it was lowered.
 pub fn lower_priority() -> bool {
     imp::lower_priority()
+}
+
+/// Windows: this process at the normal priority again, before it starts the game (which would inherit the low one).
+/// Elsewhere a low priority can't be taken back by a player's process: false, so nothing that starts the game lowers it.
+pub fn normal_priority() -> bool {
+    imp::normal_priority()
 }
 
 /// A child's command tied to the builder before it starts ([`crate::child`]): Linux, killed when the thread that
@@ -134,6 +157,19 @@ pub fn run_game_with(
     }
     let own = crate::channel::SharedStart::default();
     imp::run_game(cmd, started, block, start.unwrap_or(&own))
+}
+
+/// Pass the builder's Windows foreground permission to the replacement game process.
+#[allow(unsafe_code)]
+pub fn allow_game_foreground(pid: u32) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+        // SAFETY: a specific PID from the game start callback. Windows checks our foreground permission.
+        unsafe { AllowSetForegroundWindow(pid) };
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 /// Windows: `text` in a message box titled `title` (an error's icon when `error`), until the player closes it: true
@@ -364,11 +400,23 @@ mod imp {
 
     use std::fs;
 
-    pub(super) fn available_memory() -> Option<u64> {
+    fn meminfo(name: &str) -> Option<u64> {
         let text = fs::read_to_string("/proc/meminfo").ok()?;
-        let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        let line = text.lines().find(|l| l.starts_with(name))?;
         let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
         Some(kb * 1024)
+    }
+
+    pub(super) fn available_memory() -> Option<u64> {
+        meminfo("MemAvailable:")
+    }
+
+    pub(super) fn total_memory() -> Option<u64> {
+        meminfo("MemTotal:")
+    }
+
+    pub(super) fn normal_priority() -> bool {
+        false
     }
 
     pub(super) fn tree_resident(pid: u32) -> Option<u64> {
@@ -388,6 +436,14 @@ mod imp {
     }
 
     pub(super) fn stay_awake() {}
+
+    pub(super) fn work_area() -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+
+    pub(super) fn shift_held() -> bool {
+        false
+    }
 
     #[cfg(target_os = "linux")]
     #[allow(unsafe_code)]
@@ -475,11 +531,19 @@ mod imp {
             .then_some((info.VolumeSerialNumber, info.FileId.Identifier))
     }
 
-    pub(super) fn available_memory() -> Option<u64> {
+    fn memory() -> Option<MEMORYSTATUSEX> {
         let mut m =
             MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..unsafe { std::mem::zeroed() } };
         // SAFETY: `m` is a MEMORYSTATUSEX of this size, owned here, as the call requires.
-        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullAvailPhys)
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m)
+    }
+
+    pub(super) fn available_memory() -> Option<u64> {
+        memory().map(|m| m.ullAvailPhys)
+    }
+
+    pub(super) fn total_memory() -> Option<u64> {
+        memory().map(|m| m.ullTotalPhys)
     }
 
     /// UTF-16 up to its first NUL, as text.
@@ -567,6 +631,27 @@ mod imp {
         use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, SetPriorityClass};
         // SAFETY: a plain call on this process's own pseudo handle.
         unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) != 0 }
+    }
+
+    pub(super) fn normal_priority() -> bool {
+        use windows_sys::Win32::System::Threading::{NORMAL_PRIORITY_CLASS, SetPriorityClass};
+        // SAFETY: a plain call on this process's own pseudo handle.
+        unsafe { SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS) != 0 }
+    }
+
+    pub(super) fn work_area() -> Option<(i32, i32, i32, i32)> {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: the call writes one RECT, which `r` is, and keeps no pointer.
+        let ok = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut r as *mut RECT).cast(), 0) };
+        (ok != 0 && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+
+    pub(super) fn shift_held() -> bool {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+        // SAFETY: a plain query of the keyboard's state; negative (the high bit) while the key is down.
+        unsafe { GetAsyncKeyState(i32::from(VK_SHIFT)) < 0 }
     }
 
     pub(super) fn stay_awake() {

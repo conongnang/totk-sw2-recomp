@@ -229,6 +229,36 @@ pub fn prune_with(at: &Places, budget: u64, now: SystemTime, kinds: &[Arc<dyn Ki
     Report { budget, kinds: usage, removed }
 }
 
+/// What [`clear`] leaves: the mods the player installed, and the upscalers' files they accepted a licence for (a
+/// connection would be needed to have them again).
+const KEPT_BY_CLEAR: [&str; 2] = ["mods", "runtimes"];
+
+/// Everything the player can do without in the cache at `at` (the setup's "Clear builder files"): each kind's entries
+/// but [`KEPT_BY_CLEAR`], and but what something holds or used within [`MIN_AGE`] (a build may be starting with it).
+/// Only entries the kinds list, each removed as its kind removes it: a file or folder of another's in the cache's
+/// folder stays. The bytes that went.
+pub fn clear(at: &Places) -> u64 {
+    let mut freed = 0;
+    for k in kinds().iter().filter(|k| !KEPT_BY_CLEAR.contains(&k.name())) {
+        let mut n = 0;
+        for e in k.entries(at) {
+            if !e.held && !k.in_use_now(at, &e) && matches!(k.remove(at, &e), Ok(true)) {
+                freed += e.bytes;
+                n += 1;
+            }
+        }
+        if n > 0 {
+            k.after(at, n);
+        }
+    }
+    freed
+}
+
+/// The bytes [`clear`] would look at, by [`survey`]: the mods' left out.
+pub fn clearable(at: &Places) -> u64 {
+    survey(at, u64::MAX).kinds.iter().filter(|k| !KEPT_BY_CLEAR.contains(&k.kind.as_str())).map(|k| k.bytes).sum()
+}
+
 /// [`prune`] of this process's cache and stores (`store`: the build's, else crate::layout's), said in the log when it
 /// let anything go. What builds and play call at their end.
 pub fn prune_here(store: Option<&Path>, r: &build_core::report::Reporter) -> Report {
@@ -838,6 +868,47 @@ mod tests {
         assert!(d.join("cache/work/game-1").is_dir());
         assert!(d.join("cache/tools/clang-1234").is_dir() && d.join("cache/runtimes/00ff-x.dll").is_file());
         drop(lock);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_clear_takes_only_what_the_builder_made_and_never_what_a_link_leads_to() {
+        let d = crate::scratch("storage-clear");
+        let at = Places { cache: d.join("cache"), store: d.join("cache/store") };
+        let put = |rel: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"12345").unwrap();
+            p
+        };
+        let made = [put("cache/store/compile/v1/objects/ab/abcd.o"), put("cache/work/game-2/build.log")];
+        let stay = [
+            // (used just now: a build may be starting with it)
+            put("cache/tools/clang-1234/bin/clang"),
+            put("cache/runtimes/00ff-x.dll"),
+            put("cache/mods/m1/a.zip"),
+            put("cache/photo.jpg"),
+            put("cache/not-ours/save.sav"),
+            put("game/profile/saves/save/slot_00/progress.sav"),
+        ];
+        let held = put("cache/work/game-1/build.log");
+        let lock = build_core::lock::WorkLock::take(&d.join("cache/work/game-1")).unwrap();
+        // (a junction to the player's folder, inside a folder that goes and in place of one)
+        #[cfg(windows)]
+        for link in ["cache/work/game-2/link", "cache/work/game-3"] {
+            let native = |p: PathBuf| p.display().to_string().replace('/', "\\");
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J", &native(d.join(link)), &native(d.join("game"))])
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+        }
+        clear(&at);
+        assert!(held.is_file(), "held by a build");
+        drop(lock);
+        assert!(clear(&at) > 0);
+        assert!(made.iter().all(|p| !p.exists()), "{made:?}");
+        assert!(stay.iter().all(|p| std::fs::read(p).unwrap() == b"12345"), "{stay:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

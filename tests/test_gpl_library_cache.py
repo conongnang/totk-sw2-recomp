@@ -23,12 +23,14 @@ def main():
     for line, why in (
             ("const bool lib_cached = (part == 1 || part == 2) && gpl_libs_cached();", "only the two shader libraries are kept"),
             # (driver_ask_cache: none, except predicted_check's empty scratch cache under driver_cache_only)
+            # (own_library_cache: the libraries play makes later, kept in files of their own, tests/test_libraries_later.py)
             ("const VkPipelineCache cache = quick_build ? VK_NULL_HANDLE\n"
+             "                                  : own_library_cache ? own_library_cache\n"
              "                                  : lib_cached || (part < 0 && !driver_cache_only) ? pcache : driver_ask_cache;",
              "the libraries are not built into the pipeline cache, or a quick pipeline is (quick_pipeline)"),
             # (graphics_with: pcache through the play caches, tests/test_pipeline_play_cache.py)
             ("VkResult r = graphics_with(cache, &ci, &pl);", "pipeline creation bypasses the chosen cache"),
-            ("pcache_built_since_save += lib_cached && !cold;", "a compiled library does not count towards a save"),
+            ("pcache_built_since_save += lib_cached && !cold && !own_library_cache;", "a compiled library does not count towards a save"),
             ("pcache_built_since_save += !driver_cache_only && !quick_build;", "a quick pipeline counts towards a save")):
         if line not in build:
             raise SystemExit(why)
@@ -38,10 +40,11 @@ def main():
     if "pcache_init();" not in warm or warm.index("pcache_init();") > warm.index("std::thread"):
         raise SystemExit("the warm pass's workers start before the pipeline cache is there")
     saved = warm.index("const bool saved = pcache_saved_now();")
-    if "if (!saved) return false;" not in warm[saved:] or warm.index("return true;", saved) < warm.index("if (!saved) return false;"):
+    if "if (!saved) return false;" not in warm[saved:] or \
+            warm.index("return !named_only || later_leave(", saved) < warm.index("if (!saved) return false;"):
         raise SystemExit("a warm pass whose libraries are not on disk is taken for done")
     prep = between(draw, "bool prepare_run(", "\n}\n")
-    for call in ("if (!warm_libraries(progress)) {",):
+    for call in ("if (!warm_libraries(progress, later)) {",):
         at = 0
         while (at := prep.find(call, at)) >= 0:
             if prep.index("return false;", at) > prep.index("prepared_for.warmed = warmed;", at):

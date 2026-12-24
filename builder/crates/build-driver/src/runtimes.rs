@@ -108,13 +108,25 @@ impl Vendor {
         format!("https://github.com/{repo}/blob/{commit}/{path}")
     }
 
+    /// The version of its files at the pin, as the vendor numbers it.
+    pub fn version(self) -> &'static str {
+        match self {
+            Vendor::Nvidia => "310.9.16",
+            Vendor::Amd => "2.4.0",
+            Vendor::Intel => "2.0.2.68",
+        }
+    }
+
     /// What the player accepts: the vendor's files, their license.
     pub fn notice(self) -> String {
+        let v = self.version();
         let what = match self {
-            Vendor::Nvidia => "NVIDIA DLSS needs NVIDIA's DLSS SDK (v310.9.16), under the NVIDIA RTX SDKs license",
-            Vendor::Amd => "AMD FSR 4 needs AMD's FSR runtime for Vulkan (FSR SDK v2.4.0), under AMD's FSR SDK license",
+            Vendor::Nvidia => format!("NVIDIA DLSS needs NVIDIA's DLSS SDK (v{v}), under the NVIDIA RTX SDKs license"),
+            Vendor::Amd => {
+                format!("AMD FSR 4 needs AMD's FSR runtime for Vulkan (FSR SDK v{v}), under AMD's FSR SDK license")
+            }
             Vendor::Intel => {
-                "Intel XeSS needs Intel's XeSS library (2.0.2.68), under the Intel Simplified Software License"
+                format!("Intel XeSS needs Intel's XeSS library ({v}), under the Intel Simplified Software License")
             }
         };
         format!(
@@ -378,6 +390,10 @@ pub const SL_KEPT: &str = "kept";
 /// (crate::play::RebuildReason::Streamline) when [`sl_retry_due`] says so, as a launcher's Rebuild (`build --profile`,
 /// the same check); an update for any other reason tries again.
 pub const SL_SKIPPED: &str = "skipped";
+/// Not in the cache for a build that downloads nothing (BuildOptions::cache_only, a play's recovery of an upscaler):
+/// left out without a try, and no retry at a play; a Rebuild (`build --profile`) downloads it
+/// (crate::play::left_out_pending).
+pub const SL_DEFERRED: &str = "deferred";
 
 /// How long after a download of Streamline's runtime that failed a play waits before it tries again: a player back
 /// online has it at their next play, one with no network (or behind a firewall that drops it, minutes a try) is not
@@ -477,6 +493,9 @@ pub struct Fetched {
     /// Streamline's runtime, for a build asked for it ([`takes_streamline`]): [`SL_PLACED`], [`SL_KEPT`] or
     /// [`SL_SKIPPED`]; `None` for one not asked for it.
     pub streamline: Option<&'static str>,
+    /// The upscalers left out of this build because a file of theirs could not be downloaded (offline, a network that
+    /// does not reach GitHub, a file that is not the pinned one): each with why, said to the player ([`left_out_text`]).
+    pub left_out: Vec<(Upscaler, String)>,
 }
 
 /// A file's SHA-256, streamed (the DLSS runtime is 60 MB), as hex.
@@ -490,9 +509,90 @@ pub(crate) use build_core::curl::{CURL, CURL_SAFE, downloader};
 /// wget's options: no .wgetrc read, HTTPS alone, a few tries, each read bounded (a stalled download ends).
 const WGET: [&str; 5] = ["--no-config", "--https-only", "-q", "--tries=3", "--timeout=60"];
 
-/// One download of `url` into `to`: curl (every Windows 10 and 11 has it, as most Linux systems), else wget; neither
-/// from a folder of `avoid` ([`downloader`]).
-fn download(url: &str, to: &Path, avoid: &[&Path], r: &Reporter) -> std::result::Result<(), String> {
+/// How many times one file's download is tried (each try is curl's own few retries).
+const TRIES: u32 = 3;
+
+/// `url` into `to`, tried [`TRIES`] times ([`tries`]), its bytes said as they come (`seen`: the bytes there now).
+fn download(
+    url: &str,
+    to: &Path,
+    sha256: &str,
+    avoid: &[&Path],
+    r: &Reporter,
+    seen: &mut dyn FnMut(u64),
+) -> std::result::Result<(), Failed> {
+    let mut get = |resume: bool| {
+        std::thread::scope(|s| {
+            let running = s.spawn(|| download_once(url, to, resume, avoid, r));
+            while !running.is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                seen(size_of(to));
+            }
+            running.join().unwrap_or_else(|_| Err(Failed::net("the download stopped".into())))
+        })
+    };
+    let mut wait = |n: u32| {
+        r.log(format!("the download stopped: try {} of {TRIES}", n + 1));
+        std::thread::sleep(std::time::Duration::from_secs(u64::from(2 * n)));
+    };
+    tries(to, sha256, &mut get, &mut wait)
+}
+
+/// The bytes of the file at `p` (0: none there).
+fn size_of(p: &Path) -> u64 {
+    std::fs::metadata(p).map_or(0, |m| m.len())
+}
+
+/// The tries of one file's download into `to`, whose SHA-256 must be `sha256`: `get(resume)` runs the downloader, from
+/// where the file stopped (`resume`) after a try the network broke off, else from nothing. A file that is not the
+/// pinned one, or a server that does not go on from there, after a resume: again from nothing (what was there, or the
+/// place it went on from, was wrong). One that is not the pinned one from nothing is what the server has: no other try.
+/// `wait(n)`: before try n + 1.
+fn tries(
+    to: &Path,
+    sha256: &str,
+    get: &mut dyn FnMut(bool) -> std::result::Result<(), Failed>,
+    wait: &mut dyn FnMut(u32),
+) -> std::result::Result<(), Failed> {
+    let mut last = Failed::net("not tried".into());
+    let mut clean = false;
+    for n in 0..TRIES {
+        if n > 0 {
+            wait(n);
+        }
+        let resume = !clean && size_of(to) > 0;
+        if !resume {
+            let _ = std::fs::remove_file(to);
+        }
+        let before = size_of(to);
+        match get(resume) {
+            Ok(()) => {
+                let got = crate::sha256_file(to)
+                    .map(|(sha, _)| sha)
+                    .map_err(|e| Failed { local: true, why: e.to_string() })?;
+                if got == sha256 {
+                    return Ok(());
+                }
+                last = Failed::net(format!("its SHA-256 is {got}, not the pinned {sha256}"));
+                if !resume {
+                    return Err(last);
+                }
+                clean = true;
+            }
+            Err(e) if e.local => return Err(e),
+            Err(e) => {
+                last = e;
+                // (a resume that brought more goes on from there too)
+                clean = resume && size_of(to) <= before;
+            }
+        }
+    }
+    Err(last)
+}
+
+/// One try of `url` into `to` (`resume`: from the end of what is there): curl (every Windows 10 and 11 has it, as most
+/// Linux systems), else wget; neither from a folder of `avoid` ([`downloader`]).
+fn download_once(url: &str, to: &Path, resume: bool, avoid: &[&Path], r: &Reporter) -> std::result::Result<(), Failed> {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let mut avoid: Vec<&Path> = avoid.to_vec();
     if let Some(e) = &exe {
@@ -500,28 +600,152 @@ fn download(url: &str, to: &Path, avoid: &[&Path], r: &Reporter) -> std::result:
     }
     let path = std::env::var_os("PATH");
     let run = |name: &str, cmd: &mut std::process::Command| {
-        let output = build_core::child::output(cmd).map_err(|e| format!("{name} did not start ({e})"))?;
+        let output = build_core::child::output(cmd).map_err(|e| Failed::net(format!("{name} did not start ({e})")))?;
         for stream in [&output.stdout, &output.stderr] {
             for line in String::from_utf8_lossy(stream).lines() {
                 r.log(line);
             }
         }
-        if output.status.success() { Ok(()) } else { Err(format!("{name} failed ({})", output.status)) }
+        if output.status.success() {
+            return Ok(());
+        }
+        Err(Failed {
+            local: local_failure(name, output.status.code()),
+            why: format!("{name} failed ({})", output.status),
+        })
     };
     if let Some(curl) = downloader("curl", path.clone(), &avoid) {
-        return run("curl", build_core::child::command(curl).args(CURL).arg("-o").arg(to).arg(url));
+        let mut cmd = build_core::child::command(curl);
+        cmd.args(CURL).args(build_core::curl::proxy_args(url));
+        if resume {
+            cmd.args(["-C", "-"]);
+        }
+        return run("curl", cmd.arg("-o").arg(to).arg(url));
     }
-    let Some(wget) = downloader("wget", path, &avoid) else { return Err("neither curl nor wget is on this PC".into()) };
+    let Some(wget) = downloader("wget", path, &avoid) else {
+        return Err(Failed::net("neither curl nor wget is on this PC".into()));
+    };
+    // (wget writes a file of a name given (`-O`) from nothing)
     run("wget", build_core::child::command(wget).args(WGET).arg("-O").arg(to).arg(url))
 }
 
+/// The bytes a build downloads for upscaler `u` on this system (the pinned files' sizes, as their repositories list
+/// them): what the setup window says it costs, and the total its download is counted against.
+pub const fn download_bytes(u: Upscaler, windows: bool) -> u64 {
+    match u {
+        Upscaler::Dlss => 479_696 + if windows { 70_245_946 } else { 66_962_178 },
+        Upscaler::Fsr4 if windows => 36_240_650,
+        Upscaler::Xess if windows => 77_835_686,
+        _ => 0,
+    }
+}
+
+/// An upscaler's download as it goes ([`build_core::report::Event::Download`]): the bytes of its files had so far of
+/// all of them, said at most a few times a second. Nothing is said for files the cache has.
+struct Counted<'a> {
+    name: &'static str,
+    total: u64,
+    done: u64,
+    last: Option<std::time::Instant>,
+    r: &'a Reporter,
+}
+
+impl<'a> Counted<'a> {
+    fn new(u: Upscaler, windows: bool, r: &'a Reporter) -> Counted<'a> {
+        Counted { name: label(u), total: download_bytes(u, windows), done: 0, last: None, r }
+    }
+
+    /// `now` bytes of the file being downloaded are there.
+    fn seen(&mut self, now: u64) {
+        if self.last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250)) {
+            return;
+        }
+        self.last = Some(std::time::Instant::now());
+        self.say(self.done + now);
+    }
+
+    /// A file is had, `bytes` of it (from the cache: counted, not said).
+    fn had(&mut self, bytes: u64, downloaded: bool) {
+        self.done += bytes;
+        if downloaded {
+            self.say(self.done);
+        }
+    }
+
+    fn say(&self, bytes: u64) {
+        self.r.send(build_core::report::Event::Download {
+            name: self.name,
+            bytes: bytes.min(self.total),
+            total: self.total,
+        });
+    }
+}
+
+/// An upscaler's name for the player.
+pub fn label(u: Upscaler) -> &'static str {
+    match u {
+        Upscaler::Dlss => "NVIDIA DLSS",
+        Upscaler::Fsr4 => "AMD FSR 4",
+        Upscaler::Xess => "Intel XeSS",
+    }
+}
+
+/// Whether downloader `name` ending with status `code` failed on this PC's disk, not the network: curl's 23 (a write
+/// error) and 26 (a read error), wget's 3 (a file's).
+fn local_failure(name: &str, code: Option<i32>) -> bool {
+    matches!((name, code), ("curl", Some(23 | 26)) | ("wget", Some(3)))
+}
+
+/// A download that failed: why, and whether it was this PC's (`local`: the file could not be written or read), which
+/// stops a build, or the download's (the network, the server), which leaves its upscaler out.
+#[derive(Debug)]
+struct Failed {
+    local: bool,
+    why: String,
+}
+
+impl Failed {
+    fn net(why: String) -> Failed {
+        Failed { local: false, why }
+    }
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+/// A file of the runtimes cache that could not be written or read: the build stops (it is not the download's fault).
+fn cache_failed(at: &Path, why: &str) -> Error {
+    Error::player(
+        "runtimes_write_failed",
+        format!(
+            "{} could not be written or read in the builder's cache ({why}). Check the drive has room and the folder \
+             can be written, and build again.",
+            at.display()
+        ),
+    )
+}
+
 /// The file in the cache (`<dir>/<sha256>-<its name>`), downloaded and checked when it is not there.
-fn cached(dir: &Path, repo: (&str, &str), file: &File, out: &Path, r: &Reporter) -> Result<PathBuf> {
-    let name = file.path.rsplit('/').next().unwrap_or(file.path);
-    let at = dir.join(format!("{}-{name}", file.sha256));
-    if at.is_file() && sha256_of(&at).as_deref() == Some(file.sha256) {
-        crate::storage::mark_used(&at); // (its time: its last use, for the cache's budget)
-        return Ok(at);
+fn cached(
+    dir: &Path,
+    repo: (&str, &str),
+    file: &File,
+    out: &Path,
+    r: &Reporter,
+    counted: &mut Counted,
+) -> Result<PathBuf> {
+    let at = dir.join(cached_name(file));
+    if at.is_file() {
+        if sha256_of(&at).as_deref() == Some(file.sha256) {
+            crate::storage::mark_used(&at); // (its time: its last use, for the cache's budget)
+            counted.had(size_of(&at), false);
+            return Ok(at);
+        }
+        // (damaged: gone, so its name no longer says it is here, files_cached, whether the download below works or not)
+        let _ = std::fs::remove_file(&at);
     }
     std::fs::create_dir_all(dir).at(dir)?;
     let url = format!("https://raw.githubusercontent.com/{}/{}/{}", repo.0, repo.1, file.path);
@@ -539,13 +763,15 @@ fn cached(dir: &Path, repo: (&str, &str), file: &File, out: &Path, r: &Reporter)
             ),
         )
     };
-    download(&url, &part, &[out], r).map_err(failed)?;
-    match sha256_of(&part) {
-        Some(s) if s == file.sha256 => {}
-        got => {
-            return Err(failed(format!("its SHA-256 is {}, not the pinned {}", got.unwrap_or_default(), file.sha256)));
+    match download(&url, &part, file.sha256, &[out], r, &mut |now| counted.seen(now)) {
+        Ok(()) => {}
+        Err(e) if e.local => {
+            let _ = std::fs::remove_file(&part);
+            return Err(cache_failed(&part, &e.why));
         }
+        Err(e) => return Err(failed(e.why)),
     }
+    counted.had(size_of(&part), true);
     fsx::rename(&part, &at).at(&at)?;
     Ok(at)
 }
@@ -646,6 +872,7 @@ fn sl_runtime(
     got: &mut Fetched,
     files: &'static [File],
     zip: (&str, &str),
+    cache_only: bool,
     get_zip: impl FnMut(&Path) -> std::result::Result<(), String>,
     unzip: impl FnMut(&Path, &[&str], &Path) -> std::result::Result<(), String>,
     r: &Reporter,
@@ -671,7 +898,7 @@ fn sl_runtime(
         sl_tried(dir, None);
         return SL_PLACED;
     }
-    match sl_runtime_cached(dir, files, zip, get_zip, unzip, r) {
+    match sl_runtime_cached(dir, files, zip, cache_only, get_zip, unzip, r) {
         Ok(from) => {
             for ((src, file), dst) in from.into_iter().zip(files).zip(dests) {
                 got.pins.push((dst.clone(), file.sha256));
@@ -679,6 +906,12 @@ fn sl_runtime(
             }
             sl_tried(dir, None);
             SL_PLACED
+        }
+        // (a build that downloads nothing, the runtime neither beside the game nor in the cache: deferred, with no try and
+        // no retry mark; a Rebuild gets it, crate::play::left_out_pending)
+        Err((kind, _)) if kind == SL_DEFERRED => {
+            r.log("NVIDIA Streamline's runtime is not in the cache: left out of this build, until a Rebuild");
+            SL_DEFERRED
         }
         Err((kind, why)) => {
             // (a tar that failed on the pinned zip after one that did: this PC's tar, not a moment's)
@@ -705,12 +938,17 @@ fn sl_runtime_cached(
     dir: &Path,
     files: &[File],
     zip: (&str, &str),
+    cache_only: bool,
     mut get_zip: impl FnMut(&Path) -> std::result::Result<(), String>,
     mut unzip: impl FnMut(&Path, &[&str], &Path) -> std::result::Result<(), String>,
     r: &Reporter,
 ) -> std::result::Result<Vec<PathBuf>, (&'static str, String)> {
     let at = |f: &File| dir.join(format!("{}-{}", f.sha256, f.path.rsplit('/').next().unwrap_or(f.path)));
     let missing: Vec<&File> = files.iter().filter(|f| sha256_of(&at(f)).as_deref() != Some(f.sha256)).collect();
+    if !missing.is_empty() && cache_only {
+        // (nothing downloaded: the caller defers it, BuildOptions::cache_only)
+        return Err((SL_DEFERRED, "not in the cache".into()));
+    }
     if !missing.is_empty() {
         std::fs::create_dir_all(dir).map_err(|e| (SL_TRIED_DOWNLOAD, format!("{}: {e}", dir.display())))?;
         let name = zip.0.rsplit('/').next().unwrap_or(zip.0);
@@ -789,6 +1027,247 @@ fn unzip(zip: &Path, paths: &[&str], to: &Path, out: &Path) -> std::result::Resu
     }
 }
 
+/// Whether an upscaler's files were had (`Ok(true)`), or it is left out of this build (`Ok(false)`, noted in `got`):
+/// a file that could not be downloaded leaves it out; any other failure (a full disk, a folder that cannot be made)
+/// stops the build.
+fn had(fetched: Result<()>, u: Upscaler, got: &mut Fetched) -> Result<bool> {
+    match fetched {
+        Ok(()) => Ok(true),
+        Err(e) if e.code() == "download_failed" => {
+            got.left_out.push((u, e.to_string()));
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The files an upscaler's build downloads on this system, with the repository they come from (empty: none, FSR 4 on
+/// Linux, which takes the driver's own library).
+fn files_of(u: Upscaler, windows: bool) -> (Option<(&'static str, &'static str)>, Vec<&'static File>) {
+    match u {
+        Upscaler::Dlss => {
+            let platform: &[File] = if windows { &DLSS_WINDOWS } else { &DLSS_LINUX };
+            (Some(DLSS_REPO), DLSS_COMMON.iter().chain(platform).collect())
+        }
+        Upscaler::Fsr4 if windows => (Some(FSR_REPO), FSR_FILES.iter().collect()),
+        Upscaler::Xess if windows => (Some(XESS_REPO), XESS_FILES.iter().collect()),
+        _ => (None, Vec::new()),
+    }
+}
+
+/// Whether every file upscaler `u` needs on this system is in the runtimes cache (`<cache>/runtimes`), by name alone
+/// (each is checked against its SHA-256 when a build takes it): a play builds in one the last build left out once its
+/// files are here (put there by `runtimes import`, or downloaded by another build).
+pub fn files_cached(u: Upscaler, windows: bool, cache: &Path) -> bool {
+    let dir = cache.join("runtimes");
+    files_of(u, windows).1.iter().all(|f| dir.join(cached_name(f)).is_file())
+}
+
+/// Whether every file upscaler `u` needs on this system is in the runtimes cache with its pin's SHA-256 (each file
+/// read whole: DLSS's are about 100 MB): what a play's recovery of an upscaler left out checks, so a damaged file
+/// can't start a rebuild that would need the network or leave out one that works.
+pub fn files_valid(u: Upscaler, windows: bool, cache: &Path) -> bool {
+    let dir = cache.join("runtimes");
+    files_of(u, windows).1.iter().all(|f| sha256_of(&dir.join(cached_name(f))).as_deref() == Some(f.sha256))
+}
+
+/// A file's name in the runtimes cache: `<sha256>-<its name>`.
+fn cached_name(f: &File) -> String {
+    format!("{}-{}", f.sha256, f.path.rsplit('/').next().unwrap_or(f.path))
+}
+
+/// The ZIP of the repository an upscaler's files come from, at the pinned commit: what a player with no connection to
+/// GitHub here downloads elsewhere and gives `runtimes import`.
+pub fn archive_url(u: Upscaler, windows: bool) -> Option<String> {
+    files_of(u, windows).0.map(|(repo, commit)| format!("https://github.com/{repo}/archive/{commit}.zip"))
+}
+
+/// What the player is told of upscaler `u` left out of a build (`why`: the download's failure).
+pub fn left_out_text(u: Upscaler, why: &str, windows: bool) -> String {
+    let by_hand = archive_url(u, windows).map_or_else(String::new, |url| {
+        format!(
+            " If this PC can't reach GitHub, download {url} on another device, then add it there with \"I have the \
+             files already\" (or `runtimes import <that zip>` on a command line)."
+        )
+    });
+    format!(
+        "{} is left out of this build: its files could not be downloaded ({why}). The game works without it. To try \
+         again, open the setup options (\"TotK NS2E Setup options\" beside the program) and choose Save and play.{by_hand}",
+        label(u)
+    )
+}
+
+/// The most bytes `runtimes import` reads of one candidate file: a pinned file is far smaller (DLSS's runtime, the
+/// largest, about 60 MB); more is not that file, and is not written.
+const IMPORT_MOST: u64 = 512 << 20;
+
+/// What `runtimes import` took.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// The pinned files put in the runtimes cache (or there already).
+    pub files: usize,
+    /// The upscalers whose files on this system are all in the cache now ([`files_cached`]).
+    pub ready: Vec<Upscaler>,
+}
+
+/// Every pinned file an upscaler's build downloads, on either system (an import takes the other system's too: the
+/// same ZIP has them).
+fn importable() -> Vec<&'static File> {
+    DLSS_COMMON.iter().chain(&DLSS_LINUX).chain(&DLSS_WINDOWS).chain(FSR_FILES).chain(XESS_FILES).collect()
+}
+
+/// The pinned file a path in a vendor's ZIP or folder is (`name`: `/`-separated, with or without the one folder GitHub
+/// puts everything in, `<repo>-<commit>/`), if it is one.
+fn pinned_at(name: &str) -> Vec<&'static File> {
+    let name = name.trim_start_matches("./");
+    importable()
+        .into_iter()
+        .filter(|f| name == f.path || name.split_once('/').is_some_and(|(_, rest)| rest == f.path))
+        .collect()
+}
+
+/// Whether the file at `p` is to be read as a ZIP: by its name, or by its first bytes.
+fn looks_like_zip(p: &Path) -> std::io::Result<bool> {
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        return Ok(true);
+    }
+    let mut head = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(p)?, 2), &mut head)?;
+    Ok(head == b"PK")
+}
+
+/// `runtimes import`: the upscalers' pinned files out of `from`, a ZIP of a vendor's repository at its pinned commit
+/// (GitHub's download of it, [`archive_url`], which a player with no connection to GitHub here gets elsewhere) or a
+/// folder it was unpacked into, each checked against its SHA-256 and put in the runtimes cache (`<cache>/runtimes`),
+/// where a build takes it as one it downloaded. Anything else in it is not read. Or one file of them (a DLL the player
+/// has), known by its SHA-256 alone, whatever its name. `windows`: the system [`Imported`]'s
+/// `ready` is said for.
+pub fn import(from: &Path, cache: &Path, windows: bool) -> Result<Imported> {
+    let dir = cache.join("runtimes");
+    std::fs::create_dir_all(&dir).at(&dir)?;
+    let mut taken = std::collections::BTreeSet::new();
+    // (one file's bytes into the cache when they are a pinned file's: a temporary name, checked, then renamed; none
+    // left behind whatever stops it; no more than IMPORT_MOST of them read: a pinned file is far smaller)
+    let mut take = |wanted: Vec<&'static File>, read: &mut dyn std::io::Read| -> Result<()> {
+        let part = fsx::temporary(&dir.join("import"));
+        let written = (|| -> Result<Option<String>> {
+            let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+            let mut file = std::fs::File::create(&part).at(&part)?;
+            let mut buf = vec![0u8; 1 << 20];
+            let mut size = 0u64;
+            use std::io::Read as _;
+            let mut read = std::io::Read::take(read, IMPORT_MOST + 1);
+            loop {
+                let n = read.read(&mut buf).at(from)?;
+                if n == 0 {
+                    break;
+                }
+                size += n as u64;
+                if size > IMPORT_MOST {
+                    return Ok(None);
+                }
+                sha2::Digest::update(&mut hash, &buf[..n]);
+                std::io::Write::write_all(&mut file, &buf[..n]).at(&part)?;
+            }
+            Ok(Some(build_core::key::to_hex(&sha2::Digest::finalize(hash))))
+        })();
+        let pinned = match written {
+            Ok(Some(sha)) => wanted.into_iter().find(|f| f.sha256 == sha),
+            Ok(None) => None,
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
+        };
+        let Some(f) = pinned else {
+            let _ = std::fs::remove_file(&part);
+            return Ok(());
+        };
+        if let Err(e) = fsx::rename(&part, &dir.join(cached_name(f))).at(&dir) {
+            let _ = std::fs::remove_file(&part);
+            return Err(e);
+        }
+        taken.insert(f.sha256);
+        Ok(())
+    };
+    if from.is_dir() {
+        // (only where a pinned file would be: right under the folder, or under one folder in it (GitHub's top folder);
+        // nothing else in it is opened, and a link is not followed)
+        let base = std::fs::canonicalize(from).at(from)?;
+        let mut roots = vec![from.to_path_buf()];
+        for entry in std::fs::read_dir(from).at(from)?.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                roots.push(entry.path());
+            }
+        }
+        for root in &roots {
+            for f in importable() {
+                let path = root.join(f.path);
+                // (a regular file, reached by no link on the way: inside the folder chosen)
+                if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file())
+                    || !std::fs::canonicalize(&path).is_ok_and(|c| c.starts_with(&base))
+                {
+                    continue;
+                }
+                take(vec![f], &mut std::fs::File::open(&path).at(&path)?)?;
+            }
+        }
+    } else if !looks_like_zip(from).at(from)? {
+        take(importable(), &mut std::fs::File::open(from).at(from)?)?;
+        if taken.is_empty() {
+            return Err(Error::player(
+                "no_vendor_files",
+                format!(
+                    "{} is not one of the files this TotK NS2E uses: another version of it, or another file. Your own \
+                     version of an upscaler's DLL goes beside the game instead (the readme says where), where it is \
+                     left as it is.",
+                    from.display()
+                ),
+            ));
+        }
+    } else {
+        let bad = |e: String| {
+            Error::player(
+                "not_a_vendor_zip",
+                format!(
+                    "{} could not be read as a ZIP ({e}). Choose the ZIP you downloaded, or the folder it was unpacked into.",
+                    from.display()
+                ),
+            )
+        };
+        let file = std::fs::File::open(from).at(from)?;
+        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| bad(e.to_string()))?;
+        for i in 0..zip.len() {
+            // (its name first: a member no pin names is never opened)
+            let Some(wanted) =
+                zip.name_for_index(i).and_then(|n| n.ok()).map(|n| pinned_at(&n)).filter(|w| !w.is_empty())
+            else {
+                continue;
+            };
+            let mut entry = zip.by_index(i).map_err(|e| bad(e.to_string()))?;
+            if entry.is_dir() {
+                continue;
+            }
+            take(wanted, &mut entry)?;
+        }
+    }
+    if taken.is_empty() {
+        return Err(Error::player(
+            "no_vendor_files",
+            format!(
+                "{} holds none of the upscalers' files this TotK NS2E uses. Download the ZIP the build named (its \
+                 vendor's repository at that commit), and choose it.",
+                from.display()
+            ),
+        ));
+    }
+    let ready = [Upscaler::Dlss, Upscaler::Fsr4, Upscaler::Xess]
+        .into_iter()
+        .filter(|u| !files_of(*u, windows).1.is_empty() && files_valid(*u, windows, cache))
+        .collect();
+    Ok(Imported { files: taken.len(), ready })
+}
+
 /// The files the upscalers need, fetched into `cache` (`<cache>/runtimes`): the DLSS SDK put together for the compile
 /// (unless the developer's `own_ngx_sdk` is used), Streamline's runtime for one `sl_asked` ([`takes_streamline`]:
 /// not with the developer's own Streamline SDK, `own_sl_sdk`), and the game folder's files. The vendors' licenses must
@@ -800,11 +1279,30 @@ pub fn fetch(
     own_ngx_sdk: Option<&Path>,
     own_sl_sdk: bool,
     sl_asked: bool,
+    cache_only: bool,
     cache: &Path,
     out: &Path,
     r: &Reporter,
 ) -> Result<Fetched> {
     let dir = cache.join("runtimes");
+    // (cache_only: a file not in the cache, or not its pin's, stops the build instead of being downloaded)
+    let cached = |repo: (&str, &str), file: &File, counted: &mut Counted| -> Result<PathBuf> {
+        if cache_only {
+            let at = dir.join(cached_name(file));
+            return if sha256_of(&at).as_deref() == Some(file.sha256) {
+                Ok(at)
+            } else {
+                Err(Error::player(
+                    "runtimes_not_cached",
+                    format!(
+                        "{} is not in the builder's cache any more: build again with a connection, or add it again",
+                        file.path
+                    ),
+                ))
+            };
+        }
+        cached(&dir, repo, file, out, r, counted)
+    };
     let mut got = Fetched::default();
     if upscalers.contains(&Upscaler::Dlss) {
         let platform: &[File] = if windows { &DLSS_WINDOWS } else { &DLSS_LINUX };
@@ -813,30 +1311,41 @@ pub fn fetch(
             None => {
                 // (the SDK folder the compile reads: the cached files, linked into the layout LONGSHOT_NGX_SDK has)
                 let sdk = dir.join(format!("ngx-{}-{}", if windows { "windows" } else { "linux" }, &DLSS_REPO.1[..12]));
-                for file in DLSS_COMMON.iter().chain(platform) {
-                    let from = cached(&dir, DLSS_REPO, file, out, r)?;
-                    let to = sdk.join(file.dest);
-                    if sha256_of(&to).as_deref() != Some(file.sha256) {
-                        fsx::link_or_copy(&from, &to)?;
+                let put = || -> Result<()> {
+                    let mut counted = Counted::new(Upscaler::Dlss, windows, r);
+                    for file in DLSS_COMMON.iter().chain(platform) {
+                        let from = cached(DLSS_REPO, file, &mut counted)?;
+                        let to = sdk.join(file.dest);
+                        if sha256_of(&to).as_deref() != Some(file.sha256) {
+                            fsx::link_or_copy(&from, &to)?;
+                        }
                     }
+                    Ok(())
+                };
+                if had(put(), Upscaler::Dlss, &mut got)? {
+                    // (its time of use, for another release's prune: a folder this build reads is not old)
+                    let _ = fsx::write_atomic(&sdk.join(SDK_USED), b"");
+                    got.ngx_sdk = Some(sdk.clone());
                 }
-                // (its time of use, for another release's prune: a folder this build reads is not old)
-                let _ = fsx::write_atomic(&sdk.join(SDK_USED), b"");
-                got.ngx_sdk = Some(sdk.clone());
                 sdk
             }
         };
-        // (DLSS's runtimes in the game folder's ngx/, where gpu/vk/vk_dlss.cpp looks first)
+        // (DLSS's runtimes in the game folder's ngx/, where gpu/vk/vk_dlss.cpp looks first; none when it was left out)
         let placed: Vec<(PathBuf, PathBuf, &'static str)> = platform[1..]
             .iter()
             .map(|f| (sdk.join(f.dest), out.join(dlss_dest(f)), f.sha256))
-            .filter(|(f, _, _)| f.is_file())
+            .filter(|(f, _, _)| f.is_file() && !got.left_out.iter().any(|(u, _)| *u == Upscaler::Dlss))
             .collect();
         take_or_keep(out, placed, &mut got);
     }
-    if takes_streamline(upscalers, windows, sl_asked, own_sl_sdk) {
-        let get_zip = |to: &Path| download(SL_ZIP.0, to, &[out], r);
-        let state = sl_runtime(&dir, out, &mut got, SL_RUNTIME, SL_ZIP, get_zip, |z, p, t| unzip(z, p, t, out), r);
+    // (Streamline goes with DLSS: none when DLSS was left out)
+    let had_dlss: Vec<Upscaler> =
+        upscalers.iter().copied().filter(|u| !got.left_out.iter().any(|(l, _)| l == u)).collect();
+    if takes_streamline(&had_dlss, windows, sl_asked, own_sl_sdk) {
+        // (sl_runtime_cached checks the zip itself, and says when it is not the pinned one: one try from nothing)
+        let get_zip = |to: &Path| download_once(SL_ZIP.0, to, false, &[out], r).map_err(|e| e.to_string());
+        let unzip = |z: &Path, p: &[&str], t: &Path| unzip(z, p, t, out);
+        let state = sl_runtime(&dir, out, &mut got, SL_RUNTIME, SL_ZIP, cache_only, get_zip, unzip, r);
         got.streamline = Some(state);
     }
     for (asked, repo, files) in [(Upscaler::Fsr4, FSR_REPO, FSR_FILES), (Upscaler::Xess, XESS_REPO, XESS_FILES)] {
@@ -849,10 +1358,17 @@ pub fn fetch(
             got.kept.extend(theirs);
             continue;
         }
-        for file in files {
-            let dst = out.join(file.dest);
-            got.pins.push((dst.clone(), file.sha256));
-            got.files.push((cached(&dir, repo, file, out, r)?, dst));
+        let mut theirs = Vec::new();
+        let mut counted = Counted::new(asked, windows, r);
+        let fetched = files.iter().try_for_each(|file| {
+            theirs.push((cached(repo, file, &mut counted)?, out.join(file.dest), file.sha256));
+            Ok(())
+        });
+        if had(fetched, asked, &mut got)? {
+            for (from, dst, sha) in theirs {
+                got.pins.push((dst.clone(), sha));
+                got.files.push((from, dst));
+            }
         }
     }
     for k in &got.kept {
@@ -864,6 +1380,246 @@ pub fn fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for a vendor's pinned files: `files` with their SHA-256s made to match `bytes`, as an import tests
+    /// them (the real pins name the vendors' bytes, which no test has).
+    fn pin_like(f: &File, bytes: &[u8]) -> bool {
+        build_core::key::to_hex(&<sha2::Sha256 as sha2::Digest>::digest(bytes)) == f.sha256
+    }
+
+    #[test]
+    fn an_import_takes_only_pinned_files_by_their_path_and_bytes() {
+        let d = crate::scratch("runtimes-import");
+        let cache = d.join("cache");
+        // (a folder as GitHub's ZIP unpacks: the repository's name and commit first; bytes that are not the pinned
+        // ones, and a file no pin names)
+        let root = d.join("DLSS-9981c6350dc58c0ce21f024fd65e31e851c31689");
+        std::fs::create_dir_all(root.join("include")).unwrap();
+        std::fs::write(root.join("LICENSE.txt"), b"not NVIDIA's text").unwrap();
+        std::fs::write(root.join("README.md"), b"readme").unwrap();
+        assert!(!pin_like(&DLSS_COMMON[0], b"not NVIDIA's text"));
+        let e = import(&d, &cache, true).unwrap_err();
+        assert_eq!(e.code(), "no_vendor_files", "{e}");
+        assert!(!files_cached(Upscaler::Dlss, true, &cache));
+        // (the paths it would take: with GitHub's top folder or without, either system's)
+        assert_eq!(pinned_at("DLSS-abc/LICENSE.txt").len(), 2, "DLSS's and XeSS's both are LICENSE.txt");
+        assert!(pinned_at("include/nvsdk_ngx.h").iter().any(|f| f.path == "include/nvsdk_ngx.h"));
+        assert!(pinned_at("a/b/include/nvsdk_ngx.h").is_empty(), "only one leading folder");
+        assert!(pinned_at("README.md").is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_import_reads_a_zip_and_says_what_is_ready() {
+        let d = crate::scratch("runtimes-import-zip");
+        let cache = d.join("cache");
+        std::fs::create_dir_all(&d).unwrap();
+        let zip_path = d.join("x.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            z.add_directory("xess-de0f/", o).unwrap();
+            z.start_file("xess-de0f/LICENSE.txt", o).unwrap();
+            std::io::Write::write_all(&mut z, b"not Intel's text").unwrap();
+            z.finish().unwrap();
+        }
+        // (nothing pinned in it: refused, and nothing ready)
+        assert_eq!(import(&zip_path, &cache, true).unwrap_err().code(), "no_vendor_files");
+        // (not a ZIP)
+        std::fs::write(d.join("y.zip"), b"text").unwrap();
+        assert_eq!(import(&d.join("y.zip"), &cache, true).unwrap_err().code(), "not_a_vendor_zip");
+        // (the play's check: every file of an upscaler under its cached name)
+        for f in files_of(Upscaler::Xess, true).1 {
+            std::fs::create_dir_all(cache.join("runtimes")).unwrap();
+            std::fs::write(cache.join("runtimes").join(cached_name(f)), b"").unwrap();
+        }
+        assert!(files_cached(Upscaler::Xess, true, &cache));
+        assert!(!files_cached(Upscaler::Dlss, true, &cache));
+        assert!(files_cached(Upscaler::Fsr4, false, &cache), "FSR 4 on Linux downloads nothing");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_left_out_upscaler_says_how_to_add_it_by_hand() {
+        let t = left_out_text(Upscaler::Dlss, "curl failed (exit code: 7)", true);
+        assert!(t.contains("NVIDIA DLSS is left out of this build"), "{t}");
+        assert!(
+            t.contains("https://github.com/NVIDIA/DLSS/archive/9981c6350dc58c0ce21f024fd65e31e851c31689.zip"),
+            "{t}"
+        );
+        assert!(t.contains("Setup options") && t.contains("runtimes import") && !t.contains("  "), "{t}");
+        // (FSR 4 on Linux downloads nothing: no ZIP to name)
+        assert_eq!(archive_url(Upscaler::Fsr4, false), None);
+    }
+
+    #[test]
+    fn a_broken_download_goes_on_from_where_it_stopped_and_a_bad_resume_starts_again() {
+        let d = crate::scratch("runtimes-tries");
+        std::fs::create_dir_all(&d).unwrap();
+        let to = d.join("x.part");
+        let sha = build_core::key::to_hex(&<sha2::Sha256 as sha2::Digest>::digest(b"whole file"));
+        let net = || Err(Failed::net("curl failed (56)".into()));
+        // (each server: what try n does, given whether it resumes; the tries it saw)
+        let run = |server: &dyn Fn(usize, &Path) -> std::result::Result<(), Failed>| {
+            let _ = std::fs::remove_file(&to);
+            let mut asked = Vec::new();
+            let mut get = |resume: bool| {
+                asked.push(resume);
+                server(asked.len(), &to)
+            };
+            let r = tries(&to, &sha, &mut get, &mut |_| {});
+            (r.map_err(|e| e.why), asked)
+        };
+        let add = |to: &Path, b: &[u8]| {
+            let mut now = std::fs::read(to).unwrap_or_default();
+            now.extend_from_slice(b);
+            std::fs::write(to, now).unwrap();
+        };
+        let broken = run(&|n, to| {
+            add(to, if n == 1 { b"whole " } else { b"file" });
+            if n == 1 { net() } else { Ok(()) }
+        });
+        assert_eq!(broken, (Ok(()), vec![false, true]), "the rest alone");
+        let unlike = run(&|n, to| {
+            add(to, if n == 3 { b"whole file" } else { b"whole " });
+            if n == 1 { net() } else { Ok(()) }
+        });
+        assert_eq!(unlike, (Ok(()), vec![false, true, false]), "a resume that joined wrong: from nothing");
+        let no_range = run(&|n, to| {
+            add(
+                to,
+                if n == 3 {
+                    b"whole file"
+                } else if n == 1 {
+                    b"whole "
+                } else {
+                    b""
+                },
+            );
+            if n < 3 { net() } else { Ok(()) }
+        });
+        assert_eq!(no_range, (Ok(()), vec![false, true, false]), "a server that does not go on");
+        let (other, asked) = run(&|_, to| {
+            add(to, b"an error page");
+            Ok(())
+        });
+        assert!(other.unwrap_err().contains("not the pinned") && asked == [false], "what the server has: one try");
+        assert_eq!(run(&|_, _| net()).1, [false; 3], "offline: three tries, nothing to go on from");
+        let (full, asked) = run(&|_, _| Err(Failed { local: true, why: "disk".into() }));
+        assert!(full.is_err() && asked.len() == 1, "this PC's disk: said at once");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn one_file_is_imported_by_its_bytes_and_another_version_is_refused_plainly() {
+        let d = crate::scratch("runtimes-import-one");
+        std::fs::create_dir_all(&d).unwrap();
+        let dll = d.join("amd_fidelityfx_upscaler_vk.dll");
+        std::fs::write(&dll, b"MZ another version").unwrap();
+        let e = import(&dll, &d.join("cache"), true).unwrap_err();
+        assert_eq!(e.code(), "no_vendor_files");
+        assert!(e.to_string().contains("another version") && !e.to_string().contains("  "), "{e}");
+        assert_eq!(std::fs::read_dir(d.join("cache/runtimes")).unwrap().count(), 0, "nothing left behind");
+        assert!(!looks_like_zip(&dll).unwrap());
+        std::fs::write(d.join("download"), b"PK..").unwrap();
+        assert!(looks_like_zip(&d.join("download")).unwrap(), "a ZIP by its bytes");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_failure_of_this_pcs_disk_is_not_the_networks() {
+        assert!(local_failure("curl", Some(23)) && local_failure("curl", Some(26)) && local_failure("wget", Some(3)));
+        for (name, code) in
+            [("curl", Some(6)), ("curl", Some(7)), ("curl", Some(35)), ("wget", Some(4)), ("curl", None)]
+        {
+            assert!(!local_failure(name, code), "{name} {code:?}");
+        }
+        // (it stops the build: not download_failed, which `had` takes for leaving an upscaler out)
+        let mut got = Fetched::default();
+        assert!(had(Err(cache_failed(Path::new("/c/x"), "curl failed (23)")), Upscaler::Dlss, &mut got).is_err());
+        assert!(got.left_out.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_import_opens_only_where_a_pinned_file_would_be() {
+        let d = crate::scratch("runtimes-import-links");
+        let root = d.join("from/DLSS-abc");
+        std::fs::create_dir_all(root.join("include")).unwrap();
+        // (a dangling link elsewhere, and one at a pinned path: neither opened)
+        std::os::unix::fs::symlink(d.join("nowhere"), root.join("broken")).unwrap();
+        std::os::unix::fs::symlink(d.join("nowhere"), root.join("include/nvsdk_ngx.h")).unwrap();
+        let e = import(&d.join("from"), &d.join("cache"), false).unwrap_err();
+        assert_eq!(e.code(), "no_vendor_files", "{e}");
+        // (nothing left in the cache from it)
+        assert_eq!(std::fs::read_dir(d.join("cache/runtimes")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_play_s_recovery_keeps_an_installed_streamline_and_downloads_none() {
+        let (files, bytes, zip) = stand_in_runtime();
+        let d = crate::scratch("runtimes-sl-cache-only");
+        let (cache, out) = (d.join("cache"), d.join("out"));
+        let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
+        let never = |_: &Path| -> std::result::Result<(), String> { panic!("downloaded") };
+        let asked = std::cell::RefCell::new(Vec::new());
+        // (nothing beside the game, nothing cached: deferred, no download, no retry mark)
+        let state = sl_runtime(
+            &cache,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            true,
+            never,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
+        assert_eq!(state, SL_DEFERRED);
+        assert!(!cache.join(sl_tried_name()).exists());
+        // (the pinned runtime beside the game, the cache empty: kept, as any build keeps it)
+        std::fs::create_dir_all(&out).unwrap();
+        for (f, b) in files.iter().zip(bytes.iter()) {
+            std::fs::write(out.join(f.dest), b.1).unwrap();
+        }
+        let mut got = Fetched::default();
+        let state = sl_runtime(&cache, &out, &mut got, files, zip, true, never, stand_in_unzip(&bytes, &asked), &r);
+        assert_eq!(state, SL_PLACED);
+        assert_eq!(got.files.len(), files.len());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_play_s_recovery_takes_the_cache_alone() {
+        let d = crate::scratch("runtimes-cache-only");
+        let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
+        // (nothing cached: no download tried, the build stopped, not the upscaler left out)
+        let e =
+            fetch(&[Upscaler::Xess], true, None, false, false, true, &d.join("cache"), &d.join("out"), &r).unwrap_err();
+        assert_eq!(e.code(), "runtimes_not_cached", "{e}");
+        // (a damaged file under the right name: not valid, so no recovery starts for it)
+        let dir = d.join("cache/runtimes");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in files_of(Upscaler::Xess, true).1 {
+            std::fs::write(dir.join(cached_name(f)), b"damaged").unwrap();
+        }
+        assert!(files_cached(Upscaler::Xess, true, &d.join("cache")));
+        assert!(!files_valid(Upscaler::Xess, true, &d.join("cache")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_download_that_fails_leaves_its_upscaler_out_and_another_failure_stops() {
+        let mut got = Fetched::default();
+        let failed = Err(Error::player("download_failed", "no connection".to_string()));
+        assert!(!had(failed, Upscaler::Dlss, &mut got).unwrap());
+        assert_eq!(got.left_out, [(Upscaler::Dlss, "no connection".to_string())]);
+        assert!(had(Ok(()), Upscaler::Xess, &mut got).unwrap());
+        let disk = Err(Error::player("disk_full", "full".to_string()));
+        assert!(had(disk, Upscaler::Xess, &mut got).is_err());
+        assert_eq!(got.left_out.len(), 1);
+    }
 
     #[test]
     fn each_file_is_pinned() {
@@ -912,7 +1668,8 @@ mod tests {
         std::fs::create_dir_all(&ngx).unwrap();
         let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
         for (windows, own_sl) in [(false, false), (true, true)] {
-            let got = fetch(&dlss, windows, Some(&ngx), own_sl, true, &d.join("cache"), &d.join("out"), &r).unwrap();
+            let got =
+                fetch(&dlss, windows, Some(&ngx), own_sl, true, false, &d.join("cache"), &d.join("out"), &r).unwrap();
             assert_eq!(got.streamline, None);
         }
         assert!(!d.join("cache/runtimes").exists(), "nothing downloaded");
@@ -974,7 +1731,7 @@ mod tests {
         assert!(theirs.is_empty(), "the builder's own earlier files are not the player's: {theirs:?}");
         std::fs::write(&dsts[0], b"the player's own").unwrap();
         assert_eq!(players(&out, dsts.iter().cloned()).len(), 1);
-        let got = fetch(&[Upscaler::Xess], true, None, false, false, &cache, &out, &r);
+        let got = fetch(&[Upscaler::Xess], true, None, false, false, false, &cache, &out, &r);
         assert!(got.is_ok_and(|g| g.files.is_empty() && g.kept.len() == 1));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1020,7 +1777,7 @@ mod tests {
         let d = crate::scratch("runtimes");
         std::fs::write(d.join("libxess.dll"), b"the player's own").unwrap();
         let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
-        let got = fetch(&[Upscaler::Xess], true, None, false, false, &d.join("cache"), &d, &r).unwrap();
+        let got = fetch(&[Upscaler::Xess], true, None, false, false, false, &d.join("cache"), &d, &r).unwrap();
         assert_eq!(got.kept, ["libxess.dll"]);
         assert!(got.files.is_empty(), "nothing downloaded or copied");
         let _ = std::fs::remove_dir_all(&d);
@@ -1039,14 +1796,14 @@ mod tests {
         std::fs::write(&cache, b"a file, not a folder").unwrap();
         let said = Said::default();
         let r = Reporter::to(build_core::report::Format::Json, Box::new(said.clone()));
-        let got = fetch(&[Upscaler::Dlss], true, Some(&ngx), false, false, &cache, &d.join("out"), &r);
+        let got = fetch(&[Upscaler::Dlss], true, Some(&ngx), false, false, false, &cache, &d.join("out"), &r);
         let text = said.text();
         assert!(got.is_ok_and(|g| g.streamline.is_none()), "{text}");
         assert!(!text.contains("streamline_skipped"), "not asked for its runtime: nothing to say: {text}");
         // (its runtime asked for: left out, said once, nothing downloaded, the build goes on)
         let said = Said::default();
         let r = Reporter::to(build_core::report::Format::Json, Box::new(said.clone()));
-        let got = fetch(&[Upscaler::Dlss], true, Some(&ngx), false, true, &cache, &d.join("out"), &r).unwrap();
+        let got = fetch(&[Upscaler::Dlss], true, Some(&ngx), false, true, false, &cache, &d.join("out"), &r).unwrap();
         assert_eq!(got.streamline, Some(SL_SKIPPED));
         assert!(got.files.iter().all(|f| !f.1.ends_with("sl.interposer.dll")));
         assert_eq!(said.text().matches("\"streamline_skipped\"").count(), 1, "{}", said.text());
@@ -1101,7 +1858,7 @@ mod tests {
         let said = Said::default();
         let r = Reporter::to(build_core::report::Format::Json, Box::new(said.clone()));
         let mut got = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut got, files, zip, get_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(&cache, &out, &mut got, files, zip, false, get_zip, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!(state, SL_PLACED, "{}", said.text());
         assert_eq!(downloads.get(), 1);
         assert_eq!(
@@ -1122,12 +1879,22 @@ mod tests {
         assert_eq!(left.len(), 2, "the two files alone: {left:?}");
         // (the next build: from the cache, nothing downloaded; one file gone from it: that one alone taken out)
         let mut again = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut again, files, zip, get_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state =
+            sl_runtime(&cache, &out, &mut again, files, zip, false, get_zip, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!((state, downloads.get(), again.files.len()), (SL_PLACED, 1, 2));
         std::fs::remove_file(&got.files[1].0).unwrap();
         asked.borrow_mut().clear();
-        let state =
-            sl_runtime(&cache, &out, &mut Fetched::default(), files, zip, get_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(
+            &cache,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            false,
+            get_zip,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
         assert_eq!((state, downloads.get()), (SL_PLACED, 2));
         assert_eq!(*asked.borrow(), ["bin/x64/reflex.license.txt"]);
         assert!(!said.text().contains("streamline_skipped"), "{}", said.text());
@@ -1145,7 +1912,7 @@ mod tests {
         let get_zip = |_: &Path| -> std::result::Result<(), String> { panic!("nothing is downloaded") };
         let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
         let mut got = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut got, files, zip, get_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(&cache, &out, &mut got, files, zip, false, get_zip, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!(state, SL_KEPT);
         assert_eq!(got.kept, ["sl.interposer.dll"]);
         assert!(got.files.is_empty() && got.pins.is_empty(), "none of it put beside another release's");
@@ -1162,7 +1929,7 @@ mod tests {
         let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
         let good_zip = |to: &Path| std::fs::write(to, b"the zip").map_err(|e| e.to_string());
         let mut got = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut got, files, zip, good_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(&cache, &out, &mut got, files, zip, false, good_zip, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!(state, SL_PLACED);
         crate::folder::install(&out, &got.files, &got.pins, &[], None).unwrap();
         for (src, _) in &got.files {
@@ -1172,7 +1939,8 @@ mod tests {
         let said = Said::default();
         let r = Reporter::to(build_core::report::Format::Json, Box::new(said.clone()));
         let mut again = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut again, files, zip, offline, stand_in_unzip(&bytes, &asked), &r);
+        let state =
+            sl_runtime(&cache, &out, &mut again, files, zip, false, offline, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!(state, SL_PLACED, "{}", said.text());
         assert!(again.kept.is_empty() && !said.text().contains("streamline_skipped"), "{}", said.text());
         let dests = streamline_files_of(files, &out);
@@ -1184,7 +1952,7 @@ mod tests {
         // again, so taking Streamline away later takes them out, never leaves them for the game to load)
         std::fs::remove_file(out.join(crate::folder::RECORD_FILE)).unwrap();
         let mut lost = Fetched::default();
-        let state = sl_runtime(&cache, &out, &mut lost, files, zip, offline, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(&cache, &out, &mut lost, files, zip, false, offline, stand_in_unzip(&bytes, &asked), &r);
         assert_eq!(state, SL_PLACED);
         crate::folder::install(&out, &lost.files, &lost.pins, &[], None).unwrap();
         assert!(crate::folder::ours_of(&out, dests.iter().cloned()).iter().all(|(_, o)| *o), "noted again");
@@ -1192,8 +1960,17 @@ mod tests {
         crate::folder::install(&out, &[], &[], &dests, None).unwrap();
         assert!(dests.iter().all(|d| !d.exists()), "taken out once Streamline is not wanted");
         // (gone: from the cache, which has none, and offline: left out)
-        let state =
-            sl_runtime(&cache, &out, &mut Fetched::default(), files, zip, offline, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(
+            &cache,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            false,
+            offline,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
         assert_eq!(state, SL_SKIPPED);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1214,15 +1991,33 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let r = Reporter::to(build_core::report::Format::Text, Box::new(std::io::sink()));
         let offline = |_: &Path| -> std::result::Result<(), String> { Err("curl failed (exit code: 6)".into()) };
-        let state =
-            sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, offline, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(
+            &dir,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            false,
+            offline,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
         assert_eq!(state, SL_SKIPPED);
         assert!(!sl_retry_due(&cache, now()), "a download that failed: not again at once");
         assert!(sl_retry_due(&cache, later()), "minutes later: again");
         assert!(sl_retry_due(&cache, now() - std::time::Duration::from_secs(3600)), "a clock set back: again");
         let other_zip = |to: &Path| std::fs::write(to, b"another zip").map_err(|e| e.to_string());
-        let state =
-            sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, other_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(
+            &dir,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            false,
+            other_zip,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
         assert_eq!(state, SL_SKIPPED);
         assert!(!sl_retry_due(&cache, later()), "not the pinned zip: not again at a play, for this pin");
         let good_zip = |to: &Path| std::fs::write(to, b"the zip").map_err(|e| e.to_string());
@@ -1233,18 +2028,27 @@ mod tests {
             Err("tar failed (exit code: 1): write error".into())
         };
         let no_tar = |_: &Path, _: &[&str], _: &Path| -> std::result::Result<(), String> { Err(NO_TAR.into()) };
-        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, good_zip, tar_fails, &r);
+        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, false, good_zip, tar_fails, &r);
         assert_eq!(state, SL_SKIPPED);
         assert!(!sl_retry_due(&cache, now()) && sl_retry_due(&cache, later()), "tar failed: minutes later again");
-        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, good_zip, tar_fails, &r);
+        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, false, good_zip, tar_fails, &r);
         assert_eq!(state, SL_SKIPPED);
         assert!(!sl_retry_due(&cache, later()), "tar failed again: not again at a play");
         let _ = std::fs::remove_file(dir.join(sl_tried_name()));
-        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, good_zip, no_tar, &r);
+        let state = sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, false, good_zip, no_tar, &r);
         assert_eq!(state, SL_SKIPPED);
         assert!(!sl_retry_due(&cache, later()), "no tar: not again at a play");
-        let state =
-            sl_runtime(&dir, &out, &mut Fetched::default(), files, zip, good_zip, stand_in_unzip(&bytes, &asked), &r);
+        let state = sl_runtime(
+            &dir,
+            &out,
+            &mut Fetched::default(),
+            files,
+            zip,
+            false,
+            good_zip,
+            stand_in_unzip(&bytes, &asked),
+            &r,
+        );
         assert_eq!(state, SL_PLACED);
         assert!(!dir.join(sl_tried_name()).exists() && sl_retry_due(&cache, now()), "had: the mark gone");
         let _ = std::fs::remove_dir_all(&d);
@@ -1267,9 +2071,13 @@ mod tests {
             let r = Reporter::to(build_core::report::Format::Json, Box::new(said.clone()));
             let mut got = Fetched::default();
             let state = match case {
-                0 => sl_runtime(&cache, &out, &mut got, files, zip, offline, stand_in_unzip(&bytes, &asked), &r),
-                1 => sl_runtime(&cache, &out, &mut got, files, zip, other_zip, stand_in_unzip(&bytes, &asked), &r),
-                _ => sl_runtime(&cache, &out, &mut got, files, zip, good_zip, stand_in_unzip(&wrong, &asked), &r),
+                0 => sl_runtime(&cache, &out, &mut got, files, zip, false, offline, stand_in_unzip(&bytes, &asked), &r),
+                1 => {
+                    sl_runtime(&cache, &out, &mut got, files, zip, false, other_zip, stand_in_unzip(&bytes, &asked), &r)
+                }
+                _ => {
+                    sl_runtime(&cache, &out, &mut got, files, zip, false, good_zip, stand_in_unzip(&wrong, &asked), &r)
+                }
             };
             let text = said.text();
             assert_eq!(state, SL_SKIPPED, "case {case}");

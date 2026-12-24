@@ -16,6 +16,11 @@ starts the Vulkan renderer with no window and no game, does what a first start d
 1. **The shader programs** (`prepare_run`): every program of `longshot_shaders.bin` translated, its shader modules
    created, each compute program's pipelines built.
 2. **The predicted pipelines** (`predict_run`): only with Compile shaders on All.
+   Then each program's stage libraries (`warm_libraries`), where the driver has graphics pipeline libraries: the parts a
+   draw of a pipeline no list names is linked from in play. On as many threads as the translation, not on Intel (`RX_VK_PREPARE_WIDE=0`: 16 threads
+   at most, as before), and the texture pipelines on a thread beside the translation. With `RX_VK_LIBS_LATER=1` only the
+   programs the lists name have theirs made here; the others' are made in play by low-priority threads, one the game asks
+   for first, and `cache/longshot_libraries_later.bin` keeps which are done (`gpu/vk/libraries_later.h`).
 3. **The noted pipelines** (`precompile_run`, `precompile_warm`): every pipeline the lists name, built into the
    pipeline cache and let go.
 4. The pipeline cache written out.

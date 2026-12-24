@@ -205,6 +205,7 @@ static HMODULE vk_module = &game_window;
 static int rx_end_claim;   /* (as rx_backend.c: the close's claim, off Windows only) */
 #endif
 void hos_crash_quit_asked(void) {}
+void hos_swkbd_close_asked(void) {}   /* (host/swkbd_window.c: no text entry window here) */
 %s
 static void restored(void) { minimised = 0; hos_background_focus_changed(); }
 static void closed(void) { rx_close_asked(); }   /* (the window's close: still minimised) */

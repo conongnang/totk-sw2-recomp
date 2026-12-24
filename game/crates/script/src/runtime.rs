@@ -184,6 +184,8 @@ pub struct ModStats {
     /// flush's too: what `mod test`'s cost checks read, where the host's clocks are the fake game's. CPU, not the wall's:
     /// a busy PC's wait for a core is not in it.
     pub frame_os_cpu_ns: i64,
+    /// The collector's part of [`ModStats::frame_os_cpu_ns`]; 0 in a frame without a collection.
+    pub frame_gc_os_cpu_ns: i64,
     /// A running average of it.
     pub frame_avg_ns: i64,
     /// The most.
@@ -273,6 +275,8 @@ pub(crate) struct ModState {
     outer_t0: Cell<i64>,
     /// Its calls' time this frame on the OS's thread CPU clock ([`ModStats::frame_os_cpu_ns`]).
     pub frame_os_cpu_ns: Cell<i64>,
+    /// The collector's part of it ([`ModStats::frame_gc_os_cpu_ns`]).
+    pub frame_gc_os_cpu_ns: Cell<i64>,
     warned_at: Cell<i64>,
     pub cost: RefCell<Cost>,
     gc_next: Cell<usize>,
@@ -357,6 +361,7 @@ impl ModState {
             frame_ns: Cell::new(0),
             outer_t0: Cell::new(0),
             frame_os_cpu_ns: Cell::new(0),
+            frame_gc_os_cpu_ns: Cell::new(0),
             warned_at: Cell::new(0),
             cost: RefCell::new(Cost::default()),
             gc_next: Cell::new(0),
@@ -984,6 +989,7 @@ impl ModState {
     pub fn frame_begin(&self) {
         self.frame_ns.set(0);
         self.frame_os_cpu_ns.set(0);
+        self.frame_gc_os_cpu_ns.set(0);
         self.frame_faulted.set(false);
         self.stray_polls.set(0);
         *self.cost.borrow_mut() = Cost::default();
@@ -1005,6 +1011,7 @@ impl ModState {
         self.cx.run_gc();
         let real = (host_sys::time::os_thread_cpu_ns() - real0).max(0);
         self.frame_os_cpu_ns.set(self.frame_os_cpu_ns.get().saturating_add(real));
+        self.frame_gc_os_cpu_ns.set(self.frame_gc_os_cpu_ns.get().saturating_add(real));
         let cpu = thread_user_ns() - c0;
         let wall = now_ns() - w0;
         {
@@ -1033,6 +1040,7 @@ impl ModState {
             let mut s = self.stats.borrow_mut();
             s.frame_ns = spent;
             s.frame_os_cpu_ns = self.frame_os_cpu_ns.get();
+            s.frame_gc_os_cpu_ns = self.frame_gc_os_cpu_ns.get();
             s.frame_avg_ns = frame_average(s.frame_avg_ns, spent);
             s.frame_max_ns = self.frame_max_ns.get();
             s.heap = self.cx.heap().used();

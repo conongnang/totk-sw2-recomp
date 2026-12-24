@@ -50,6 +50,7 @@ int64_t hos_thread_cpu_ns() { return clock_ns; }   // (host/hos_thread.c: the ac
 void hos_log(const char*, ...) {}
 void game_phase_run(GamePhase, uint64_t) {}   // (game/phases.h, through vk_api.h's game/game.h: nothing added here)
 void hos_background_pause_point() {}   // (host/background_pause.c: Pause in background, never held here)
+void hos_swkbd_show_point() {}         // (host/swkbd_window.c: HOS_SWKBD_SHOW, unset here)
 void hos_sleep_ns(int64_t ns) { slept_ns = ns; }
 int hos_game_is_totk() { return 0; }   // (host/hos_main.c: another game than TotK, Longshot's pacing)
 int hos_totk_realtime() { return 0; }   // (host/totk_frame.c: no TotK step here)

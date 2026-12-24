@@ -1970,7 +1970,9 @@ void prepare_with_screen() {
                 bar.guess(k, prep_guess[k].load(std::memory_order_relaxed));
                 if (prep_skip[k].load(std::memory_order_relaxed)) bar.skip(k);
             }
-            if (total) bar.at(stage, done, total);
+            bar.libraries_guess(prepare_libraries().guess.load(std::memory_order_relaxed));
+            if (total && stage == 0 && prepare_libraries().running.load()) bar.libraries(done, total);
+            else if (total) bar.at(stage, done, total);
             else bar.reach(stage);
             if (finished) bar.finish();
             const double whole = bar.fraction();
@@ -2096,7 +2098,12 @@ bool started_up() {
             static int last = -1;
             if (!total) return;
             prepare_moved(part, done, total);
-            bar.at(part, done, total);
+            bar.libraries_guess(prepare_libraries().guess.load(std::memory_order_relaxed));
+            const bool libraries = part == 0 && prepare_libraries().running.load();
+            if (libraries) bar.libraries(done, total);
+            else bar.at(part, done, total);
+            static bool libraries_said = false;
+            if (libraries && !libraries_said) libraries_said = true, say_phase("Preparing the shaders for the graphics card");
             say_counts(done, total, false);
             const int at = (int)(bar.fraction() * 1000);
             if (at == last) return;

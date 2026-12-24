@@ -86,6 +86,8 @@ VkImage framegen_made_image(uint32_t* w, uint32_t* h, int* index = nullptr);
 /// the HUD for it (what the game drew over the picture since). Anything else (null, another format or shape) is left alone
 struct Texture;
 void framegen_hud_before(VkCommandBuffer cmd, Texture* picture, uint32_t level);
+/// (TotK NS2E) Whether TotK's picture is copied so, after its own last draw and before its HUD (vk_draw.cpp, totk_picture.h)
+bool framegen_totk_hud_wanted();
 /// After that recording's submit (value): the display thread shows its frames
 void framegen_queue(uint64_t value);
 /// The window's present of an image (GENERAL, w x h; crop as above or null), vk_replay.cpp: the display thread's

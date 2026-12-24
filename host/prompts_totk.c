@@ -11,6 +11,10 @@
    A mod's own font, layout or message archive is served as it is. The files made go to cache/prompts/, kept until the face, the
    controls or the build change. Nothing changes with the Switch's face on the default controls, or without totk.bin.
 
+   A new face or new controls while the game runs: host/totk_prompts_live.c changes what the game has loaded. With it
+   (HOS_TOTK_PROMPTS_LIVE, on unless 0) the files are served for the Switch's face on the default controls too, and the diamond's
+   letters are codes of their own (LETTER_CODE), which that file has the game's font look up as the letters shown now.
+
    HOS_TOTK_PROMPTS=0: the game's own icons.
 
    tests/test_totk_prompts.py compiles this file over a made-up game. */
@@ -34,6 +38,9 @@ int hos_zs_write(const char *path, const uint8_t *data, size_t n);
 #define NONE 0xffffu              /* totk.bin: no image, no letter */
 #define SHOWS_STICK_UP 0x100u     /* an image's: the left stick tilted up, the left stick (else a Switch button) */
 #define SHOWS_STICK 0x101u
+#define FOLLOW_SIZE HOS_TOTK_FOLLOW_SIZE
+#define FOLLOW_AT HOS_TOTK_FOLLOW_AT
+#define FOLLOW_BUTTON HOS_TOTK_FOLLOW_BUTTON
 #define FONTS_MAX 8
 #define MESSAGES_MAX 32
 #define LARGEST (256u << 20)      /* the largest of the archives unpacked is 48 MB */
@@ -52,6 +59,8 @@ typedef struct {
     Name common;
     uint32_t common_size, ntargets, nletters, ndiamond, nmessages, nfonts, npictures, picture;
     const uint8_t *targets, *common_letters, *diamond, *pictures;
+    const uint8_t *own, *panes;   /* (each target's own picture; the diamond's panes: FOLLOW_SIZE each) */
+    uint32_t layout_at, layout_len, npanes;
     Messages messages[MESSAGES_MAX];
     Font fonts[FONTS_MAX];
 } Plan;
@@ -90,7 +99,7 @@ static const uint8_t *places(Reader *r, uint32_t *count, uint32_t entry, uint32_
 /* the plan in bytes (owned by *p from then on); 0 when they are not a whole one this reads */
 static int plan_parse(Plan *p, uint8_t *bytes, size_t n) {
     memset(p, 0, sizeof *p);
-    if (n < 24 || memcmp(bytes, "HPTK", 4) || rd32le(bytes + 4) != 3 || rd32le(bytes + 8) != n ||
+    if (n < 24 || memcmp(bytes, "HPTK", 4) || rd32le(bytes + 4) != 4 || rd32le(bytes + 8) != n ||
         rd32le(bytes + 12) != HOS_PROMPT_N || rd32le(bytes + 16) != HOS_PAD_ART_N) return 0;
     Reader r = {bytes, n, 20, 1};
     p->images = take(&r, 2 * HOS_PROMPT_N * HOS_PAD_ART_N);
@@ -118,9 +127,20 @@ static int plan_parse(Plan *p, uint8_t *bytes, size_t n) {
         f->hash = h ? rd64le(h) : 0;
         if (f->at > f->size || f->len > f->size - f->at || f->node < 0x20 || f->node > f->size || f->size - f->node < 16) r.ok = 0;
     }
+    p->own = take(&r, 4 * (uint64_t)p->ntargets);
+    p->layout_at = word(&r), p->layout_len = word(&r), p->npanes = word(&r);
+    p->panes = take(&r, (uint64_t)p->npanes * FOLLOW_SIZE);
+    if (p->layout_at > p->common_size || p->layout_len > p->common_size - p->layout_at) return 0;
+    for (uint32_t i = 0; r.ok && i < p->npanes; i++) {   /* (each section's fixed part inside the layout) */
+        const uint8_t *f = p->panes + (size_t)i * FOLLOW_SIZE;
+        const uint32_t at = rd32le(f + FOLLOW_AT);
+        if (at < p->layout_at || p->layout_len < 0x60 || at - p->layout_at > p->layout_len - 0x60 || f[FOLLOW_BUTTON] > 3) return 0;
+    }
     p->npictures = word(&r), p->picture = word(&r);
     p->pictures = take(&r, (uint64_t)p->npictures * p->picture);
     if (!r.ok || r.at != n || !p->picture) return 0;
+    for (uint32_t i = 0; i < p->ntargets; i++)
+        if (rd32le(p->own + 4 * (size_t)i) >= p->npictures) return 0;
     r.at = targets_at;   /* (again, now the pictures' size is known: each image inside the archive) */
     places(&r, &p->ntargets, 16, p->common_size, p->picture);
     if (!r.ok) return 0;
@@ -140,6 +160,9 @@ static struct {
     int face, bind[BINDS];
     char made[MAX_PATH];   /* cache/prompts/, with its separator */
     uint64_t hash;         /* of all that chooses the files */
+    int live;              /* the icons change while the game runs (host/totk_prompts_live.c) */
+    uint8_t *otf;          /* (live) the font as bound, decrypted, behind its header: what has a glyph */
+    size_t notf;
 } now;
 static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
 static int ready;          /* now is what the files are made for: something changes */
@@ -202,7 +225,8 @@ static BOOL CALLBACK start(PINIT_ONCE o, PVOID a, PVOID *c) {   /* (once: the fa
     Plan *p = plan_read();
     if (!p || !hos_prompts_start(&now.face, now.made, sizeof now.made)) return TRUE;
     hos_prompts_current_binds(now.bind);
-    if (now.face == HOS_PROMPT_SWITCH) {
+    now.live = env_on_or("HOS_TOTK_PROMPTS_LIVE", 1);
+    if (now.face == HOS_PROMPT_SWITCH && !now.live) {
         int own = 1;
         for (int b = 0; b < HOS_SW_N; b++) own &= pad_of(now.bind, b) == hos_prompt_switch_pad[b];
         if (own) return hos_log("prompts: the Switch's icons on the default controls: the game's own files"), TRUE;
@@ -212,9 +236,17 @@ static BOOL CALLBACK start(PINIT_ONCE o, PVOID a, PVOID *c) {   /* (once: the fa
     long n = 0;
     now.font = hos_prompts_font_bound(now.face, now.bind, &n, &key, &bound);
     if (!now.font) return TRUE;
+    if (now.live) {
+        now.notf = (size_t)n - 8;
+        now.otf = malloc(now.notf);
+        if (now.otf) memcpy(now.otf, now.font + 8, now.notf);
+        else now.live = 0;
+    }
     for (long i = 8; i < n; i += 4) wr32le(now.font + i, rd32le(now.font + i) ^ key);
     now.nfont = (uint32_t)n;
     now.hash = fnv(fnv(fnv(p->hash, now.font, now.nfont), &now.face, sizeof now.face), now.bind, sizeof now.bind);
+    if (now.live) now.hash = fnv(now.hash, "live", 4);   /* (other letters in the files) */
+    if (now.live) hos_totk_prompts_live_set(now.face, now.bind);   /* (before the game reads a text) */
     ready = 1;
     hos_log("prompts: %s icons, %d buttons on these %s", hos_prompt_faces[now.face], bound,
             now.face == HOS_PROMPT_KEYBOARD ? "keys" : "pad's controls");
@@ -231,7 +263,7 @@ static int put_letters(const Plan *p, int face, const int *bind, uint8_t *d, siz
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t o = rd32le(at + 8 * i), b = rd32le(at + 8 * i + 4);
         if (b > HOS_SW_Y || (size_t)o + 2 > n || d[o] != "ABXY"[b] || d[o + 1]) continue;
-        const uint32_t c = shown(face, bind, (int)b, p->letters, p->key_letters);
+        const uint32_t c = now.live ? HOS_TOTK_LETTER_CODE + b : shown(face, bind, (int)b, p->letters, p->key_letters);
         if (c == NONE) continue;
         d[o] = (uint8_t)c, d[o + 1] = (uint8_t)(c >> 8), done++;
     }
@@ -254,7 +286,7 @@ static uint32_t picture_of(const Plan *p, int face, const int *bind, uint32_t sh
 
 /* the side of the diamond each of A, B, X and Y is on by these controls (0 right, 1 bottom, 2 top, 3 left: where the Switch has
    A, B, X and Y), each on another: one that is on no face button keeps its Switch side, or takes one left over */
-static void diamond_sides(const int *bind, int side[4]) {
+static void pad_sides(const int *bind, int side[4]) {
     static const int button[4] = {HOS_SW_A, HOS_SW_B, HOS_SW_X, HOS_SW_Y};
     static const int input[4] = {HOS_PAD_EAST, HOS_PAD_SOUTH, HOS_PAD_NORTH, HOS_PAD_WEST};
     int taken = 0;
@@ -268,6 +300,12 @@ static void diamond_sides(const int *bind, int side[4]) {
     for (int i = 0; i < 4; i++)
         for (int s = 0; s < 4 && side[i] < 0; s++)
             if (!(taken >> s & 1)) side[i] = s, taken |= 1 << s;
+}
+
+/* the same for a face: the keyboard's diamond is the Switch's */
+static void diamond_sides(int face, const int *bind, int side[4]) {
+    if (face != HOS_PROMPT_KEYBOARD) pad_sides(bind, side);
+    else for (int i = 0; i < 4; i++) side[i] = i;
 }
 
 /* the diamond of the Common archive (d) with each button on its side; whether any of it moved. One that holds another byte
@@ -295,12 +333,9 @@ static int common_put(const Plan *p, int face, const int *bind, uint8_t *d, size
         memcpy(d + o, p->pictures + (size_t)pic * p->picture, p->picture), done++;
     }
     done += put_letters(p, face, bind, d, n, p->common_letters, p->nletters);
-    if (face != HOS_PROMPT_KEYBOARD) {
-        int side[4];
-        diamond_sides(bind, side);
-        done += diamond_put(p, d, side);
-    }
-    return done;
+    int side[4];
+    diamond_sides(face, bind, side);
+    return done + diamond_put(p, d, side);
 }
 
 /* a font archive's bytes once its button font is one of nfont bytes: that font after everything else */
@@ -466,6 +501,9 @@ int hos_totk_prompts_romfs(const char *key, const char *mod, char *out, size_t c
     static char font_state[FONTS_MAX], message_state[MESSAGES_MAX];   /* 0 not made, 1 made, 2 cannot be */
     const size_t n = strlen(key);
     const int table = !strncmp(key, TABLE_PATH, sizeof TABLE_PATH - 1) && n > 14 && !strcmp(key + n - 14, ".rsizetable.zs");
+    if (!table && mod && !strncmp(key, "font/", 5) && on())   /* (its button font has none of the build's icons) */
+        for (uint32_t i = 0; i < now.plan.nfonts; i++)
+            if (same(now.plan.fonts[i].name, key)) hos_totk_prompts_live_font(0);
     if (!table && (mod || (strncmp(key, "font/", 5) && strncmp(key, "mals/", 5)))) return 0;
     if (!on()) return 0;
     const char *path = NULL;
@@ -478,10 +516,10 @@ int hos_totk_prompts_romfs(const char *key, const char *mod, char *out, size_t c
         const Font *f = &now.plan.fonts[i];
         if (!same(f->name, key)) continue;
         if (!table_state) table_make(NULL, NULL);
-        if (table_state != 1) break;
-        if (!font_state[i])
+        if (table_state == 1 && !font_state[i])
             font_state[i] = make(FONT, f, f->name, f->size, font_size(f, now.nfont), fonts[i], MAX_PATH) ? 1 : 2;
         if (font_state[i] == 1) path = fonts[i];
+        hos_totk_prompts_live_font(path != NULL);
     }
     for (uint32_t i = 0; !table && !path && i < now.plan.nmessages; i++) {
         const Messages *m = &now.plan.messages[i];
@@ -514,4 +552,25 @@ void hos_totk_prompts_common_put(const char *rel, uint8_t *d, size_t n) {
     if (!on() || !same(now.plan.common, rel)) return;
     const int done = common_put(&now.plan, now.face, now.bind, d, n);
     hos_log("prompts: %s: %s", rel, done > 0 ? "the action prompt's buttons changed" : "nothing of it is as the build read it");
+}
+
+/* ---- what totk_prompts_live.c asks */
+int hos_totk_prompts_live_plan(HosTotkPromptsPlan *o) {
+    if (!on() || !now.live) return 0;
+    const Plan *p = &now.plan;
+    *o = (HosTotkPromptsPlan){p->common_size, p->layout_at, p->layout_len, p->npanes, p->panes, p->ntargets, p->picture, p->targets};
+    return 1;
+}
+void hos_totk_prompts_sides(int face, const int *bind, int side[4]) { diamond_sides(face, bind, side); }
+const uint8_t *hos_totk_prompts_picture(uint32_t i, int face, const int *bind) {
+    const Plan *p = &now.plan;
+    const uint32_t pic = face < 0 ? NONE : picture_of(p, face, bind, rd32le(p->targets + 16 * (size_t)i + 4));
+    return p->pictures + (size_t)(pic < p->npictures ? pic : rd32le(p->own + 4 * (size_t)i)) * p->picture;
+}
+int hos_totk_prompts_codes(int face, const int *bind, uint16_t code[GAME_PROMPTS_SHOWN_N], uint16_t letter[4]) {
+    for (int b = 0; b < 4; b++) {
+        const uint32_t c = shown(face, bind, b, now.plan.letters, now.plan.key_letters);
+        letter[b] = (uint16_t)(c == NONE ? (uint32_t)"ABXY"[b] : c);
+    }
+    return now.otf && game_prompts_font_shown(now.otf, now.notf, face, bind, code);
 }

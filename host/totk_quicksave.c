@@ -59,6 +59,7 @@
 #include <windows.h>
 
 uint32_t hos_fs_save_commits(char *slot, size_t cap, char *dir, size_t dir_cap);   /* (nn_fs.c) */
+uint32_t hos_fs_save_commits_now(void);                                            /* (nn_fs.c) */
 void hos_fs_save_read_from(const char *dir);                                       /* (nn_fs.c) */
 int hos_fs_save_read_from_hits(void);                                              /* (nn_fs.c) */
 int hos_hid_key_down(int vk);                                                      /* (nn_hid.c) */
@@ -123,6 +124,7 @@ static int saving;              /* 1 waiting for the commit, 2 copying (atomic) 
 static uint32_t commits_before;
 static int64_t save_started;
 static uint64_t req_byte;       /* the request byte AUTOSAVE_REQ set; 0 when the game's own request was pending */
+static float wait_left;         /* the game's autosave wait that the request skipped, in seconds */
 
 static int call(Ctx *c, uint64_t fn, int n, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t *ret) {
     const uint64_t args[3] = {a0, a1, a2};
@@ -177,6 +179,7 @@ static void save_start(Ctx *c) {
         return;
     }
     req_byte = pending ? 0 : flags;
+    wait_left = timer;
     save_started = hos_now_ns();
     __atomic_store_n(&saving, 1, __ATOMIC_RELEASE);
     hos_log("quicksave: autosave requested");
@@ -232,6 +235,15 @@ static void remove_dir(const char *dir) {
     RemoveDirectoryA(dir);
 }
 
+/* A folder renamed; tried for a second, as a virus scanner may have one of its new files open for a moment */
+static int move_dir(const char *from, const char *to) {
+    for (int tries = 0; tries <= 20; tries++) {
+        if (tries) Sleep(50);
+        if (MoveFileExA(from, to, 0)) return 1;
+    }
+    return 0;
+}
+
 /* The slot the autosave wrote, copied to <saves>/modstore/quicksave/slot: into slot.new, then the old slot moved to
    slot.old and slot.new to slot, so a cut copy never leaves a half quick save in place */
 static char copy_slot[64], copy_from[1100];
@@ -245,10 +257,12 @@ static DWORD WINAPI copy_main(void *arg) {
     CreateDirectoryA(modstore, NULL);
     CreateDirectoryA(dir, NULL);
     remove_dir(fresh);
+    /* (a game ended between the two moves below: slot.old is the only quick save there is, kept until the new one is whole) */
+    if (GetFileAttributesA(slot) == INVALID_FILE_ATTRIBUTES) MoveFileExA(old, slot, 0);
     remove_dir(old);
     int ok = CreateDirectoryA(fresh, NULL) && copy_dir(copy_from, fresh);
-    if (ok && GetFileAttributesA(slot) != INVALID_FILE_ATTRIBUTES) ok = MoveFileExA(slot, old, 0);
-    if (ok) ok = MoveFileExA(fresh, slot, 0);
+    if (ok && GetFileAttributesA(slot) != INVALID_FILE_ATTRIBUTES) ok = move_dir(slot, old);
+    if (ok) ok = move_dir(fresh, slot);
     if (ok) {
         remove_dir(old);
         FILE *f = fopen(tmp, "wb");
@@ -260,27 +274,36 @@ static DWORD WINAPI copy_main(void *arg) {
     } else {
         hos_log("quicksave: the autosave in %s could not be copied to %s (error %lu): the quick save is the one before",
                 copy_from, slot, GetLastError());
-        if (GetFileAttributesA(slot) == INVALID_FILE_ATTRIBUTES) MoveFileExA(old, slot, 0);
+        if (GetFileAttributesA(slot) == INVALID_FILE_ATTRIBUTES) move_dir(old, slot);
     }
     __atomic_store_n(&saving, 0, __ATOMIC_RELEASE);
     return 0;
 }
 
 /* After the request: the first commit that wrote a slot folder is the autosave */
-static void save_wait(void) {
+static void save_wait(Ctx *c) {
     if (__atomic_load_n(&saving, __ATOMIC_ACQUIRE) != 1) return;   /* (2: the copy runs) */
-    char slot[64], dir[1100];
-    const uint32_t n = hos_fs_save_commits(slot, sizeof slot, dir, sizeof dir);
-    if (n == commits_before || !slot[0] || !dir[0]) {
+    char slot[64] = "", dir[1100] = "";
+    /* (the pad is read on the game's main and job threads: the count is looked at without a lock, as a Commit holds the
+       save's for 10 to 55 ms, and up to a second a file while another program has one open) */
+    if (hos_fs_save_commits_now() != commits_before) hos_fs_save_commits(slot, sizeof slot, dir, sizeof dir);
+    if (!slot[0] || !dir[0]) {
         if (hos_now_ns() - save_started > (int64_t)SAVE_MS * 1000000) {
             /* (the game took the request and held the save back: the request is taken back, so it does not save some
                time later on its own; atomic, as the game's job threads change other bits of the byte) */
-            if (req_byte) {
+            /* (only of the AutoSaveMgr that took it: a load or the title screen since then ended that one, and its memory
+               may hold anything. The wait goes back with the request, or the game would autosave as soon as it could) */
+            const uint64_t mgr = req_byte ? autosave_mgr(c) : 0;
+            const int ours = mgr && G64(mgr + MGR_REQ_FLAGS) + 5 == req_byte && mapped(req_byte, 1);
+            if (ours) {
                 __atomic_fetch_and((uint8_t *)GP(req_byte), (uint8_t)~1u, __ATOMIC_SEQ_CST);
                 HOS_WRITTEN(GP(req_byte), 1);
+                float timer;
+                memcpy(&timer, GP(mgr + MGR_TIMER), 4);
+                if (timer <= 0 && wait_left > 0) hos_guest_copy(mgr + MGR_TIMER, &wait_left, 4);
             }
             __atomic_store_n(&saving, 0, __ATOMIC_RELEASE);
-            hos_log("quicksave: not now: the game held the autosave back%s", req_byte ? "; the request is withdrawn" : "");
+            hos_log("quicksave: not now: the game held the autosave back%s", ours ? "; the request is withdrawn" : "");
         }
         return;
     }
@@ -314,7 +337,9 @@ static const Step steps[] = {
     {B_A, 6, 0, "A: Load"},
 };
 #define NSTEPS ((int)(sizeof steps / sizeof *steps))
-#define READ_QUIET_MS 10000   /* the redirect ends this long after the quick save's last read */
+#define READ_QUIET_MS 10000   /* the redirect ends this long after the quick save's last read, or after the confirmation when
+                                 no file was read: a load the player starts later from the game's own list is of the save he
+                                 chose, not of the quick save */
 #define READ_MAX_MS 120000    /* and this long after the confirmation, whatever happened */
 
 static struct {
@@ -335,7 +360,8 @@ static void reads_watch(int64_t now) {
     const int hits = hos_fs_save_read_from_hits();
     if (hits != m.hits) m.hits = hits, m.last_hit = now;
     if (now - m.reading > (int64_t)READ_MAX_MS * 1000000) reads_end("the load did not end in time");
-    else if (m.hits && now - m.last_hit > (int64_t)READ_QUIET_MS * 1000000) reads_end("the load is over");
+    else if (now - m.last_hit > (int64_t)READ_QUIET_MS * 1000000)   /* (last_hit is the redirect's start until a file is read) */
+        reads_end(m.hits ? "the load is over" : "the presses did not reach the load");
 }
 
 /* Whether the game may still read the quick save's files, so neither key may begin: a quick save would move the folder away
@@ -399,11 +425,15 @@ static void keys_read(void) {
 /* (host/nn_hid.c npad_states, each read of the first pad, with the reading guest thread's context) The game's buttons
    for this read: the player's, or quick load's presses while it runs; quick save runs here between two of the game's
    own calls */
+static volatile LONG loading;
+/* (host/totk_menu.c: the mouse moves no focus while quick load presses through the menus) */
+int hos_totk_quickload_running(void) {
+    return __atomic_load_n(&loading, __ATOMIC_ACQUIRE) || InterlockedCompareExchange(&request, REQ_NONE, REQ_NONE) == REQ_LOAD;
+}
 uint64_t hos_totk_quicksave_input(Ctx *c, uint64_t buttons, int32_t stick[4]) {
     if (!hos_game_is_totk()) return buttons;
     static int64_t press_until;   /* (the press other readers give while the stepping thread holds the lock) */
     static uint64_t press_bits;
-    static volatile LONG loading;
     if (!TryAcquireSRWLockExclusive(&qs_lock)) {
         if (!__atomic_load_n(&loading, __ATOMIC_ACQUIRE)) return buttons;
         memset(stick, 0, 4 * sizeof *stick);
@@ -416,7 +446,7 @@ uint64_t hos_totk_quicksave_input(Ctx *c, uint64_t buttons, int32_t stick[4]) {
     if (want != REQ_NONE || __atomic_load_n(&saving, __ATOMIC_ACQUIRE) || m.step >= 0) {
         if (!usable()) InterlockedExchange(&request, REQ_NONE);
         else if (__atomic_load_n(&saving, __ATOMIC_ACQUIRE)) {
-            save_wait();
+            save_wait(c);
             if (want == REQ_SAVE) InterlockedExchange(&request, REQ_NONE);   /* (a key pressed while it saves is dropped) */
         } else if (m.step < 0 && reads_busy(now)) {   /* (TotK Recomp a5dacb9f: dropped, not queued) */
             InterlockedExchange(&request, REQ_NONE);

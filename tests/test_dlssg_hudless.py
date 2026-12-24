@@ -21,6 +21,8 @@ for NGX's DLSS-G calls (no GPU, no NVIDIA SDK, no game):
     test_dlssg_hudless_pq.py), from this frame's pictures, and given as pHudless in the back buffer's format (RGB10A2);
     none on a present without a copy;
   - the renderer's own Auto, or DLSS FG not making the sets, with FSR 3.1 not asked: nothing copied, as before;
+  - a picture presented as the zero-origin crop of a larger texture (TotK's 2560x1440 in its 3840x2160 window texture):
+    given through NGX and Streamline alike; only FSR 3.1 took it, so DLSS-G never had TotK's;
   - RX_VK_DLSS_FG_HUDLESS=0 (read once: a run of its own): no pHudless, and no copy for DLSS-G, as before;
   - RX_VK_DLSS_FG_UIR=1 (a run of its own): NGX's UI recomposition asked at the feature's creation and pUI given, the
     HUD alone (shaders/fg_hud_ui.comp, its maths: test_dlssg_hud_ui.py), made from this frame's mask and HUD layer;
@@ -579,6 +581,14 @@ int main(int argc, char** argv) {
                "the HUD copies are made with neither FSR 3.1 nor DLSS FG making the frames: memory and GPU time for none");
     }
     fg_now = 2, fg_most = 3;
+    // (TotK's 2560x1440 picture, presented as that crop of its 3840x2160 window texture: DLSS-G's as FSR 3.1's is)
+    if (mode != "off") {
+        framegen_hud_before(cmd, &picture, 0);
+        EXPECT(hud_source_at(cmd, 0, 3840, 2160, 0, 0, 2560, 1440, false),
+               "NGX: no HUD-less picture for a picture presented as the zero-origin crop of a larger texture (TotK's)");
+        framegen_hud_before(cmd, &picture, 0);
+        CHECK(!hud_source_at(cmd, 0, 3840, 2160, 16, 0, 2560, 1440, false));
+    }
 
     // (Native HDR, PQ: the copy is the game's linear picture, not the presented PQ frame. Under the HUD it is encoded again
     // as HDR10 (hudless_pq: PQ of Rec. 2020 at the paper white, as hdr_encode.comp), and given so)
@@ -793,6 +803,22 @@ int main(int argc, char** argv) {
             EXPECT(cr.made && cs.x == 16 && cs.y == 8 && at_crop && cm && cm->pc[0] == 16 && cm->pc[1] == 8 &&
                        cm->pc[2] == (int32_t)cs.w && cm->pc[3] == (int32_t)cs.h,
                    "Streamline, a crop of the picture: the frame copy or the HUD mask is not at the crop's place");
+            // (TotK's 2560x1440 picture, presented as that crop of its 3840x2160 window texture, twice: the present that made
+            // one does not hold the next frame's copy off. At another place in the texture it is not the presented picture)
+            const int totk_crop[4] = {0, 0, 2560, 1440}, other_crop[4] = {16, 0, 2560, 1440};
+            for (int i = 0; i < 2; i++) {
+                frame_no++, before = picture_copies();
+                framegen_hud_before(cmd, &picture, 0);
+                EXPECT(picture_copies() == before + 1 &&
+                           sl_hudless(cmd, false, false, full, 2560, 1440, swap, src, totk_crop, 3840, 2160).made,
+                       "Streamline: no HUD-less picture for a picture presented as the zero-origin crop of a larger texture "
+                       "(TotK's)");
+            }
+            frame_no++;
+            framegen_hud_before(cmd, &picture, 0);
+            EXPECT(!sl_hudless(cmd, false, false, full, 2560, 1440, swap, src, other_crop, 3840, 2160).made,
+                   "Streamline: a HUD-less picture made from a copy that is not the presented crop");
+            (void)sl_hudless(cmd, false, false, full, 2560, 1440, swap);   // (that present: a copy can be used again)
             // (the Insert menu open: DLSS-G off under it, so nothing copied and none made)
             menu_open = true, before = picture_copies(), frame_no++;
             framegen_hud_before(cmd, &picture, 0);

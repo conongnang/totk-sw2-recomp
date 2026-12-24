@@ -258,6 +258,35 @@ fn a_normal_exit_says_nothing() {
     assert_eq!((s.verdict, s.cause), (Verdict::Start, crash::Cause::Files));
 }
 
+/// The log a bug report attaches says what the crash window said: before, a player who had closed the window sent a log
+/// with no word of it (issue 12). One line, at the log's end, that changes nothing the log says of the run.
+#[test]
+fn the_windows_text_is_kept_in_the_runs_log() {
+    let game = folder("window-text");
+    let started = store::now() - 60;
+    let paths = Paths::of_game(&game);
+    let run = |pid| Run { pid, started, exit: Exit { code: Some(3) }, oom: false, end: crashed(started) };
+    log(&game, &["[hos host] [error] vk: FATAL: vkQueueSubmit: VK_ERROR_DEVICE_LOST"]);
+    let s = crash::after_run(&paths, &run(21)).unwrap();
+    assert_eq!(s.cause, crash::Cause::GpuDriver);
+    assert!(s.keep_text());
+    let file = game.join("logs/totk_ns2e_log.txt");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let last = text.lines().last().unwrap();
+    assert!(last.starts_with("[builder crash] the crash window: TotK NS2E closed unexpectedly"), "{last}");
+    assert!(last.ends_with(crash::Cause::GpuDriver.text()), "{last}");
+    let again = crash::after_run(&paths, &run(21)).unwrap();
+    assert_eq!((again.verdict, again.stage, again.cause), (s.verdict, s.stage, s.cause), "read again, the same");
+    // (a start that failed before the log named its run: the newest log, which is that start's)
+    std::fs::write(&file, "[hos host] rx: the Vulkan back end could not start\n").unwrap();
+    let s = crash::after_run(&paths, &run(22)).unwrap();
+    assert!(!s.log.found() && s.keep_text());
+    assert!(std::fs::read_to_string(&file).unwrap().contains("the crash window: "));
+    // (no log: none is made)
+    std::fs::remove_file(&file).unwrap();
+    assert!(!s.keep_text() && !file.exists());
+}
+
 #[test]
 fn a_crash_nobody_showed_is_shown_at_the_next_start() {
     let game = folder("at-start");

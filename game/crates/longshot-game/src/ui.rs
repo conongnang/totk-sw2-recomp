@@ -137,6 +137,10 @@ unsafe fn input_of(c: &InputC) -> Input {
         dt: c.dt,
         now_ns: if c.version >= 9 { c.now_ns } else { 0 },
         glyphs: c.glyphs,
+        // (the controls held are the game's to say: menu_input)
+        pad: 0,
+        pad_trail: game_ui::input::PadTrail::default(),
+        pad_lost: false,
         keys: keys.to_vec(),
         text: String::from_utf8_lossy(text).into_owned(),
         compose: String::from_utf8_lossy(compose).into_owned(),

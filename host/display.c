@@ -32,7 +32,7 @@ void rx_close_asked(void);   /* host/rx_backend.c */
 #endif
 #include "game_settings.h"   /* the game's settings snapshot */
 
-void hos_restart_ask(void);        /* (host/hos_close.c) */
+uint32_t hos_restart_window(int foreground);   /* (host/hos_close.c) */
 void hos_window_closed_exit(void);
 int hos_text_focus(void);          /* (host/rx_backend.c: the Insert menu's text fields, MkwVkHost.take_text) */
 void hos_text_put(uint32_t c);
@@ -51,6 +51,8 @@ int hos_window_minimized(void) {
     HWND w = __atomic_load_n(&hwnd, __ATOMIC_RELAXED);
     return w && IsIconic(w);
 }
+/* The game's window for a window of the host's over it (host/swkbd_window.c), NULL for none */
+void *hos_window_handle(void) { return (void *)__atomic_load_n(&hwnd, __ATOMIC_RELAXED); }
 
 /* mouse capture: raw motion accumulated here, taken by nn_hid.c */
 static volatile LONG mouse_dx, mouse_dy;
@@ -62,6 +64,10 @@ int hos_mouse_take(int32_t *dx, int32_t *dy) {
     *dy = InterlockedExchange(&mouse_dy, 0);
     return mouse_captured;
 }
+
+/* (nn_hid.c, the Button prompts' Auto) how far the mouse moved over the window since this was last asked, captured or not */
+static volatile LONG mouse_moved;
+uint32_t hos_mouse_moved(void) { return (uint32_t)InterlockedExchange(&mouse_moved, 0); }
 
 /* (mouse_native.c) motion taken and not used, put back for the next taker (the player camera's) */
 void hos_mouse_give_back(int32_t dx, int32_t dy) {
@@ -100,6 +106,11 @@ static volatile LONG64 gm_mouse_ns;
    before it is in the way. The window's timer asks every 250 ms, so the hide lands within it) */
 #define GM_IDLE_HIDE_NS 2500000000LL
 static void gm_mouse_used(void) { InterlockedExchange64(&gm_mouse_ns, (LONG64)hos_now_ns()); InterlockedExchange(&gm_shown, 1); }
+/* (totk: nn_hid.c, whether the mouse or a controller was used last) the mouse's last use by the player's hand: moved,
+   captured or free, a button, the wheel. gm_mouse_ns is no measure: a focus change and the capture's end stamp it too */
+static volatile LONG64 mouse_hand_ns;
+static void mouse_hand(void) { InterlockedExchange64(&mouse_hand_ns, (LONG64)hos_now_ns()); }
+int64_t hos_mouse_hand_ns(void) { return (int64_t)InterlockedCompareExchange64(&mouse_hand_ns, 0, 0); }
 static int gm_cursor_shown(void) {
     if (gm_shown && hos_player_input_ns() > InterlockedCompareExchange64(&gm_mouse_ns, 0, 0)) InterlockedExchange(&gm_shown, 0);
     return (int)gm_shown;
@@ -363,6 +374,7 @@ static void gm_mouse_moved(HWND w) {
     if (!gm_move_counts(gm_cursor_shown(), x, y, gm_mx, gm_my, MulDiv(4, (int)window_dpi(w), 96))) return;
     gm_mx = x, gm_my = y;
     gm_mouse_used();
+    mouse_hand();
 }
 
 /* game/game.h: the builder's clip_cursor (1 held, 0 not, -1 no builder that serves it) */
@@ -561,6 +573,10 @@ static uint32_t button_bit(UINT msg, WPARAM wp) {
 static void game_menu_press(LPARAM lp, LONG bit) {
     const POINT at = {(short)LOWORD(lp), (short)HIWORD(lp)};
     gm_mouse_used();
+    mouse_hand();
+    /* (totk: the click in the window that takes the mouse for play may be one on the title's Continue: play has the mouse
+       once the menu closed. mouse_capture refuses with Mouse camera Off) */
+    if (bit == HOS_MOUSE_LEFT && hos_game_is_totk()) captured_before_menu = 1;
     pointer_publish_at(hwnd, at, (uint32_t)bit, 0);
 }
 static void menu_press(HWND w, LPARAM lp, LONG bit) {   /* (a click while the menu is open: the menu's) */
@@ -766,7 +782,21 @@ int hos_window_menu_mouse(int free, int esc_opened) {
 void hos_window_restart(void) { if (hwnd) PostMessageA(hwnd, WM_APP + 9, 0, 0); }
 void hos_window_quit(void) { if (hwnd) PostMessageA(hwnd, WM_CLOSE, 0, 0); }
 
+static DWORD foreground_pid(void) {
+    HWND front = GetForegroundWindow();
+    DWORD pid = 0;
+    if (front) GetWindowThreadProcessId(front, &pid);
+    return pid;
+}
+
+static void log_managed_reveal(void) {
+    const DWORD pid = foreground_pid(), ours = GetCurrentProcessId();
+    hos_log("display: managed first reveal (foreground process %lu, game process %lu)",
+            (unsigned long)pid, (unsigned long)ours);
+}
+
 static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    static int restart_waiting_for_enter;
     switch (msg) {
     case WM_APP + 17:   /* (longshot: the pop-out windows asked changed, MkwVkHost.popouts) */
         popouts_sync();
@@ -786,6 +816,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         pointer_update(w, 0, 0);
         return 0;
     case WM_MOUSEWHEEL:
+        mouse_hand();
         if (menu_open || game_menu_open) pointer_update(w, 0, GET_WHEEL_DELTA_WPARAM(wp));   /* (hidden or not) */
         else if ((LONG64)hos_now_ns() - InterlockedCompareExchange64(&play_wheel_ns, 0, 0) < 200000000LL)
             InterlockedExchangeAdd(&play_wheel, GET_WHEEL_DELTA_WPARAM(wp));   /* (a screen that takes the wheel only) */
@@ -873,10 +904,13 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_INPUT: {
         RAWINPUT ri;
         UINT size = sizeof ri;
-        if (mouse_captured && GetRawInputData((HRAWINPUT)lp, RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+        if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
             ri.header.dwType == RIM_TYPEMOUSE && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+            InterlockedExchangeAdd(&mouse_moved, abs(ri.data.mouse.lLastX) + abs(ri.data.mouse.lLastY));
+            if (!mouse_captured) return DefWindowProcA(w, msg, wp, lp);
             InterlockedExchangeAdd(&mouse_dx, ri.data.mouse.lLastX);
             InterlockedExchangeAdd(&mouse_dy, ri.data.mouse.lLastY);
+            mouse_hand();
             mouse_clip_keep(w, 0);
         }
         return DefWindowProcA(w, msg, wp, lp);
@@ -987,9 +1021,6 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         pointer_update(w, 0, 0);
         return 0;
-    case WM_ACTIVATEAPP:   /* (Pause in background, host/background_pause.c: a held game looks again at once) */
-        hos_background_focus_changed();
-        break;
     case WM_SETFOCUS:
         gm_focus_changed(1);
         cursor_shape_now(w);
@@ -1041,12 +1072,36 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP + 13:
         show_game_window(w);
         if (hos_monitor_start_fullscreen()) set_fullscreen(w, 1);
+        log_managed_reveal();
         launcher_game_ready();
         return 0;
     case WM_APP + 9:   /* (the Insert menu's Restart now: closed as by the player, then started again by the builder: host/hos_close.c) */
-        hos_restart_ask();
+        /* Enter confirms on key-down. Wait for its key-up while we still own the foreground, since input
+           delivered elsewhere after hiding can revoke the grant. GetKeyState follows this thread's queue. */
+        if (GetKeyState(VK_RETURN) < 0 && foreground_pid() == GetCurrentProcessId()) {
+            restart_waiting_for_enter = 1;
+            return 0;
+        }
+        goto restart;
+    case WM_ACTIVATEAPP:   /* (Pause in background, host/background_pause.c: a held game looks again at once) */
+        hos_background_focus_changed();
+        if (wp || !restart_waiting_for_enter) break;
+        goto restart;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        if (wp != VK_RETURN || !restart_waiting_for_enter) break;
+    restart: {
+        restart_waiting_for_enter = 0;
+        const int foreground = msg != WM_ACTIVATEAPP && foreground_pid() == GetCurrentProcessId();
+        const DWORD builder = hos_restart_window(foreground);
+        /* The builder has accepted the restart. Pass it the grant before hiding, provided we still own the
+           foreground. The builder can pass it on when it starts the replacement. */
+        if (builder && foreground && foreground_pid() == GetCurrentProcessId())
+            AllowSetForegroundWindow(builder);
+    }
         /* fall through */
     case WM_CLOSE:
+        restart_waiting_for_enter = 0;
         /* Release cursor capture and hide the window immediately so the player
            doesn't see a frozen game window while pipeline cache save, swapchain
            retirement, and save/pad cleanup finish synchronously. The HWND stays
@@ -1404,6 +1459,11 @@ static LRESULT CALLBACK pop_wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         ReleaseSRWLockExclusive(&pop_lock);
         return 0;
     }
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        /* The pop-out shares the game window's thread and may have received the confirming Enter. */
+        if (wp == VK_RETURN && hwnd) wndproc(hwnd, msg, wp, lp);
+        break;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN: {
         if (msg == WM_SYSKEYDOWN && wp != VK_F10) break;   /* (Alt+F4 and the rest: Windows') */

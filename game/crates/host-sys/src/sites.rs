@@ -50,6 +50,15 @@ site_fns! {
     defer_native_output_rebuild => hos_defer_native_output_rebuild;
     /// `totk.bounceTest`: TotK's bounce test at its 60 fps value while the real-time step is on (host/totk_frame.c).
     totk_bounce => hos_site_totk_bounce;
+    /// `totk.fontFrame`: the game's texts made to ask for their glyphs again after a change of the button prompts
+    /// (host/totk_prompts_live.c).
+    totk_font_frame => hos_site_totk_font_frame;
+    /// `totk.glyphFind` and `totk.glyphAdd`: a button's glyph kept by the icon it shows now (host/totk_prompts_live.c).
+    totk_glyph => hos_site_totk_glyph;
+    /// `totk.layoutBuild`: the action prompt's layout and its archive found (host/totk_prompts_live.c).
+    totk_layout_build => hos_site_totk_layout_build;
+    /// `totk.layoutCalc`: the action prompt's buttons moved to the sides of the controls now (host/totk_prompts_live.c).
+    totk_layout_calc => hos_site_totk_layout_calc;
     /// `totk.audioDrain`: TotK's audio thread back to its command ring after each list (host/totk_frame.c).
     totk_audio_drain => hos_site_totk_audio_drain;
     /// `totk.pickTargetCamera`: the object pick's target loaded, or 0 where the game would fault on it

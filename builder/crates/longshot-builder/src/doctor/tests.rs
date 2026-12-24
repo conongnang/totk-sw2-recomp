@@ -13,6 +13,7 @@ fn gpu(name: &str, api: u32, kind: u32, driver_version: u32) -> Gpu {
         driver_id: 0,
         driver_name: String::new(),
         driver_info: String::new(),
+        ..Gpu::default()
     }
 }
 

@@ -113,6 +113,8 @@ pub struct Game {
     /// its callbacks', its UI flushes' and its collector's CPU time, on the OS's thread CPU clock (the fake host's clocks are
     /// the test's).
     pub script_ns: Vec<i64>,
+    /// The script engine's garbage collection's part of each of [`Self::script_ns`], ns: 0 in a frame without one.
+    pub script_gc_ns: Vec<i64>,
     /// The game's disk (the mods' stores in memory).
     pub disk: Arc<TestDisk>,
     /// The game restarted (`game.fresh()`): the mod's runtime is stopped and its start made anew before the next step.
@@ -360,6 +362,7 @@ impl Session {
             plays: Vec::new(),
             voices_seen: BTreeSet::new(),
             script_ns: Vec::new(),
+            script_gc_ns: Vec::new(),
             disk: Arc::clone(&disk),
             restart_wanted: false,
             reload_wanted: None,
@@ -891,7 +894,9 @@ impl Session {
             // wall's, so a busy PC (a CI runner, a build beside) does not fail a cost check)
             let id = ModId::new(self.game.borrow().id.as_str());
             if let Some(st) = self.scripts.stats(&id) {
-                self.game.borrow_mut().script_ns.push(st.frame_os_cpu_ns);
+                let mut g = self.game.borrow_mut();
+                g.script_ns.push(st.frame_os_cpu_ns);
+                g.script_gc_ns.push(st.frame_gc_os_cpu_ns);
             }
         }
         self.reap();

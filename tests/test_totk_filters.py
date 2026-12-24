@@ -7,6 +7,8 @@ another program's draw, a draw left out, a draw into another target, with no pre
 leaves FXAA out of (a field of view of 120) it is recorded once too, on the bloom composite's target, before the first draw
 into it or from it: the HUD's, or the window's copy. The real present()
 is too: a picked preset that is not drawn is said once in the log, with the reason, and once more when it is drawn again.
+Frame generation's copy of the picture without the HUD (framegen_hud_before) goes to the same places, after the preset: it was
+made at that network's dispatch alone, so TotK's HUD was interpolated with the scene.
 And the presets of game/mods/reshade-presets all draw on an SDR picture (HDR Vibrance did nothing without Native HDR), and
 the Graphics rows that do nothing in TotK are hidden there. No game, GPU or driver.
 
@@ -64,6 +66,13 @@ void logf(const char* f, ...) {
     va_end(a);
     said.push_back(b);
 }
+bool hud_wanted = false;   // (frame generation asks for TotK's picture without the HUD: vk_framegen.cpp)
+Texture* hud_of = nullptr;
+bool framegen_totk_hud_wanted() { return hud_wanted; }
+void framegen_hud_before(VkCommandBuffer, Texture* t, uint32_t level) {
+    CHECK(level == 0);
+    hud_of = t, events += "hudless ";
+}
 namespace mkwvk::reshade {
 std::atomic<bool> enabled{true};
 bool records = true, native = false;
@@ -111,6 +120,8 @@ int main(int argc, char**) {
     const auto drew = [&](const Program& p, const Targets& t, int how = DRAWN) { return events.clear(), draw(&c, p, t, how), events; };
     build = argc > 1 ? "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348" : "6fc84352f8ff29908d3e708f11be183a9593c8e6000000000000000000000000";
     if (argc > 1) {   // (another game: its build is read once)
+        CHECK(drew(fxaa, at) == "draw ");
+        hud_wanted = true;
         CHECK(drew(fxaa, at) == "draw ");
         return 0;
     }
@@ -174,6 +185,27 @@ int main(int argc, char**) {
     reshade::enabled = false;
     CHECK(drew(hud, at) == "draw ");
 
+    // (frame generation's copy of the picture without the HUD: at the same places, once a frame, with no preset on and,
+    // with one, after it, so the preset is not taken for the HUD)
+    hud_wanted = true;
+    for (const bool preset : {false, true}) {
+        reshade::enabled = preset;
+        const std::string done = preset ? "end record disturbed hudless " : "end hudless ";
+        frame++;
+        hud_of = nullptr;
+        CHECK(drew(composite, at) == "draw " && reads(copy, to_copy, &picture) == "draw ");
+        CHECK(reads(fxaa, at, &copied) == "draw " + done && hud_of == &picture);
+        CHECK(drew(hud, at) == "draw " && reads(window, to_window, &picture) == "draw ");
+        frame++;
+        CHECK(drew(composite, at) == "draw " && drew(hud, at) == done + "draw " && drew(hud, at) == "draw ");
+        frame++;
+        CHECK(drew(fxaa, at, ENGINE) == done && drew(fxaa, at, LEFT_OUT) == "");
+    }
+    hud_wanted = false, reshade::enabled = false;
+    frame++;
+    CHECK(drew(composite, at) == "draw " && drew(fxaa, at) == "draw " && drew(hud, at) == "draw ");
+    reshade::enabled = true;
+
     auto& s = reshade::state();
     const auto presents = [&](uint32_t n, bool drawn) { for (uint32_t i = 0; i < n; i++) s.drawn = drawn, reshade::present(); };
     presents(2000, true);
@@ -212,9 +244,9 @@ def check_guard(cxx):
     if not draw.index("struct ReshadeGuard {") < draw.index("struct HistoryGuard {") < draw.index("struct AfterGuard {"):
         raise SystemExit("draw(): the preset must end after the mods' effects and the history blend, so be declared before them")
     engine = between(draw, "    if (pre_skip) reshade_guard.drawn = true;", "    if (pre_skip) SKIP_HERE();")
-    before = between(draw, "    if (reshade_waiting.picture && reshade::enabled",
+    before = between(draw, "    if (reshade_waiting.picture",
                      "    static const bool barrier_every = ")
-    if not draw.index("gfx_sampled() = draw_sampled();") < draw.index("if (reshade_waiting.picture && reshade::enabled"):
+    if not draw.index("gfx_sampled() = draw_sampled();") < draw.index("if (reshade_waiting.picture"):
         raise SystemExit("draw(): the waiting picture is looked for before the draw's textures are known")
     source = (FIXTURE.replace("@BEFORE@", before).replace("@PRESENT@", block(runtime, "void present() {")).replace("@GUARD@", guard)
               .replace("@ENGINE@", engine))
@@ -237,7 +269,7 @@ def check_guard(cxx):
     if record.count('s.undrawn = "') != 2 or record.count("s.undrawn = s.work.valid()") != 1 or \
             "s.drawn = true, s.undrawn = nullptr;" not in record or record.index("s.drawn = true") < record.index("render(cmd, *s.active"):
         raise SystemExit("reshade::record: an early way out gives no reason, or the effect is told before it is recorded")
-    print("ReShade on TotK's picture: recorded once a frame, with FXAA and without, outside the pass; its silences are said")
+    print("ReShade on TotK's picture: recorded once a frame, with FXAA and without, outside the pass; its silences are said; the HUD-less copy after it")
 
 
 def check_rows():

@@ -446,6 +446,8 @@ volatile int64_t hos_acquire_cpu_ns;   /* (the frame trace's acquire_cpu_ms: hos
 /* The acquire's frame phase and the time its texture is free (0: no wait, HOS_NO_PACING or before the first present) */
 static int64_t acquire_until(int active) {
     hos_background_pause_point();
+    void hos_swkbd_show_point(void);   /* (HOS_SWKBD_SHOW: host/swkbd_window.c) */
+    hos_swkbd_show_point();
     static uint64_t acquired;   /* (the main thread's alone) */
     /* (longshot) the phase's CPU time on this thread while the FPS counter's Breakdown or the frame trace times the
        frame: the game side's whole frame of the mods, what the mod runtime adds to the main thread */

@@ -3,29 +3,70 @@
 //! in the system's message box (play.rs's `say`); the builder's own windows (Slint, with the crash window) come behind
 //! the same trait.
 
-use build_core::report::Event;
-#[cfg(test)]
-use build_core::report::Stage;
+use build_core::report::{Event, Stage};
 
-/// A person's view of a build: its step and how far it is, an error, its end.
+/// How a build stands, as its events told it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct View {
+    /// The current step's sentence.
+    pub step: String,
+    /// How far the whole build is (0 to 1), the shaders' preparation in it.
+    pub fraction: f64,
+    /// The whole build's time left, once there is an estimate.
+    pub left: Option<u64>,
+    /// The steps the builder plans, and the one it is at.
+    plan: Vec<Stage>,
+    at: Option<Stage>,
+    /// The download going on, said.
+    download: String,
+}
+
+impl View {
+    /// A step's sentence and how far, nothing more known.
+    pub fn of(step: &str, fraction: f64) -> View {
+        View { step: step.into(), fraction, ..View::default() }
+    }
+
+    /// The line under the step: which one of how many, and the download going on.
+    pub fn detail(&self) -> String {
+        let at = self.at.and_then(|at| self.plan.iter().position(|s| *s == at));
+        let step = at.map(|i| format!("Step {} of {}", i + 1, self.plan.len()));
+        let download = Some(self.download.clone()).filter(|d| !d.is_empty());
+        step.into_iter().chain(download).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The build as `event` leaves it: whether that changed the view.
+    pub fn take(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Stage { stage, text } => {
+                (self.step, self.at) = (text.clone(), Some(*stage));
+                self.download.clear();
+            }
+            Event::BuildPlan { stages, .. } => self.plan.clone_from(stages),
+            Event::BuildProgress { fraction, seconds } => {
+                (self.fraction, self.left) = (*fraction, seconds.filter(|s| *s > 0));
+            }
+            Event::Download { name, bytes, total } if bytes < total => {
+                let mb = |b: u64| b / 1_000_000;
+                self.download = format!("downloading {name}: {} of {} MB", mb(*bytes), mb(*total));
+            }
+            Event::Download { .. } => self.download.clear(),
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// A person's view of a build: its step and how far it is, its log, an error, its end.
 pub trait UserUi: Send {
-    /// The step's sentence and how far the whole build is (0 to 1).
-    fn step(&mut self, text: &str, fraction: f64);
+    /// How the build stands now.
+    fn step(&mut self, view: &View);
+    /// A line of its log.
+    fn log(&mut self, _line: String) {}
     /// The build stopped: why, for the player.
     fn error(&mut self, text: &str);
     /// The build is done.
     fn done(&mut self);
-}
-
-/// A build event as a person's view shows it: the current step's sentence and the whole build's fraction.
-/// Whether the event changed either.
-pub fn shown(event: &Event, step: &mut String, fraction: &mut f64) -> bool {
-    match event {
-        Event::Stage { text, .. } => *step = text.clone(),
-        Event::BuildProgress { fraction: overall, .. } => *fraction = *overall,
-        _ => return false,
-    }
-    true
 }
 
 /// [`UserUi`] on stderr: a line each time the step or the whole percent changes; an error in a message box.
@@ -48,8 +89,8 @@ impl Stderr {
 }
 
 impl UserUi for Stderr {
-    fn step(&mut self, text: &str, fraction: f64) {
-        if let Some(line) = self.line(text, fraction) {
+    fn step(&mut self, view: &View) {
+        if let Some(line) = self.line(&view.step, view.fraction) {
             eprintln!("{line}");
         }
     }
@@ -74,17 +115,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_person_sees_the_step_and_the_whole_build_s_fraction() {
-        let (mut step, mut f) = (String::new(), 0.0);
-        let stage = Event::Stage { stage: Stage::Compile, text: "Compiling the game".into() };
-        assert!(shown(&stage, &mut step, &mut f));
-        assert_eq!(step, "Compiling the game");
-        assert!(shown(&Event::BuildProgress { fraction: 0.565, seconds: Some(20) }, &mut step, &mut f));
-        assert_eq!(f, 0.565);
-        // (the shaders: their own fraction, the build's overall held at 1)
-        assert!(!shown(&Event::Progress { stage: Stage::Shaders, fraction: 0.25, overall: 1.0 }, &mut step, &mut f));
-        assert_eq!(f, 0.565);
-        assert!(!shown(&Event::Warning { code: "example", text: "x".into() }, &mut step, &mut f));
+    fn a_person_sees_the_step_the_download_and_the_whole_build_s_fraction() {
+        let mut v = View::default();
+        let stages = vec![Stage::Read, Stage::Lift, Stage::Compile, Stage::Finish, Stage::Shaders];
+        assert!(v.take(&Event::BuildPlan { stages, eta_deferred: true, shaders_cached: false }));
+        assert!(v.take(&Event::Stage { stage: Stage::Compile, text: "Compiling the game".into() }));
+        assert_eq!((v.step.as_str(), v.detail().as_str()), ("Compiling the game", "Step 3 of 5"));
+        assert!(v.take(&Event::BuildProgress { fraction: 0.565, seconds: Some(20) }));
+        assert_eq!((v.fraction, v.left), (0.565, Some(20)));
+        // (the shaders: their own fraction, not the whole build's)
+        assert!(!v.take(&Event::Progress { stage: Stage::Shaders, fraction: 0.25, overall: 1.0 }));
+        assert!(!v.take(&Event::Warning { code: "example", text: "x".into() }));
+        assert_eq!(v.fraction, 0.565);
+        let part = |bytes| Event::Download { name: "NVIDIA DLSS", bytes, total: 71_000_000 };
+        assert!(v.take(&part(12_000_000)));
+        assert_eq!(v.detail(), "Step 3 of 5, downloading NVIDIA DLSS: 12 of 71 MB");
+        assert!(v.take(&part(71_000_000)));
+        assert_eq!(v.detail(), "Step 3 of 5");
     }
 
     #[test]

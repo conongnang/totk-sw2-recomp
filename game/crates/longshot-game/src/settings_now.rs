@@ -93,6 +93,9 @@ pub struct DocOptions {
     output_chosen: bool,
     /// The renderer's facts as the game's rules last took them ([`DocOptions::take_facts`]).
     facts: Facts,
+    /// Windows' Keyboard layout Auto is owed: no window of the game's was in front to say its keyboard yet
+    /// ([`DocOptions::keyboard_layout`]); the game's frame lays it out once one is.
+    keyboard_owed: AtomicBool,
 }
 
 /// What the game's rules took of the renderer's facts so far this run (atomics: read from the menu's rows while the
@@ -206,6 +209,7 @@ impl DocOptions {
             first_start: !doc_has_settings,
             output_chosen,
             facts: Facts::default(),
+            keyboard_owed: AtomicBool::new(false),
         };
         this.load_binds();
         this
@@ -216,7 +220,9 @@ impl DocOptions {
     /// old one left as it is; neither: every setting at its default (a first start). Only a file that is not there is
     /// none: one not UTF-8 is kept beside itself as an unreadable one is ([`Self::from_file`]), and one that cannot be
     /// read at all (refused, a folder, an I/O error) starts every setting at its default and is never written this run.
-    /// Then a launcher's file beside it read over it ([`Self::read_launcher`]).
+    /// Then a launcher's file beside it read over it ([`Self::read_launcher`]), and the default keys laid out for the
+    /// Keyboard layout that gives ([`Self::keyboard_layout`]): only then, so a layout the launcher replaces never moves
+    /// or empties a key on the way.
     #[must_use]
     pub fn open(
         path: Option<PathBuf>,
@@ -227,6 +233,7 @@ impl DocOptions {
         let doc = Self::open_file(path, decls, aspect, overrides);
         doc.read_launcher();
         doc.load_binds();
+        doc.keyboard_layout();
         doc
     }
 
@@ -733,6 +740,76 @@ impl DocOptions {
         changed
     }
 
+    /// The default keys laid out for the Keyboard layout setting's keyboard at the start ([`Self::open`]): Auto's, the
+    /// system's keyboard (Windows': a letter key is its letter there), or one the launcher chose while the game was
+    /// closed. Written: `key_layout`, and only the lines the next start would read otherwise (one the file has, a
+    /// default left empty): the default keys stay unwritten, so a default Longshot changes later still reaches them.
+    /// Windows' Auto before a window of the game's is in front is owed instead, the keys left as the file has them, and
+    /// laid out at the game's frame once one is ([`Self::keyboard_when_owed`]). True when the keys were laid out.
+    fn keyboard_layout(&self) -> bool {
+        // (the bindings held from the row's value read to the keys laid out: a choice the menu makes meanwhile, on its
+        // thread, lays its keyboard out after this, not before)
+        let mut held = lock(&self.binds);
+        let Some(keyboard) = self.keyboard() else {
+            self.keyboard_owed.store(true, Ordering::Release);
+            return false;
+        };
+        self.keyboard_owed.store(false, Ordering::Release);
+        let laid_out = held.keyboard() != usize::try_from(keyboard).unwrap_or(0);
+        if laid_out {
+            host_sys::log::info(&format!("game: the default keys laid out for keyboard {keyboard} (Keyboard layout)"));
+            let sprint = self.sprint_on();
+            held.set_keyboard(keyboard, sprint);
+            if self.write_keyboard(&held) {
+                self.dirty.store(true, Ordering::Release);
+            }
+        }
+        laid_out
+    }
+
+    /// The Keyboard layout marker and the keys a layout change moved or emptied, put together while the caller holds
+    /// the bindings: `key_layout`, and only the lines the next start would read otherwise (one the file has, a default
+    /// left empty or given back). The default keys stay unwritten. True when a line changed.
+    fn write_keyboard(&self, held: &binds::Table) -> bool {
+        // (no flush between the marker and the keys it moved: a file with one and not the other reads as other keys)
+        let _whole = lock(&self.writing);
+        let layout = held.keyboard().to_string();
+        // (what the next start reads from the file with this key_layout and no line more, as load_binds reads it)
+        let (mut next, _) =
+            binds::Table::from_lines(|k| if k == "key_layout" { Some(layout.clone()) } else { self.file_line(k) });
+        if self.layout_is_auto() {
+            next.apply_preset(controller_preset());
+        }
+        let mut changed = false;
+        for ((k, v), (_, read)) in held.lines().into_iter().zip(next.lines()) {
+            if (k == "key_layout" || v != read) && (!v.is_empty() || self.file_line(&k).is_some()) {
+                changed |= self.put(&k, &v);
+            }
+        }
+        changed
+    }
+
+    /// Windows' Auto owed since the start or a change ([`Self::keyboard_layout`]), laid out once a window of the
+    /// game's is in front: its keys handed to the host and their lines written. At the game's frame ([`frame`]).
+    fn keyboard_when_owed(&self) {
+        if self.keyboard_owed.load(Ordering::Acquire) && self.keyboard_layout() {
+            self.changed();
+        }
+    }
+
+    /// The keyboard the Keyboard layout setting names (`binds::KEYBOARDS`): Auto (0) the system's, else its choice's;
+    /// `None` while Windows' Auto cannot say it yet (no window of the game's in front). QWERTY where the keys are read
+    /// by their place (Linux), the choice kept for the next start on Windows.
+    fn keyboard(&self) -> Option<i64> {
+        if host_sys::devices::keys_by_place() {
+            return Some(0);
+        }
+        match self.line("keyboard_layout").map_or(0, |t| options_store::atoi(&t)) {
+            0 => host_sys::devices::keyboard_layout(),
+            chosen => Some(chosen - 1),
+        }
+    }
+
     fn layout_is_auto(&self) -> bool {
         self.line("layout_preset").map_or(AUTO_LAYOUT, |t| options_store::atoi(&t)) == AUTO_LAYOUT
     }
@@ -868,6 +945,21 @@ impl DocOptions {
         if key == "sprint" {
             let on = int("sprint") != 0;
             self.bind_rule(|t| t.sprint_layout(on));
+        }
+        // (a Keyboard layout chosen: the default keys at their places on it)
+        if key == "keyboard_layout" {
+            let Some(keyboard) = self.keyboard() else {
+                // (Auto with no window of the game's in front, from the control bridge: at the frame one is)
+                self.keyboard_owed.store(true, Ordering::Release);
+                return;
+            };
+            self.keyboard_owed.store(false, Ordering::Release);
+            let sprint = self.sprint_on();
+            // (only the marker and what the layout moved: not every binding, which would write the defaults down)
+            let mut held = lock(&self.binds);
+            held.set_keyboard(keyboard, sprint);
+            self.write_keyboard(&held);
+            return;
         }
         // (a Layout preset chosen: its inputs bound; Switch 2 Pro with the Switch's button icons)
         if key == "layout_preset" {
@@ -1249,6 +1341,7 @@ pub fn frame() -> bool {
             }
             api::services::devices::frame(s);
         }
+        doc.keyboard_when_owed();
         doc.take_facts();
         // (a mod's theme's place in the list moved: the Menu theme's number made again for the renderer)
         static THEMES: AtomicU64 = AtomicU64::new(0);
@@ -1517,13 +1610,18 @@ mod tests {
 
     use super::*;
 
+    /// The file's `text` at the start ([`DocOptions::open`]'s steps but the files): its keys laid out.
     fn doc(text: &str, overrides: &[(String, String)]) -> DocOptions {
-        DocOptions::from_text(text, None, options_store::area_decls(), None, overrides)
+        let d = DocOptions::from_text(text, None, options_store::area_decls(), None, overrides);
+        d.keyboard_layout();
+        d
     }
 
     /// `settings.toml` as `d` would write it, read back as the next start reads it.
     fn next_start(d: &DocOptions) -> DocOptions {
-        DocOptions::from_file(&d.file_text(), None, options_store::area_decls(), &[])
+        let next = DocOptions::from_file(&d.file_text(), None, options_store::area_decls(), &[]);
+        next.keyboard_layout();
+        next
     }
 
     /// Sprint's gamepad input, its key, the left stick press's input and B's key.
@@ -1676,6 +1774,166 @@ mod tests {
         );
         assert_eq!(rows(&old)[..2], [2, 1]);
         set_pad_device(5);
+    }
+
+    #[test]
+    fn the_first_start_takes_the_system_keyboard_and_a_choice_made_since_stays() {
+        use binds::{Set, control};
+        let _one = lock(&FAKE_LINK);
+        let move_up = |d: &DocOptions| d.with_binds(|t| t.binding(Set::Key, 16, 0));
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(1);
+        let d = doc("sprint=1\nkey_x=71,0\n", &[]);
+        assert_eq!(move_up(&d), i32::from(b'Z'), "Auto: the system's AZERTY, Z Q S D");
+        assert_eq!(d.with_binds(|t| t.binding(Set::Key, control::X, 0)), 71, "the player's G stays");
+        // (only what differs written: the defaults stay unwritten, so a default Longshot changes later reaches them)
+        let text = d.text();
+        assert!(text.contains("key_layout=1") && text.contains("key_x=71,0"), "{text}");
+        assert!(!text.contains("key_move_up") && !text.contains("key_move_down") && !text.contains("pad_a"), "{text}");
+        assert_eq!(move_up(&next_start(&d)), i32::from(b'Z'), "over a restart");
+        d.set_line("keyboard_layout", "1");
+        let qwerty = next_start(&d);
+        assert_eq!(move_up(&qwerty), i32::from(b'W'), "QWERTY chosen in the menu, kept over a restart");
+        // (the launcher's choice, made while the game was closed: laid out at the start)
+        let launcher = doc(&d.text().replace("keyboard_layout=1", "keyboard_layout=3"), &[]);
+        assert_eq!(launcher.with_binds(|t| t.binding(Set::Key, control::ZL, 0)), i32::from(b'Y'), "QWERTZ's Y");
+        // (Auto again, the system's keyboard now QWERTY: W A S D again)
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        launcher.set_line("keyboard_layout", "0");
+        assert_eq!(move_up(&next_start(&launcher)), i32::from(b'W'));
+    }
+
+    #[test]
+    fn a_layout_chosen_in_the_menu_writes_the_marker_and_what_it_moved_alone() {
+        let _one = lock(&FAKE_LINK);
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        // (the player's Z on X: AZERTY's Z for Move up is taken, so Move up is left empty there)
+        let d = doc("keyboard_layout=1\nkey_x=90,0\n", &[]);
+        d.set_line("keyboard_layout", "2");
+        let text = d.text();
+        assert!(text.contains("key_layout=1") && text.contains("key_x=90,0"), "{text}");
+        assert!(text.contains("key_move_up=0,0"), "the emptied default is written: {text}");
+        assert!(!text.contains("key_move_down") && !text.contains("pad_"), "{text}");
+        // (QWERTY again: the empty default is given back)
+        d.set_line("keyboard_layout", "1");
+        assert_eq!(d.with_binds(|t| t.binding(binds::Set::Key, 16, 0)), i32::from(b'W'), "W given back");
+        let text = d.text();
+        assert!(!text.contains("key_layout=1") && text.contains("key_x=90,0"), "{text}");
+    }
+
+    #[test]
+    fn the_first_start_with_an_xbox_pad_writes_no_pad_line() {
+        use host_sys::fake::set_pad_device;
+        let _one = lock(&FAKE_LINK);
+        // (Auto layout preset reads the PC layout from the pad; the next start reads the same, so no pad_ line differs)
+        set_pad_device(1);
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(1);
+        let d = doc("", &[]);
+        let text = d.text();
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        set_pad_device(0);
+        assert!(text.contains("key_layout=1") && !text.contains("pad_"), "{text}");
+    }
+
+    #[test]
+    fn the_first_start_writes_a_default_key_the_file_holds_and_one_left_empty() {
+        use binds::Set;
+        let _one = lock(&FAKE_LINK);
+        let key = |d: &DocOptions, control| d.with_binds(|t| t.binding(Set::Key, control, 0));
+        let (move_up, move_left) = (16, 18);
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(1);
+        // (Move left's US A in the file, as a rebind on an older build wrote every key; the player's Z on X)
+        let d = doc("key_move_left=65,0\nkey_x=90,0\n", &[]);
+        assert_eq!(key(&d, move_left), i32::from(b'Q'), "AZERTY's Q");
+        assert_eq!(key(&d, move_up), 0, "Z is the player's: Move up left empty");
+        assert!(!d.text().contains("key_move_down"), "{}", d.text());
+        let next = next_start(&d);
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        assert_eq!(key(&next, move_left), i32::from(b'Q'), "the file's A not read back as the player's");
+        assert_eq!(key(&next, move_up), 0, "Move up still empty, not back on Z");
+    }
+
+    #[test]
+    fn a_layout_chosen_on_windows_lays_nothing_out_where_keys_are_read_by_place() {
+        use binds::Set;
+        let _one = lock(&FAKE_LINK);
+        let move_up = |d: &DocOptions| d.with_binds(|t| t.binding(Set::Key, 16, 0));
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        let windows = doc("keyboard_layout=2\n", &[]);
+        assert_eq!(move_up(&windows), i32::from(b'Z'), "AZERTY chosen on Windows");
+        host_sys::devices::FAKE_KEYS_BY_PLACE.set(true);
+        let linux = next_start(&windows);
+        host_sys::devices::FAKE_KEYS_BY_PLACE.set(false);
+        assert_eq!(move_up(&linux), i32::from(b'W'), "the same profile on Linux: QWERTY's places");
+        assert_eq!(linux.line("keyboard_layout").as_deref(), Some("2"), "the choice kept");
+        assert_eq!(move_up(&next_start(&linux)), i32::from(b'Z'), "and laid out again back on Windows");
+    }
+
+    /// Windows' Auto at the start, before the game's window: the app in front (the one the game was started from) may
+    /// type another keyboard than the game's window will, Windows keeping a layout per app. Nothing is laid out until
+    /// a window of the game's is in front, then its keyboard is, at the game's frame.
+    #[test]
+    fn windows_auto_lays_out_the_keyboard_of_the_games_window_once_it_is_in_front() {
+        use binds::Set;
+        use std::sync::atomic::Ordering::Relaxed;
+        let _one = lock(&FAKE_LINK);
+        let move_up = |d: &DocOptions| d.with_binds(|t| t.binding(Set::Key, 16, 0));
+        // (the launching app types AZERTY; the game's window, not in front yet, says nothing)
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(-1);
+        let us = doc("sprint=1\n", &[]);
+        assert_eq!(move_up(&us), i32::from(b'W'), "nothing laid out before the game's window");
+        us.keyboard_when_owed();
+        assert_eq!(move_up(&us), i32::from(b'W'), "still owed");
+        // (the game's window in front, on US QWERTY: W A S D, nothing written)
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        us.keyboard_when_owed();
+        assert_eq!(move_up(&us), i32::from(b'W'));
+        assert!(!us.text().contains("key_layout") && !us.keyboard_owed.load(Relaxed), "{}", us.text());
+        // (the other way round: the game's window types AZERTY: laid out then, and written for the next start)
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(-1);
+        let fr = doc("sprint=1\n", &[]);
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(1);
+        fr.keyboard_when_owed();
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        assert_eq!(move_up(&fr), i32::from(b'Z'), "AZERTY's Z, once the game's window says it");
+        assert!(fr.text().contains("key_layout=1"), "{}", fr.text());
+        // (Auto chosen through the control bridge with no window of the game's in front: owed, not the other app's)
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(-1);
+        let bridge = doc("keyboard_layout=2\n", &[]);
+        bridge.set_line("keyboard_layout", "0");
+        assert_eq!(move_up(&bridge), i32::from(b'Z'), "AZERTY's keys kept while Auto is owed");
+        host_sys::devices::FAKE_KEYBOARD_LAYOUT.set(0);
+        bridge.keyboard_when_owed();
+        assert_eq!(move_up(&bridge), i32::from(b'W'), "the game's window's US keyboard");
+        // (the game's frame is what calls it: the game's own document is no test's, so read from its source)
+        let src = include_str!("settings_now.rs");
+        let frame = &src[src.find("pub fn frame() -> bool {").expect("frame")..];
+        assert!(
+            frame[..frame.find("\n}\n").expect("its end")].contains("doc.keyboard_when_owed();"),
+            "frame lays it out"
+        );
+    }
+
+    /// A Keyboard layout the launcher replaces while the game was closed: the default keys laid out once, for the
+    /// launcher's, never for the file's on the way (which could empty a default whose key there a control of the
+    /// player's has).
+    #[test]
+    fn a_layout_the_launcher_replaces_never_empties_a_default_on_the_way() {
+        use binds::{Set, control};
+        let _one = lock(&FAKE_LINK);
+        let move_up = |d: &DocOptions| d.with_binds(|t| t.binding(Set::Key, 16, 0));
+        // (AZERTY chosen, nothing laid out yet (the file comes from Linux); Move up's W written, the player's Z on X)
+        host_sys::devices::FAKE_KEYS_BY_PLACE.set(true);
+        let linux = doc("keyboard_layout=2\nkey_move_up=87,0\nkey_x=90,0\n", &[]);
+        host_sys::devices::FAKE_KEYS_BY_PLACE.set(false);
+        let dir = scratch("launcher-layout");
+        let file = dir.join("settings.toml");
+        std::fs::write(&file, linux.file_text()).expect("written");
+        // (QWERTY chosen in the launcher since)
+        std::fs::write(dir.join(settings_file::LAUNCHER_FILE), "keyboard_layout=1\n").expect("written");
+        let d = DocOptions::open(Some(file), options_store::area_decls(), None, &[]);
+        assert_eq!(move_up(&d), i32::from(b'W'), "QWERTY's W, not emptied by AZERTY's Z on the way");
+        assert_eq!(d.with_binds(|t| t.binding(Set::Key, control::X, 0)), i32::from(b'Z'), "the player's Z");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

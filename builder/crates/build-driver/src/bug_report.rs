@@ -56,13 +56,20 @@ pub struct Here {
 
 /// Now in local time: the folder's name ("2026-11-29_22-41-05") and the report's ("2026-11-29 at 22:41").
 #[must_use]
-#[allow(unsafe_code)]
 pub fn local_now() -> (String, String) {
+    local(std::time::SystemTime::now())
+}
+
+/// `t` in local time, as [`local_now`] gives it.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn local(t: std::time::SystemTime) -> (String, String) {
+    let since = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     #[cfg(unix)]
     let (y, mo, d, h, mi, s) = {
         // SAFETY: a zeroed tm is a valid one; localtime_r fills it or fails, with the time given.
         unsafe {
-            let t = libc::time(std::ptr::null_mut());
+            let t = since.as_secs() as libc::time_t;
             let mut tm: libc::tm = std::mem::zeroed();
             libc::localtime_r(&t, &mut tm);
             (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
@@ -70,10 +77,16 @@ pub fn local_now() -> (String, String) {
     };
     #[cfg(windows)]
     let (y, mo, d, h, mi, s) = {
-        // SAFETY: GetLocalTime fills the structure.
+        use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+        // (100 ns since 1601)
+        let ticks = 116_444_736_000_000_000 + since.as_secs() * 10_000_000;
+        let file = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+        // SAFETY: both read and fill structures of this frame; a null zone is the PC's own.
         let t = unsafe {
-            let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = std::mem::zeroed();
-            windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+            let (mut utc, mut t): (SYSTEMTIME, SYSTEMTIME) = (std::mem::zeroed(), std::mem::zeroed());
+            FileTimeToSystemTime(&file, &mut utc);
+            SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut t);
             t
         };
         (

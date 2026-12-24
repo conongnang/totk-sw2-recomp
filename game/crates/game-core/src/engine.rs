@@ -185,6 +185,12 @@ fn features() -> Vec<EngineCallback> {
         // ---- TotK's fixes for its real-time step: the host's C, beside the step (host/totk_frame.c) ----
         EngineCallback { site: "totk.bounceTest", handler: Handler::C(host_sys::sites::totk_bounce()) },
         EngineCallback { site: "totk.audioDrain", handler: Handler::C(host_sys::sites::totk_audio_drain()) },
+        // ---- TotK's button prompts changed while the game runs, the host's C (host/totk_prompts_live.c) ----
+        EngineCallback { site: "totk.fontFrame", handler: Handler::C(host_sys::sites::totk_font_frame()) },
+        EngineCallback { site: "totk.glyphFind", handler: Handler::C(host_sys::sites::totk_glyph()) },
+        EngineCallback { site: "totk.glyphAdd", handler: Handler::C(host_sys::sites::totk_glyph()) },
+        EngineCallback { site: "totk.layoutBuild", handler: Handler::C(host_sys::sites::totk_layout_build()) },
+        EngineCallback { site: "totk.layoutCalc", handler: Handler::C(host_sys::sites::totk_layout_calc()) },
         // ---- fix/camcrash: the object pick's target checked where the game loads it, the host's C (host/totk_pick.c) ----
         EngineCallback { site: "totk.pickTargetCamera", handler: Handler::C(host_sys::sites::totk_pick_camera()) },
         EngineCallback { site: "totk.pickTargetB", handler: Handler::C(host_sys::sites::totk_pick_b()) },

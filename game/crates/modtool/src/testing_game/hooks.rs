@@ -310,6 +310,7 @@ fn call(g: &mut Game, services: Option<&Services>, main: Option<&MainThread>, op
             }
             Ok(J::Null)
         }
+        "hostOs" => Ok(J::from(if cfg!(windows) { "windows" } else { "other" })),
         "ipcPid" => {
             let pid = a.as_u64().and_then(|p| u32::try_from(p).ok()).and_then(std::num::NonZeroU32::new);
             let pid = pid.ok_or("game.ipc.pid: a whole number, 1 to 4294967295")?;
@@ -788,9 +789,12 @@ fn call(g: &mut Game, services: Option<&Services>, main: Option<&MainThread>, op
             // (the tested mod's script time each frame, ms, oldest first, and the most of them: the runtime's own count
             //  on the OS's thread CPU clock (Session::script_ns), so a thread switched out is not counted; no scaling)
             #[allow(clippy::cast_precision_loss)] // (a frame's ns: far below 2^52)
-            let ms: Vec<f64> = g.script_ns.iter().map(|&n| n as f64 / 1e6).collect();
+            let of = |ns: &[i64]| ns.iter().map(|&n| n as f64 / 1e6).collect::<Vec<f64>>();
+            let (ms, gc) = (of(&g.script_ns), of(&g.script_gc_ns));
             let max = ms.iter().copied().fold(0.0, f64::max);
-            Ok(json!({ "frames": ms, "maxMs": max }))
+            // (gc: the collector's part of each. It runs when the heap has grown by half, so in which frame it falls hangs on
+            //  every allocation before: a check of what one step costs looks at the frames without it)
+            Ok(json!({ "frames": ms, "gc": gc, "maxMs": max }))
         }
         "menuOpen" => {
             host_sys::fake::set_renderer_option(1, i32::from(a.as_bool().unwrap_or(true)));

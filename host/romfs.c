@@ -16,8 +16,6 @@
 
 extern const char *hos_romfs_dir;        /* nn_fs.c: the romfs folder (set by hos_main.c) */
 extern HosRomfsIndex *hos_romfs_index;   /* nn_fs.c: the .nup's index, when the game reads it (set by hos_main.c) */
-/* one zstd frame (src, n) decoded into dst (cap bytes): the bytes it holds, or (size_t)-1 (zs.c: the host's libzstd) */
-size_t hos_zs_frame(void *dst, size_t cap, const void *src, size_t n);
 /* the first cap bytes a frame holds, from its start (src, n: enough of it for them): how many, or (size_t)-1 (zs.c) */
 size_t hos_zs_frame_head(void *dst, size_t cap, const void *src, size_t n);
 void hos_log(const char *fmt, ...);   /* (hos_thread.c) */
@@ -81,8 +79,10 @@ static Decoded *decode(const HosRomfsEntry *e) {
     UNLOCK();
     if (had) return had;
     uint8_t *frame = (uint8_t *)malloc(e->stored ? (size_t)e->stored : 1), *data = (uint8_t *)malloc((size_t)e->size + 1);
-    const int ok = frame && data && hos_romfs_index_read_stored(hos_romfs_index, e, frame) &&
-                   hos_zs_frame(data, (size_t)e->size, frame, (size_t)e->stored) == (size_t)e->size;
+    const int whole = frame && data && hos_romfs_index_read_stored(hos_romfs_index, e, frame);   /* (a refused read is told there) */
+    const size_t decoded_n = whole ? hos_zs_frame(data, (size_t)e->size, frame, (size_t)e->stored) : 0;
+    const int ok = whole && decoded_n == (size_t)e->size;
+    if (whole && !ok) hos_romfs_unreadable(e->offset, e->stored, decoded_n == HOS_ZS_NO_MEMORY ? ROMFS_NO_MEMORY : ROMFS_DAMAGED);
     free(frame);
     Decoded *mine = ok ? (Decoded *)malloc(sizeof *mine) : NULL;
     if (!mine) { free(data); return NULL; }
@@ -398,7 +398,7 @@ int64_t hos_romfs_file_read(HosRomfsFile *f, uint64_t off, void *buf, uint64_t n
     }
     if (f->frame) return hos_romfs_index_read_frame(hos_romfs_index, &f->e, off, buf, n);
     if (f->in_nup) return hos_romfs_index_read(hos_romfs_index, &f->e, off, buf, n);
-    return romfs_os_read(f->os, off, buf, n > f->size - off ? f->size - off : n);
+    return romfs_game_read(f->os, off, buf, n > f->size - off ? f->size - off : n);
 }
 
 void hos_romfs_file_close(HosRomfsFile *f) {

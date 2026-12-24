@@ -465,11 +465,16 @@ recompiler, sirit, ReShade's FX compiler and zbic's zstd. `cargo run -p build-co
   (1080p native, no upscaler, uncapped, RTX 3090, 3 interleaved pairs, median): Hyrule Field 124.8 against 124.7 fps,
   1 % low 104.2 against 104.6; the Market 109.7 against 109.8 fps, 1 % low 78.1 against 80.7.
 - **The prebuilt third-party objects** (`prebuilt.rs`) a release ships go into the object store by their keys, each
-  checked against its `set.json`, so a player's first build does not compile Eden, sirit, zstd or libopus.
+  checked against its `set.json`, so a player's first build does not compile Eden, sirit, zstd or libopus. Made with
+  `LONGSHOT_OWN_OBJECTS=1` (`from-source` passes it on; Windows only, off by default), the set also holds `host/`'s, `game/`'s and
+  `gpu/vk`'s own objects, built for x86-64-v3 with the release's flags, and its `set.json` says `own`: a player's build then asks
+  for them so and compiles the lifted game, the files of the version line and an upscaler's few files. A checkout has no set
+  and builds them for its CPU, as before.
 - **The shader stamp** (`generated/shader_stamp.rs`): a hash of the shader translator's sources (`gpu/vk/eden`,
   `gpu/vk/sirit`, `gpu/vk/compat`, `vk_shader.cpp`, `vk_bank.cpp`, `vk_state.h`; C and C++ by their tokens, so a
   comment changes nothing), compiled into the renderer. A new stamp drops the shader caches: every player translates
-  every program again.
+  every program again. A change of those files that cannot reach a translated program (0.5.2's crash fix) is given the
+  last release's stamp by a line in `gpu/vk/shader_stamp_same.txt`, which holds for that state of the files alone.
 
 ## What a release carries
 

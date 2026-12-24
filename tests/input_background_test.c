@@ -101,6 +101,8 @@ int setting_value(const char *field, int otherwise) {
 }
 int64_t hos_now_ns(void) { return now_ns; }
 void hos_prompts_live(void) {}   /* (host/prompts.c: the button prompts follow the controls) */
+void hos_prompts_input(uint64_t pad, const int32_t stick[4], uint64_t keys, uint32_t mouse) { (void)pad, (void)stick, (void)keys, (void)mouse; }
+uint32_t hos_mouse_moved(void) { return 0; }
 volatile int hos_prompts_row = -1;   /* (host/prompts.c: "!prompts" in the live input) */
 void game_bind(int set, int button, int slot, int code) { (void)set, (void)button, (void)slot, (void)code; }   /* ("!bind") */
 void hos_log(const char *format, ...) {
@@ -502,6 +504,53 @@ static void deck_mouse_case(void) {
 /* Steam's Desktop layout drives the Deck's mouse with the right stick as well as its buttons: with the built-in
    controls giving gameplay input the camera takes the pad's stick once, not the mouse's motion as well, and the
    pointer is still taken in so it does not fly across the window. Through the real read_input. */
+/* (totk, host/totk_menu.c) One of TotK's menus has the pointer, before the window let the mouse go and after: its motion
+   and its left button are not the game's, the clicks come from the menu's own code. The click that closes the menu, still
+   held in the world, is no attack; the next one is. On the map the motion is the left stick's and the left button A. The
+   keyboard and mouse or the controller, whichever was used last, is told. Through the real read_input. */
+static void totk_menu_case(void) {
+    const uint64_t a = 1ULL << B_A, b = 1ULL << B_B, y = 1ULL << B_Y;
+    front = controls_case = side_binds = 1;
+    mouse_mode = 1;   /* (Native: the fake camera has the capture until mouse_let_go) */
+    packet(0, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 1; packet(y, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 0; packet(0, 0, 0, 0);
+    totk_menu = HOS_TOTK_MENU_POINTER; packet(0, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 1; packet(0, 0, 0, 0);              /* the mouse not let go yet: no Y */
+    mouse_let_go = game_menu_mouse = 1; packet(0, 0, 0, 0);
+    totk_menu_taps = a; packet(a, 0, 0, 0);                     /* the menu's click */
+    totk_menu_taps = 0; packet(0, 0, 0, 0);
+    totk_menu = HOS_TOTK_MENU_NONE; packet(0, 0, 0, 0);         /* it closed the menu */
+    mouse_let_go = game_menu_mouse = 0; packet(0, 0, 0, 0);     /* the camera has the mouse again, the button still held */
+    packet(0, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 0; packet(0, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 1; packet(y, 0, 0, 0);
+    held_keys[VK_LBUTTON] = 0; packet(0, 0, 0, 0);
+    mouse_mode = 0; mouse_motion[0] = 20000;                    /* (As the stick) */
+    packet(0, 0, 0, 20000);
+    totk_menu = HOS_TOTK_MENU_POINTER; packet(0, 0, 0, 0);
+    totk_menu = HOS_TOTK_MENU_MAP; packet(0, 20000, 0, 0);
+    held_keys[VK_LBUTTON] = 1; packet(a, 20000, 0, 0);
+    totk_menu = HOS_TOTK_MENU_NONE; packet(0, 0, 0, 20000);     /* the map closed under the click: neither A nor Y */
+    held_keys[VK_LBUTTON] = 0; packet(0, 0, 0, 20000);
+    totk_menu = HOS_TOTK_MENU_TALK;
+    held_keys[VK_LBUTTON] = 1; packet(b, 0, 0, 20000);
+    held_keys[VK_LBUTTON] = 0; packet(0, 0, 0, 20000);
+    totk_menu = HOS_TOTK_MENU_NONE; mouse_motion[0] = 0; packet(0, 0, 0, 0);
+    CHECK(totk_menu_used);
+    physical_buttons = a; packet(a, 0, 0, 0);
+    CHECK(!totk_menu_kbm);
+    physical_buttons = 0; packet(0, 0, 0, 0);
+    CHECK(!totk_menu_kbm);
+    mouse_hand = 5; packet(0, 0, 0, 0);
+    CHECK(totk_menu_kbm);
+    physical_buttons = a; packet(a, 0, 0, 0); physical_buttons = 0; packet(0, 0, 0, 0);
+    held_keys['W'] = 1; packet(0, 0, 32767, 0); packet(0, 0, 32767, 0);
+    CHECK(totk_menu_kbm);
+    held_keys['W'] = 0; packet(0, 0, 0, 0);
+    side_binds = mouse_mode = 0;
+}
+
 static void deck_motion_case(void) {
     front = controls_case = 1;
     mouse_mode = 0;   /* (As the stick: the mouse's motion would be the right stick's) */
@@ -810,6 +859,11 @@ int main(int argc, char **argv) {
     if (!strcmp(name, "deck-motion")) {
         deck_motion_case();
         puts("PASS: the Deck's built-in controls' right stick is the camera once, not the mouse's motion as well; the pointer is still taken in");
+        free(memory); return 0;
+    }
+    if (!strcmp(name, "totk-menu")) {
+        totk_menu_case();
+        puts("PASS: a menu of TotK's has the mouse alone: no camera, no Y, no click carried into the world; the map's cursor and clicks");
         free(memory); return 0;
     }
     if (!strcmp(name, "stick-directions")) {

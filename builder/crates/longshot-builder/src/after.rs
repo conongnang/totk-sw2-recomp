@@ -1,5 +1,5 @@
 //! What play shows besides the build's own output: the builder's windows under `--output user` (builder/crates/ui:
-//! the progress window, the error window, the first run's picker, the crash window), and after the game, whether it
+//! the progress window, the error window, the setup's: setup.rs, the crash window), and after the game, whether it
 //! crashed (builder/crates/crash), said as the output asks:
 //!
 //! - `user`: the crash window (Report automatically, Report manually, Open the log folder, Save diagnostics, Close);
@@ -36,8 +36,12 @@ fn output() -> crate::output::Output {
 pub struct Windows;
 
 impl crate::progress::UserUi for Windows {
-    fn step(&mut self, text: &str, fraction: f64) {
-        ui().step(text, fraction);
+    fn step(&mut self, v: &crate::progress::View) {
+        ui().progress(&v.step, &v.detail(), v.left, v.fraction);
+    }
+
+    fn log(&mut self, line: String) {
+        ui().log_line(line);
     }
 
     fn error(&mut self, text: &str) {
@@ -79,6 +83,7 @@ pub fn folder_of(program: &Path) -> PathBuf {
 /// Says a crash as the output asks; whether it was told (then listed as shown).
 fn tell(s: &crash::Shown) -> bool {
     use crate::output::Output;
+    s.keep_text();
     match output() {
         Output::User => match ui().crash_window(s) {
             Ok(_) => true,
@@ -143,12 +148,16 @@ pub fn watch(pid: u32) -> crash::oom::Watch {
     crash::oom::Watch::start(pid)
 }
 
-/// The first run's picker (`--output user`): the player's .nup; None without a window or when cancelled.
-pub fn pick() -> Option<PathBuf> {
-    if !output().windows() {
-        return None;
+/// After a build in the builder's windows that left an upscaler out (`texts`: each `upscaler_left_out` warning's,
+/// which names the ZIP to add by hand): said before the game starts, which it does without them. Nothing without
+/// windows (the warnings are in the output then) or with none left out.
+pub fn left_out(texts: &[String]) {
+    if texts.is_empty() || !output().windows() {
+        return;
     }
-    ui().pick_game().ok().flatten()
+    let text = texts.join("\n\n");
+    let page = Page { title: "TotK NS2E: an upscaler was left out", text: &text, block: None, buttons: &["Continue"] };
+    let _ = ui().page(&page);
 }
 
 // ---- a build's report ----
@@ -348,8 +357,11 @@ pub fn error_window(text: &str) -> bool {
         (s.out.clone(), s.log.clone())
     };
     let built = !out.as_os_str().is_empty();
-    let buttons: &[&str] =
-        if built { &["Save report", "Open the log folder", "Save diagnostics", "Close"] } else { &["Close"] };
+    let buttons: &[&str] = if built {
+        &["Show the log", "Save report", "Open the log folder", "Save diagnostics", "Close"]
+    } else {
+        &["Close"]
+    };
     let who = crash::redact::Who::here();
     loop {
         let hit = ui.page(&Page { title: "TotK NS2E: the game could not be built", text, block: None, buttons });
@@ -366,6 +378,11 @@ pub fn error_window(text: &str) -> bool {
                     crash::desk::open(&path.parent().unwrap_or(&out).display().to_string());
                 }
                 let _ = ui.page(&Page { title: "TotK NS2E: the report", text: &said, block: None, buttons: &["Done"] });
+            }
+            Some("Show the log") => {
+                let log = log.clone().unwrap_or_default();
+                let read = std::fs::read(&log).ok().map(|t| who.redact(&String::from_utf8_lossy(&t)));
+                crate::setup::show_log(&log, read);
             }
             Some("Open the log folder") => {
                 crash::desk::open(&log.as_deref().and_then(Path::parent).unwrap_or(&out).display().to_string());

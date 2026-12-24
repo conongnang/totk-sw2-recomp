@@ -31,6 +31,9 @@ void programs_frames_note();
 /// (precompile_run, before play) what a create call looks its program up in: every note by its place, and the compute
 /// programs the lists name
 void programs_index(std::vector<NoteRef> notes, const std::unordered_set<uint64_t>& compute_keys);
+/// A deferred draw's pipeline is in no cache with its live blend state: the caches asked with the prepared note's, as at the
+/// program's creation. Null: no such note, the same blend state, or not there either
+VkPipeline programs_retry_deferred(const Program& p, uint64_t key, const NvnState& s);
 /// (program_cache_load, shader_mu held) a load queued for that program key is run here if no worker has begun it, or waited for,
 /// and what it read is published before this returns
 void programs_load_wait(uint64_t key);
@@ -97,6 +100,7 @@ struct ProgramCensus {
     std::atomic<int64_t> units_early{0};        // (create calls before the index was there)
     std::atomic<int64_t> units_run_by_draw{0}, units_waited{0}, unit_wait_ns{0};   // (a first use ran the job itself, or waited)
     std::atomic<int64_t> load_programs{0}, load_pipes{0}, load_pipes_cold{0}, load_pipes_deferred{0}, load_computes{0}, load_computes_cold{0};
+    std::atomic<int64_t> load_pipes_retried{0}, load_pipes_reused{0};   // (programs_retry_deferred: asked, and answered)
     std::atomic<int64_t> load_light{0};         // (compute variants read without their code)
     std::atomic<int64_t> load_by_id{0}, load_by_id_cold{0};   // (compute pipelines made by a module identifier; asked, in no cache)
     std::atomic<int64_t> load_unlisted{0};      // (graphics programs loaded that no note names: no pipeline is known for them)

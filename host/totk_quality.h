@@ -7,7 +7,7 @@
 typedef struct {
     uint32_t shadow;    /* fixed sun shadow map side, 0 the game's */
     int shadow_range;   /* percent of the game's cascade distances */
-    int grass_range;    /* percent of the game's grass map */
+    int grass_range;    /* percent of the game's grass distance */
     int lightning;      /* the lightning chances scaled above 60 fps */
     int lod_steady;     /* the graphics settings setup's load-dependent lowering skipped (Steady detail, fix/quality) */
 } TotkQuality;
@@ -19,4 +19,6 @@ void hos_totk_lightning_step(float vsyncs);
 /* KiB the dynamic texture heap needs for a fixed sun shadow map of n texels; the grass heap of kib at pct percent */
 uint32_t hos_totk_shadow_heap_kib(uint32_t n);
 uint32_t hos_totk_grass_heap_kib(uint32_t kib, int pct);
+/* The near grass map's size, in percent, at a Grass distance of pct percent: as far as the blades reach */
+int hos_totk_grass_blades_pct(int pct);
 #endif

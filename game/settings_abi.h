@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x8aafb57a30d954f8ull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0x0255191955383768ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -27,8 +27,10 @@ typedef struct LsSettings {
     int32_t volume;                          /* volume (audio: renderer, host) */
     int32_t mute_in_background;              /* mute_in_background (audio: renderer, host) */
     int32_t layout_preset;                   /* layout_preset (controls: host) */
-    int32_t button_prompts;                  /* button_prompts (controls: renderer, host, at the next start) */
+    int32_t button_prompts;                  /* button_prompts (controls: renderer, host) */
     int32_t mouse_camera;                    /* mouse_camera (controls: host) */
+    int32_t menu_mouse;                      /* menu_mouse (controls: host) */
+    int32_t talk_mouse;                      /* talk_mouse (controls: host) */
     int32_t mouse_sensitivity;               /* mouse_sensitivity (controls: host) */
     int32_t mouse_aim_sensitivity;           /* mouse_aim_sensitivity (controls: host) */
     int32_t invert_mouse_vertical;           /* invert_mouse_vertical (controls: host) */
@@ -189,6 +191,7 @@ typedef struct LsSettings {
     int32_t totk_shadow_resolution;          /* totk_shadow_resolution (graphics: host, at the next start) */
     int32_t totk_shadow_range;               /* totk_shadow_range (graphics: host, at the next start) */
     int32_t totk_grass_range;                /* totk_grass_range (graphics: host, at the next start) */
+    int32_t totk_draw_distance;              /* totk_draw_distance (graphics: host, at the next start) */
     int32_t totk_lod_steady;                 /* totk_lod_steady (graphics: host, at the next start) */
     int32_t game_language;                   /* game_language (interface: renderer, host, at the next start) */
     int32_t menu_language;                   /* menu_language (interface: renderer) */
@@ -353,6 +356,8 @@ typedef struct LsSettings {
     X(layout_preset, "layout_preset") \
     X(button_prompts, "button_prompts") \
     X(mouse_camera, "mouse_camera") \
+    X(menu_mouse, "menu_mouse") \
+    X(talk_mouse, "talk_mouse") \
     X(mouse_sensitivity, "mouse_sensitivity") \
     X(mouse_aim_sensitivity, "mouse_aim_sensitivity") \
     X(invert_mouse_vertical, "invert_mouse_vertical") \
@@ -492,6 +497,7 @@ typedef struct LsSettings {
     X(totk_shadow_resolution, "totk_shadow_resolution") \
     X(totk_shadow_range, "totk_shadow_range") \
     X(totk_grass_range, "totk_grass_range") \
+    X(totk_draw_distance, "totk_draw_distance") \
     X(totk_lod_steady, "totk_lod_steady") \
     X(menu_language, "menu_language") \
     X(menu_size, "menu_size") \

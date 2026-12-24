@@ -143,20 +143,21 @@ int main(int argc, char** argv) {
     prepare = block(draw, "bool prepare_run(")
     if "build_graphics(" in prepare:
         raise SystemExit("prepare_run builds stage libraries itself: only for the programs it translates, none for one kept already")
-    if prepare.count("warm_libraries(progress)") != 2:
+    if prepare.count("warm_libraries(progress, later)") != 2:
         raise SystemExit("prepare_run: wanted warm_libraries after the translation and on the path with no translation")
     alone = prepare[:prepare.index("seed_open();\n    if (!programs)")]
-    if "warm_libraries(progress)" not in alone or "if (prepared_for.warmed == warmed || background) return false;" not in alone:
+    if "warm_libraries(progress, later)" not in alone or "if (prepared_for.warmed == warmed || background) return false;" not in alone:
         raise SystemExit("prepare_run does not make the driver's part alone when only its stamp differs")
     at = 0
     for _ in range(2):   # (closed in the libraries: not written down as warmed)
-        at = prepare.index("if (!warm_libraries(progress)) {", at) + 1
+        at = prepare.index("if (!warm_libraries(progress, later)) {", at) + 1
         if prepare.index("return false;", at) > prepare.index("prepared_for.warmed = warmed;\n", at):
             raise SystemExit("prepare_run writes the driver's part down as made when its pass was stopped")
-    if prepare.count("prepared_for.warmed = warmed;\n") != 2 or prepare.count("prepared_for.warmed = 0;\n") != 1:
+    # (and cleared where the libraries an earlier preparation left to play are wanted before the game after all)
+    if prepare.count("prepared_for.warmed = warmed;\n") != 2 or prepare.count("prepared_for.warmed = 0;\n") != 2:
         raise SystemExit("prepare_run: wanted the warmed stamp set on its two ways out, and cleared before the libraries are made")
-    cleared = prepare.index("prepared_for.warmed = 0;\n")
-    if prepare.index("prepared_write(path, prepared_for);", cleared) > prepare.index("if (!warm_libraries(progress)) {", cleared):
+    cleared = prepare.rindex("prepared_for.warmed = 0;\n")
+    if prepare.index("prepared_write(path, prepared_for);", cleared) > prepare.index("if (!warm_libraries(progress, later)) {", cleared):
         raise SystemExit("prepare_run: the translation is not written down before the libraries are made")
     stamp = block(draw, "uint64_t warmed_stamp(")
     for part in ("program_cache_stamp()", "pipelineCacheUUID", "driverVersion", "libraries", "kWarmRecipe"):

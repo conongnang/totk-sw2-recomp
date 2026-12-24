@@ -21,6 +21,9 @@ GlobalMemoryStatusEx) and its Linux side (swap wording, sysinfo), on either host
   calls it through MkwVkHost out_of_memory after its own 5 s: the line, the notice and the fatal with no byte count; no notice
   with plenty of commit left; and HOS_TEST_ALLOC_REFUSE=renderer taken as the limit.
 
+- rust, rust-notice-up (Longshot 446e1064d): the end of the game's Rust allocations, whose allocator waited the 5 s
+  (game/crates/host-sys/src/alloc.rs): on Windows the notice, waited for; on Linux the line and the fatal alone.
+
 And Linux's real thread_new and CreateThread (host/posix/win32_posix.c) cut out with tests/posix_thread_oom_test.c's
 refusing calloc: NULL and ERROR_NOT_ENOUGH_MEMORY, not a write through NULL, so no-thread is what Linux does.
 
@@ -43,7 +46,7 @@ RUN_ALL_ARGS = ["--cc", "gcc"]
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ("recovers", "limit", "commit-first", "not-limit", "overflow", "headless", "no-thread", "test-switch", "renderer",
-         "renderer-not-limit", "renderer-switch")
+         "renderer-not-limit", "renderer-switch", "rust", "rust-notice-up")
 
 
 def block(text, head):
@@ -91,8 +94,11 @@ def main():
     check_sites()
     glue = (ROOT / "host/mkw_glue.c").read_text(encoding="utf-8")
     pieces = [block(glue, head) for head in (
-        "static DWORD WINAPI oom_box(LPVOID unused)", "void hos_out_of_memory(int wait)",
+        "static DWORD WINAPI oom_box(LPVOID unused)", "static int oom_say(void)",
+        "void hos_out_of_memory(int wait)",
         "static int alloc_refused(const char *what)", "static void *alloc_try(",
+        "static void alloc_gave_up(size_t n, const char *what, int notice)",
+        "void hos_alloc_gave_up_rust(size_t n, const char *what)",
         "void hos_alloc_gave_up(size_t n, const char *what)",   # (issue 1280: before its caller, as hos.h declares it)
         "void *hos_alloc_failed(int kind,", "void *hos_xmalloc(size_t size, const char *what)",
         "void *hos_xcalloc(size_t count, size_t size, const char *what)",

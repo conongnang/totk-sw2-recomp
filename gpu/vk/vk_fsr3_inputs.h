@@ -52,6 +52,11 @@ bool colour_pair(VkFormat input, VkFormat output);
 void note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Texture* depth, uint64_t camera,
                      uint64_t camera_size);
 
+/// (TotK NS2E) This frame's scene camera as vk_temporal.cpp has it, in place of note_scene_draw's (whose block is Ocarina of
+/// Time's): the jittered view-projection and projection, row major, the jitter in clip space, the scene's size and depth
+void give_camera(const float current[16], const float projection[16], const float jitter[2], uint32_t width, uint32_t height,
+                 Texture* depth, uint64_t depth_gen);
+
 /// The texture is this frame's scene colour (the size of the scene's camera this frame): for a network of the gameplay
 /// upscale's shape that is not one of the known ones, as vk_temporal.cpp's temporal_upscale tells them apart
 bool is_scene(const Texture* in);

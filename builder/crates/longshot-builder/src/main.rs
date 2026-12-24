@@ -11,6 +11,7 @@
 //! longshot-builder perf-report <folder> [--send | --tick on|off [--keep-sent on|off]]
 //! longshot-builder from-source (--archive <file> | --commit <40 hex>) --out <version folder>   (from_source/)
 //! longshot-builder fetch <tag | stable | nightly> --out <version folder>   (fetch_cmd.rs)
+//! longshot-builder runtimes import <zip | folder>         (runtimes_cmd.rs)
 //! longshot-builder info [--profile <id | dir>]             (info.rs: its protocol among it)
 //! longshot-builder mod [--profile <id | dir>] <command> ...   (modhook.rs)
 //! longshot-builder dev build|runtime|image|index|compile|prepare|share|sources|stamps|storage ...   (developers: here)
@@ -49,12 +50,22 @@ mod dev;
 mod doctor;
 mod fetch_cmd;
 mod from_source;
+mod home;
 mod info;
+mod kept;
 mod output;
+mod pc;
 mod play;
 mod progress;
+mod relocate;
+mod remove;
 mod romfs;
+mod runtimes_cmd;
+mod saves;
+mod setup;
 mod single;
+mod tools;
+mod tree;
 
 const USAGE: &str =
     "usage: longshot-builder [play] [--profile <id | dir>] [--builds-dir <dir>] [--output ..] [--safe-start]
@@ -67,6 +78,9 @@ const USAGE: &str =
                             [--streamline on|off] [--compile-shaders most|all] [--jobs N]
                             (the settings given written into the profile's profile.json, then its game folder made
                             current: built, built again, its shaders prepared, or nothing when it is)
+       longshot-builder setup --output user
+                            (the setup options' window: the game file, the upscalers, portable, shortcuts, repair,
+                            the builder's files cleared; then the game, when Save and play is chosen)
        longshot-builder check --game <file.nup | dump folder>
        longshot-builder verify (--profile <id | dir> | --out <folder>) [--repair] [--jobs N]
                             (the game folder's files checked against what the build put there; --repair, with
@@ -88,6 +102,8 @@ const USAGE: &str =
        longshot-builder fetch <tag | stable | nightly> --out <version folder> [--from <version folder> ...]
                             [--platform linux-x64|windows-x64]
                             (a release's builder installed into a version folder, its signature checked)
+       longshot-builder runtimes import <zip | folder>
+                            (an upscaler's files added by hand: its vendor's repository ZIP at the pinned commit)
        longshot-builder info [--profile <id | dir>]
                             (this builder's version, protocol and capabilities, the profile and its game folder)
        longshot-builder mod [--profile <id | dir>] [--output ..] <command> [its arguments]
@@ -615,7 +631,10 @@ fn build_cmd(a: &Args, exe: &Path, release: Option<&str>, builder: &str) -> Exit
         after::build_ended(&done, release, builder);
         done
     };
-    let done = build_driver::play::ensure_built(&version, &dir, &p, builder, None, &env, &mut checked, &mut build);
+    // (an upscaler the last build left out: a Rebuild tries its download again, whatever the cache holds)
+    let force = build_driver::play::left_out_pending(&version, &dir, &p, builder)
+        .then_some(build_driver::play::RebuildReason::Upscaler);
+    let done = build_driver::play::ensure_built(&version, &dir, &p, builder, force, &env, &mut checked, &mut build);
     after::wait_sent();
     match done {
         Ok(Some(_)) => ExitCode::SUCCESS,
@@ -1178,7 +1197,8 @@ fn installation_cache(
     }
     let dir = version.join("cache");
     if cfg!(any(target_os = "linux", windows)) {
-        return build_driver::layout::populated(&dir).then_some(dir);
+        let left = dir.join(build_core::portable::LEFT).is_file();
+        return (!left && build_driver::layout::populated(&dir)).then_some(dir);
     }
     (dir.is_dir() || std::fs::create_dir(&dir).is_ok()).then_some(dir)
 }
@@ -1214,6 +1234,7 @@ fn game_cmd(args: &[String]) -> ExitCode {
     // (the file of switches is the builder's too: its own switches answer from it as the game's, build_driver::env)
     let cwd = std::env::current_dir().unwrap_or_default();
     build_driver::use_switches_file(&|k| std::env::var_os(k), &cwd, Path::new(program).parent());
+    let mut foreground = false;
     loop {
         let mut cmd = std::process::Command::new(program);
         cmd.args(rest);
@@ -1241,6 +1262,9 @@ fn game_cmd(args: &[String]) -> ExitCode {
             wait,
             paths.as_ref(),
             &mut |pid| {
+                if foreground {
+                    build_core::allow_game_foreground(pid);
+                }
                 channel.child = None;
                 channel.passed.pid.store(pid, std::sync::atomic::Ordering::SeqCst);
                 if wait {
@@ -1250,9 +1274,10 @@ fn game_cmd(args: &[String]) -> ExitCode {
             Some(&start),
         );
         let restart = channel.end();
-        if let Some(code) = game_ended(&status, restart, program) {
+        if let Some(code) = game_ended(&status, restart.action, program) {
             return code;
         }
+        foreground = restart.foreground;
     }
 }
 
@@ -1440,9 +1465,15 @@ fn main() -> ExitCode {
             }
             return dev::run(&args[1..]);
         }
+        Some("setup") => {
+            let release = build_driver::sources::carried_release(carried).map(|(release, _)| release);
+            let builder = builder_stamp(&exe, carried);
+            std::process::exit(play::setup(&exe, &args[1..], run_build, release.as_deref(), &builder));
+        }
         Some("game") => return game_cmd(&args[1..]),
         Some("diagnostics") => return ExitCode::from(after::diagnostics(&exe, &args[1..]) as u8),
         Some("fetch") => return fetch_cmd::run(&args[1..]),
+        Some("runtimes") => return runtimes_cmd::run(&args[1..]),
         Some("info") => {
             let carries = build_driver::sources::carried_release(carried);
             let stamp = builder_stamp(&exe, carried);
@@ -1880,7 +1911,20 @@ mod tests {
             let said = args(c).err().map(|u| u.0).unwrap_or_default();
             assert!(!said.contains("unknown command") && !said.contains("developer"), "{c}: {said}");
         }
-        taken.extend(["dev", "game", "diagnostics", "mod", "fetch", "info", "--version", "--help", "-h", "help"]);
+        taken.extend([
+            "setup",
+            "dev",
+            "game",
+            "diagnostics",
+            "mod",
+            "fetch",
+            "runtimes",
+            "info",
+            "--version",
+            "--help",
+            "-h",
+            "help",
+        ]);
         for c in &taken {
             assert!(play::COMMANDS.contains(c), "{c} is a command, missing from play.rs's COMMANDS");
             let exe = Path::new("/v/Longshot.exe");
@@ -1996,6 +2040,11 @@ mod tests {
             std::fs::write(d.join("cache/existing"), b"keep").unwrap();
         }
         assert_eq!(installation_cache(&exe, &[], true, none), Some(d.join("cache")), "existing portable cache");
+        if cfg!(any(target_os = "linux", windows)) {
+            std::fs::write(d.join("cache").join(build_core::portable::LEFT), "").unwrap();
+            assert_eq!(installation_cache(&exe, &[], true, none), None, "the player took portable back");
+            std::fs::remove_file(d.join("cache").join(build_core::portable::LEFT)).unwrap();
+        }
         assert!(d.join("cache").is_dir());
         assert_eq!(installation_cache(&exe, &w("build --profile p"), true, none), Some(d.join("cache")));
         assert_eq!(

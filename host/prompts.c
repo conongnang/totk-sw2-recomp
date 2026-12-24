@@ -31,8 +31,8 @@
    were made from another game version (game_base).
 
    Tears of the Kingdom keeps its icons in other files: hos_prompts_romfs hands it to host/prompts_totk.c, which takes
-   the face and the font bound to the controls from here; none of the live part runs for it (a new face shows at the next
-   start).
+   the face and the font bound to the controls from here, and host/totk_prompts_live.c shows a new face or new controls while it
+   runs: the live part below is not its own, but for the look ten times a second (hos_prompts_live).
 
    What reaches the game's memory while it runs is the game side's (the live part, below): the textures and the layouts
    the Button prompts system mod writes (game/mods/prompts), the font and the texts the core's engine callbacks
@@ -51,6 +51,8 @@
 #include "restbl.h"   /* (the game's size table, its font entry raised: own_sizes) */
 #include "../game/game.h"   /* (the game's hooks this file calls; the prompts' bases, patch and live writes: game_prompts_*) */
 #include "game_settings.h"   /* the game's settings snapshot */
+#include "totk_menu.h"      /* (the mouse's buttons in TotK's menus) */
+#include "prompts_used.h"   /* (the device last used: Auto in TotK) */
 #include "prompts_totk.h"   /* (Tears of the Kingdom's: its own files, prompts_totk.c) */
 
 uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);   /* zs.c */
@@ -711,15 +713,35 @@ static int live_font(const char *dir, int face, const int *bind) {
 
 volatile int hos_prompts_row = -1;   /* nn_hid.c's live input ("!prompts <row>"): over the menu's row, -1 none */
 
-/* the face the Button prompts row chooses now: Auto, the first controller's (none: the Switch's, as at the start) */
+static volatile LONG used_device;   /* (HOS_USED_*: what hos_prompts_input last saw used) */
+static volatile int auto_pad_face = -1;   /* (the first controller's face while Auto shows the keyboard's for the use of it, else -1) */
+
+/* nn_hid.c, at each read of the player's devices in front of the game: what they hold and how far the mouse moved
+   (prompts_used.h hos_used_look). In Tears of the Kingdom alone: the other games' Auto is the first controller's */
+void hos_prompts_input(uint64_t pad, const int32_t stick[4], uint64_t keys, uint32_t mouse) {
+    static HosUsed u;   /* (one thread reads the controller) */
+    if (!hos_game_is_totk()) return;
+    int s[2] = {0};
+    for (int i = 0; i < 4; i++) {
+        const int a = stick[i] < 0 ? -stick[i] : stick[i];
+        if (a > s[i / 2]) s[i / 2] = a;
+    }
+    if (hos_used_look(&u, pad, s, keys, mouse, hos_now_ns())) InterlockedExchange(&used_device, u.used);
+}
+
+/* the face the Button prompts row chooses now: Auto, the first controller's (none: the Switch's, as at the start), or the
+   keyboard's while that was used last */
 static int live_face(void) {
     const int choice = hos_prompts_row >= 0 ? hos_prompts_row : HOS_SETTING(button_prompts, -1);
+    auto_pad_face = -1;
     if (choice >= 1 && choice <= HOS_PROMPT_N) return choice - 1;
     if (choice < 0) return live_face_now;   /* (no menu: the start's) */
     char name[128] = "";
     int type = 0, sdl = 0;
     hos_sdl_pad_first(name, sizeof name, &type, &sdl);
-    return auto_face(name, sdl, type);
+    const int pads = auto_face(name, sdl, type), keys = used_device == HOS_USED_KEYS && keyboard_built;
+    auto_pad_face = keys ? pads : -1;
+    return keys ? HOS_PROMPT_KEYBOARD : pads;
 }
 
 /* nn_hid.c, as the game reads its controller (every frame; looked at every 100 ms): the face or the controls changed, or a
@@ -728,6 +750,20 @@ int hos_prompts_live_parts(void);
 void hos_prompts_live(void) {
     static volatile LONG busy;
     static int64_t last;
+    if (hos_game_is_totk()) {   /* (its own files' live part: totk_prompts_live.c) */
+        const int64_t t = hos_now_ns();
+        if (!hos_totk_prompts_live_ready() || InterlockedCompareExchange(&busy, 1, 0)) return;
+        if (t - last >= 100000000) {
+            int bind[BINDS];
+            last = t;
+            hos_prompts_current_binds(bind);
+            const int face = live_face();
+            if (face == HOS_PROMPT_KEYBOARD) hos_totk_menu_keys(bind + HOS_SW_N);
+            if (face >= 0) hos_totk_prompts_live_set(live_face_now = face, bind);
+        }
+        InterlockedExchange(&busy, 0);
+        return;
+    }
     uint32_t found_times = 0;
     const int pool = game_prompts_textures_found(&found_times);   /* (the Button prompts mod, told of the pools by nvn_native.c) */
     if (live_face_now < 0 || InterlockedCompareExchange(&busy, 1, 0)) return;
@@ -788,6 +824,7 @@ static volatile LONG romfs_state[3];
 /* what the Insert menu's Button prompts row can change at once (vk_api.h HOS_PROMPTS_LIVE_*): the parts the game has loaded
    from files served here, found, and the ones none was served for (a restart changes them no more); 0 with none found */
 int hos_prompts_live_parts(void) {
+    if (hos_game_is_totk()) return hos_totk_prompts_live_ready() ? HOS_PROMPTS_LIVE_ALL : 0;
     const int found = (game_prompts_textures_found(NULL) ? HOS_PROMPTS_LIVE_TEXTURES : 0) |
                       (game_prompts_layouts_at() ? HOS_PROMPTS_LIVE_LAYOUTS : 0) | (game_prompts_font_at() ? HOS_PROMPTS_LIVE_TEXTS : 0);
     if (!found) return 0;
@@ -800,6 +837,8 @@ int hos_prompts_live_parts(void) {
 int hos_prompts_face(void) {
     char dir[MAX_PATH];
     int face;
+    const int pads = auto_pad_face;   /* (the menu's names of a controller's inputs, not the keyboard's while that is in use) */
+    if (pads >= 0) return pads;
     if (live_face_now >= 0) return live_face_now;
     return setup_state >= 2 && setup(dir, sizeof dir, &face) ? face : -1;
 }
@@ -998,6 +1037,7 @@ int hos_prompts_asset(const char *file, char *out, size_t cap) {
 int hos_prompts_start(int *face, char *made, size_t cap) {
     char dir[MAX_PATH];
     if (!setup(dir, sizeof dir, face) || !made_dir(made, cap)) return 0;
+    if (live_face_now < 0) live_face_now = *face;   /* (live_face's without a menu) */
     if (*face != HOS_PROMPT_KEYBOARD) {   /* (Auto's layout of A B X Y is the controller's: laid out now, before the first frame) */
         char name[128];
         int type, sdl;

@@ -186,11 +186,24 @@ static int32_t pad_stick[4], mouse_right[2];
 static int mouse_captured;
 static void pads_read(uint64_t *b, int32_t s[4], int *deck_builtin_input) { (void)deck_builtin_input; (void)b; stick_max(s, pad_stick); }
 int hos_mouse_native(void) { return -1; }
+uint32_t hos_mouse_moved(void) { return 0; }   /* (host/display.c, and prompts.c: what the player uses, not these cases') */
+void hos_prompts_input(uint64_t p, const int32_t s[4], uint64_t k, uint32_t m) { (void)p, (void)s, (void)k, (void)m; }
 int hos_totk_camera_native(void) { return 0; }   /* (host/totk_camera.c: TotK's Native, not these cases') */
 int hos_totk_mouse_native(int wheel) { (void)wheel; return -1; }
 void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: TotK's aim, not these cases') */
 int hos_totk_mouse_shake(void) { return 0; }   /* (host/totk_camera.c: no shake of the mouse here) */
 int hos_mouse_in_game_menu(void) { return 0; }
+/* (the mouse in TotK's menus, host/totk_menu.c: none open here; tests/test_totk_menu_mouse.py) */
+#include "../../host/totk_menu.h"
+static double look_x, look_y;
+int hos_totk_menu_read(int used, int kbm, int script, uint64_t *taps, int32_t stick[4]) {
+    (void)used, (void)kbm, (void)script, (void)taps, (void)stick;
+    return HOS_TOTK_MENU_NONE;
+}
+void hos_totk_menu_clicks(int state, int counts[2], uint64_t *taps) { (void)state, (void)counts, (void)taps; }
+int64_t hos_mouse_hand_ns(void) { return 0; }
+int hos_mouse_take(int32_t *dx, int32_t *dy) { *dx = *dy = 0; return 0; }
+static int hos_script_mouse_take(int32_t *dx, int32_t *dy) { *dx = *dy = 0; return 0; }
 int hos_mouse_item_choice(void) { return 0; }   /* (the item carousel not shown) */
 void hos_mouse_native_free(int free) { (void)free; }
 void hos_mouse_native_stick(int held) { (void)held; }
@@ -411,20 +424,15 @@ class WalkKeyTests(unittest.TestCase):
         for text in ('pub const WALK_MODE: &str = "walk_mode";', 'pub const WALK_SPEED: &str = "walk_speed";',
                      "pub const WALK_MODE: u16 = 49;", "pub const WALK_SPEED: u16 = 50;"):
             self.assertIn(text, rows)
-        lo = re.search(r"pub const WALK_SPEED_LO: i64 = (\d+);", rows).group(1)
-        hi = re.search(r"pub const WALK_SPEED_HI: i64 = (\d+);", rows).group(1)
-        default = int(re.search(r"pub const WALK_SPEED_DEFAULT: i64 = (\d+);", rows).group(1))
-        speed = (lo, hi)
         read_input = block(hid, "static void read_input(")
         self.assertIn("game_walk_read(bound_down(HOS_KEY_WALK, 1), !hos_input_held())", read_input)
         self.assertIn("game_walk_stick(", read_input)
         self.assertIn("game_walk_read(0, 0);", read_input, "behind another window a toggled walk is not kept")
         # (documented where the rows and the ini's keys are)
         settings, development = read("docs", "user", "graphics-and-controls.md"), read("docs", "dev", "reference", "switches.md")
-        lo, hi = speed
-        for text in ("| | Walk mode | Hold, Toggle | Hold |",
-                     "| | Walk speed | %s%% to %s%%, in steps of 5 | %d%% |" % (lo, hi, default), "`walk`"):
-            self.assertIn(text, settings)
+        # (the player's guide is TotK's, where the Sprint and walk mod is held back: tests/test_totk_rows.py)
+        for text in ("| | Walk mode |", "| | Walk speed |", "`walk`"):
+            self.assertNotIn(text, settings)
         self.assertIn("| `walk_mode` | 0 Hold, 1 Toggle |", development)
 
 

@@ -29,6 +29,7 @@ builtin = [
     { name = "dlss_nr_composite_comp", source = "dlss_nr_composite.comp", target = "vulkan1.3" },
     { name = "dlss_nr_hdr_proxy_comp", source = "dlss_nr_hdr_proxy.comp", target = "vulkan1.3" },
     { name = "dlss_nr_inputs_comp", source = "dlss_nr_inputs.comp", target = "vulkan1.3" },
+    { name = "totk_motion_frag", source = "totk_motion.frag", target = "vulkan1.3" },
     { name = "dlss_prep_comp", source = "dlss_prep.comp", target = "vulkan1.3" },
     { name = "dlss_prep_packed_comp", source = "dlss_prep.comp", target = "vulkan1.3", defines = ["DLSS_PREP_PACKED=1"] },
     { name = "fg_copy_comp", source = "fg_copy.comp", target = "vulkan1.3" },

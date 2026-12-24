@@ -73,6 +73,8 @@ place = { tab = "audio" }
 
 [[settings]]
 id = "microphone_gain"
+# (TotK never opens the microphone)
+hideWhen = "game.totk"
 type = "slider"
 min = 0
 max = 400
@@ -88,6 +90,8 @@ place = { tab = "audio" }
 
 [[settings]]
 id = "test_microphone"
+# (TotK never opens the microphone)
+hideWhen = "game.totk"
 textWhen = [
   { when = "caps && !caps.microphone", text = "Unavailable" },
   { when = "microphone == 0", text = "Microphone Off" },
@@ -101,6 +105,8 @@ place = { tab = "audio" }
 
 [[settings]]
 id = "pad_speaker_volume"
+# (only the sounds system/controller-speaker sends to the controller play there, and that mod is not for TotK)
+hideWhen = "game.totk"
 switch = "HOS_PAD_SPEAKER_VOLUME"
 type = "slider"
 min = 0
@@ -118,6 +124,8 @@ place = { tab = "controller_speaker", order = 10 }
 
 [[settings]]
 id = "pad_speaker_sync"
+# (only the sounds system/controller-speaker sends to the controller play there, and that mod is not for TotK)
+hideWhen = "game.totk"
 textWhen = [
   { when = "value < 0", text = "TV waits %d ms", vars = ["-value"] },
   { when = "value == 0", text = "%d ms", vars = ["0"] },
@@ -144,7 +152,7 @@ type = "choice"
 options = ["Off", "Controller sounds", "All sound"]
 default = 2
 label = "Controller headphones"
-help = "With headphones in the controller's jack. All sound: the whole game plays on them and the TV is silent, as on the console. Controller sounds: only the sounds set to play on the controller go to them. Off: they are left out."
+help = "With headphones in the controller's jack. All sound: the whole game plays on them and the TV is silent, as on the console. Off: they are left out."
 store = "options"
 presetExempt = true
 abi = ["host"]

@@ -18,7 +18,7 @@ data. The ways to make a report for you:
 
 - **After a crash**, the crash window's **Report manually** saves a report and opens a new issue with its first answers
   filled in: paste the report into it.
-- **While playing**, the Insert menu's **Bug report** (Debug tab) saves a folder with the report, the logs and a
+- **While playing**, the Insert menu's **Bug report** (Gameplay tab) saves a folder with the report, the logs and a
   picture of the game: drag its files into the issue.
 - **A failed build**: the error window's **Save report** and **Save diagnostics**.
 

@@ -94,7 +94,7 @@ pub struct Unit {
     pub extra: Vec<(String, Vec<u8>)>,
     /// Whether the compile writes a depfile (every C and C++ unit; not LLVM IR, which includes nothing).
     pub depfile: bool,
-    /// Whether the release's prebuilt set may hold its object.
+    /// Whether the release's prebuilt set may hold its object (third-party code's, and with [`Inputs::own`] the tree's own).
     pub third_party: bool,
     /// A lifted unit: what `units.txt` says of it.
     pub listed: Option<Listed>,
@@ -204,6 +204,16 @@ pub struct Inputs<'a> {
     pub shader_stamp: Option<String>,
     /// The renderer's profile: `RX_VK_PGO`'s, else the committed one this compiler reads (vk_profile.rs).
     pub vk_pgo: Pgo,
+    /// The runtime's and the renderer's own units as the release's set holds them ([`crate::prebuilt`]): for x86-64-v3, not this
+    /// PC's CPU, and taken from the set (or, making the set, put in it).
+    pub own: bool,
+}
+
+impl Inputs<'_> {
+    /// The CPU flags of the runtime's and the renderer's own units.
+    fn own_cpu(&self) -> &[String] {
+        if self.own { &self.tc.third_party_cpu } else { &self.tc.cpu }
+    }
 }
 
 /// The plan of a compile.
@@ -535,7 +545,7 @@ fn plan_host(
     let srcs = host_sources(host, posix, linux, dav1d.is_some());
     // (the game's C, game/: its objects named game_<file>.o, beside the host's host_<file>.o)
     let game_dir = l.r("game");
-    let mut hf = [tc.target.clone(), tc.cpu.clone()].concat();
+    let mut hf = [tc.target.clone(), i.own_cpu().to_vec()].concat();
     if linux {
         hf.extend([inc(posix), "-D_GNU_SOURCE".into()]);
     }
@@ -568,7 +578,13 @@ fn plan_host(
             f.push(inc(&ff.join("include")));
         }
         f.extend(ffmpeg_cflags.iter().cloned());
-        if name == "version.c" {
+        // (the version line moves with every release: never the set's, and it names this PC's CPU in the crash window)
+        let versioned = name == "version.c";
+        if versioned && i.own {
+            f.retain(|x| !i.own_cpu().contains(x));
+            f.extend(tc.cpu.iter().cloned());
+        }
+        if versioned {
             f.push(i.version.clone());
             if let Some(stamp) = &i.options.settings.build_stamp {
                 f.push(crate::generated::version::stamp_define(stamp));
@@ -599,7 +615,7 @@ fn plan_host(
             flags: f,
             extra: Vec::new(),
             depfile: true,
-            third_party: false,
+            third_party: i.own && !versioned,
             listed: None,
         });
     }
@@ -640,7 +656,7 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
     let vk = gpu.join("vk");
     let Some([vkh, spv, vma]) = p.vk_headers.clone() else { return Ok(()) };
     let pic: Vec<String> = if linux { s(&["-fPIC"]) } else { vec![] };
-    let mut vf = [tc.target.clone(), tc.cpu.clone()].concat();
+    let mut vf = [tc.target.clone(), i.own_cpu().to_vec()].concat();
     let head = vf.len(); // (what follows the target and the CPU: the third-party parts' flags too)
     if linux {
         vf.extend(["-fPIC".to_string(), inc(&l.r("host/posix")), "-D_GNU_SOURCE".into()]);
@@ -658,7 +674,8 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
         "-DVK_NO_PROTOTYPES",
         "-DMKWVK_BUILDING",
     ]));
-    if st.release {
+    // (and the release's set, which a player's build takes its objects from)
+    if st.release || (i.own && matches!(o.mode, Mode::ThirdPartySet(_))) {
         vf.push("-DLONGSHOT_RELEASE".into()); // (the shaders prepared before the game)
     }
     // (Eden's recompiler before suyu's root: suyu has its own shader_recompiler/ headers, and a Shader::Info of the other
@@ -733,7 +750,7 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
         l.made.join("ui_fonts.cpp"),
         "vk_ui_fonts.o".into(),
         ff,
-        false,
+        i.own,
     ));
     let mut pgo_flags = Vec::new();
     let mut pgo_extra = Vec::new();
@@ -784,7 +801,8 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
             b if SL_SOURCES.contains(&b) => f.extend(sl_flags.iter().cloned()),
             _ => {}
         }
-        let mut u = vu(base, Kind::Tree, cxx, src, format!("vk_{name}.o"), f, false);
+        let in_set = i.own && base != "vk_version.cpp";
+        let mut u = vu(base, Kind::Tree, cxx, src, format!("vk_{name}.o"), f, in_set);
         u.extra = pgo_extra.clone();
         p.units.push(u);
     }
@@ -798,7 +816,7 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
     }
     for name in ["codegen_spirv", "expression", "lexer", "parser_exp", "parser_stmt", "preprocessor", "symbol_table"] {
         let (src, kind, tp) = if name == "preprocessor" {
-            (l.made.join("reshade_preprocessor.cpp"), Kind::Generated, false)
+            (l.made.join("reshade_preprocessor.cpp"), Kind::Generated, i.own)
         } else {
             (upstream.join(format!("effect_{name}.cpp")), Kind::ThirdParty, true)
         };
@@ -814,7 +832,7 @@ fn plan_renderer(i: &Inputs, p: &mut Plan, tracy_flags: &[String]) -> Result<()>
             f.push(inc(&l.r("third_party/stb_image")));
         }
         let src = bridge.join(format!("fx_{name}.cpp"));
-        let mut u = vu(file_name(&src), Kind::Tree, cxx, src, format!("vk_reshade_fx_{name}.o"), f, false);
+        let mut u = vu(file_name(&src), Kind::Tree, cxx, src, format!("vk_reshade_fx_{name}.o"), f, i.own);
         u.extra = pgo_extra.clone();
         p.units.push(u);
     }
@@ -1079,7 +1097,12 @@ mod tests {
     /// The plan of a game-only compile of the real tree with `RX_GAME_MODULE` set to `link` (or unset), a lift of one
     /// unit, a hot one and a stand-in FFmpeg; for Windows with `windows`.
     fn module_plan(link: Option<&str>, windows: bool) -> Result<Plan> {
-        let d = crate::testdir(&format!("module-plan-{}-{windows}", link.unwrap_or("static")));
+        own_plan(link, windows, false)
+    }
+
+    /// [`module_plan`] with the release's objects of the tree's own units ([`Inputs::own`]), on a CPU of its own name.
+    fn own_plan(link: Option<&str>, windows: bool, own: bool) -> Result<Plan> {
+        let d = crate::testdir(&format!("module-plan-{}-{windows}-{own}", link.unwrap_or("static")));
         let (gen_dir, ffmpeg) = (d.join("gen"), d.join("ffmpeg"));
         std::fs::create_dir_all(&gen_dir).unwrap();
         std::fs::write(gen_dir.join("units.txt"), "lifted_80000000.ll 5 10 k s 3\nlifted_hot_80000010.ll 5 10 k s 3\n")
@@ -1109,13 +1132,33 @@ mod tests {
             target: vec![],
             native_target: vec![],
             native_link: vec![],
-            cpu: s(&["-march=x86-64-v3"]),
+            cpu: s(&["-march=native", "-DLONGSHOT_NATIVE_CPU=this_one"]),
             third_party_cpu: s(&["-march=x86-64-v3"]),
             native_cpu: None,
             nm: None,
         };
         let l = Layout::of(&o);
-        plan(&Inputs { options: &o, tc: &tc, layout: &l, version: "-DV".into(), shader_stamp: None, vk_pgo: Pgo::Off })
+        let version = "-DV".into();
+        plan(&Inputs { options: &o, tc: &tc, layout: &l, version, shader_stamp: None, vk_pgo: Pgo::Off, own })
+    }
+
+    #[test]
+    fn a_release_s_own_objects_are_asked_for_as_they_were_made() {
+        let has = |u: &Unit, f: &str| u.flags.iter().any(|x| x == f);
+        for own in [false, true] {
+            let p = own_plan(None, true, own).unwrap();
+            let named = |n: &str| p.units.iter().find(|u| u.name == n).unwrap_or_else(|| panic!("{n}"));
+            // (the runtime: the set's CPU level, and nothing of this PC in the key, or no player would have it)
+            let host = named("hos_main.c");
+            assert_eq!(host.third_party, own);
+            assert!(has(host, "-march=x86-64-v3") == own && has(host, "-march=native") != own, "{:?}", host.flags);
+            assert!(!own || !host.flags.iter().any(|f| f.contains("NATIVE_CPU")), "{:?}", host.flags);
+            // (the version line's file moves with every release, and names this CPU; the game's units are this CPU's)
+            for n in ["version.c", "lifted_80000000.ll", "lifted_hot_80000010.ll", "table.c"] {
+                let u = named(n);
+                assert!(!u.third_party && has(u, "-march=native") && !has(u, "-march=x86-64-v3"), "{n}: {:?}", u.flags);
+            }
+        }
     }
 
     #[test]

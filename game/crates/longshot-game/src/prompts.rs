@@ -297,6 +297,12 @@ pub unsafe extern "C" fn game_prompts_layouts_write(
 /// The ints a `bind` holds: each Switch button's pad input, then its first key, then the movement keys' first keys.
 pub const GAME_PROMPTS_BINDS: usize = 36;
 const _: () = assert!(GAME_PROMPTS_BINDS == BINDS);
+/// The first code [`game_prompts_font_shown`] answers for (`game_core::prompts::SHOWN_AT`).
+pub const GAME_PROMPTS_SHOWN_AT: u32 = 0xE040;
+/// How many codes from it.
+pub const GAME_PROMPTS_SHOWN_N: usize = 0x30;
+const _: () = assert!(GAME_PROMPTS_SHOWN_AT == game_core::prompts::SHOWN_AT);
+const _: () = assert!(GAME_PROMPTS_SHOWN_N == game_core::prompts::SHOWN_N);
 
 /// The controls the C's `bind` holds ([`GAME_PROMPTS_BINDS`] ints).
 ///
@@ -367,4 +373,31 @@ pub unsafe extern "C" fn game_prompts_font_bind(otf: *mut u8, n: usize, face: c_
     // SAFETY: the caller's contract.
     let (otf, bind) = unsafe { (core::slice::from_raw_parts_mut(otf, n), binds(bind)) };
     game_core::prompts::bind_font(otf, face, &bind)
+}
+
+/// The code to look up in the decrypted font (`otf`, `n` bytes, behind its header) in place of each of the game's
+/// button icons (`GAME_PROMPTS_SHOWN_AT` on), so that it shows this face's icon on these controls, into `out`; 0: the
+/// code itself. 1, or 0 when the font has none (`out` untouched).
+///
+/// # Safety
+///
+/// `otf` readable for `n` bytes; `bind` readable for `GAME_PROMPTS_BINDS` ints; `out` writable for
+/// `GAME_PROMPTS_SHOWN_N` values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_prompts_font_shown(
+    otf: *const u8,
+    n: usize,
+    face: c_int,
+    bind: *const c_int,
+    out: *mut u16,
+) -> c_int {
+    if otf.is_null() || bind.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller's contract.
+    let (otf, bind) = unsafe { (core::slice::from_raw_parts(otf, n), binds(bind)) };
+    let Some(shown) = game_core::prompts::font_shown(otf, face, &bind) else { return 0 };
+    // SAFETY: the caller's contract.
+    unsafe { core::ptr::copy_nonoverlapping(shown.as_ptr(), out, shown.len()) };
+    1
 }

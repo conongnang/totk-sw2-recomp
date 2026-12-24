@@ -19,13 +19,12 @@ Never ask for, or share, game files or keys.
 
 ## How to install
 
-1. Download **`$setup`** below.
-2. Put it in a folder of its own (say `C:\Games\TotK NS2E`): the game it builds (`builds\`) and your profile and
-   saves (`profile\`) go beside it.
-3. Run it. The first time it asks for your `.nup`, then builds the game: it unpacks the build tools it carries, reads
-   your copy and compiles the game for your PC, which takes several minutes. Nothing is downloaded, and nothing of your
-   copy leaves your PC. Then the game starts.
-4. Run it again to play: it checks the game is up to date and rebuilds only when it must.
+1. Download **`$setup`** below and run it.
+2. One window asks for everything: your `.nup`, the folder the game goes in (the game, your profile and your saves are all
+   there), shortcuts, and an upscaler if you want one.
+3. Press **Build the game**. It compiles the game for your PC, which takes several minutes, and shows how far it is. Nothing
+   of your copy leaves your PC, and nothing is downloaded unless you tick an upscaler and accept its maker's licence.
+4. Play from the shortcut, or from `TotK-NS2E.exe` in the game's folder. It builds again only when it must.
 
 From a terminal, in that folder:
 
@@ -39,37 +38,37 @@ $setup_ps
 
 ## What's new
 
-0.5.2 fixes what you reported on 0.5.1, and brings fixes from two related projects, TotK Recomp and Longshot:
+0.6.0 brings a new setup, the mouse in the game's own menus, and sharper upscaling and frame generation:
 
-- **FSR**: the picture no longer shakes while you stand still, as it did in Hyrule Field and Kakariko. One player also saw a
-  ghost of the picture move while walking. We could not see that here, so please tell us if you still do.
-- **Button pictures**: the four-button picture shows each button where it is on your controller. PlayStation's Cross and Circle
-  were in each other's place when only A and B were swapped.
-- **Swap A and B, or X and Y**: two new rows on the Controls page, each Keep or Swap. The buttons change at once, the game's
-  button icons after a restart.
-- **Post-processing filters** stay on at a Field of view of 120 or more.
-- **Save backups**: your last three saves are kept as backups ([how to put one back](https://github.com/$repository/blob/$commit/docs/user/saves.md)).
-  A save that fails half way no longer loses the one before it.
-- **Fast-forward** works: its rows did nothing before.
-- **The Insert menu** no longer stops on a slow PC or with a mod that has a very long name, and a built-in mod you switch off
-  stays off.
-- **Frame rate caps** near your display's rate, such as 144, are paced by the display, and a very short key tap is no longer
-  missed.
-- Several faults that could stop the graphics card, close the game or leave a picture wrong are fixed. We never saw one happen.
+- **The setup** asks for everything in one window: the folder, shortcuts, everything kept in one folder, less of the PC used
+  while it builds. It shows the build's log and the time left, and remembers your choices. It can bring a save from an emulator
+  or TotK Recomp, repair, move and remove the game.
+- **AMD FSR 4, NVIDIA DLSS and Intel XeSS** can be ticked in the setup, which downloads them from their makers once you accept
+  the licence.
+- **The first build is faster**: 5 minutes on our PC, where 0.5.2 took 7 and a half.
+- **The mouse works in the game's own menus**: point, click and use the wheel on the title screen, the save lists, the
+  inventory and its tabs, System and Options, and move the map.
+- **Button pictures follow what you use**: keyboard and mouse, or a controller, at once and with no restart.
+- **Upscalers and frame generation** know how Link and other things move, not only the camera, so they stay sharp in motion.
+  The hearts and the map no longer smear in generated frames.
+- **Grass distance** moves the grass now, up to 200 %, and **Draw distance** is a new row for the scenery.
+- **Naming a horse** opens a text window for the keyboard, the mouse or a controller. Before, it was always "Horse".
+- **Saves**: closing the window while the game saves no longer loses that save, and quick save and quick load lose nothing
+  when another program holds a file.
+- **The Insert menu** shows only what does something in this game.
+- When Windows runs out of memory, or the graphics card stops, a message says so and what to do.
 
-These were tried in the game on Windows with an AMD card, except a save that fails half way, a slow PC, a mod with a very long
-name, the frame rate caps, the short key taps and a real controller. This version was not tried on Linux, or with an NVIDIA or
-Intel card.
+These were tried on Windows with an AMD card. Not tried: DLSS, XeSS and NVIDIA's frame generation, any other card, naming a
+horse at a stable, a real controller, and Linux.
 
 **Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
 vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
-report.
+report. Beside the inventory, the tabs of other screens and the button prompts can't be clicked.
 
-The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
+To update, run the new Setup file: it finds your game and updates it there. The game is built again, which takes a few
+minutes. Your saves and settings stay.
 
-An empty `portable.txt` beside the program
-[keeps everything in one folder](https://github.com/$repository/blob/$commit/docs/user/getting-started.md#keeping-everything-in-one-folder),
-the `recomplauncher.zip` below is for RecompLauncher (otherwise take the Setup file), and on Linux one script
+The `recomplauncher.zip` below is for RecompLauncher (otherwise take the Setup file), and on Linux one script
 [builds the game from source](https://github.com/$repository/blob/$commit/README.md).
 
 Only display version 1.4.3 of the game is supported; 1.5.0 is not.

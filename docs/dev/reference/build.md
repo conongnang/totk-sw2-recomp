@@ -374,7 +374,8 @@ Test Farm start it with a profile of their own.
 
 Play changes no setting: `build --profile <id | dir>` writes `profile.json` (a new one, or the keys given changed) and
 then runs the same `ensure_built`. With no copy in the profile, the builder says how to set the game up (Easy Setup,
-or `build --profile <dir> --game <file>` once) and exits with 120 (a file picker comes with the builder's own windows).
+or `build --profile <dir> --game <file>` once) and exits with 120; under `--output user` the setup window asks first
+([the setup](#the-setup)).
 A build or a start that failed: exit status 121, said in a message box with `--output user`. A profile another start
 is playing or building: exit status 123 ([one copy per profile](#one-copy-per-profile)). `--profile`, `--output` and
 `--send-build-statistics` are play's own options (before a `--`).
@@ -387,6 +388,64 @@ API's game side reads it (no mod starts, and the Mods tab says why); this releas
 With `--set <mod id>:<key>=<value>` (before a `--`, as many as wanted), the game of that play is given **`LONGSHOT_SET`**
 (`build_driver::play::SET_VAR`), those settings joined with `,` (a comma of a value as `\,`): each holds for that play
 alone, over the player's, and is never written ([system mods](../../modding/system-mods.md#a-setting-for-one-run-longshot_set)).
+
+### The setup
+
+A person's play (`--output user`, not a launcher's) first asks what is left to choose (longshot-builder's `setup.rs`):
+
+| Start | What it shows |
+|---|---|
+| A release in a folder with no game | A game set up elsewhere (`setup.json`'s `folder`, else the newest one a work folder's `game_folder.txt` names): update it there, or set up another. Else the setup window |
+| A profile with no copy, one that is gone, or an upscaler whose licence was accepted for another pin | The setup window |
+| `longshot-builder setup`, or Shift held at the start | The setup options: the same, with repair, clear, the last log, folders, a save brought, move, remove |
+| A game built by a newer release | Said, before it is built again by the older one |
+
+**The game's folder** (`home.rs`) is judged as it is typed. Refused: a path with `%` or `,` (measured with the carried
+compiler: lld takes `%` in an output's path as its temporary name's pattern, and `-Wl,` splits at commas), too long a
+path, Windows' own folders, the temporary folder, a drive's root, one that can't be written, one holding other things,
+too little room. Warned of: cloud folders, Downloads and the desktop, network and removable drives, FAT and exFAT. The
+program copies itself there as `TotK-NS2E.exe` (a whole copy beside the old one, compared, then one rename), under the
+profile's lock, and runs that copy as its child, whose exit status it returns. Setting up and
+updating never delete, move or empty a folder; `profile/` gets `profile.json` alone.
+
+**What is remembered** (`kept.rs`): `setup.json` in the portable game's `data/`, else in `%APPDATA%\TotK NS2E`
+(`TOTK_NS2E_SETUP_DIR` names another folder, for tests): the folder, the shortcuts, "Start the game when it's ready",
+Details, and a cancelled window's choices. The game file, the upscalers and the accepted licences are the profile's.
+
+**Shortcuts** (`build_core::shell`) go where Windows says the desktop and the Start menu are (`TOTK_NS2E_SHORTCUTS_DIR`:
+another folder, for tests). They are made only when the window is answered, so one deleted by hand stays deleted, and
+removed only when they start this folder's program.
+
+**Clear builder files** empties the cache's kinds ([the budget](#the-caches-budget)) but the mods and the upscalers'
+files, entry by entry, and nothing a build or a game holds or used within the hour.
+
+**The PC** (`pc.rs`) is held against the game's needs before a build: AVX2 and the rest that nothing runs without stop
+it, what only plays badly is said. The time of a build is the last whole one's here, else an estimate from the thread
+count (measured on one PC, so a wide range). "Leave part of the PC free" builds with half the threads at below-normal
+priority, given back before the game starts.
+
+**Remove** (`remove.rs`) makes its list first, from records alone: in each `builds/*` with a build's record, the files its
+note names that are still as built (by stat, else by SHA-256), what the game writes for itself, by name; the cache's own
+folders, by name (only this game's work folders when the cache serves a game elsewhere too); the program, its options
+file, `portable.txt`, `setup.json`, and its own shortcuts. The player's (`profile/`, a build's `config/`, the mods) are a
+list of their own, taken only with the tick and a second question. Refused: a drive's root, a folder the player's or
+Windows' own folders are in, one with no build's record, a launcher's, a link. Each file goes by itself, after a check
+that no link is on the way to it (`tree.rs`), and a folder only when it is empty; the record goes last, so a removal
+that was stopped can be done again.
+
+**Move** (`relocate.rs`) copies `builds/`, `profile/`, the program and a portable game's `cache/` (without `work/`) and
+`data/` into an empty folder, reads each copy back, writes the new folder into `setup.json`, and then removes the old
+files whose size and time are still those copied. Any failure before the switch takes away what it made and nothing
+else. A link in the game's folder refuses the move. The old program, which runs, is removed by the new one's next start
+(`setup.json`'s `old`), when it is the same file and no game is there.
+
+**Saves** (`saves.rs`): a save is a folder with a `slot_NN/progress.sav` that begins as this game's do (other games have
+an `option.sav` too). One is brought as `scripts/totk_saves.py` does: copied whole into `save-backups/`, read back, the
+old one renamed to `save-backups/import-<time>`, the new one renamed in; refused while the profile is held or a journal
+waits in `save-work/`. When this release differs from the one that built the game, the save is copied to
+`save-backups/update-<time>` before the play; the last three with that exact form of name stay.
+
+**What's new** on the update page is that section of `.github/release-notes.md`, compiled in.
 
 ### One copy per profile
 
@@ -485,7 +544,7 @@ it reads none, in one `info` event; a few file reads, no hashing, no network:
 | `program`, `platform` | this program, and `linux-x64` or `windows-x64` |
 | `capabilities` | `builder`: what this builder can do (`play`, `profiles`, `fetch`, `from_source`, `info`, `verify`, `doctor`, `mod` (the `mod` command is dispatched; whether the Mod API's tools are behind it, `mod` itself says), `channel` ([the game's channel to its builder](#the-games-channel-to-its-builder)), `storage` ([the cache's budget](#the-caches-budget)), `streamline` (`build --streamline on\|off` writes the profile's choice, and a build of a profile that takes it puts Streamline's runtime in its game folder, [the upscalers' runtimes](#the-upscalers-runtimes)), `dev_runtime` ([`dev runtime`](#a-runtime-for-development-dev-runtime))); `game`: what the game in the profile's game folder can do, from the sources it was built from (the build record's `features`, `game/features.txt`'s names: `profile`; for a folder built before the record kept them, `longshot_version.txt`'s `features=` line). A launcher asks for a name, never a version |
 | `profile` | `dir`, `exists`, `readable`, the keys the builder knows (`name`, `color`, `version`, `game`, `last_played`, `copy_of`, `start_slot` as a number, `upscalers`) and `keys`, every key in the file |
-| `build` | the profile's game folder: `folder`, `present`, `up_to_date` (the fast check's answer, as play's: with the installed version's upscalers, and for a launcher's id its installation's cache), `stale` (why not, in its words), the record's `builder`, `stamp`, `game`, `upscalers` and `streamline` (`placed`, `kept`, `skipped`, or null: [the upscalers' runtimes](#the-upscalers-runtimes)) |
+| `build` | the profile's game folder: `folder`, `present`, `up_to_date` (the fast check's answer, as play's: with the installed version's upscalers, and for a launcher's id its installation's cache), `stale` (why not, in its words), the record's `builder`, `stamp`, `game`, `upscalers`, `left_out` (upscalers asked for that the build left out for files it could not download: a launcher offers to add them by hand; while one is, `up_to_date`'s check reads the upscalers' cached files whole, about 100 MB for DLSS) and `streamline` (`placed`, `kept`, `skipped`, `deferred`, or null: [the upscalers' runtimes](#the-upscalers-runtimes)) |
 | `features` | the game's capabilities again (`capabilities.game`), for a launcher that read `features=` |
 | `game` | the profile's copy, resolved (`path`), and whether it is there (`exists`) |
 | `upscalers` | the effective build choices from the installed version or standalone profile |
@@ -947,6 +1006,7 @@ winning over its variable. Every other variable here is a developer's or a test'
 | `RX_VK_LTO=0` | The renderer's own files built each on its own, not as ThinLTO bitcode optimised together at its link. Default: ThinLTO on Linux (Market, RTX 3090: +0.7 % fps at 720p, +1.2 % at 4K, the link ~5 s longer on 24 threads); Windows builds file by file |
 | `RX_RELEASE=1` | A release build: no console window, shaders prepared before the title. `build`, play's builds and `dev build` always are; `dev compile` only with it |
 | `LONGSHOT_THIRD_PARTY_OBJECTS=<dir>\|0` | The prebuilt third-party objects. Default: the tools' `third_party_objects/`; `0`: compile them. With `compile --third-party-objects` (the release's set) only a folder named here is read: the objects it holds by their keys are taken into the new set as they are (the release's: the last release's set, `longshot-packager release last-objects`) |
+| `LONGSHOT_OWN_OBJECTS=1\|0` | `1` where the prebuilt set is made (`compile --third-party-objects`, `from-source`, `scripts/release_github.py`): the runtime's and the renderer's own objects go into it ([the builder](builder.md#the-compile)). `0` in a build: they are compiled for this PC's CPU though the set holds them |
 | `LONGSHOT_CARGO=<file>` | The cargo that compiles the game's Rust when the builder carries none for the tree ([what builds again](#what-builds-again)). Default: the PATH's. Never the cargo `dev.py` builds its own crates with: the Test Farm's is a shim answering only that game build, so it takes `LONGSHOT_DEV_CARGO` instead |
 | `LONGSHOT_DEV_CARGO=<file>` | The cargo `dev.py` runs its own crates with (`gen-shaders`, making the tree's generated shaders, and `build-tools`, installing `tools.lock`'s tools): [what builds again](#what-builds-again). Default: the PATH's cargo (`mise install` puts one there). A ready `LONGSHOT_BUILD` with no cargo here builds the tree as it is, its `gen/shaders` as they are: that is a tester's and the Test Farm's path, and `dev.py` says so on stderr when only `LONGSHOT_CARGO` is named |
 | `LONGSHOT_RUST_STORE_MB=<MB>` | The size the store's game Rust (its libraries and shared cargo target folders) is kept to ([the game's Rust in the store](#the-games-rust-in-the-store)). Default: 30720 |
@@ -1018,6 +1078,42 @@ release's, its `PROVENANCE.md`), and every Windows build with `dlss` compiles DL
 with them (a developer's `LONGSHOT_SL_SDK` in their place). None of Streamline's runtime is in the repository or comes
 with them: without it beside `longshot-game.exe` the game runs as a build without Streamline.
 
+Every download the builder makes goes through curl (these, the tools' store, a release's fetch, `mod`'s), which takes a
+proxy the environment names (`HTTPS_PROXY`, `ALL_PROXY`, with `NO_PROXY`); on Windows, with none there, the user's proxy
+setting (Settings, Network, Proxy) is applied to each URL as Windows applies it to HTTPS (`build_core::curl::proxy_args`):
+its server for every scheme, or the `https=` one, else the `socks=` one (one for `http=` alone leaves HTTPS direct), and
+not for a host its bypass list names (`*` wildcards, `<local>` for a name without a dot). A redirect keeps the first
+host's answer; a setup script (PAC) is not read.
+
+An upscaler's file is tried three times. A download cut short goes on from where it stopped (curl's `-C -`), and
+starts again from nothing when what came of it is not the pinned file. Its bytes are `download` events
+([events](build-events.md)), which the progress window shows.
+
+A DLSS, FSR 4 or XeSS file that can't be downloaded (offline, a network that does not reach GitHub, not the pinned
+file) leaves that upscaler out of the build, never the build itself: `upscaler_left_out` (a warning; in the builder's
+windows, a page before the game starts) says why, and how to add its files by hand. Streamline's runtime goes with
+DLSS: none when DLSS was left out. A failure of this PC's (the cache's file not written or read: curl's write or read
+error, wget's file error) stops the build, `runtimes_write_failed`, as any other does. The game folder's record keeps it
+apart (`longshot_build.json`'s `left_out`, beside `upscalers`, what the build has). A play builds it in (`stale`: an
+upscaler left out of the last build has its files now) once every file of every upscaler the profile asks for is in
+`<cache>/runtimes/` with its pin's SHA-256 (read whole, only while one is left out), and that build takes them from the
+cache alone (BuildOptions' `cache_only`): a file not there stops it before the game folder is touched, and nothing is
+downloaded; Streamline's runtime not there is left out of it without a try (the record's `streamline`: `deferred`, no
+retry at a play). A launcher's Rebuild (`build --profile`) builds again whenever the record has an upscaler left out or
+Streamline deferred, and downloads what is missing. A cached file that is not its pin's is deleted when a build finds
+it.
+
+By hand, with no connection to GitHub on this PC: the warning names the ZIP of the vendor's repository at the pinned
+commit (`https://github.com/<repository>/archive/<commit>.zip`, GitHub's download of it), which the player gets on any
+device, then gives the builder: `longshot-builder runtimes import <that zip | the folder it was unpacked into | one of the files>
+[--profile <id | dir>]` (`runtimes_cmd.rs`; a launcher's id names its installation's cache, the one its plays use). It
+takes the pinned files out of it, for either system, each checked against its SHA-256, into `<cache>/runtimes/`: a ZIP's
+members by their names first, a folder's only where a pinned file would be (in it or in the one folder GitHub puts
+everything in), a regular file reached by no link, at most 512 MB read of each, nothing left behind when it stops; its answer, an `info` event, says how many it took and the upscalers whose
+files on this system are all there now (`{"files": 31, "ready": ["dlss"]}`), or an error, `no_vendor_files` (none of the
+pinned files in it) or `not_a_vendor_zip`. The player still accepts the vendor's license first and downloads from the
+vendor: nothing of theirs comes from Longshot.
+
 Streamline's runtime is NVIDIA's, under NVIDIA's licenses (Streamline's, the NVIDIA RTX SDKs license for DLSS Frame
 Generation, Reflex's), and comes only to a Windows build with `dlss` of a profile that takes it: the profile's choice
 (`profile.json`'s `"streamline": true`, which `build --profile <id | dir> --streamline on|off` writes) and its receipt
@@ -1028,7 +1124,8 @@ runtime out (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.d
 zip, and puts them beside `longshot-game.exe`, the licenses as `LICENSE-NVIDIA-STREAMLINE.txt`, `LICENSE-NVIDIA-DLSS-FG.txt`
 and `LICENSE-NVIDIA-REFLEX.txt`. The record says what came of it (`longshot_build.json`'s `streamline`, absent when not
 asked): `placed`; `kept` (a file of it there is not the builder's, another release's: all of it is left as it is and
-nothing is downloaded); `skipped`. A build not asked for it downloads none of it and takes out what an earlier build of
+nothing is downloaded); `skipped`; `deferred` (a play's recovery of an upscaler, which downloads nothing, found it
+not in the cache: a Rebuild gets it). A build not asked for it downloads none of it and takes out what an earlier build of
 the builder's put there.
 
 A file of the runtime that can't be had leaves Streamline out of that build (`streamline_skipped`, a

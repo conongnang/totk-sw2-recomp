@@ -55,7 +55,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ("foreground", "script-background", "script-background-switch", "headless", "noactivate", "live-background",
          "no-script-background", "exclusive-foreground", "exclusive-background", "pads-env", "pads-menu", "pads-off",
          "frame-hold", "live-frame", "reuse-frame", "wall", "zero", "empty", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle",
-         "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "key-tap", "sprint-toggle",
+         "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "totk-menu", "item-choice-motion", "held-input", "key-tap", "sprint-toggle",
          "stick-directions", "background-stick", "background-stick-exclusive")
 
 
@@ -178,7 +178,25 @@ int hos_totk_camera_native(void) { return 0; }   /* (host/totk_camera.c: TotK's 
 int hos_totk_mouse_native(int wheel) { (void)wheel; return -1; }   /* (the panel's waiting page turn, dropped by a close: game-core's menus.rs) */
 int hos_totk_mouse_shake(void) { return 0; }   /* (host/totk_camera.c: no Ultrahand shake in these cases) */
 void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: ZR or R for the free camera's distance) */
-"""
+/* (host/totk_menu.c: which of TotK's menus is open is the case's to say, its clicks and wheel too; hos_totk_menu_clicks is
+   production's) */
+enum { HOS_TOTK_MENU_NONE, HOS_TOTK_MENU_POINTER, HOS_TOTK_MENU_MAP, HOS_TOTK_MENU_TALK };
+static int totk_menu, totk_menu_kbm, totk_menu_used;
+static uint64_t totk_menu_taps;
+static int64_t mouse_hand;
+int64_t hos_mouse_hand_ns(void) { return mouse_hand; }   /* (display.c) */
+int hos_totk_menu_read(int used, int kbm, int script, uint64_t *taps, int32_t stick[4]) {
+    (void)script, (void)stick;
+    totk_menu_used = used, totk_menu_kbm = kbm;
+    *taps |= totk_menu_taps;
+    return totk_menu;
+}
+enum { HOS_MOUSE_LEFT = 1, HOS_MOUSE_RIGHT = 2, HOS_MOUSE_MIDDLE = 4 };   /* (vk_api.h) */
+static int hos_mouse_take(int32_t *dx, int32_t *dy) { *dx = *dy = 0; return 0; }   /* (display.c) */
+static double look_x, look_y;
+#define BIT_A 1ull
+#define BIT_B 2ull
+""" + block((ROOT / "host/totk_menu.c").read_text(encoding="utf-8"), "void hos_totk_menu_clicks(")
     actual = "\n".join(("static HoldToggle toggles;", cheat_state, cheat_spies, host_spies, block(hid, "static int keyboard_counts("), block(hid, "static int key("), block(hid, "static int kmap_down("),
         re.search(r"^static KeyTap key_taps\[256\];", hid, re.M).group(0), block(hid, "void hos_hid_note_key("), block(hid, "static int key_tap("),
         block(hid, "static int game_in_front("), hid[start:end],
@@ -227,7 +245,7 @@ void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: ZR
             + ([] if os.name == "nt" else ["-lm"]))   # (sqrt, the stick's length: libm is its own library on Linux)
         for case in ((a.case,) if a.case else CASES):
             case_env = dict(env)
-            if case not in ("live-background", "no-script-background", "live-frame", "reuse-frame", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle", "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "key-tap", "sprint-toggle", "stick-directions", "background-stick", "background-stick-exclusive"):
+            if case not in ("live-background", "no-script-background", "live-frame", "reuse-frame", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle", "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "totk-menu", "item-choice-motion", "held-input", "key-tap", "sprint-toggle", "stick-directions", "background-stick", "background-stick-exclusive"):
                 case_env["HOS_INPUT_SCRIPT"] = "0:A+LUP/200"
             if case == "background-stick-exclusive":   # (the script's own press, the run kept to it, #3334)
                 case_env["HOS_INPUT_SCRIPT"] = "0:RRIGHT/200"

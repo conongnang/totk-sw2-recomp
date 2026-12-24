@@ -2,7 +2,8 @@
    offsets, the UTF-8 / UTF-16 conversions, the disabled-key filter and the text the host answers with.
 
    Taken from TotK Recomp (github.com/valentderah/totk-pc-recomp at 95d97d4): runtime/swkbd.c (the offsets for SDK 20.5,
-   the conversions, swkbd_allowed, clean, the default-name rule and the result code). Its own notices:
+   the conversions, swkbd_allowed, clean, the default-name rule and the result code), clean's surrogate rules as at
+   62b4b1b1. Its own notices:
      Copyright (c) 2026 Valiantsin Dzerakh (TotK Recomp)
      Adapted from MacNativeGames games/totk/runtime/swkbd_host.c @ b75be8cf (MIT, Copyright (c) 2026 MacNativeGames
      contributors): the ShowKeyboardArg offsets, the UTF-8/UTF-16 conversions, the disabled-key filter and the result
@@ -112,16 +113,21 @@ static inline int swkbd_allowed(uint16_t c, uint32_t disabled, int digits_only) 
     return 1;
 }
 
-/* Drop disallowed units and keep at most max without splitting a surrogate pair. */
+/* Drop disallowed units and keep at most max without splitting a surrogate pair. Half a pair alone is no character and
+   goes; a digits-only keyboard takes no pair. */
 static inline size_t swkbd_clean(uint16_t *t, size_t n, size_t max, uint32_t disabled, int digits_only) {
     size_t o = 0;
     for (size_t i = 0; i < n; i++) {
-        const int pair = t[i] >= 0xd800 && t[i] < 0xdc00 && i + 1 < n;
-        const size_t k = pair ? 2 : 1;
-        if (!pair && !swkbd_allowed(t[i], disabled, digits_only)) continue;
-        if (o + k > max) break;
-        t[o++] = t[i];
-        if (pair) t[o++] = t[++i];
+        if (t[i] >= 0xd800 && t[i] < 0xe000) {
+            if (t[i] >= 0xdc00 || i + 1 == n || t[i + 1] < 0xdc00 || t[i + 1] >= 0xe000) continue;
+            if (digits_only) { i++; continue; }
+            if (o + 2 > max) break;
+            t[o++] = t[i];
+            t[o++] = t[++i];
+        } else if (swkbd_allowed(t[i], disabled, digits_only)) {
+            if (o == max) break;
+            t[o++] = t[i];
+        }
     }
     return o;
 }

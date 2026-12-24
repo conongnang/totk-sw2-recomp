@@ -34,6 +34,9 @@ from srccut import block  # noqa: E402
 
 ENV_ON_H = str(ROOT / "gpu" / "vk" / "compat" / "longshot_env.h")
 HOOKS = {"memcpy": 0, "memmove": 0, "memset": 8, "memcmp": 16, "strlen": 0, "strcmp": 0}   # (with their size gates)
+FONT = "_ZN2nn6fontll18ScalableFontEngine"
+FONT_HOOKS = {FONT + n: 0 for n in ("15CheckGlyphExistEj", "10GetAdvanceEPsS2_PiS3_jt", "15AcquireGlyphmapEjt")}
+# (not libc's: the button pictures that follow the device in use, host/totk_prompts_live.c)
 CC = "gcc"
 
 HOOK_RE = re.compile(r"^ENTRY_HOOK_SYM(?:\((\w+)\)|_FROM\((\w+),\s*(\d+)\))", re.M)
@@ -58,7 +61,7 @@ def line(sym, least=0):
 
 class Host(unittest.TestCase):
     def test_the_hooks_host_defines(self):
-        self.assertEqual(hooks(), HOOKS)
+        self.assertEqual(hooks(), {**HOOKS, **FONT_HOOKS})
 
     def test_pieces_below_the_non_temporal_size(self):
         """Windows' memmove stores past the cache from about 1.75 MB (measured): a copy goes in pieces well below it"""

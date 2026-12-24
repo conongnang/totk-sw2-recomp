@@ -1,7 +1,12 @@
 //! The third-party code's objects, compiled by the release (`third_party_objects` in the builder's tools), so a
 //! player's first build does not compile them: Eden's shader recompiler and sirit, zbic's zstd, ReShade's
 //! FX compiler bar its adapted preprocessor (the renderer), libopus and zstd's decoder (the runtime). Nothing in it is
-//! the renderer's own code, the runtime's, or made from the game.
+//! made from the game.
+//!
+//! With `LONGSHOT_OWN_OBJECTS=1` where the set is made, it holds the runtime's and the renderer's own objects too (`own` in
+//! `set.json`): a player's build then compiles the lifted game alone, and an update whose release changed the renderer compiles
+//! none of it. They are built for x86-64-v3 as the rest of the set is; a build that uses such a set asks for them so
+//! ([`Prebuilt::own`]; `LONGSHOT_OWN_OBJECTS=0`: compiled here for this PC's CPU, as with a set without them).
 //!
 //! A set is a [`Store`] (its objects and their manifests) with `set.json` beside it, each object's SHA-1 and size: an
 //! object is taken only by its key ([`crate::key`]: the compiler's identity, the flags, the source, every header it
@@ -37,6 +42,9 @@ pub struct Held {
 #[derive(Serialize, Deserialize)]
 struct SetFile {
     format: u32,
+    /// Whether the tree's own units are in it.
+    #[serde(default)]
+    own: bool,
     objects: BTreeMap<String, Held>,
 }
 
@@ -44,13 +52,15 @@ struct SetFile {
 pub struct Prebuilt {
     store: Store,
     objects: BTreeMap<String, Held>,
+    /// Whether it holds the runtime's and the renderer's own objects.
+    pub own: bool,
 }
 
 impl Prebuilt {
     /// The set at `dir`, or `None` (none there, unreadable, another format).
     pub fn open(dir: &Path) -> Option<Prebuilt> {
         let f: SetFile = serde_json::from_slice(&std::fs::read(dir.join(FILE)).ok()?).ok()?;
-        (f.format == FORMAT).then(|| Prebuilt { store: Store::at(dir), objects: f.objects })
+        (f.format == FORMAT).then(|| Prebuilt { store: Store::at(dir), objects: f.objects, own: f.own })
     }
 
     /// How many objects it holds.
@@ -101,6 +111,7 @@ pub fn write(
     root: &Path,
     from: &Store,
     made: &[(&Unit, String, String)],
+    own: bool,
 ) -> Result<BTreeMap<String, Held>> {
     fsx::remove_tree(out)?;
     let set = Store::at(out);
@@ -115,13 +126,17 @@ pub fn write(
             .find(|e| &e.key == key)
             .unwrap_or(Entry { key: key.clone(), headers: Vec::new() });
         set.add_entry(base, &entry)?;
-        let source = u.source.strip_prefix(root).unwrap_or(&u.source).to_string_lossy().replace('\\', "/");
+        // (a file the build wrote is outside the tree: its name alone, not a folder of the PC that made the set)
+        let source = match u.source.strip_prefix(root) {
+            Ok(rel) if !rel.starts_with("work") => rel.to_string_lossy().replace('\\', "/"),
+            _ => u.name.clone(),
+        };
         objects.insert(
             key.clone(),
             Held { sha1: sha1_smol::Sha1::from(&data).digest().to_string(), size: data.len() as u64, source },
         );
     }
-    let text = serde_json::to_vec_pretty(&SetFile { format: FORMAT, objects: objects.clone() })
+    let text = serde_json::to_vec_pretty(&SetFile { format: FORMAT, own, objects: objects.clone() })
         .map_err(|e| Error::format("prebuilt set", e.to_string()))?;
     fsx::write_atomic(&out.join(FILE), &text)?;
     Ok(objects)
@@ -163,7 +178,7 @@ mod tests {
             third_party: true,
             listed: None,
         };
-        write(&set_dir, &d, &made, &[(&u, "ba01".into(), "ab01".into())]).unwrap();
+        write(&set_dir, &d, &made, &[(&u, "ba01".into(), "ab01".into())], false).unwrap();
         let set = Prebuilt::open(&set_dir).unwrap();
         assert_eq!(set.len(), 1);
         let player = Store::at(d.join("player"));

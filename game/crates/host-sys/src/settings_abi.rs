@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x8aafb57a30d954f8;
+pub const LAYOUT: u64 = 0x0255191955383768;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -33,6 +33,8 @@ pub struct LsSettings {
     pub layout_preset: i32,
     pub button_prompts: i32,
     pub mouse_camera: i32,
+    pub menu_mouse: i32,
+    pub talk_mouse: i32,
     pub mouse_sensitivity: i32,
     pub mouse_aim_sensitivity: i32,
     pub invert_mouse_vertical: i32,
@@ -193,6 +195,7 @@ pub struct LsSettings {
     pub totk_shadow_resolution: i32,
     pub totk_shadow_range: i32,
     pub totk_grass_range: i32,
+    pub totk_draw_distance: i32,
     pub totk_lod_steady: i32,
     pub game_language: i32,
     pub menu_language: i32,
@@ -345,7 +348,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub static SETTINGS: [(&str, &str, &[&str], bool); 319] = [
+pub static SETTINGS: [(&str, &str, &[&str], bool); 322] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -357,8 +360,10 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 319] = [
     ("volume", "int", &["renderer", "host"], false),
     ("mute_in_background", "int", &["renderer", "host"], false),
     ("layout_preset", "int", &["host"], false),
-    ("button_prompts", "int", &["renderer", "host"], true),
+    ("button_prompts", "int", &["renderer", "host"], false),
     ("mouse_camera", "int", &["host"], false),
+    ("menu_mouse", "int", &["host"], false),
+    ("talk_mouse", "int", &["host"], false),
     ("mouse_sensitivity", "int", &["host"], false),
     ("mouse_aim_sensitivity", "int", &["host"], false),
     ("invert_mouse_vertical", "int", &["host"], false),
@@ -516,6 +521,7 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 319] = [
     ("totk_shadow_resolution", "int", &["host"], true),
     ("totk_shadow_range", "int", &["host"], true),
     ("totk_grass_range", "int", &["host"], true),
+    ("totk_draw_distance", "int", &["host"], true),
     ("totk_lod_steady", "int", &["host"], true),
     ("game_language", "language", &["renderer", "host"], true),
     ("menu_language", "int", &["renderer"], false),
@@ -691,6 +697,8 @@ impl LsSettings {
             layout_preset: 0,
             button_prompts: 0,
             mouse_camera: 0,
+            menu_mouse: 0,
+            talk_mouse: 0,
             mouse_sensitivity: 0,
             mouse_aim_sensitivity: 0,
             invert_mouse_vertical: 0,
@@ -851,6 +859,7 @@ impl LsSettings {
             totk_shadow_resolution: 0,
             totk_shadow_range: 0,
             totk_grass_range: 0,
+            totk_draw_distance: 0,
             totk_lod_steady: 0,
             game_language: 0,
             menu_language: 0,
@@ -1020,6 +1029,8 @@ impl LsSettings {
             "layout_preset" => self.layout_preset = v,
             "button_prompts" => self.button_prompts = v,
             "mouse_camera" => self.mouse_camera = v,
+            "menu_mouse" => self.menu_mouse = v,
+            "talk_mouse" => self.talk_mouse = v,
             "mouse_sensitivity" => self.mouse_sensitivity = v,
             "mouse_aim_sensitivity" => self.mouse_aim_sensitivity = v,
             "invert_mouse_vertical" => self.invert_mouse_vertical = v,
@@ -1176,6 +1187,7 @@ impl LsSettings {
             "totk_shadow_resolution" => self.totk_shadow_resolution = v,
             "totk_shadow_range" => self.totk_shadow_range = v,
             "totk_grass_range" => self.totk_grass_range = v,
+            "totk_draw_distance" => self.totk_draw_distance = v,
             "totk_lod_steady" => self.totk_lod_steady = v,
             "game_language" => self.game_language = v,
             "menu_language" => self.menu_language = v,
@@ -1347,6 +1359,8 @@ impl LsSettings {
             "layout_preset" => self.layout_preset,
             "button_prompts" => self.button_prompts,
             "mouse_camera" => self.mouse_camera,
+            "menu_mouse" => self.menu_mouse,
+            "talk_mouse" => self.talk_mouse,
             "mouse_sensitivity" => self.mouse_sensitivity,
             "mouse_aim_sensitivity" => self.mouse_aim_sensitivity,
             "invert_mouse_vertical" => self.invert_mouse_vertical,
@@ -1503,6 +1517,7 @@ impl LsSettings {
             "totk_shadow_resolution" => self.totk_shadow_resolution,
             "totk_shadow_range" => self.totk_shadow_range,
             "totk_grass_range" => self.totk_grass_range,
+            "totk_draw_distance" => self.totk_draw_distance,
             "totk_lod_steady" => self.totk_lod_steady,
             "game_language" => self.game_language,
             "menu_language" => self.menu_language,

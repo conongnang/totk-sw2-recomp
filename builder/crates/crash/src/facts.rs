@@ -240,6 +240,10 @@ impl LogFacts {
             self.window = true;
         }
         if has("] mem: Windows is out of memory")
+            || has("] mem: out of memory (RAM and swap)")
+            // (the host's out-of-memory FATAL, host/mkw_glue.c alloc_gave_up: alone at Linux's Rust end, which waits
+            // for no line, when another thread claimed the line above and had not written it yet)
+            || has("] FATAL: out of memory (RAM plus ")
             || after("] mem: commit of ").is_some_and(|a| a.contains(" failed (error "))
         {
             self.memory = true;
@@ -644,7 +648,8 @@ impl Cause {
                  resolution or the graphics settings, and try again."
             }
             Cause::GpuDriver => {
-                "The graphics driver failed. Update your graphics driver, and turn off overlays and tools hooked into the game."
+                "The graphics driver failed. Restart your PC and try again: after a failure the driver can keep failing until \
+                 then. If it still happens, update your graphics driver, and turn off overlays and tools hooked into the game."
             }
             Cause::Ended => {
                 "TotK NS2E ended without a crash report: it was closed from outside (Task Manager, a kill), or the system \

@@ -1,12 +1,13 @@
 [package]
 name = "ui"
-description = "The builder's windows under --output user: a build's progress, an error, the crash window, the first run's .nup picker (Slint: winit and the software renderer only)"
+description = "The builder's windows under --output user: a build's progress, an error, the crash window, the setup (Slint: winit and the software renderer only)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+build-core.workspace = true
 crash.workspace = true
 # (only the winit back end and the software renderer: no Qt, no FemtoVG or Skia, no GPU; X11 and Wayland are loaded at
 # run time by winit, not linked)
@@ -18,6 +19,10 @@ rfd = { workspace = true }
 # glibc's libraries only; without fontconfig the windows draw with their own embedded Inter and Noto Sans Black)
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true }
+
+# (examples/shots.rs writes its pictures)
+[dev-dependencies]
+png.workspace = true
 
 [build-dependencies]
 slint-build = { workspace = true }

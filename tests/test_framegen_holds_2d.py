@@ -175,6 +175,7 @@ static bool temporal_wanted() { return temporal_mode() != ur::GAME; }
 static bool temporal_spatial() { return (opts.dlss == ur::OFF || opts.dlss == ur::MAKO) && temporal_mode() == ur::GAME; }
 // (TotK NS2E, fix/taa: the chain's TotK path, off here: these are OoT's frames)
 static bool temporal_totk() { return false; }
+static bool totk_fg_inputs_on() { return false; }
 static bool g_totk_game = false;
 static bool totk_game() { return g_totk_game; }
 static bool temporal_totk_viewport_jitter(const void*, float*) { return false; }

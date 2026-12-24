@@ -271,7 +271,7 @@ the switches, the controls and the file). It holds:
 - each motion read (`GetSixAxisSensorStates`): the gyroscope's readings the game is handed;
 - each player camera update (`game_core::camera::mouse`, `game/crates/game-core`): whether the native mouse camera was on, whether
   the camera was free, whether a stick turned it, and the mouse's turn in degrees;
-- the mouse in the game's menus (`game_core::menus`, `game/crates/game-core`, Windows): the focus changes and Items page choices it makes by
+- the mouse in the game's menus (`game_core::menus`, `game/crates/game-core`, Windows; Ocarina of Time's: TotK's is `host/totk_menu.c`, not recorded): the focus changes and Items page choices it makes by
   calling the game (its clicks and scrolls are the controller's). A replay hands a focus only to one of the screen's
   buttons then, and an item only when it is one of Key Items'; any other is counted as not met;
 - the cheats' actions where the game takes them (`game_core::debug`, `game/crates/game-core`, over the cheats system mod's settings): teleports, the age

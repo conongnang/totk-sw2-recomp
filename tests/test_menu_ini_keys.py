@@ -32,12 +32,15 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "command_palette_key": "&opts.palette_key",   # (new with the command palette's key, 2026-11-24)
     "compact_menu": "&opts.compact_menu",   # (new with the compact menu's row, 2026-12-02)
     "compact_menu_key": "&opts.compact_menu_key",
+    "menu_mouse": "&opts.menu_mouse",   # (new with the mouse in TotK's menus, fix/menumouse, 2026-12-24)
+    "talk_mouse": "&opts.talk_mouse",
     "quicksave_key": "&opts.quicksave_key",   # (new with TotK's quick save, fix/quicksave, 2026-12-04)
     "quickload_key": "&opts.quickload_key",   # (and its quick load)
     "totk_shadow_resolution": "&opts.totk_shadow_resolution",   # (new with TotK's quality sets, fix/shadowq, 2026-12-07)
     "fog_clarity": "&opts.fog_clarity",   # (new, 2026-12-22)
     "totk_shadow_range": "&opts.totk_shadow_range",
     "totk_grass_range": "&opts.totk_grass_range",
+    "totk_draw_distance": "&opts.totk_draw_distance",   # (new with the draw distance, fix/view, 2026-12-24)
     "totk_lod_steady": "&opts.totk_lod_steady",   # (new with the steady detail, fix/quality, 2026-12-10)
     "cheat_health": "game:CHEATS",   # (new with TotK's Cheats tab, 2026-12-22, to cheat_map_dispensers)
     "cheat_stamina": "game:CHEATS",
@@ -225,6 +228,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "layout_preset": "&opts.pad_layout",
     "face_ab": "&opts.face_ab",   # (new with TotK NS2E's issue 19: A and B, X and Y kept or swapped, the game's alone)
     "face_xy": "&opts.face_xy",
+    "keyboard_layout": "&opts.keyboard_layout",   # (the Keyboard layout row, the game's alone)
     "menu_language": "&opts.menu_lang",
     "menu_shortcut": "&opts.menu_shortcut",
     "menu_size": "&opts.menu_size",

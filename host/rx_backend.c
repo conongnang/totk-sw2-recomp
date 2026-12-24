@@ -970,6 +970,9 @@ void rx_close_asked(void) {
     /* (then a game held by Pause in background goes on, before the renderer's close waits for frames presented) */
     void hos_background_close_asked(void);
     hos_background_close_asked();
+    /* (and one waiting for a name to be typed) */
+    void hos_swkbd_close_asked(void);
+    hos_swkbd_close_asked();
     if (!vk_module) return;
     void (*close_asked)(void) = (void (*)(void))(void *)GetProcAddress(vk_module, "mkwvk_close_asked");
     if (close_asked) close_asked();

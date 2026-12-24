@@ -1,4 +1,4 @@
-/* nn::swkbd::ShowKeyboard: the software keyboard, answered by the host with no window.
+/* nn::swkbd::ShowKeyboard: the software keyboard, answered by the host.
 
    On the console the call starts the keyboard library applet, which takes the screen until the player confirms or
    cancels; the SDK's ShowKeyboard reaches the applet over IPC, so the builder makes it a host function. As a stub
@@ -7,8 +7,9 @@
    the UserName preset, at most 9 characters, '@' '%' '\' disabled, UTF-16 out, no initial text; an empty answer
    counts as not named).
 
-   The answer: HOS_SWKBD_ANSWER when set (its text; "<cancel>" cancels), else the game's initial text, else a default
-   name, confirmed at once. A text window for the player is left for later (TotK Recomp's swkbd_win.c is one).
+   The answer: HOS_SWKBD_ANSWER when set (its text; "<cancel>" cancels), with no window. Else the player's, typed in a
+   window over the game's that starts with the game's initial text (host/swkbd_window.c); the call waits for it, as the
+   console's does. Where there is no window to ask in, the game's initial text, else a default name, confirmed at once.
 
    The ShowKeyboardArg is the KeyboardConfig, then the work buffer's {pointer, size}. Offsets from TotK Recomp's
    (adapted there from MacNativeGames' swkbd_host.c, MIT) for SDK 20.5, checked against TotK's Switch 2 sdk module
@@ -19,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "swkbd_answer.h"
+#include "swkbd_window.h"
 #ifndef LONGSHOT_ENV_H
 #include "../gpu/vk/compat/longshot_env.h"
 #endif
@@ -45,7 +47,13 @@ HLE(_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE) {
     if (init_len > 0 && init_off >= 0 && work && (uint64_t)init_off + (uint64_t)init_len * 2 <= work_size)
         initial = hos_guest_range(work + (uint64_t)init_off, (uint64_t)init_len * 2);
     SwkbdAnswer ans;
-    swkbd_answer(a, initial, initial ? (size_t)init_len : 0, getenv("HOS_SWKBD_ANSWER"), &ans);
+    const char *forced = getenv("HOS_SWKBD_ANSWER");
+    swkbd_answer(a, initial, initial ? (size_t)init_len : 0, forced, &ans);
+    if (!(forced && *forced)) {
+        SwkbdAnswer typed = ans;
+        if (!initial || !init_len) typed.len = 0, typed.text[0] = 0;   /* (the field starts empty, not with the default name) */
+        if (hos_swkbd_window(&typed)) ans = typed;
+    }
     const uint64_t buf = s[0], size = s[1];
     uint8_t out[SWKBD_OUT_MAX];
     const size_t n = ans.confirmed ? swkbd_encode(&ans, a[SWKBD_UTF8] != 0, out, size < sizeof out ? (size_t)size : sizeof out) : 0;

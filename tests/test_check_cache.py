@@ -35,6 +35,18 @@ class CompileCache(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_the_default_folder_is_the_developers_own(self):
+        # (%LOCALAPPDATA%\\Longshot is a player's of Longshot, their data beside: nothing of this project writes there)
+        sys.path.insert(0, HERE)
+        try:
+            import check_cache
+        finally:
+            sys.path.remove(HERE)
+        keep = {k: v for k, v in os.environ.items() if k != "LONGSHOT_CHECK_CACHE"}
+        with mock.patch.dict(os.environ, {**keep, "LOCALAPPDATA": self.dir}, clear=True), \
+                mock.patch.object(check_cache, "FOLDER", [None]), mock.patch.object(check_cache.os, "name", "nt"):
+            self.assertEqual(os.path.relpath(check_cache.root(), self.dir).replace("/", "\\"), "longshot-dev\\check-cache")
+
     def folder(self, name):
         path = os.path.join(self.dir, name)
         os.makedirs(path, exist_ok=True)

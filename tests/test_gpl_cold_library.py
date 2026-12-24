@@ -29,6 +29,7 @@ FIXTURE = r"""
 #include <set>
 #include <unordered_map>
 using VkPipeline = uint64_t;
+using VkPipelineCache = uint64_t;   // (the later libraries' own cache, declared beside the libraries; not used here)
 using VkPrimitiveTopology = int;
 #define VK_NULL_HANDLE 0
 struct Program { uint64_t key; };

@@ -90,6 +90,7 @@
 #include "xess_rules.h"
 #include "settings/options.h"
 #include "vk_texture.h"
+#include "vk_totk_motion.h"
 #include "vk_world_depth.h"   // (longshot: the mods' World roots tested against the scene's depth, temporal_world_depth)
 #include "vk_world_layer.h"   // (longshot: the mods' world layer, world_layer_any and temporal_world_scene)
 #include "vk_sharpen.h"       // (longshot: sharpen_depth_wanted)
@@ -1057,6 +1058,7 @@ void drop_all() {
                 later([gone] { destroy_buffer(gone.buffer, gone.memory); });
                 u = {};
             }
+    totk_motion_drop();
     s.poses.clear(), s.skins.clear(), s.model_bones.clear();
     s.pose_bytes = {}, s.poses_time = {};
     if (s.totk_z.image) {   // (TotK NS2E, fix/taa2: the scene depth's copy at the effects point)
@@ -1197,7 +1199,9 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
         s.reshade_depth = {depth, width, height, k.depth_gen, now};
     // (longshot) DLAA before the bloom: the scene at the output's size (as last seen: a frame that changed it runs DLAA at the
     // network), and this frame's pass list started (temporal_pre_bloom)
-    const bool pre = pre_bloom_wanted(temporal_mode()) && width == s.out_w.load(std::memory_order_relaxed) &&
+    // (TotK NS2E: and with no engine, where frame generation's inputs are made: totk_fg_inputs_on)
+    const bool pre = (pre_bloom_wanted(temporal_mode()) || (totk && totk_fg_inputs_on() && temporal_fg_inputs())) &&
+                     width == s.out_w.load(std::memory_order_relaxed) &&
                      height == s.out_h.load(std::memory_order_relaxed);
     if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
     s.pre_scene_frame.store(pre ? now : 0, std::memory_order_relaxed);
@@ -1844,7 +1848,9 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
         vkCmdDispatch(cmd, (rw + 7) / 8, (rh + 7) / 8, 1);
     }
     full_barrier(cmd);
-    const int actors = actor_motion(cmd, cam, previous, rw, rh, dview, motion, fg_last);
+    const int actors = actor_motion(cmd, cam, previous, rw, rh, dview, motion, fg_last) +
+                       totk_motion_draw(cmd, cam.depth, dview, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, s.point, s.motion.view, rw, rh,
+                                        cam.jitter, motion, fg_last);
     if (actors) full_barrier(cmd);
     const bool taken = motion && fsr3_inputs::take_motion(cmd, s.motion.image, rw, rh);
     if (!s.fg_told && taken) {
@@ -2140,7 +2146,11 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
                       VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
                       VK_ACCESS_2_TRANSFER_READ_BIT);
     // (what moves by itself: the skinned draws drawn again over the camera's motion, with their own)
-    const int actors = actor_motion(cmd, cam, previous, rw, rh, dview, motion, seen);
+    // (TotK's are the scene's solid draws, whatever their layout: vk_totk_motion.cpp; RX_VK_TOTK_OBJ_MOTION=0: none)
+    const int actors = actor_motion(cmd, cam, previous, rw, rh, dview, motion, seen) +
+                       totk_motion_draw(cmd, cam.depth, dview,
+                                        zcopy ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, s.point,
+                                        s.motion.view, rw, rh, cam.jitter, motion, seen);
     if (actors)
         stage_barrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
@@ -2250,6 +2260,20 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
 }  // namespace
 
 bool temporal_fg_inputs() { return temporal_mode() == ur::GAME && fsr3fi::frames_wanted() != 0; }
+
+bool totk_fg_inputs_on() {
+    static const bool on = env_on_or("RX_VK_TOTK_FG_INPUTS", 1) && temporal_totk();
+    return on;
+}
+
+/// (TotK NS2E) FSR 3.1's frame interpolation given this frame's scene: its own depth and camera motion, over which the chain's
+/// motion goes when it is made (take_motion). Outside a pass
+static void totk_fsr_inputs(VkCommandBuffer cmd, const Camera& cam, const Texture* scene, VkImageView view) {
+    if (!totk_fg_inputs_on() || !fsr3fi::frames_wanted()) return;
+    fsr3_inputs::give_camera(cam.current, cam.projection, cam.jitter, cam.width, cam.height, cam.depth, cam.depth_gen);
+    fsr3_inputs::Frame f;
+    (void)fsr3_inputs::prepare(cmd, const_cast<Texture*>(scene), view, f);   // (it says why not; its frame is taken at the present)
+}
 
 void temporal_world_depth(VkCommandBuffer cmd, bool known, const Texture* in, const Texture* out, uint32_t out_level) {
     if (!world_depth_wanted() || !in || !out) return;
@@ -2498,7 +2522,7 @@ bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<con
     bool writes = false;
     for (int i = 0; i < n && !writes; i++) writes = colors[i] == scene;
     if (!writes && std::find(sampled.begin(), sampled.end(), scene) == sampled.end()) return false;
-    std::lock_guard lk(s.mu);
+    std::unique_lock lk(s.mu);
     if (s.pre_frame != now) s.pre = {}, s.pre_frame = now;
     const bool totk = temporal_totk();
     // (TotK NS2E, fix/taa2: RX_VK_TOTK_TAA_TRACE=<frame>, a diagnostic: the draws into and from the scene of that frame and
@@ -2558,7 +2582,9 @@ bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<con
     const int mode = temporal_mode();
     const Camera cam = s.cam;
     const auto not_here = [&](const char* why) { return s.pre.ran = false, pre_fail(why); };
-    if (!pre_bloom_wanted(mode)) return not_here("DLAA is not the upscaler now");
+    // (TotK NS2E: no engine, and FSR 3.1's frame interpolation given the scene's depth and motion here: totk_fg_inputs_on)
+    const bool fg_only = totk && totk_fg_inputs_on() && temporal_fg_inputs();
+    if (!fg_only && !pre_bloom_wanted(mode)) return not_here("DLAA is not the upscaler now");
     if (!cam.valid || cam.frame != now || cam.color != scene) return not_here("not this frame's scene");
     if (!(scene->usage & VK_IMAGE_USAGE_STORAGE_BIT) || !(scene->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
         scene->samples != VK_SAMPLE_COUNT_1_BIT)
@@ -2566,6 +2592,12 @@ bool temporal_pre_bloom(VkCommandBuffer cmd, uint64_t key, const std::vector<con
     const VkImageView view = color_view(scene);
     if (!view) return not_here("no view of the scene's colour");
     end_pass(cmd);   // (compute from here: outside the open pass)
+    if (totk) totk_fsr_inputs(cmd, cam, scene, view);
+    if (fg_only) {
+        lk.unlock();   // (fg_inputs takes it)
+        fg_inputs(cmd, true, const_cast<Texture*>(scene), view, const_cast<Texture*>(scene), 0);
+        return true;
+    }
     // (from here commands of its own are recorded, whether DLAA then draws or not: true, and the draw binds all of its
     // own again, vk_draw.cpp. Not this frame: the skinned draws stay for the engine at the network)
     if (!draw_engine(cmd, s, mode, cam, key, true, scene, view, scene, view, 0)) return s.pre.ran = false, true;

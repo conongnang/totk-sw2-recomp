@@ -31,7 +31,7 @@ int main() {
     using drawn_writeback::cut_map;
     using drawn_writeback::cut_map_side;
     expect(cut_map_side(100) == 128 && cut_map_side(50) == 128, "the game's own side");
-    expect(cut_map_side(150) == 192 && cut_map_side(200) == 256 && cut_map_side(900) == 512, "grown as host/totk_quality.c does");
+    expect(cut_map_side(125) == 160 && cut_map_side(150) == 160 && cut_map_side(900) == 160, "grown as host/totk_quality.c does");
     expect(cut_map(0x1029deb000ull, 128, 128, 128, 1, 1, 0x25, 0x40), "the cut map");
     expect(!noted(0x1029deb000ull, 65536, 1), "which the tiles' rule leaves out");
     expect(!cut_map(0x1029deb000ull, 0, 128, 128, 1, 1, 0x25, 0x40), "another game, or switched off");

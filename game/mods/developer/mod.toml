@@ -59,6 +59,8 @@ place = { tab = "debug", after = "save_pipeline_list", order = 70 }
 
 [[settings]]
 id = "record_input"
+# (a recording starts and is marked at Link's update, a site of Ocarina of Time's: host/input_movie.c)
+hideWhen = "game.totk"
 type = "button"
 label = "Record input"
 help = "Records everything your input does to the game from Link's next update until you stop it: the controller, motion, the mouse camera and the cheats' teleports and switches. For tests and bug reports: Play recording gives it back. The file goes in your folder, recordings."
@@ -67,6 +69,8 @@ place = { tab = "debug", section = "input_recording" }
 
 [[settings]]
 id = "drift_correction"
+# (a recording starts and is marked at Link's update, a site of Ocarina of Time's: host/input_movie.c)
+hideWhen = "game.totk"
 type = "choice"
 options = ["Off", "Every update", "Every second", "Every 5 s"]
 hints = [
@@ -85,6 +89,8 @@ place = { tab = "debug", section = "input_recording" }
 
 [[settings]]
 id = "stop_playback"
+# (a recording starts and is marked at Link's update, a site of Ocarina of Time's: host/input_movie.c)
+hideWhen = "game.totk"
 type = "button"
 label = "Stop playback"
 help = "Stops the recording playing now: the game is yours again from the next frame."
@@ -93,6 +99,8 @@ place = { tab = "recordings", order = 5 }
 
 [[settings]]
 id = "last_recording"
+# (a recording starts and is marked at Link's update, a site of Ocarina of Time's: host/input_movie.c)
+hideWhen = "game.totk"
 type = "button"
 label = "Last recording"
 help = "The recording made last (this run's, or after a restart your folder's newest), from where it started."

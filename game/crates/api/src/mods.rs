@@ -37,6 +37,8 @@ pub struct Manifest {
     pub permissions: Cow<'static, [&'static str]>,
     /// The game's sites its handlers use (`hooks.unsafe`), by name.
     pub sites: Cow<'static, [&'static str]>,
+    /// The game builds it is for, its `[game]` `builds` (`"*"` alone: any).
+    pub builds: Cow<'static, [Cow<'static, str>]>,
     /// Its settings.
     pub settings: Cow<'static, [SettingDecl]>,
     /// How it starts.

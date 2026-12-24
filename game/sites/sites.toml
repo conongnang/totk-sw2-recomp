@@ -3428,6 +3428,68 @@ signature_offset = 0x1a4
 signature = "f9400348 f9406508 bd402900 52a85908 1e270101 1e212000"   # (ldr x8, [x26]; ldr x8, [x8, #0xc8]; ldr s0, [x8, #0x28]; mov w8, #100.0; fmov s1, w8; fcmp s0, s1)
 builds.6fc84352 = { fn = "f_8046c364", offset = 0x1ac }
 
+# TotK's button prompts changed while the game runs (host/totk_prompts_live.c; TotK Recomp's runtime/prompts_live.c and
+# prompts_diamond.c, 12eac022, whose Switch 1 places have the same code).
+[[site]]
+name = "totk.fontFrame"
+engine = "hos_site_totk_font_frame"
+doc = "The screens' work on the font manager, once a frame (x0 the screen manager: [[x0+0x418]+0x38] the font manager, its u32 +0x38 the count of the times new glyphs came)"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:screens"]
+# 6fc84352: ldr x8, [x0, #0x418]; ldr x20, [x8, #0x38]; cbz x20; ldrb w8, [x20, #0x3d]; cbnz w8; ldrb w8, [x20, #0x3e].
+signature_offset = 0x2c
+signature = "f9420c08 f9401d14 b4000134 3940f688 35000628 3940fa88"
+builds.6fc84352 = { fn = "f_805a35d4" }
+
+[[site]]
+name = "totk.glyphFind"
+engine = "hos_site_totk_glyph"
+doc = "A glyph looked for among those drawn (x0 the tree, w1 the character's code, w2 the size, w3 the font)"
+shape = "data"
+thread = "worker"
+args = ["w1:u32:code"]
+# 6fc84352: ldr x0, [x0]; cbz x0; lsl x8, x2, #48; and w9, w3, #0xffff; orr x8, x8, x9, lsl #32; mov w9, w1; orr x8, x8, x9.
+signature_offset = 0x0
+signature = "f9400000 b4000220 d3503c48 12003c69 aa098108 2a0103e9 aa090108"
+builds.6fc84352 = { fn = "f_8112ace0" }
+
+[[site]]
+name = "totk.glyphAdd"
+engine = "hos_site_totk_glyph"
+doc = "A glyph put among those drawn, to be drawn (x0 the tree, w1 the character's code, w2 the size, w3 the font)"
+shape = "data"
+thread = "worker"
+args = ["w1:u32:code"]
+# 6fc84352: str w1, [x19, #0x30]; strh w2, [x19, #0x36]; mov x2, x19; strh w3, [x19, #0x34]; stp xzr, xzr, [x19, #0x40]; stp x8, x8, [x19, #0x10].
+signature_offset = 0x34
+signature = "b9003261 79006e62 aa1303e2 79006a63 a9047e7f a9012268"
+builds.6fc84352 = { fn = "f_8112ad2c" }
+
+[[site]]
+name = "totk.layoutBuild"
+engine = "hos_site_totk_layout_build"
+doc = "A layout is about to be built from its resource (x0 the layout, x3 the BFLYT where the game has it)"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:layout", "x3:ptr:bflyt"]
+# 6fc84352: mov w8, #1; mov x19, x0; strb w8, [x5, #0xa8]; mov x22, x2; mov x23, x1; str x4, [x0, #0x40].
+signature_offset = 0x24
+signature = "52800028 aa0003f3 3902a0a8 aa0203f6 aa0103f7 f9002004"
+builds.6fc84352 = { fn = "f_8037a2a4" }
+
+[[site]]
+name = "totk.layoutCalc"
+engine = "hos_site_totk_layout_calc"
+doc = "A layout's panes are about to be calculated: the set-up of the calculation's context (x0 the context, x1 the draw information, x2 the layout)"
+shape = "data"
+thread = "worker"
+args = ["x2:ptr:layout"]
+# 6fc84352: ldr x8, [x1, #0xb8]; add x9, x1, #0x50; ldr x8, [x8, #0x80]; stp x8, x9, [x0]; then 1.0 to +0x18.
+signature_offset = 0x0
+signature = "f9405c28 91014029 f9404108 a9002408 f9405828 f9000808 52a7f008 b9001808"
+builds.6fc84352 = { fn = "f_8039bbc8" }
+
 # The sound going for good above about 200 game updates a second (TotK Recomp's set audiodrain, issue #337; Switch 1
 # 1.4.3 main+0x149244 -> 0x148aec): the game's audio thread takes one queued sound command list per 5 ms audio frame,
 # while the game queues one a frame, so at a cap of 240 the ring fills, and once 300 updates in a row find it full the
@@ -5211,6 +5273,297 @@ signature_offset = 0x58
 signature = "52a83f48 1e270101 f940bea8 1e201c28"   # (mov w8, #31.25; fmov s1, w8; ldr x8, [x21, #0x178]; fcsel s8, s1, s0, ne)
 builds.6fc84352 = { fn = "f_8211d960", offset = 0x5c }
 
+# How far the grass itself is drawn (6fc84352; fix/view, the grass classes named by their vtables' type strings). Each
+# class divides its distances by the view's detail factor ([view + 0x4c], tan(fov / 2), held at 0.2454 or more), once for
+# its shader values and once for its draw's cells; the nearer far ring's fade-out is made once, by the grass scene's
+# constructor. TotK Recomp's grass set has the same places (1.4.3 main+0xe73748 .. main+0x1f08cb0) but the turf blades'
+# two, and scales the ring in its shader values alone. host/totk_quality.c says what each is held to and why.
+[[site]]
+name = "totk.grassBlade"
+doc = "TotK's grass loaded the view's detail factor (s1) for the grass blades' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassBlades"
+args = ["s1:f32:out"]
+signature_offset = 0x98
+signature = "52800029 bd0017e2 bd404d41 6b01017f 1a9f802b 8b2bd1f9"   # (the third: ldr s1, [x10, #0x4c])
+builds.6fc84352 = { fn = "f_80ec3628", offset = 0xa0 }
+
+[[site]]
+name = "totk.grassBladeDraw"
+doc = "TotK's grass loaded the view's detail factor (s1) for the grass blades' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassBlades"
+args = ["s1:f32:out"]
+signature_offset = 0x424
+signature = "5280150c 9b2c2d4a bd404d41 b94037ea 2a080148 36008f08"   # (the third: ldr s1, [x10, #0x4c])
+builds.6fc84352 = { fn = "f_80ec3b20", offset = 0x42c }
+
+[[site]]
+name = "totk.grassTurf"
+doc = "TotK's grass loaded the view's detail factor (s0) for the turf blades' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x44
+signature = "bd494d21 b0010289 bd404d00 f900a45f 1e210801 1e211841"   # (the third: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_80dd1644", offset = 0x4c }
+
+[[site]]
+name = "totk.grassTurfDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the turf blades' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x308
+signature = "1a9f8349 9b2a2128 bd404d00 d000fac8 bd494d01 f000fac8"   # (the third: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_80ec7540", offset = 0x310 }
+
+[[site]]
+name = "totk.grassTurfCross"
+doc = "TotK's grass loaded the view's detail factor (s5) for the crossed turf's shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s5:f32:out"]
+signature_offset = 0x50
+signature = "d0007369 bd435124 bd404d05 d0007368 f9014c5f 1e2420a0"   # (the third: ldr s5, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb4a0c", offset = 0x58 }
+
+[[site]]
+name = "totk.grassTurfCrossDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the crossed turf's draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x164
+signature = "1a9f82cc 9b2d2d8b bd404d60 d000736b bd435162 d000736b"   # (the third: ldr s0, [x11, #0x4c])
+builds.6fc84352 = { fn = "f_81fb4b78", offset = 0x16c }
+
+[[site]]
+name = "totk.grassFlowerLong"
+doc = "TotK's grass loaded the view's detail factor (s1) for the long flowers' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x2c
+signature = "bd404d01 d0007368 1e200820 1e211843 1e201840 bd435102 b0007368 1e222020 bd48d101 bd40cd22 52896968 52a80009 72a7f968 b9064849"   # (word 1: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb43f0", offset = 0x2c }
+
+[[site]]
+name = "totk.grassFlowerLongDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the long flowers' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x11c
+signature = "bd404d00 528a0068 72a7cf68 1e270101 1e212000 5400cfc4"   # (word 1: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_80ebc1a0", offset = 0x11c }
+
+[[site]]
+name = "totk.grassFlower"
+doc = "TotK's grass loaded the view's detail factor (s1) for the flowers' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x2c
+signature = "bd404d01 d0007368 1e200820 1e211843 1e201840 bd435102 b0007368 1e222020 bd48d101 bd40cd22 52896968 52a80009 72a7f968 b9050849"   # (word 1: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb44c4", offset = 0x2c }
+
+[[site]]
+name = "totk.grassFlowerDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the flowers' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0xec
+signature = "bd404d00 528a0068 72a7cf68 1e270101 1e212000 5400b4e4"   # (word 1: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_80ebe880", offset = 0xec }
+
+[[site]]
+name = "totk.grassPetal"
+doc = "TotK's grass loaded the view's detail factor (s1) for the petals' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x2c
+signature = "bd404d01 d0007368 1e200820 1e211843 1e201840 bd435102 b0007368 1e222020 bd48d101 bd40cd22 52896968 52a80009 72a7f968 b903c849"   # (word 1: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb4598", offset = 0x2c }
+
+[[site]]
+name = "totk.grassPetalDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the petals' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0xec
+signature = "bd404d00 528a0068 72a7cf68 1e270101 1e212000 5400df84"   # (word 1: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_80ec0f40", offset = 0xec }
+
+[[site]]
+name = "totk.grassChips"
+doc = "TotK's grass loaded the view's detail factor (s1) for the fallen chips' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x20
+signature = "bd435120 52a80009 bd404d01 b0007388 b90b4849 bd4a0d02"   # (the third: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb02d0", offset = 0x28 }
+
+[[site]]
+name = "totk.grassChipsDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the fallen chips' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x150
+signature = "1a9f82cc 9b2d2d8b bd404d60 b000738b bd4a0d61 d000738b"   # (the third: ldr s0, [x11, #0x4c])
+builds.6fc84352 = { fn = "f_81fb033c", offset = 0x158 }
+
+[[site]]
+name = "totk.grassLeaves"
+doc = "TotK's grass loaded the view's detail factor (s1) for the fallen leaves' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x20
+signature = "bd435120 52a80009 bd404d01 b0007388 b908c849 bd4a0d02"   # (the third: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb0fa4", offset = 0x28 }
+
+[[site]]
+name = "totk.grassLeavesDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the fallen leaves' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x154
+signature = "1a9f82cb 9b2c296a bd404d40 9000738a bd4a0d41 b000738a"   # (the third: ldr s0, [x10, #0x4c])
+builds.6fc84352 = { fn = "f_81fb1010", offset = 0x15c }
+
+[[site]]
+name = "totk.grassShells"
+doc = "TotK's grass loaded the view's detail factor (s0) for the fallen shells' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x44
+signature = "1a9f8029 9b2a2128 bd404d00 90007388 bd4a0d01 b0007388"   # (the third: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb1a3c", offset = 0x4c }
+
+[[site]]
+name = "totk.grassShellsDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the fallen shells' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x154
+signature = "1a9f82cc 9b2d2d8b bd404d60 9000738b bd4a0d61 b000738b"   # (the third: ldr s0, [x11, #0x4c])
+builds.6fc84352 = { fn = "f_81fb1e04", offset = 0x15c }
+
+[[site]]
+name = "totk.grassStones"
+doc = "TotK's grass loaded the view's detail factor (s1) for the fallen stones' shader values: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s1:f32:out"]
+signature_offset = 0x20
+signature = "bd435120 52a80009 bd404d01 f0007368 b9078849 bd4a0d02"   # (the third: ldr s1, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb2804", offset = 0x28 }
+
+[[site]]
+name = "totk.grassStonesDraw"
+doc = "TotK's grass loaded the view's detail factor (s0) for the fallen stones' draw: every distance is divided by it, scaled by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s0:f32:out"]
+signature_offset = 0x160
+signature = "1a9f82c9 9b2a2128 bd404d00 f0007368 bd4a0d01 90007388"   # (the third: ldr s0, [x8, #0x4c])
+builds.6fc84352 = { fn = "f_81fb2870", offset = 0x168 }
+
+[[site]]
+name = "totk.grassRingStart"
+doc = "TotK's grass scene made the nearer far ring's fade-out start (s2, 1 / distance): moved out by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s2:f32:out"]
+signature_offset = 0x454
+signature = "52800020 1e210842 1e221802 bd001922 1e210862 1e221802"   # (the third: fdiv s2, s0, s2)
+builds.6fc84352 = { fn = "f_80a6e3b0", offset = 0x45c }
+
+[[site]]
+name = "totk.grassRingEnd"
+doc = "TotK's grass scene made the nearer far ring's fade-out end (s2, 1 / distance): moved out by the Grass distance"
+at = "after"
+shape = "data"
+thread = "worker"
+rule = "scale_f32"
+value = "totk.grassFar"
+args = ["s2:f32:out"]
+signature_offset = 0x460
+signature = "bd001922 1e210862 1e221802 bd001d22 2d480d22 1e210842"   # (the third: fdiv s2, s0, s2)
+builds.6fc84352 = { fn = "f_80a6e3b0", offset = 0x468 }
+
 # Thunderstorm lightning (6fc84352: the world manager's lightning update f_8070d674, Switch 1 1.4.3 main+0x62aac4):
 # each update draws a random float in [0, 1) against a chance per update: a distant bolt's (0.013333 at 0x82e22428),
 # a near strike's pick and the flash flag's (0.01 at 0x82e219bc). Each chance's load for its compare is a site.
@@ -5792,6 +6145,16 @@ name = "totk.grassCutPx"
 doc = "(fix/shadowq) TotK's grass cut map's side at the Grass distance: 0 the game's 128 (host/totk_quality.c)"
 type = "uint32_t"
 symbol = "hos_totk_grass_cut_px"
+[[value]]
+name = "totk.grassBlades"
+doc = "(fix/view) The view's detail factor's scale for TotK's grass blades, 1 / how much further they reach, a float's bits: 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_grass_blades_bits"
+[[value]]
+name = "totk.grassFar"
+doc = "(fix/view) The same scale for TotK's turf, flowers and fallen pieces and the nearer far ring's fade-out: 0 the game's (host/totk_quality.c)"
+type = "uint32_t"
+symbol = "hos_totk_grass_far_bits"
 [[value]]
 name = "totk.lightningScale"
 doc = "(fix/shadowq) TotK's lightning chances' scale, the frame's real time in 60 Hz vsyncs while under 1, a float's bits: 0 the game's (host/totk_quality.c)"

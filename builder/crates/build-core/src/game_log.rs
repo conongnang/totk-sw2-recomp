@@ -493,6 +493,17 @@ pub fn open_plain(path: &Path) -> std::io::Result<File> {
     if f.metadata()?.is_file() { Ok(f) } else { Err(std::io::Error::other("not a plain file")) }
 }
 
+/// `line` added at the end of the log at `path`, which is there and a plain file, no link: what the builder says of a run
+/// after the game ended, so that the log a player sends holds it.
+///
+/// # Errors
+///
+/// The file is not there, is a link or no plain file, or could not be written.
+pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    append_plain(path)?.write_all(format!("{}\n", line.replace(['\n', '\r'], " ")).as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

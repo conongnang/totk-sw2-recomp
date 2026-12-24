@@ -23,17 +23,18 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 
 | | State |
 |---|---|
-| The builder reads the dump, lifts and compiles the game | done: about 3 minutes on a 32-thread PC |
+| The builder reads the dump, lifts and compiles the game | done: about 1.5 minutes on a 32-thread PC, and about 3.5 more for the shaders once |
 | The game boots: the title screen, the opening, its first gameplay | done |
 | A save loads and the open world renders: the surface, the sky, the Depths, the maps | done; every shader program translates |
-| Keyboard and mouse, audio, saving | done: the mouse turns the game's own camera one to one; a controller's buttons go by their letters (not yet checked in a run) |
+| Keyboard and mouse, audio, saving | done: the mouse turns the game's own camera one to one and points in the game's menus; the button pictures follow what you play with |
 | The memory movies, with their sound | done |
 | 60 fps and higher | done: the game runs at real speed at the frame rate cap (up to 240), with the fixes for higher frame rates (climbing, fades, trampolines, the equipment cooldown) |
 | Ultrawide and other screen shapes, the output resolution, HDR10 | done: the HUD and menus laid out for the screen's shape |
 | Sun shadows | done |
 | The Blood Moon at every load | fixed |
 | Mods | the game's RomFS mods (and HD texture packs), ExeFS patches for this build |
-| A temporal upscaler (DLSS, FSR) for TotK, Zelda Notes | not yet |
+| Upscalers and frame generation | AMD FSR 3.1 in every build; FSR 4, NVIDIA DLSS and Intel XeSS with their makers' files, which the setup program downloads when you ask for them |
+| Zelda Notes | not yet |
 
 ## For players
 

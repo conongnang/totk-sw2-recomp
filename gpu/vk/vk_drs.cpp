@@ -1,6 +1,7 @@
 // Dynamic resolution as the renderer runs it (drs.h): the host controller fed by the replay's windows, and the scale in
 // effect, read from any thread.
 #include "settings/internal.h"
+#include "totk_taa.h"   // (is_totk)
 
 namespace mkwvk {
 
@@ -11,7 +12,10 @@ int resolution_scale() {
 namespace {
 bool drs_enabled() {
     static const bool on = [] {
-        if (!env_on_or("RX_VK_DRS", 1)) return false;
+        // (TotK makes its 3D one size for the run, host/totk_display.c: a scale stepped here reached nothing but the
+        // samplers' detail bias, which then followed a size the 3D did not have. RX_VK_DRS=1: stepped all the same)
+        const bool totk = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr);
+        if (!env_on_or("RX_VK_DRS", !totk)) return false;
         const char* s = getenv("HOS_RES_SCALE");
         return !(s && *s);
     }();

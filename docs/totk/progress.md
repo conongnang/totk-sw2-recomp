@@ -17,6 +17,42 @@ finding a later agent needs.
 
 ## Now
 
+- **A wave of ten branches is merged and run** (2026-12-24, after 0.5.2; not released). Each page says what changed, how it was
+  checked and what is left; what the runs showed is here. No run ended by itself or with a fault.
+  - **The mouse in the game's own menus** ([branch-menumouse.md](branch-menumouse.md)): pointer, click and wheel on the title, the
+    save lists, the inventory, System and Options; the map moves by the mouse. The right entry was hit at 16:9, 21:9 and 32:9.
+    The inventory's tabs, and L and R beside them, can be clicked.
+  - **Button pictures follow the device in use** ([branch-icons.md](branch-icons.md)), with no restart: seen in the prompt, the
+    texts and the four-button picture. The user saw the menus flicker: every change of the pictures dropped all the game's
+    glyphs, and a menu with the mouse's buttons makes one as it opens and closes, so all text was gone for two frames, three
+    times. Each picture is a glyph of its own now. Frame by frame over 900 presents of menus opening and closing: 214 tiles
+    blinked before, none now, and none over 1,200 presents of the inventory opened, two tabs clicked and closed.
+  - **Naming a horse** ([branch-typing.md](branch-typing.md)): the text window over the game takes keys, mouse and controller
+    (shown by `HOS_SWKBD_SHOW`; the stable itself was not reached).
+  - **Object motion for the upscalers and the frame generation, the HUD left out of made frames**
+    ([branch-motion.md](branch-motion.md)): on by default, Link sharp in made frames where he was smeared.
+  - **Grass distance** moves the grass now, and **Draw distance** is new ([branch-view.md](branch-view.md)): 200 % grass seen
+    further out, 150 % scenery run for 9 minutes.
+  - **Our own code read for faults** ([branch-ownbugs.md](branch-ownbugs.md)): saves lost while closing, quick save and quick
+    load. Saving while the window closes, F5 and F6 were run.
+  - **Clear messages when memory runs out** ([branch-steadygpu.md](branch-steadygpu.md); run with `HOS_TEST_ALLOC_REFUSE=Rust`:
+    the lines, FATAL, exit 3). `RX_VK_DISCARD_ENDS=1` ends 206 of 433 discards early with the picture right; its gain was not
+    measured, so it stays off. AMD's blend probe asked nothing again on this card.
+  - **The Insert menu and the guide** say only what TotK has ([branch-rows.md](branch-rows.md)).
+  - **The setup** ([branch-setupui.md](branch-setupui.md)) and **the build's speed** ([branch-buildspeed.md](branch-buildspeed.md)):
+    a first install by the real setup program, portable, with FSR 4 and shortcuts, took 4 min 56 s from the button to the
+    finish window (0.5.2: 7 min 28 s on this PC; the compile 63 s, was 94). Bring a save, Repair, an update in place (25 s),
+    Move, Remove and the build's details were run too; the setup's page has the list. The runs found, and this wave fixes,
+    that unticking the new "Keep everything in this folder" did nothing, that Move said nothing for minutes, that the
+    first guess of the time left was twice too long, and that the lower part of "What's new" stayed white. A real 0.5.2
+    install updated in 59 s, its saves byte for byte the same.
+  - **FSR 4** ran in the game the setup had built (RX 9070 XT, FSR 4.1.2, its FP8 model; run `fsr4`): sharp standing and
+    walking, no fault.
+  - **All checks** on the merged code: 980 Python and C++ checks (two failed on this evening's own changes and were fixed),
+    4,315 Rust tests, clippy and fmt clean.
+  - **Not tried**: DLSS, XeSS and NVIDIA's frame generation (AMD card), Linux, a real controller, a horse named at a stable, a
+    file dropped on the setup. Other screens' tabs and the button prompts take no click. **Off until measured**:
+    `RX_VK_DISCARD_ENDS=1`, `RX_VK_LIBS_LATER=1` (could bring the first build to about 3 min by estimate).
 - **The first group of upstream fixes is merged and run** (2026-12-24, main at `282d7cfb0`, released in 0.5.2; pages
   [branch-port-gpu.md](branch-port-gpu.md), [branch-port-saves.md](branch-port-saves.md),
   [branch-port-pace.md](branch-port-pace.md), [branch-port-menu.md](branch-port-menu.md),
@@ -347,7 +383,7 @@ finding a later agent needs.
   handle (`totk.reportHandle`, `f_8049a2dc+0x34c`; `report`) checked where the game loads them (`host/totk_guards.c`,
   test `tests/test_totk_guards.py`), two random crashes while using Ultrahand, Recall or aiming. The report guard was
   seen catching a planted crash value (`HOS_TOTK_GUARDS_POISON`); the ability site is left for a hand check. Next:
-  the audit's rank 3 on (`GetCommandMemoryUsed` after CallCommands, charged spear hits above 60 fps, ...).
+  the audit's rank 4 on (charged spear hits above 60 fps, ...; rank 3, `GetCommandMemoryUsed`, is done: `73b10a66b`).
 - **Longshot upstream merged, 2026-12-07** (fix/upstream; [branch-upstream.md](branch-upstream.md)): longshot/main
   f11da3bc8, 254 commits since the fork's b4d56f52 (the local `D:\git\Longshot` fast-forwarded from its forge first).
   136 conflicts: the fork's TotK work and TotK NS2E names kept, upstream's code in host/, gpu/, builder/, game/crates;

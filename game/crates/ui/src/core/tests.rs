@@ -128,6 +128,204 @@ fn a_window_mounted_with_the_focus_walks_by_the_controller() {
     assert_eq!(u.core.focused().0, None, "the game has the input back");
 }
 
+/// A row of two Choices with `focusEnter` is one stop: Up and Down pass it by its first, Left and Right do nothing until
+/// Confirm enters it. The directions go between the two then, changing neither and never out of the row, Confirm opens the
+/// one's list, and Back leaves the row, not the window.
+#[test]
+fn a_focus_enter_row_is_one_stop_that_confirm_enters_and_back_leaves() {
+    let mut u = Ui::new();
+    let mut ops = vec![
+        json!(["create", 1, "Window", {"title": "W"}]),
+        json!(["style", 1, {"flexDirection": "row", "gap": 8}]),
+        json!(["style", 2, {"size": {"width": 120, "height": 40}}]),
+    ];
+    for id in [3, 6] {
+        ops.push(json!(["create", id, "Box", {"style": 1, "focusRow": true, "focusEnter": true}]));
+        for c in [id + 1, id + 2] {
+            ops.push(
+                json!(["create", c, "Choice", {"style": 2, "options": ["None", "L"], "value": 0, "onChange": true}]),
+            );
+            ops.push(json!(["insert", id, c, 0]));
+        }
+        ops.push(json!(["insert", 1, id, 0]));
+    }
+    ops.push(json!(["mount", 1, "window", {"focus": true}]));
+    u.commit(json!(ops));
+    u.tick(&Input::default());
+    let mut go = |nav: u32| {
+        u.tick(&Input { nav, ..Input::default() });
+        let changed = u.core.take_events().iter().any(|e| e.kind == Ev::Change);
+        assert!(!changed, "no value changed");
+        (u.core.focused().1.map(|k| k.1), u.core.widgets.popup.is_some())
+    };
+    assert_eq!(go(navb::DOWN), (Some(7), false), "Down: the next row's first");
+    assert_eq!(go(navb::UP), (Some(4), false), "Up: back to the first row's");
+    assert_eq!(go(navb::RIGHT), (Some(4), false), "Right before Confirm: nothing");
+    assert_eq!(go(navb::CONFIRM), (Some(4), false), "Confirm enters the row");
+    assert_eq!(go(navb::RIGHT), (Some(5), false));
+    assert_eq!(go(navb::RIGHT), (Some(5), false), "its last");
+    assert_eq!(go(navb::CONFIRM), (Some(5), true), "Confirm again: the second's list");
+    assert_eq!(go(navb::BACK), (Some(5), false), "Back shuts the list");
+    assert_eq!(go(navb::LEFT), (Some(4), false), "the row still entered");
+    assert_eq!(go(navb::DOWN), (Some(5), false), "Down: the one after, as Right");
+    assert_eq!(go(navb::DOWN), (Some(5), false), "and not out of the row");
+    assert_eq!(go(navb::UP), (Some(4), false), "Up: the one before, as Left");
+    assert_eq!(go(navb::UP), (Some(4), false));
+    assert_eq!(go(navb::RIGHT), (Some(5), false));
+    assert_eq!(go(navb::BACK), (Some(5), false), "Back leaves the row");
+    assert_eq!(go(navb::DOWN), (Some(7), false), "then Down goes to the next one's first");
+    assert_eq!(go(navb::RIGHT), (Some(7), false), "which is not entered");
+    assert_eq!(go(navb::CONFIRM), (Some(7), false));
+    assert_eq!(go(navb::BACK), (Some(7), false), "Back leaves the row, not the window");
+    go(navb::BACK);
+    assert_eq!(u.core.focused().0, None, "Back again: the window's");
+}
+
+/// A wrapped `focusEnter` row, its two buttons one over the other, is one stop all the same: Down from its first goes past
+/// the row, not to its second and back, and Up from the button under it goes to its first.
+#[test]
+fn a_wrapped_focus_enter_row_is_passed_in_one_step() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W"}],
+        ["style", 1, {"size": {"width": 200}, "flexDirection": "row", "flexWrap": "wrap"}],
+        ["style", 2, {"size": {"width": 150, "height": 40}}],
+        ["create", 2, "Box", {"style": 1, "focusRow": true, "focusEnter": true}],
+        ["create", 3, "Pressable", {"style": 2, "onPress": true}], ["create", 4, "Pressable", {"style": 2, "onPress": true}],
+        ["create", 5, "Pressable", {"style": 2, "onPress": true}],
+        ["insert", 2, 3, 0], ["insert", 2, 4, 0], ["insert", 1, 2, 0], ["insert", 1, 5, 0],
+        ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let top = |u: &Ui, id: u32| u.core.hit((1, id)).unwrap().rect[1];
+    assert!(top(&u, 4) > top(&u, 3), "the row wraps");
+    let mut go = |nav: u32| {
+        u.tick(&Input { nav, ..Input::default() });
+        u.core.focused().1.map(|k| k.1)
+    };
+    assert_eq!(go(0), Some(3));
+    assert_eq!(go(navb::DOWN), Some(5), "Down: past the row");
+    assert_eq!(go(navb::UP), Some(3), "Up: the row, at its first");
+    go(navb::CONFIRM);
+    assert_eq!(go(navb::DOWN), Some(4), "entered, Down: its second");
+    assert_eq!(go(navb::DOWN), Some(4), "and not out of it");
+    go(navb::BACK);
+    assert_eq!(go(navb::DOWN), Some(5), "left at its second, Down: past the row");
+}
+
+/// Back in a window closes that window, whatever row is entered in another one.
+#[test]
+fn a_row_entered_in_one_window_takes_no_back_from_another() {
+    let mut u = Ui::new();
+    u.commit(json!([["style", 2, {"size": {"width": 150, "height": 40}}],
+        ["create", 10, "Window", {"title": "Other", "x": 900, "y": 100, "width": 300, "onClose": true}],
+        ["create", 11, "Pressable", {"style": 2, "onPress": true}], ["insert", 10, 11, 0], ["mount", 10, "window", null],
+        ["create", 1, "Window", {"title": "W", "x": 100, "y": 100, "width": 600, "onClose": true}],
+        ["create", 2, "Box", {"focusRow": true, "focusEnter": true}],
+        ["create", 3, "Pressable", {"style": 2, "onPress": true}], ["create", 4, "Pressable", {"style": 2, "onPress": true}],
+        ["insert", 2, 3, 0], ["insert", 2, 4, 0], ["insert", 1, 2, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    u.tick(&Input { nav: navb::CONFIRM, ..Input::default() });
+    let other = u.core.window_frame((1, 10)).unwrap();
+    let title = [other[0] + 60.0, other[1] + 10.0];
+    let at = Input { pointer: title, flags: flag::POINTER_IN, ..Input::default() };
+    u.tick(&Input { pressed: button::LEFT, buttons: button::LEFT, ..at.clone() });
+    u.tick(&Input { released: button::LEFT, ..at });
+    assert_eq!(u.core.focused().0, Some((1, 10)), "the other window has the input");
+    u.core.take_events();
+    u.tick(&Input { nav: navb::BACK, ..Input::default() });
+    let closed: Vec<u32> = u.core.take_events().iter().filter(|e| e.kind == Ev::Close).map(|e| e.node).collect();
+    assert_eq!(closed, [10], "the first Back closes it");
+}
+
+/// In an entered row a control that the directions alone work keeps them: Left and Right step a Slider, Up and Down walk
+/// a List's items. The other two directions go between the controls, and Down past a List's last item too.
+#[test]
+fn an_entered_rows_slider_and_list_keep_the_directions_that_change_them() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W", "width": 900}],
+        ["style", 1, {"flexDirection": "row", "gap": 8}], ["style", 2, {"size": {"width": 200, "height": 80}}],
+        ["create", 2, "Box", {"style": 1, "focusRow": true, "focusEnter": true}],
+        ["create", 3, "Slider", {"style": 2, "min": 0, "max": 10, "step": 1, "value": 5, "onChange": true}],
+        ["create", 4, "List", {"style": 2, "count": 2, "itemSize": 40, "selected": 0, "onChange": true}],
+        ["create", 5, "Pressable", {"style": 2, "onPress": true}],
+        ["insert", 2, 3, 0], ["insert", 2, 4, 0], ["insert", 2, 5, 0], ["insert", 1, 2, 0],
+        ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let mut go = |nav: u32| {
+        u.tick(&Input { nav, ..Input::default() });
+        let changed = u.core.take_events().into_iter().find(|e| e.kind == Ev::Change).map(|e| e.payload);
+        (u.core.focused().1.map(|k| k.1), changed)
+    };
+    assert_eq!(go(navb::RIGHT), (Some(3), None), "not entered: the Slider keeps its value");
+    assert_eq!(go(navb::CONFIRM), (Some(3), None));
+    assert_eq!(go(navb::RIGHT), (Some(3), Some(Payload::Number(6.0))), "Right steps the Slider");
+    assert_eq!(go(navb::DOWN), (Some(4), None), "Down: the List");
+    assert_eq!(go(navb::DOWN), (Some(4), Some(Payload::Number(1.0))), "Down: its second item");
+    assert_eq!(go(navb::DOWN), (Some(5), None), "past its last: the button");
+    assert_eq!(go(navb::LEFT), (Some(4), None), "Left: back to the List");
+    assert_eq!(go(navb::LEFT), (Some(3), None), "Left: on to the Slider");
+}
+
+/// A `focusEnter` row whose first control is a List is passed in one step too, its item unchanged, until Confirm enters it.
+#[test]
+fn a_focus_enter_row_that_starts_with_a_list_is_passed_in_one_step() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W", "width": 900}],
+        ["style", 1, {"flexDirection": "row", "gap": 8}], ["style", 2, {"size": {"width": 200, "height": 80}}],
+        ["create", 2, "Pressable", {"style": 2, "onPress": true}],
+        ["create", 3, "Box", {"style": 1, "focusRow": true, "focusEnter": true}],
+        ["create", 4, "List", {"style": 2, "count": 3, "itemSize": 40, "selected": 1, "onChange": true}],
+        ["create", 5, "Pressable", {"style": 2, "onPress": true}], ["create", 6, "Pressable", {"style": 2, "onPress": true}],
+        ["insert", 3, 4, 0], ["insert", 3, 5, 0], ["insert", 1, 2, 0], ["insert", 1, 3, 0], ["insert", 1, 6, 0],
+        ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let mut go = |nav: u32| {
+        u.tick(&Input { nav, ..Input::default() });
+        let changed = u.core.take_events().into_iter().find(|e| e.kind == Ev::Change).map(|e| e.payload);
+        (u.core.focused().1.map(|k| k.1), changed)
+    };
+    assert_eq!(go(navb::DOWN), (Some(4), None), "the row, at its List");
+    assert_eq!(go(navb::DOWN), (Some(6), None), "Down: past the row, the List's item kept");
+    assert_eq!(go(navb::UP), (Some(4), None));
+    assert_eq!(go(navb::UP), (Some(2), None), "Up: past the row, the List's item kept");
+    go(navb::DOWN);
+    go(navb::CONFIRM);
+    assert_eq!(go(navb::DOWN), (Some(4), Some(Payload::Number(2.0))), "entered, Down: the List's next item");
+}
+
+/// Left and Right on an entered row's Tabs stay on them past either end, on a page whose banner has a menu too: the tab
+/// bar's way to that menu is not the row's, which Back alone leaves.
+#[test]
+fn an_entered_rows_tabs_do_not_go_to_the_banners_menu() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W", "width": 900}],
+        ["style", 1, {"flexDirection": "row", "gap": 8}], ["style", 2, {"size": {"width": 300, "height": 80}}],
+        ["create", 2, "Choice", {"options": ["Save", "Quit"], "value": -1, "banner": true, "name": "power", "onChange": true}],
+        ["create", 3, "Box", {"style": 1, "focusRow": true, "focusEnter": true}],
+        ["create", 4, "Pressable", {"style": 2, "onPress": true}],
+        ["create", 5, "Tabs", {"style": 2, "titles": ["A", "B"], "selected": 1, "onChange": true}],
+        ["insert", 3, 4, 0], ["insert", 3, 5, 0], ["insert", 1, 2, 0], ["insert", 1, 3, 0],
+        ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    u.core.set_focus(Some((1, 4)));
+    // (the tab asked for is set, as a page does)
+    let mut go = |nav: u32| {
+        u.tick(&Input { nav, ..Input::default() });
+        let tab = u.core.take_events().into_iter().find(|e| e.node == 5 && e.kind == Ev::Change).map(|e| e.payload);
+        if let Some(Payload::Number(n)) = tab {
+            u.commit(json!([["set", 5, {"selected": u32::from(n > 0.0)}]]));
+            u.tick(&Input::default());
+        }
+        (u.core.focused().1.map(|k| k.1), u.core.entered.is_some(), tab)
+    };
+    let to = |n: f64| Some(Payload::Number(n));
+    assert_eq!(go(navb::CONFIRM), (Some(4), true, None), "the row entered");
+    assert_eq!(go(navb::RIGHT), (Some(5), true, None), "its Tabs");
+    assert_eq!(go(navb::RIGHT), (Some(5), true, to(0.0)), "Right on the last tab: round to the first");
+    assert_eq!(go(navb::LEFT), (Some(5), true, to(1.0)), "Left on the first tab: round to the last");
+    assert_eq!(go(navb::LEFT), (Some(5), true, to(0.0)));
+    assert_eq!(go(navb::BACK), (Some(5), false, None), "Back leaves the row");
+}
+
 #[test]
 fn a_click_presses_and_a_click_outside_gives_the_input_back() {
     let mut u = Ui::new();
@@ -3491,4 +3689,773 @@ fn a_hold_ends_when_the_list_changes_and_a_list_without_on_reorder_has_none() {
     let p = u.core.middle_of((1, 31)).unwrap();
     u.tick(&Input { flags: flag::POINTER_IN, pointer: [p[0] - 200.0, p[1]], ..Input::default() });
     assert!(u.core.widgets.reorder.is_none());
+}
+
+/// What a renderer holds of the atlas: each page's texels, as the frames it took made, changed and let go of them.
+#[derive(Default)]
+struct PageCopies {
+    pages: HashMap<u32, Vec<u8>>,
+}
+
+impl PageCopies {
+    /// Frame `f` taken: its pages made, changed and let go. Then each page it lists is as the atlas has it, and each
+    /// batch samples a page this renderer made.
+    fn take(&mut self, f: &Frame, atlas: &Atlas, at: &str) {
+        for id in &f.dropped_pages {
+            self.pages.remove(id);
+        }
+        for p in &f.pages {
+            if p.fresh {
+                self.pages.insert(p.id, vec![0; (p.width * p.height) as usize]);
+            }
+            let [x, y, w, h] = p.dirty;
+            if w == 0 {
+                continue;
+            }
+            let Some(t) = self.pages.get_mut(&p.id) else { panic!("{at}: page {} changed but never made", p.id) };
+            for r in 0..h as usize {
+                let to = (y as usize + r) * p.width as usize + x as usize;
+                t[to..to + w as usize].copy_from_slice(&p.pixels[r * w as usize..(r + 1) * w as usize]);
+            }
+        }
+        for p in &f.pages {
+            let live = atlas.page_pixels(p.id).expect("a page the frame lists is live");
+            let Some(t) = self.pages.get(&p.id) else { panic!("{at}: page {} listed but never made", p.id) };
+            let unsent = t.iter().zip(live).filter(|(a, b)| a != b).count();
+            assert_eq!(unsent, 0, "{at}: texels of page {} the renderer was never sent", p.id);
+        }
+        for b in &f.list.batches {
+            if b.texture & crate::draw::PAGE_BIT != 0 {
+                let id = b.texture & !crate::draw::PAGE_BIT;
+                assert!(self.pages.contains_key(&id), "{at}: a batch samples page {id}, never made");
+            }
+        }
+    }
+}
+
+/// Glyph quads in frame `f` (quads that sample an atlas page).
+fn glyph_quads(f: &Frame) -> u32 {
+    f.list.batches.iter().filter(|b| b.texture & crate::draw::PAGE_BIT != 0).map(|b| b.count).sum()
+}
+
+/// Menu-like text as a HUD root, in three sizes as a menu's title, rows and help (glyphs of many heights, so shelves
+/// of many heights): at each window size its glyphs are new keys (their size in quarter pixels).
+fn menu_text(u: &mut Ui) {
+    let lines = [
+        "Longshot",
+        "Skip title screen",
+        "Output resolution: Original",
+        "Game language: English (US)",
+        "Graphics Display Audio Controls Game Mods",
+        "Frame generation, sharpness and motion",
+        "Vertical sync, maximum frame rate",
+        "Window size and screen mode",
+    ];
+    let mut b = vec![
+        json!(["style", 1, {"flexDirection": "column"}]),
+        json!(["style", 2, {"fontSize": 40}]),
+        json!(["style", 3, {"fontSize": 26}]),
+        json!(["style", 4, {"fontSize": 18}]),
+        json!(["create", 1, "Box", {"style": 1}]),
+    ];
+    for (i, s) in lines.iter().enumerate() {
+        let id = 10 + i;
+        b.push(json!(["create", id, "Text", {"style": 2 + i % 3}]));
+        b.push(json!(["insert", 1, id, 0]));
+        b.push(json!(["text", id, s]));
+    }
+    b.push(json!(["mount", 1, "hud", null]));
+    u.commit(Value::Array(b));
+}
+
+/// The window's sizes as its edges are dragged back and forth: 200 sizes from 3765x1446 to 4324x1745 (as a drag
+/// logged in game, 2026-12-08), each scale a new text size unless one before had it.
+fn dragged_sizes() -> impl Iterator<Item = (u32, u32)> {
+    let mut x: u64 = 12345;
+    (0..200).map(move |_| {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        #[allow(clippy::cast_possible_truncation, reason = "below 560")]
+        (3765 + ((x >> 13) % 560) as u32, 1446 + ((x >> 33) % 300) as u32)
+    })
+}
+
+#[test]
+fn every_page_a_frame_draws_from_reaches_the_renderer_while_the_window_is_resized() {
+    // (the sizes' glyphs fill the atlas's 4 pages, then the page drawn from longest ago is evicted: the frame that
+    //  evicts one hands over its new page and what its paint drew on the others)
+    let mut u = Ui::new();
+    menu_text(&mut u);
+    let mut gpu = PageCopies::default();
+    let idle = Input::default();
+    for (w, h) in dragged_sizes() {
+        if let Some(f) = u.core.tick(&idle, w, h) {
+            gpu.take(&f, &u.core.atlas, &format!("{w}x{h}"));
+        }
+    }
+    assert!(u.core.atlas.stats().evictions > 0, "the sizes filled the atlas");
+}
+
+#[test]
+fn a_window_dragged_to_many_sizes_keeps_every_letter() {
+    // (the old sizes' glyphs fill every page; the newest size's land in what room each page has left, so each page
+    //  holds a glyph of this frame and none can be evicted: a glyph needing a new shelf finds no room, every frame)
+    let mut u = Ui::new();
+    menu_text(&mut u);
+    let idle = Input::default();
+    let want = glyph_quads(&u.core.tick(&idle, 3765, 1446).expect("the first frame"));
+    assert!(want > 150, "the text has its glyphs: {want}");
+    let mut drawn = want;
+    for (w, h) in dragged_sizes() {
+        // (the resize's frame, then the next present at that size)
+        for _ in 0..2 {
+            if let Some(f) = u.core.tick(&idle, w, h) {
+                drawn = glyph_quads(&f);
+            }
+        }
+        assert_eq!(drawn, want, "at {w}x{h}, glyphs drawn ({:?})", u.core.atlas.stats());
+    }
+}
+
+#[test]
+fn the_menus_tab_titles_keep_their_page_while_other_text_fills_the_atlas() {
+    // (the hosted page's top Tabs' titles are drawn in its host's banner, a list of their own: while the page is kept,
+    //  another mod's HUD text drawn at a new size each frame fills the atlas, and the page drawn from longest ago is
+    //  evicted)
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", null],
+        ["create", 2, "Tabs", {"titles": ["Graphics", "Display", "Audio", "Controls", "Game", "Mods"]}],
+        ["create", 3, "Pressable", null], ["insert", 1, 2, 0], ["insert", 2, 3, 0], ["mount", 1, "settings", null]]));
+    let mut other = Shadow::default();
+    let mut hud = |u: &mut Ui, b: Value| {
+        let changes = other.commit(&b, ALL, &|_| Ok(())).expect("a batch the main thread keeps");
+        u.core.apply(Msg::Batch { mod_serial: 2, id: Arc::from("other"), name: Arc::from("Other"), changes });
+    };
+    hud(
+        &mut u,
+        json!([["style", 1, {"fontSize": 30}], ["create", 1, "Text", {"style": 1}],
+            ["text", 1, "Skip title screen, Original resolution"], ["mount", 1, "hud", null]]),
+    );
+    let host = Some(Host {
+        rect: [100.0, 100.0, 900.0, 700.0],
+        mod_id: "test".into(),
+        surface: 1,
+        bar: Some([0.0, 0.0, 1920.0, 80.0]),
+        fallback: None,
+        unhosted: None,
+        hint_bar: 0.0,
+        lift: false,
+        action: None,
+        density: 1.0,
+    });
+    let menu = Input { flags: flag::MENU_OPEN | flag::HOSTED, host, ..Input::default() };
+    let mut gpu = PageCopies::default();
+    let f = u.tick(&menu).expect("the first frame");
+    assert!(f.roots.iter().any(|g| g.kind == root::HOSTED_BAR && g.count > 0), "the titles in the banner");
+    gpu.take(&f, &u.core.atlas, "the first frame");
+    let paints = u.core.work.paints;
+    for i in 0..300u32 {
+        let size = 30.0 + f64::from(i) * 0.25;
+        hud(&mut u, json!([["style", 2 + i, {"fontSize": size}], ["set", 1, {"style": 2 + i}]]));
+        if let Some(f) = u.tick(&menu) {
+            gpu.take(&f, &u.core.atlas, &format!("the HUD text at {size} px"));
+        }
+    }
+    assert!(u.core.atlas.stats().evictions > 0, "the HUD's sizes filled the atlas");
+    assert!(u.core.work.paints - paints < 400, "the menu's page kept, not painted each frame");
+}
+
+#[test]
+fn a_root_whose_only_glyph_found_no_room_is_drawn_again_after_the_repack() {
+    // (another mod's root of one letter, painted after the menu in the frame that has no room: its glyph skipped, its
+    //  list samples no page, so a repack that paints again only the lists of the pages it let go leaves it blank)
+    let mut u = Ui::new();
+    menu_text(&mut u);
+    let mut other = Shadow::default();
+    let changes = other
+        .commit(
+            &json!([["style", 1, {"fontSize": 48}], ["create", 1, "Text", {"style": 1}], ["text", 1, "o"],
+                ["mount", 1, "hud", null]]),
+            ALL,
+            &|_| Ok(()),
+        )
+        .expect("a batch the main thread keeps");
+    u.core.apply(Msg::Batch { mod_serial: 2, id: Arc::from("other"), name: Arc::from("Other"), changes });
+    let idle = Input::default();
+    let want = glyph_quads(&u.core.tick(&idle, 3765, 1446).expect("the first frame"));
+    let mut drawn = want;
+    for (w, h) in dragged_sizes() {
+        for _ in 0..2 {
+            if let Some(f) = u.core.tick(&idle, w, h) {
+                drawn = glyph_quads(&f);
+            }
+        }
+        assert_eq!(drawn, want, "at {w}x{h}, glyphs drawn ({:?})", u.core.atlas.stats());
+    }
+}
+
+/// Six of these differently sized A's fit on a page at 6x (three to a shelf, two shelves), drawn in their order: the
+/// larger `i`, the smaller the A (about 326 x 359 texels), so a shelf one makes takes those after it (a shelf takes no
+/// glyph taller than itself: with the sizes growing, each new height made a shelf of its own, and four filled a page).
+fn atlas_letters(id: u32, sizes: impl IntoIterator<Item = u32>) -> Value {
+    let commands: Vec<_> = sizes
+        .into_iter()
+        .map(|i| json!(["text", 0, 0, "A", "ink", 89.0 + (18.0 - f64::from(i)) / 16.0, "start", false, null]))
+        .collect();
+    json!(["draw", id, commands])
+}
+
+fn atlas_ui(pages: usize) -> Ui {
+    let mut u = Ui::new();
+    u.core.fonts.set_system_auto(false);
+    u.core.atlas = Atlas::with_pages(pages, 1);
+    u.commit(json!([["style", 1, {"size": {"width": 100, "height": 120},
+        "exit": {"opacity": 0, "duration": 1, "easing": "linear"}}]]));
+    u
+}
+
+fn atlas_tick(u: &mut Ui, dt: f32) -> Option<Frame> {
+    u.core.tick(&at(dt), 11520, 6480)
+}
+
+#[test]
+fn idle_ticks_bring_a_repack_due_and_restore_the_missing_glyph() {
+    let mut u = atlas_ui(1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 0..6)]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+
+    u.commit(json!([atlas_letters(1, std::iter::once(0).chain(6..12))]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1, "the old sizes hold the page");
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6, "the repack still has one glyph too many");
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+
+    u.commit(json!([atlas_letters(1, [0, 11])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1, "the retry is queued during cooldown");
+    for _ in 0..crate::atlas::REPACK_GAP - 2 {
+        assert!(atlas_tick(&mut u, 0.0).is_none(), "the cooldown emits no frames");
+    }
+    let recovered = atlas_tick(&mut u, 0.0).expect("the retry becomes due on an idle tick");
+    assert_eq!(glyph_quads(&recovered), 2);
+    assert_eq!(u.core.atlas.stats().repacks, 2);
+}
+
+fn full_atlas_with_two_roots() -> (Ui, PageCopies, u32) {
+    let mut u = atlas_ui(2);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 0..6),
+        ["create", 2, "Canvas", {"style": 1}], ["mount", 2, "hud", null], atlas_letters(2, 6..12)]));
+    let first = atlas_tick(&mut u, 0.0).unwrap();
+    assert_eq!(glyph_quads(&first), 12);
+    assert_eq!(first.pages.len(), 2);
+    let held = pages_of(&u.core.roots[&(1, 1)].painted).next().unwrap();
+    let mut gpu = PageCopies::default();
+    gpu.take(&first, &u.core.atlas, "the full atlas");
+    (u, gpu, held)
+}
+
+#[test]
+fn a_partial_repack_waits_for_a_fading_roots_page_and_retries_as_it_ends() {
+    let (mut u, mut gpu, held) = full_atlas_with_two_roots();
+    u.commit(json!([["unmount", 1], ["remove", 1], atlas_letters(2, std::iter::once(6).chain(12..18))]));
+    let missed = atlas_tick(&mut u, 0.0).unwrap();
+    assert_eq!(glyph_quads(&missed), 7, "six fading glyphs and one glyph from the live root");
+    gpu.take(&missed, &u.core.atlas, "the exit starts");
+    let partial = atlas_tick(&mut u, 0.25).unwrap();
+    gpu.take(&partial, &u.core.atlas, "the partial repack");
+    assert_eq!(partial.dropped_pages.len(), 1);
+    assert!(!partial.dropped_pages.contains(&held), "the exit still samples its page");
+    assert_eq!(glyph_quads(&partial), 12, "one live glyph still has no room");
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+
+    let fading = atlas_tick(&mut u, 0.25).unwrap();
+    gpu.take(&fading, &u.core.atlas, "the exit continues");
+    assert!(fading.dropped_pages.is_empty());
+    assert_eq!(glyph_quads(&fading), 12);
+    let recovered = atlas_tick(&mut u, 0.5).unwrap();
+    gpu.take(&recovered, &u.core.atlas, "the first frame after the exit");
+    assert!(recovered.dropped_pages.contains(&held));
+    assert_eq!(glyph_quads(&recovered), 7, "all the live glyphs as soon as the exit ends");
+    assert_eq!(u.core.atlas.stats().repacks, 2);
+}
+
+#[test]
+fn a_partial_repack_retries_as_the_exit_ends_though_its_held_page_has_a_glyph_no_list_draws() {
+    let (mut u, mut gpu, held) = full_atlas_with_two_roots();
+    // (root 1 lets one of its A's go: still on the page the exit will hold, drawn by no list)
+    u.commit(json!([atlas_letters(1, 0..5)]));
+    let fewer = atlas_tick(&mut u, 0.0).unwrap();
+    gpu.take(&fewer, &u.core.atlas, "root 1 draws five");
+    assert_eq!(glyph_quads(&fewer), 11);
+    u.commit(json!([["unmount", 1], ["remove", 1], atlas_letters(2, std::iter::once(6).chain(12..18))]));
+    let missed = atlas_tick(&mut u, 0.0).unwrap();
+    gpu.take(&missed, &u.core.atlas, "the exit starts");
+    assert_eq!(glyph_quads(&missed), 6, "five fading glyphs and one glyph from the live root");
+    let partial = atlas_tick(&mut u, 0.25).unwrap();
+    gpu.take(&partial, &u.core.atlas, "the partial repack");
+    assert!(!partial.dropped_pages.contains(&held), "the exit still samples its page");
+    assert_eq!(glyph_quads(&partial), 11, "one live glyph still has no room");
+
+    let fading = atlas_tick(&mut u, 0.25).unwrap();
+    gpu.take(&fading, &u.core.atlas, "the exit continues");
+    assert!(fading.dropped_pages.is_empty());
+    // (a glyph no list draws on the held page: the miss is the exit's, not text overflowing the atlas, so the retry
+    //  comes as the exit ends and not REPACK_GAP ticks later)
+    let recovered = atlas_tick(&mut u, 0.5).unwrap();
+    gpu.take(&recovered, &u.core.atlas, "the first frame after the exit");
+    assert!(recovered.dropped_pages.contains(&held));
+    assert_eq!(glyph_quads(&recovered), 7, "all the live glyphs as soon as the exit ends");
+    assert_eq!(u.core.atlas.stats().repacks, 2);
+}
+
+#[test]
+fn a_first_miss_with_every_resident_glyph_drawn_retries_when_the_exit_ends() {
+    let (mut u, mut gpu, held) = full_atlas_with_two_roots();
+    u.commit(json!([["unmount", 1], ["remove", 1], atlas_letters(2, 6..13)]));
+    let missed = atlas_tick(&mut u, 0.0).unwrap();
+    gpu.take(&missed, &u.core.atlas, "the exit starts");
+    assert_eq!(glyph_quads(&missed), 12, "every resident glyph is still drawn");
+    assert_eq!(u.core.atlas.stats().skipped, 1);
+
+    let fading = atlas_tick(&mut u, 0.5).unwrap();
+    gpu.take(&fading, &u.core.atlas, "the exit continues");
+    assert!(fading.dropped_pages.is_empty());
+    assert_eq!(glyph_quads(&fading), 12);
+    assert_eq!(u.core.atlas.stats().repacks, 0);
+
+    let recovered = atlas_tick(&mut u, 0.5).unwrap();
+    gpu.take(&recovered, &u.core.atlas, "the first frame after the exit");
+    assert!(recovered.dropped_pages.contains(&held));
+    assert_eq!(glyph_quads(&recovered), 7, "the missing live glyph returns without another edit");
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+}
+
+#[test]
+fn a_capacity_miss_does_not_repack_glyphs_drawn_by_a_later_or_cached_root() {
+    let mut u = atlas_ui(1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, [0]),
+        ["create", 2, "Canvas", {"style": 1}], ["mount", 2, "hud", null], atlas_letters(2, 1..6)]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    let paints = u.core.work.paints;
+
+    u.commit(json!([atlas_letters(1, [0, 6])]));
+    u.core.roots.get_mut(&(1, 2)).unwrap().repaint = true;
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    assert_eq!(u.core.work.paints, paints + 2, "the later root paints in the same frame as the miss");
+    assert_eq!(u.core.atlas.stats().skipped, 1);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "the later root used every other resident glyph");
+
+    u.commit(json!([atlas_letters(1, [0, 7])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    assert_eq!(u.core.work.paints, paints + 3, "the later root kept its cached list");
+    assert_eq!(u.core.atlas.stats().skipped, 2);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "the cached list also uses every other resident glyph");
+}
+
+/// A batch of another mod's (`mod_serial`, its own `shadow`: ids are a mod's own).
+fn commit_mod(u: &mut Ui, shadow: &mut Shadow, mod_serial: u32, b: Value) {
+    let changes = shadow.commit(&b, ALL, &|_| Ok(())).expect("a batch the main thread keeps");
+    u.core.apply(Msg::Batch { mod_serial, id: Arc::from("other"), name: Arc::from("Other"), changes });
+}
+
+#[test]
+fn a_miss_with_every_resident_glyph_drawn_recovers_when_another_mods_root_goes_at_once() {
+    // (a mod that stops takes its roots at once, with no exit: the root that missed a glyph keeps its list, so no glyph
+    //  is looked up again; the miss itself has to bring the repack once the room is there)
+    let mut u = atlas_ui(1);
+    let mut other = Shadow::default();
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, [0])]));
+    let five = json!([["style", 1, {"size": {"width": 100, "height": 120}}],
+        ["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 1..6)]);
+    commit_mod(&mut u, &mut other, 2, five);
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+
+    u.commit(json!([atlas_letters(1, [0, 6])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6, "the other mod's list draws the rest of the page");
+    assert_eq!(u.core.atlas.stats().skipped, 1);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "every resident glyph drawn: nothing to repack while it stays");
+
+    u.core.apply(Msg::Gone(2));
+    let gone = atlas_tick(&mut u, 0.0).expect("a frame for the mod gone");
+    assert_eq!(glyph_quads(&gone), 1, "root 1's list as it was painted, one A short");
+    let recovered = atlas_tick(&mut u, 0.0).expect("the repack its room brings");
+    assert_eq!(glyph_quads(&recovered), 2, "both of root 1's A's, at the same window size");
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "then idle");
+}
+
+#[test]
+fn a_list_short_of_a_glyph_repacks_nothing_while_its_own_glyphs_fill_the_page_nor_once_painted_with_room() {
+    // (the root that missed waits for room; frames that change nothing of the atlas's room repack nothing; painted
+    //  again with every glyph in, its miss is over, though old glyphs now hold room)
+    let mut u = atlas_ui(1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 0..7),
+        ["create", 2, "Box", null], ["mount", 2, "hud", null]]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    assert_eq!(u.core.atlas.stats().skipped, 1);
+    for i in 0..3 {
+        u.core.roots.get_mut(&(1, 2)).unwrap().repaint = true;
+        assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).expect("another root's frame")), 6, "frame {i}");
+    }
+    assert!(atlas_tick(&mut u, 0.0).is_none());
+    assert_eq!(u.core.atlas.stats().repacks, 0, "its own glyphs fill the page");
+
+    u.commit(json!([atlas_letters(1, [0])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "nothing short: the five old A's wait for a miss");
+    assert_eq!(u.core.atlas.stats().repacks, 0);
+}
+
+#[test]
+fn text_changing_beside_a_list_the_atlas_cannot_hold_brings_no_repack_that_gives_no_list_its_glyphs() {
+    // (root 1 lacks twelve A's of room; root 2's one A takes a new size each frame, leaving its old one not drawn: room
+    //  for one A, less than the lists lack and less than an eighth of the two pages, so a repack would give neither
+    //  list its A's, every REPACK_GAP ticks while the text changes)
+    let mut u = atlas_ui(2);
+    u.commit(json!([["create", 2, "Canvas", {"style": 1}], ["mount", 2, "hud", null], atlas_letters(2, [0])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 1..24)]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 12, "eleven of root 1's 23 A's beside root 2's");
+    assert_eq!(u.core.atlas.stats().skipped, 12);
+    let gap = u32::try_from(crate::atlas::REPACK_GAP).unwrap();
+    for i in 24..24 + 3 * gap {
+        u.commit(json!([atlas_letters(2, [i])]));
+        let f = atlas_tick(&mut u, 0.0).expect("root 2's frame");
+        assert_eq!(glyph_quads(&f), 11, "root 1's eleven; root 2's A of size {i} finds no room");
+    }
+    assert_eq!(u.core.atlas.stats().repacks, 0);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "then idle");
+}
+
+#[test]
+fn a_glyph_a_list_draws_twice_and_has_no_room_for_is_lacked_once() {
+    // (root 1 keeps five of its six A's and draws a smaller one twice: the sixth, not drawn, holds room for one of it,
+    //  less than an eighth of the page; counted twice, the A lacked more room than that, and no repack came)
+    let mut u = atlas_ui(1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 0..6)]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    u.commit(json!([atlas_letters(1, (0..5).chain([6, 6]))]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 5, "the new A has no room");
+    assert_eq!(u.core.atlas.stats().skipped, 2);
+    let recovered = atlas_tick(&mut u, 0.0).expect("the repack");
+    assert_eq!(glyph_quads(&recovered), 7, "the five A's, and the new one twice");
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+    assert!(atlas_tick(&mut u, 0.0).is_none(), "then idle");
+}
+
+#[test]
+fn a_retry_queued_in_the_cooldown_is_dropped_once_no_list_lacks_room() {
+    // (the retry the cooldown holds back: root 1 then draws only an A on the page, so nothing lacks room, and the
+    //  cooldown's end brings no repack and no frame)
+    let mut u = atlas_ui(1);
+    u.commit(json!([["create", 1, "Canvas", {"style": 1}], ["mount", 1, "hud", null], atlas_letters(1, 0..6)]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6);
+    u.commit(json!([atlas_letters(1, std::iter::once(0).chain(6..12))]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1, "the old sizes hold the page");
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 6, "the repack still has one glyph too many");
+    u.commit(json!([atlas_letters(1, [0, 11])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1, "the retry is queued during cooldown");
+    u.commit(json!([atlas_letters(1, [0])]));
+    assert_eq!(glyph_quads(&atlas_tick(&mut u, 0.0).unwrap()), 1, "an A on the page: nothing lacks room");
+    for _ in 0..2 * crate::atlas::REPACK_GAP {
+        assert!(atlas_tick(&mut u, 0.0).is_none(), "no repack, no frame");
+    }
+    assert_eq!(u.core.atlas.stats().repacks, 1);
+}
+
+#[test]
+fn a_pad_keybind_keeps_the_let_gos_between_two_ticks() {
+    // (presents the UI did not take yet are merged into one tick: Left, nothing, Right was dpadLeft+dpadRight)
+    const A: u32 = 1;
+    const B: u32 = 1 << 1;
+    const L: u32 = 1 << 4;
+    const R: u32 = 1 << 5;
+    const LEFT: u32 = 1 << 12;
+    const UP: u32 = 1 << 13;
+    const RIGHT: u32 = 1 << 14;
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+        ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": true}],
+        ["insert", 1, 2, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let changes = |u: &mut Ui| -> Vec<Payload> {
+        u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).map(|e| e.payload).collect()
+    };
+    let pad = |pad: u32| Input { pad, flags: flag::PAD, ..Input::default() };
+    let merged = |presents: &[u32]| {
+        presents.iter().skip(1).fold(pad(presents[0]), |earlier, &p| {
+            let mut now = pad(p);
+            now.absorb(earlier);
+            now
+        })
+    };
+    let listen = |u: &mut Ui| {
+        u.tick(&Input { nav: navb::CONFIRM, ..pad(A) });
+        u.tick(&pad(0));
+        assert!(u.core.output().flags & out::LISTENS_PAD != 0, "listening");
+    };
+    listen(&mut u);
+    let m = merged(&[LEFT, 0, RIGHT]);
+    assert_eq!((m.pad, m.pad_trail.iter().collect::<Vec<_>>()), (RIGHT, vec![LEFT, 0]));
+    u.tick(&m);
+    assert_eq!(changes(&mut u), [Payload::Text("dpadLeft".into())], "Left let go ended it: Right came after");
+    u.tick(&pad(0));
+    // (several let-gos in one tick: R let go first does not end L+R; then all let go, then Up)
+    listen(&mut u);
+    u.tick(&merged(&[L | R, R, 0, UP]));
+    assert_eq!(changes(&mut u), [Payload::Text("l+r".into())], "ended at the let-go of both, before Up");
+    u.tick(&pad(0));
+    // (the A that started it let go in the same tick as two taps: the first tap is the button)
+    u.tick(&Input { nav: navb::CONFIRM, ..pad(A) });
+    u.tick(&merged(&[A, 0, LEFT, 0, RIGHT, 0, UP]));
+    assert_eq!(changes(&mut u), [Payload::Text("dpadLeft".into())]);
+    u.tick(&pad(0));
+    // (a tap between two ticks is still taken)
+    listen(&mut u);
+    u.tick(&merged(&[B, 0]));
+    assert_eq!(changes(&mut u), [Payload::Text("b".into())]);
+    // (L, L+R, R, nothing: one chord, let go one button at a time)
+    listen(&mut u);
+    u.tick(&merged(&[L, L | R, R, 0]));
+    assert_eq!(changes(&mut u), [Payload::Text("l+r".into())]);
+    // (nothing let go: one chord held, as before)
+    listen(&mut u);
+    u.tick(&merged(&[L, L | R]));
+    u.tick(&pad(0));
+    assert_eq!(changes(&mut u), [Payload::Text("l+r".into())]);
+    // (the game's window no longer in front: what was held is not let go, nothing is kept)
+    listen(&mut u);
+    u.tick(&pad(L));
+    u.tick(&Input { pad_lost: true, ..pad(0) });
+    assert_eq!(changes(&mut u), [], "no chord from a lost front");
+    assert!(u.core.output().flags & out::LISTENS == 0, "it stopped");
+    // (the trail keeps its first changes; past them, the newest last)
+    let mut t = crate::input::PadTrail::default();
+    for p in 1..=20 {
+        t.push(p);
+        t.push(p);
+    }
+    let kept: Vec<u32> = t.iter().collect();
+    assert_eq!(kept.len(), crate::input::PadTrail::N);
+    assert_eq!((kept[0], kept[14], kept[15]), (1, 15, 20));
+}
+
+/// A pad Keybind (`pad`: a keybind setting's second field in the Mods tab) takes the controller's buttons, never a key
+/// (the setting's check refuses a key's name as a `pad`: "\"pad\" is a button's name"). The controls pressed while it
+/// listens are its chord, named in `PadButton`'s order once all are let go; the button held as it began (the A that
+/// started it) is no part of it; the controller's moves do nothing meanwhile (B is a button to take). The keyboard's
+/// Esc stops it, Delete clears it. A key Keybind still takes a key.
+#[test]
+fn a_pad_keybind_takes_a_chord_of_the_controllers_buttons_not_a_key() {
+    const A: u32 = 1;
+    const B: u32 = 1 << 1;
+    const L: u32 = 1 << 4;
+    const R: u32 = 1 << 5;
+    const F2: u16 = 0x71;
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+        ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": true}],
+        ["create", 3, "Keybind", {"style": 91, "onChange": true}],
+        ["insert", 1, 2, 0], ["insert", 1, 3, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let changes = |u: &mut Ui, node: u32| -> Vec<Payload> {
+        u.core.take_events().into_iter().filter(|e| e.node == node && e.kind == Ev::Change).map(|e| e.payload).collect()
+    };
+    let listens = |u: &mut Ui| u.core.output().flags & out::LISTENS != 0;
+    let pad = |pad: u32, nav: u32| Input { pad, nav, flags: flag::PAD, ..Input::default() };
+    // (A pressed on it: it listens, the A still held)
+    u.tick(&pad(A, navb::CONFIRM));
+    assert!(listens(&mut u), "listening");
+    u.tick(&Input { keys: vec![F2], nav: 0, pad: A, ..Input::default() });
+    assert_eq!(changes(&mut u, 2), [], "a key is no button");
+    assert!(listens(&mut u), "still listening after a key");
+    // (L with the A still held, then R as the A is let go; L let go first: nothing until R is too)
+    u.tick(&pad(A | L, navb::TAB_PREV));
+    u.tick(&pad(L | R, navb::TAB_NEXT));
+    u.tick(&pad(R, 0));
+    assert_eq!(changes(&mut u, 2), [], "a button still held");
+    assert!(listens(&mut u), "still listening while a button is held");
+    u.tick(&pad(0, 0));
+    assert_eq!(changes(&mut u, 2), [Payload::Text("l+r".into())], "the chord, without the A that started it");
+    assert!(!listens(&mut u), "it has its chord");
+    // (B, the Back button, is a button to take)
+    u.tick(&pad(A, navb::CONFIRM));
+    u.tick(&pad(0, 0));
+    u.tick(&pad(B, navb::BACK));
+    assert!(listens(&mut u), "B does not stop it");
+    u.tick(&pad(0, 0));
+    assert_eq!(changes(&mut u, 2), [Payload::Text("b".into())]);
+    // (the keyboard's Esc stops it, Delete clears it)
+    u.tick(&pad(A, navb::CONFIRM));
+    u.tick(&Input { keys: vec![vk::ESCAPE], nav: navb::BACK, pad: A, ..Input::default() });
+    assert!(!listens(&mut u), "Esc stops it");
+    assert_eq!(changes(&mut u, 2), []);
+    u.tick(&pad(0, 0));
+    u.tick(&pad(A, navb::CONFIRM));
+    u.tick(&Input { keys: vec![vk::DELETE], nav: navb::RESET, ..Input::default() });
+    assert_eq!(changes(&mut u, 2), [Payload::Text(String::new())], "Delete clears it");
+    // (a key Keybind, clicked: it takes a key as before)
+    let r = u.core.hit((1, 3)).unwrap().rect;
+    let p = [(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5];
+    u.tick(&Input {
+        pointer: p,
+        pressed: button::LEFT,
+        buttons: button::LEFT,
+        flags: flag::POINTER_IN,
+        ..Input::default()
+    });
+    u.tick(&Input { pointer: p, released: button::LEFT, flags: flag::POINTER_IN, ..Input::default() });
+    assert!(listens(&mut u), "the key Keybind listens");
+    u.tick(&Input { pointer: p, keys: vec![F2], flags: flag::POINTER_IN, ..Input::default() });
+    assert_eq!(changes(&mut u, 3), [Payload::Text("F2".into())], "a key Keybind takes a key");
+}
+
+/// A mod's own page in the Mods tab (Longshot #4481): the hosted page (mod 1) has the tab bar (7) over a Scroll (8) with
+/// a Slot; the Mods tab (mod 2) fills it with its Back (20), a Slot and a row under it (21); the mod (3) fills that one
+/// with its Back (30) and `rows` rows from 100 on, each 60 high in a focusRow Box (1000 on), `gap` of nothing before the
+/// last.
+fn mods_own_page(u: &mut Ui, rows: u32, gap: u32) -> impl Fn(u32, &[u16]) -> Input + use<> {
+    let column = json!({"flexDirection": "column", "size": {"width": "100%", "height": "100%"}});
+    u.commit(json!([["style", 1, column], ["create", 1, "Box", {"style": 1}],
+        ["create", 7, "Tabs", {"titles": ["One", "Two"], "selected": 0}],
+        ["style", 2, {"flexDirection": "column", "size": {"width": "100%"}, "flexGrow": 1, "flexBasis": 0}],
+        ["create", 8, "Scroll", {"style": 2}], ["create", 3, "Slot", {"name": "body"}],
+        ["insert", 8, 3, 0], ["insert", 1, 7, 0], ["insert", 1, 8, 0], ["mount", 1, "settings", null]]));
+    let mount = |u: &mut Ui, serial: u32, id: &str, b: Vec<Value>| {
+        let changes = Shadow::default().commit(&Value::Array(b), ALL, &|_| Ok(())).unwrap();
+        u.core.apply(Msg::Batch { mod_serial: serial, id: Arc::from(id), name: Arc::from(id), changes });
+    };
+    let styles = || {
+        vec![
+            json!(["style", 1, {"flexDirection": "column", "size": {"width": "100%"}, "flexShrink": 0}]),
+            json!(["style", 2, {"size": {"width": 540, "height": 60}, "flexShrink": 0}]),
+            json!(["style", 3, {"size": {"width": 540, "height": gap}, "flexShrink": 0}]),
+            json!(["create", 5, "Box", {"style": 1}]),
+        ]
+    };
+    let row = json!({"onPress": true, "style": 2});
+    let back = json!({"onPress": true, "style": 2, "focusKey": "@back"});
+    let mut b = styles();
+    b.extend([
+        json!(["create", 20, "Pressable", back]),
+        json!(["create", 4, "Slot", {"name": "inner"}]),
+        json!(["create", 21, "Pressable", row]),
+        json!(["insert", 5, 20, 0]),
+        json!(["insert", 5, 4, 0]),
+        json!(["insert", 5, 21, 0]),
+        json!(["mount", 5, "slot", {"hash": format!("{:x}", crate::ops::slot_hash("test", "body"))}]),
+    ]);
+    mount(u, 2, "mods-tab", b);
+    let mut b = styles();
+    b.extend([json!(["create", 30, "Pressable", back]), json!(["insert", 5, 30, 0])]);
+    for i in 0..rows {
+        if gap > 0 && i + 1 == rows {
+            b.extend([json!(["create", 9, "Box", {"style": 3}]), json!(["insert", 5, 9, 0])]);
+        }
+        b.extend([
+            json!(["create", 1000 + i, "Box", {"style": 2, "focusRow": true}]),
+            json!(["create", 100 + i, "Pressable", row]),
+            json!(["insert", 1000 + i, 100 + i, 0]),
+            json!(["insert", 5, 1000 + i, 0]),
+        ]);
+    }
+    b.push(json!(["mount", 5, "slot", {"hash": format!("{:x}", crate::ops::slot_hash("mods-tab", "inner"))}]));
+    mount(u, 3, "filler", b);
+    let host = Some(Host {
+        rect: [100.0, 100.0, 900.0, 700.0],
+        mod_id: "test".into(),
+        surface: 1,
+        bar: None,
+        fallback: None,
+        unhosted: None,
+        hint_bar: 0.0,
+        lift: false,
+        action: None,
+        density: 1.0,
+    });
+    let input = move |nav, keys: &[u16]| Input {
+        nav,
+        keys: keys.to_vec(),
+        flags: flag::MENU_OPEN | flag::HOSTED,
+        host: host.clone(),
+        dt: 1.0,
+        ..Input::default()
+    };
+    for _ in 0..4 {
+        u.tick(&input(0, &[]));
+    }
+    input
+}
+
+/// `nav` pressed until the focus stays where it is (or 60 times): the controls it stopped at.
+fn walk_page(u: &mut Ui, input: &impl Fn(u32, &[u16]) -> Input, nav: u32) -> Vec<(u32, u32)> {
+    let mut seen: Vec<(u32, u32)> = Vec::new();
+    for _ in 0..60 {
+        u.tick(&input(nav, &[]));
+        u.tick(&input(0, &[]));
+        let Some(f) = u.core.focused().1.filter(|f| seen.last() != Some(f)) else { break };
+        seen.push(f);
+    }
+    seen
+}
+
+#[test]
+fn down_and_up_stop_at_every_row_of_a_mods_own_page_and_light_it() {
+    let mut u = Ui::new();
+    let input = mods_own_page(&mut u, 30, 0);
+    u.core.set_focus(Some((3, 100)));
+    u.tick(&input(0, &[]));
+    let mut want: Vec<(u32, u32)> = (101..130).map(|i| (3, i)).collect();
+    want.push((2, 21));
+    assert_eq!(walk_page(&mut u, &input, navb::DOWN), want, "Down: every row, then the one under the page");
+    let mut want: Vec<(u32, u32)> = (100..130).rev().map(|i| (3, i)).collect();
+    want.extend([(3, 30), (2, 20), (1, 7)]);
+    assert_eq!(walk_page(&mut u, &input, navb::UP), want, "Up: every row, both Backs, then the tab bar");
+    // (the row with the focus is lit, on the mod's page as on the menu's)
+    u.core.set_focus(Some((3, 110)));
+    u.tick(&input(navb::DOWN, &[]));
+    u.tick(&input(0, &[]));
+    assert_eq!(u.core.lit_row(), Some((3, 1011)));
+}
+
+#[test]
+fn a_row_past_a_long_gap_comes_before_the_tab_bar() {
+    let mut u = Ui::new();
+    let input = mods_own_page(&mut u, 4, 1500);
+    u.core.set_focus(Some((3, 103)));
+    for _ in 0..3 {
+        u.tick(&input(0, &[]));
+    }
+    u.tick(&input(navb::UP, &[]));
+    assert_eq!(u.core.focused().1, Some((3, 102)), "the row over the gap, not the tab bar over the view");
+}
+
+#[test]
+fn page_down_goes_through_a_mods_own_page() {
+    let mut u = Ui::new();
+    let input = mods_own_page(&mut u, 30, 0);
+    u.core.set_focus(Some((3, 100)));
+    u.tick(&input(0, &[]));
+    let mut last = 100;
+    for _ in 0..2 {
+        u.tick(&input(0, &[vk::NEXT]));
+        u.tick(&input(0, &[]));
+        let (serial, id) = u.core.focused().1.expect("a focus");
+        assert!(serial == 3 && id > last && id < 130, "a view on in the mod's page: {serial} {id}, from {last}");
+        last = id;
+    }
+}
+
+#[test]
+fn back_on_a_mods_own_page_is_that_pages_back_first() {
+    let mut u = Ui::new();
+    let input = mods_own_page(&mut u, 5, 0);
+    let pressed = |u: &mut Ui| -> Vec<(u32, u32)> {
+        let all = u.core.take_events();
+        all.into_iter().filter(|e| e.kind == Ev::Press).map(|e| (e.mod_serial, e.node)).collect()
+    };
+    for (focus, back) in [((3, 102), (3, 30)), ((2, 21), (2, 20))] {
+        u.core.set_focus(Some(focus));
+        u.tick(&input(0, &[]));
+        pressed(&mut u);
+        u.tick(&input(navb::BACK, &[]));
+        assert_eq!(pressed(&mut u), [back], "Back with the focus on {focus:?}");
+    }
 }

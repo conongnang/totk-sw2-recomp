@@ -76,9 +76,13 @@ RomfsFile romfs_os_open(const char *path) {
 }
 /* (an overlapped read on a handle others read too waits on an event of its own: one a call, made and closed with it, a
    few microseconds against the read; a thread's own kept one would outlive its thread) */
-int64_t romfs_os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n) {
+static int64_t os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n, uint64_t *read, unsigned long *error) {
+    *read = 0;
     HANDLE ev = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!ev) return -1;
+    if (!ev) {
+        *error = GetLastError();
+        return -1;
+    }
     uint64_t done = 0;
     int64_t result = 0;
     while (done < n) {
@@ -89,7 +93,8 @@ int64_t romfs_os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n) {
         DWORD got = 0, want = (DWORD)(n - done > 0x40000000 ? 0x40000000 : n - done);
         if (!ReadFile(f, (uint8_t *)buf + done, want, &got, &ov) &&
             (GetLastError() != ERROR_IO_PENDING || !GetOverlappedResult(f, &ov, &got, TRUE))) {
-            if (GetLastError() != ERROR_HANDLE_EOF) result = -1;
+            *error = GetLastError();   /* (before another call sets its own) */
+            if (*error != ERROR_HANDLE_EOF) result = -1, *read = done;
             break;
         }
         if (!got) break;
@@ -105,11 +110,14 @@ int64_t romfs_os_size(RomfsFile f) {
 void romfs_os_close(RomfsFile f) { CloseHandle(f); }
 #else
 RomfsFile romfs_os_open(const char *path) { return open(path, O_RDONLY | O_CLOEXEC); }
-int64_t romfs_os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n) {
+static int64_t os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n, uint64_t *read, unsigned long *error) {
     uint64_t done = 0;
     while (done < n) {
         const ssize_t got = pread(f, (uint8_t *)buf + done, (size_t)(n - done > 0x40000000 ? 0x40000000 : n - done), (off_t)(off + done));
-        if (got < 0) return -1;
+        if (got < 0) {
+            *read = done, *error = (unsigned long)errno;
+            return -1;
+        }
         if (!got) break;
         done += (uint64_t)got;
     }
@@ -121,6 +129,19 @@ int64_t romfs_os_size(RomfsFile f) {
 }
 void romfs_os_close(RomfsFile f) { close(f); }
 #endif
+/* (os_read: -1 when the system refuses, with its error and the bytes read before that) */
+int64_t romfs_os_read(RomfsFile f, uint64_t off, void *buf, uint64_t n) {
+    uint64_t read;
+    unsigned long error;
+    return os_read(f, off, buf, n, &read, &error);
+}
+int64_t romfs_game_read(RomfsFile f, uint64_t off, void *buf, uint64_t n) {
+    uint64_t read;
+    unsigned long error;
+    const int64_t got = os_read(f, off, buf, n, &read, &error);
+    if (got < 0) hos_romfs_unreadable(off + read, n - read, error);   /* (nothing more asked of a drive that may be gone) */
+    return got;
+}
 
 static int fail(char *why, size_t cap, const char *text, const char *path) {
     if (why && cap) snprintf(why, cap, text, path);
@@ -389,16 +410,16 @@ int64_t hos_romfs_index_read(const HosRomfsIndex *ix, const HosRomfsEntry *e, ui
     if (e->zstd) return -1;
     if (off >= e->size) return 0;
     if (n > e->size - off) n = e->size - off;
-    return romfs_os_read(ix->file, e->offset + off, buf, n);
+    return romfs_game_read(ix->file, e->offset + off, buf, n);
 }
 
 int hos_romfs_index_read_stored(const HosRomfsIndex *ix, const HosRomfsEntry *e, void *buf) {
-    return romfs_os_read(ix->file, e->offset, buf, e->stored) == (int64_t)e->stored;
+    return romfs_game_read(ix->file, e->offset, buf, e->stored) == (int64_t)e->stored;
 }
 
 int64_t hos_romfs_index_read_frame(const HosRomfsIndex *ix, const HosRomfsEntry *e, uint64_t off, void *buf, uint64_t n) {
     if (off >= e->stored) return 0;
-    return romfs_os_read(ix->file, e->offset + off, buf, n > e->stored - off ? e->stored - off : n);
+    return romfs_game_read(ix->file, e->offset + off, buf, n > e->stored - off ? e->stored - off : n);
 }
 
 int hos_romfs_index_list(const HosRomfsIndex *ix, const char *rel, void (*fn)(void *arg, const char *name, int is_dir, uint64_t size),

@@ -7,6 +7,7 @@
 //! - `status.<field>`: the renderer's status ([`STATUS`]); 0 with no renderer.
 //! - `caps`: 1 once the renderer gave its capabilities; `caps.<capability>`: 1 when this PC has it (`CAP_NAMES`).
 //! - `env.<NAME>`: 1 when the environment variable is set.
+//! - `os.windows`: 1 on Windows, where a letter key is the keyboard layout's letter (elsewhere the key at its place).
 //! - `start.dynamicResolution`: the start's; `start.known`: 1 once the start's values came. `start.laptopApplied`:
 //!   always 0 (the button it told of is gone; kept for the declarations that name it).
 //! - `gyro`: the motion controls' gyroscope (2 one found, 1 the pad has none, 0 no controller).
@@ -152,6 +153,7 @@ pub fn known(name: &str) -> bool {
         || name == "fog.areaLoaded"
         || name == "start.dynamicResolution"
         || name == "start.known"
+        || name == "os.windows"
         || name == "game.oot"
         || name == "game.totk"
         || name.strip_prefix("status.").is_some_and(|f| STATUS.contains(&f))
@@ -309,6 +311,7 @@ impl Names for Ctx<'_> {
         }
         match name {
             "start.laptopApplied" => Some(Val::Int(0)),
+            "os.windows" => Some(Val::Int(i64::from(cfg!(windows)))),
             "fog.areaLoaded" => Some(Val::Int(i64::from(self.fog_area_loaded))),
             // These are saved options but have no menu rows of their own.
             key @ ("fog_ground_scattering" | "fog_ground_emission" | "fog_sky_scattering" | "fog_sky_emission") => {

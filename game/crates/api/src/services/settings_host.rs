@@ -607,8 +607,9 @@ fn top_in(r: &MenuRow, caps: Option<&LsCapabilities>) -> Option<i64> {
 
 /// (TotK NS2E, issue 19) The choices that do nothing in TotK, by their row's key: the Upscaler's "Off (no upscaling)" (6)
 /// and "MAKO Scaler" (10) stand in for Ocarina of Time's upscale network, which TotK has not (gpu/vk/vk_temporal.cpp
-/// `temporal_spatial`), so both show the same picture as "Game's own".
-const TOTK_DEAD_CHOICES: &[(&str, &[i64])] = &[("dlss", &[6, 10])];
+/// `temporal_spatial`), so both show the same picture as "Game's own". Controller headphones' "Controller sounds" (1)
+/// plays what system/controller-speaker routes to the controller, nothing in TotK: the same as "Off".
+const TOTK_DEAD_CHOICES: &[(&str, &[i64])] = &[("dlss", &[6, 10]), ("pad_speaker_headphones", &[1])];
 
 /// A row's values shown only, never picked, in the running game: [`not_pickable_in`].
 fn not_pickable(r: &MenuRow, caps: Option<&LsCapabilities>) -> Vec<i64> {
@@ -1153,6 +1154,10 @@ impl Services {
             }
             changed
         });
+        // (the game shows the new icons already)
+        if host_sys::devices::prompts_live() {
+            out.retain(|k| k != "button_prompts");
+        }
         // (a kept preview's size runs now: not one a restart applies)
         if let Some((started, now)) = at.output_sizes()
             && self.settings_host.borrow().flow.running(started) == now
@@ -1601,7 +1606,12 @@ impl Services {
             .map(|k| {
                 let k = k.as_ref();
                 if super::recordings::owns(k) {
-                    return self.settings_host.borrow_mut().recordings.state(k).unwrap_or(J::Null);
+                    let mut j = self.settings_host.borrow_mut().recordings.state(k).unwrap_or(J::Null);
+                    // (a row its hideWhen hides stays hidden: in TotK no input can be recorded)
+                    if index.placed(k).is_some_and(|r| !r.shown) && !j.is_null() {
+                        j["shown"] = json!(false);
+                    }
+                    return j;
                 }
                 let Some(r) = index.placed(k) else { return J::Null };
                 let mut j = service_state_json_in(r, caps.as_deref(), status.as_ref(), pending.iter().any(|p| p == k));
@@ -2246,6 +2256,18 @@ mod tests {
             ["Page(\"audio\")", "Page(\"graphics\")"],
             "Audio told once (the mic test runs there: devices.rs), nothing for keys of no placed row, then Graphics"
         );
+    }
+
+    /// Record input's state is the recordings' own, which said it is shown whatever its `hideWhen`: the row, and Play
+    /// recording's link that shows with it, stayed on TotK's Debug tab, where no recording can start.
+    #[test]
+    fn a_hidden_record_input_row_stays_hidden() {
+        let services = Services::for_tests(std::sync::Arc::new(crate::disk::MemDisk::new()));
+        for shown in [true, false] {
+            let rows = std::sync::Arc::new(vec![MenuRow { shown, ..choice("record_input", &[], None, 0) }]);
+            let now = services.rows_raw(&rows, &RowIndex::of(&rows), &["record_input"]);
+            assert_eq!(now[0]["shown"], shown);
+        }
     }
 
     #[test]

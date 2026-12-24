@@ -926,10 +926,14 @@ export function pageLines(decls: readonly SettingsHostDecl[], page: string,
 }
 
 /** The keys of a page's rows (the ones the game answers a state for: not the menu's own lines and links), a tab's with
- *  its sections' pages' (its links to them show while they have a row to show). */
+ *  its sections' pages' (its links to them show while they have a row to show), and the rows its links show with
+ *  (layout.ts `shownWith`), which may be on the page they open. */
 export function pageKeys(decls: readonly SettingsHostDecl[], page: string): string[] {
-  return decls.filter((d) => sourceOf(d.page) === page && d.mod !== MENU_OWN && d.kind !== "heading" && d.kind !== "tab"
+  const here = decls.filter((d) => sourceOf(d.page) === page);
+  const keys = here.filter((d) => d.mod !== MENU_OWN && d.kind !== "heading" && d.kind !== "tab"
     && d.kind !== "page" && d.kind !== "question").map((d) => d.key);
+  const withs = here.flatMap((d) => (d.kind === "link" ? SHOWN_WITH.get(d.key)?.key ?? [] : []));
+  return [...keys, ...withs.filter((k, i) => !keys.includes(k) && withs.indexOf(k) === i)];
 }
 
 /** The Play recording page's rows that say there is something to play: while none is shown, its empty line is. */

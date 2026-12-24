@@ -344,6 +344,7 @@ fn the_log_says_the_stage_the_failures_and_the_gpu() {
         assert!(!facts(&[line]).start_failed(), "{line}");
     }
     assert!(facts(&["[hos host] mem: Windows is out of memory (RAM and page file): close"]).memory);
+    assert!(facts(&["[hos host] mem: out of memory (RAM and swap): close other programs, or add swap"]).memory);
     assert!(facts(&["[hos host] mem: commit of 0x10000 bytes at 0x1000 failed (error 1455)"]).memory);
     assert!(facts(&["[hos host] boot: LOW MEMORY: 7000 MB of memory"]).low_memory);
     // (a refusal for want of host memory is the PC's RAM; for graphics memory it is the card's, and RAM advice is wrong)
@@ -443,12 +444,33 @@ fn crash_unclean_quit_clean_and_failed_starts() {
         v(&crash, &facts(&["[hos host] mem: Windows is out of memory (RAM and page file)"]), None).1,
         Cause::Memory
     );
+    // (the out-of-memory FATAL alone: another thread claimed the line and had not written it when this one stopped)
+    for line in [
+        "[hos Presentation Thread] FATAL: out of memory (RAM plus swap): the game's Rust allocations (65536 bytes)",
+        "[hos Presentation Thread] FATAL: out of memory (RAM plus the page file): the game's Rust allocations",
+    ] {
+        assert!(facts(&[line]).memory, "{line}");
+        assert_eq!(v(&crash, &facts(&[line]), None).1, Cause::Memory, "{line}");
+    }
+    // (a refusal with plenty of commit left is a size gone wrong, not out of memory)
+    let wrong =
+        "[hos host] FATAL: video: image pool: 4096 bytes of host memory refused for 5 s with 20000 MB of commit left";
+    assert!(!facts(&[wrong]).memory);
+    // (Linux's line, the FATAL after it: out of memory too, not "an unexpected error")
+    assert_eq!(
+        v(&crash, &facts(&["[hos host] mem: out of memory (RAM and swap): close other programs, or add swap"]), None).1,
+        Cause::Memory
+    );
     assert_eq!(
         v(&record("crash", &[("reason", "unhandled exception"), ("exception", "0xc0000017")]), &plain, None).1,
         Cause::Memory
     );
     assert_eq!(v(&record("crash", &[("reason", "device lost")]), &plain, None).1, Cause::GpuDriver);
     assert_eq!(v(&record("crash", &[("reason", "Vulkan fatal")]), &plain, None).1, Cause::GpuDriver);
+    // (a driver can fail at every start until the PC restarts: the restart is said before the driver's update)
+    let said = Cause::GpuDriver.text();
+    let at = |s: &str| said.find(s).unwrap_or_else(|| panic!("{s:?} is not in {said:?}"));
+    assert!(at("Restart your PC") < at("update your graphics driver"));
     for module in [
         "nvoglv64.dll+0x1",
         "amdvlk64.dll+0x2",

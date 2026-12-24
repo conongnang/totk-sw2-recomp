@@ -48,7 +48,7 @@ def main():
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert text.index("hos_pad_speaker_shutdown();") < text.index(before), rel
     assert "hos_pad_speaker_pad(dualsense," in (ROOT / "host/pad_sdl.c").read_text(encoding="utf-8")
-    # the menu's Controller speaker page: the speaker's own rows; the kinds of sound's rows are the controller-speaker
+    # the menu's Controller headphones page: the speaker's own rows (TotK shows the headphones' two); the kinds of sound's rows are the controller-speaker
     # system mod's (game/mods/controller-speaker), and the host knows no kind of sound
     speaker = (ROOT / "host/pad_speaker.c").read_text(encoding="utf-8")
     keys = ["pad_speaker_volume", "pad_speaker_sync", "pad_speaker_headphones", "pad_speaker_headphone_volume"]
@@ -58,8 +58,8 @@ def main():
         assert "HOS_SETTING(%s, " % key in speaker, key
     assert "sync = sync < -100 ? -100 : sync > 150 ? 150 : sync;" in speaker
     layout = (ROOT / "game/mods/menu/src/layout.ts").read_text(encoding="utf-8")
-    assert '{ link: "controller_speaker", opens: "controller_speaker", label: "Controller speaker",' in layout
-    assert '{ key: "controller_speaker", label: "Controller speaker", entries: [' in layout
+    assert '{ link: "controller_speaker", opens: "controller_speaker", label: "Controller headphones",' in layout
+    assert '{ key: "controller_speaker", label: "Controller headphones", entries: [' in layout
     assert "game_pad_route_mode(i)" in speaker and "Navi" not in speaker and "ocarina_seen" not in speaker
     # (#2434: the game owns the speaker's own rows now: system/audio declares each, in the page's order, and the host
     # reads them from the game's snapshot)

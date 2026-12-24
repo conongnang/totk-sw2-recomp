@@ -232,50 +232,80 @@ pub fn cmap4_point(st: &mut [u8], code: u32, gid: u32) -> bool {
     false
 }
 
-/// The face's icons in one subtable: each Switch button's segment pointed at the face's icon of its pad input
-/// (unbound: its default's; the keyboard face: the icon of its first key, if it has one), the d-pad's at the face's,
-/// and the sticks' at the keyboard's for the movement keys now ([`stick_shows`]; a key without an icon: the game's
-/// own) or the game's own; how many buttons bound.
-fn cmap4_bind(st: &mut [u8], face: i32, bind: &[i32; BINDS]) -> i32 {
-    if cmap4_arrays(st).is_none() {
-        return 0;
-    }
+/// The icons a face shows on these controls, as the font's own codes (`st`, a format 4 subtable: what has a glyph): each
+/// game code and the code whose glyph stands for it. A Switch button's is the face's icon of its pad input (unbound or
+/// a paddle: its default's; the keyboard face: its first key's, if that has one), the d-pad's the face's, and the
+/// sticks' the keyboard's for the movement keys now ([`stick_shows`]; a key without an icon: the game's own) or the
+/// game's own. And how many buttons are on a control of their own.
+fn cmap4_shown(st: &[u8], face: i32, bind: &[i32; BINDS]) -> (Vec<(u32, u32)>, i32) {
+    let has = |code: u32| cmap4_glyph(st, code) != 0;
     let base = PAD_BASE + FACE_CODES * face as u32;
     let keys = face == KEYBOARD;
+    let mut out = Vec::new();
     let mut done = 0;
     for b in 0..SW_N {
         let k = if keys { bind[SW_N + b] } else { 0 };
-        let kid = if k != 0 { cmap4_glyph(st, KEY_BASE + k as u32) } else { 0 };
-        if kid != 0 && cmap4_point(st, SWITCH_CODE[b], kid) {
+        if k > 0 && has(KEY_BASE + k as u32) {
+            out.push((SWITCH_CODE[b], KEY_BASE + k as u32));
             done += 1;
             continue;
         }
-        // (a paddle: the default's icon)
         let pad = bind[b];
         let bound = (0..PAD_ART_N).contains(&pad);
-        let gid = cmap4_glyph(st, base + if bound { pad } else { SWITCH_PAD[b] } as u32);
-        if gid != 0 && cmap4_point(st, SWITCH_CODE[b], gid) && bound && !keys {
-            done += 1;
+        let code = base + if bound { pad } else { SWITCH_PAD[b] } as u32;
+        if has(code) {
+            out.push((SWITCH_CODE[b], code));
+            done += i32::from(bound && !keys);
         }
     }
     for (k, &code) in STATIC_CODE.iter().enumerate() {
-        let gid = cmap4_glyph(st, base + STATIC_AT + k as u32);
-        if gid != 0 {
-            cmap4_point(st, code, gid);
-        }
+        out.push((code, base + STATIC_AT + k as u32));
     }
     let mv: [i32; 4] = core::array::from_fn(|m| if keys { bind[BUTTON_BINDS + m] } else { 0 });
     for (i, &code) in STICK_CODE.iter().enumerate() {
         // (a font built without the keyboard face has none of these: nothing changes)
-        let mut gid = if keys { cmap4_glyph(st, stick_shows(i, &mv)) } else { 0 };
-        if gid == 0 {
-            gid = cmap4_glyph(st, STICK_GAME + i as u32);
-        }
-        if gid != 0 {
-            cmap4_point(st, code, gid);
-        }
+        let shows = Some(stick_shows(i, &mv)).filter(|&c| keys && has(c));
+        out.push((code, shows.unwrap_or(STICK_GAME + i as u32)));
+    }
+    out.retain(|&(_, to)| has(to));
+    (out, done)
+}
+
+/// [`cmap4_shown`] written into the subtable: each game code's segment pointed at its icon's glyph; how many buttons
+/// bound.
+fn cmap4_bind(st: &mut [u8], face: i32, bind: &[i32; BINDS]) -> i32 {
+    if cmap4_arrays(st).is_none() {
+        return 0;
+    }
+    let (shown, done) = cmap4_shown(st, face, bind);
+    let gids: Vec<u32> = shown.iter().map(|&(_, to)| cmap4_glyph(st, to)).collect();
+    for (&(code, _), gid) in shown.iter().zip(gids) {
+        cmap4_point(st, code, gid);
     }
     done
+}
+
+/// The first code [`font_shown`] answers for, and how many from it: the game's button icons'.
+pub const SHOWN_AT: u32 = 0xE040;
+/// See [`SHOWN_AT`].
+pub const SHOWN_N: usize = 0x30;
+
+/// The code to look up in the decrypted font (`otf`) in place of each of the game's (`SHOWN_AT..`) so that it shows this
+/// face's icon on these controls, 0 for the code itself: what [`bind_font`] writes into the font, for a host that
+/// changes the codes the game asks the font for instead (Tears of the Kingdom's, `host/prompts_totk.c`). `None` when the
+/// font has no such table.
+#[must_use]
+pub fn font_shown(otf: &[u8], face: i32, bind: &[i32; BINDS]) -> Option<[u16; SHOWN_N]> {
+    let (off, len) = cmap_of(otf)?.ok()?;
+    let cmap = &otf[off..off + len];
+    let (so, sn) = cmap4_subtables(cmap).into_iter().next()?;
+    let mut out = [0u16; SHOWN_N];
+    for (code, to) in cmap4_shown(&cmap[so..so + sn], face, bind).0 {
+        if let Some(o) = code.checked_sub(SHOWN_AT).and_then(|i| out.get_mut(i as usize)) {
+            *o = to as u16;
+        }
+    }
+    Some(out)
 }
 
 /// The font's cmap table (its offset and length in `otf`), `None` without one; `Err` when its record is broken.

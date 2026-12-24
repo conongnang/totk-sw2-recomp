@@ -625,15 +625,26 @@ export function Checkbox(p: {
 /** One of `options`, by its index `value` (-1: none); onChange(index) as the player picks. With the keys and the pad
  *  Left and Right step through them (round at the ends) and A opens the list; with the pointer it is a dropdown. Its
  *  look is the kit's, over longshot/ui's ChoiceBase (its behaviour and its list over everything) */
-export function Choice(p: InputProps & { options: readonly string[]; value: number;
+export function Choice(p: InputProps & { options: readonly string[]; value: number; arrows?: boolean;
   onChange?: (index: number) => void }): UiNode {
+  const { arrows, ...input } = p;
   return (
-    <ChoiceBase {...p} style={withStyle(s.well, p.style)}><ChoiceFace text={p.options[p.value] ?? ""} /></ChoiceBase>
+    <ChoiceBase {...input} style={withStyle(s.well, p.style)}>
+      <ChoiceFace text={p.options[p.value] ?? ""} arrows={arrows !== false} />
+    </ChoiceBase>
   );
 }
 
 // (the controls' insides, drawn again only when what they show changes: a page of rows drawn again costs their Bases)
-const ChoiceFace = memo(function ChoiceFace(p: { text: string }): UiNode {
+const ChoiceFace = memo(function ChoiceFace(p: { text: string; arrows: boolean }): UiNode {
+  // (no arrows where Left and Right do not step it: the list's mark alone, in every mode)
+  if (!p.arrows)
+    return (
+      <>
+        <Text style={s.choiceValue} maxLines={1}>{p.text}</Text>
+        <Box style={s.choiceEnd}><Icon name="chevron-down" style={s.choiceMark} /></Box>
+      </>
+    );
   return (
     <>
       <Box style={[s.choiceEnd, s.choiceBack]}><Icon name="chevron-left" style={s.choiceMark} /></Box>
@@ -659,11 +670,11 @@ const SliderFace = memo(function SliderFace(p: { text: boolean }): UiNode {
   );
 });
 
-const KeybindFace = memo(function KeybindFace(p: { name: string }): UiNode {
+const KeybindFace = memo(function KeybindFace(p: { name: string; pad?: boolean }): UiNode {
   return (
     <>
       <Text style={s.keyName} maxLines={1}>{p.name}</Text>
-      <Text style={s.keyWait} maxLines={1}>Press a key</Text>
+      <Text style={s.keyWait} maxLines={1}>{p.pad ? "Press a button" : "Press a key"}</Text>
     </>
   );
 });
@@ -681,10 +692,10 @@ export function Slider(p: InputProps & { value: number; min: number; max: number
 }
 
 /** A key (or with `pad`, a controller's button) the player binds: its name; A or a click waits for the next key
- *  ("Press a key"), Delete clears it. Its look is the kit's, over longshot/ui's KeybindBase */
+ *  ("Press a key", "Press a button"), Delete clears it. Its look is the kit's, over longshot/ui's KeybindBase */
 export function Keybind(p: InputProps & { value: string; pad?: boolean; onChange?: (key: string) => void }): UiNode {
   return (
-    <KeybindBase {...p} style={withStyle(s.keybind, p.style)}><KeybindFace name={p.value === "" ? "-" : p.value} /></KeybindBase>
+    <KeybindBase {...p} style={withStyle(s.keybind, p.style)}><KeybindFace name={p.value === "" ? "-" : p.value} pad={p.pad} /></KeybindBase>
   );
 }
 
@@ -718,11 +729,16 @@ export function HelpLine(p: { placeholder?: string; style?: StyleRef }): UiNode 
 
 /** A labelled row: the label at the start, the control at the end, the menu's row height. With no label, its control
  *  spans the row: from where the other rows' labels start to where their controls end */
-export function Field(p: { label?: string; style?: StyleRef; compact?: boolean; children?: UiNode }): UiNode {
+export function Field(p: { label?: string; style?: StyleRef; compact?: boolean; enter?: boolean; children?: UiNode }):
+  UiNode {
   if (p.label === undefined)
-    return <Box style={withStyle(s.field, p.style)}><Box style={s.fieldWhole}>{p.children}</Box></Box>;
+    return (
+      <Box style={withStyle(s.field, p.style)} focusRow={p.enter} focusEnter={p.enter}>
+        <Box style={s.fieldWhole}>{p.children}</Box>
+      </Box>
+    );
   return (
-    <Box style={withStyle(s.field, p.style)} focusRow>
+    <Box style={withStyle(s.field, p.style)} focusRow focusEnter={p.enter}>
       <Text style={s.fieldLabel} maxLines={1}>{p.label}</Text>
       <Box style={p.compact ? s.fieldCompact : s.fieldControl}>{p.children}</Box>
     </Box>

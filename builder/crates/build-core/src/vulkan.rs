@@ -32,6 +32,12 @@ pub struct Gpu {
     pub driver_name: String,
     /// The driver's own version text (`driverInfo`: "580.95.05", "Mesa 25.2.4").
     pub driver_info: String,
+    /// The memory of its own it draws from, in bytes: its largest device-local heap (0: not told).
+    #[serde(default)]
+    pub memory: u64,
+    /// Whether it has mesh shaders (`VK_EXT_mesh_shader`; none: not told).
+    #[serde(default)]
+    pub mesh: Option<bool>,
 }
 
 /// What the loader and the drivers said.
@@ -113,6 +119,33 @@ struct Properties2 {
     properties: Properties,
 }
 
+/// `VkMemoryHeap`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Heap {
+    size: u64,
+    flags: u32,
+}
+
+/// `VkPhysicalDeviceMemoryProperties`: the types' room, then the heaps.
+#[repr(C)]
+struct MemoryProperties {
+    types: u32,
+    types_room: [[u32; 2]; 32],
+    heaps: u32,
+    heap: [Heap; 16],
+}
+
+/// `VkExtensionProperties`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Extension {
+    name: [u8; 256],
+    version: u32,
+}
+
+/// `VK_MEMORY_HEAP_DEVICE_LOCAL_BIT`.
+const DEVICE_LOCAL: u32 = 1;
 const APPLICATION_INFO: u32 = 0;
 const INSTANCE_CREATE_INFO: u32 = 1;
 const PHYSICAL_DEVICE_PROPERTIES_2: u32 = 1_000_059_001;
@@ -125,6 +158,8 @@ type CreateInstance = unsafe extern "system" fn(*const InstanceCreateInfo, *cons
 type DestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
 type EnumeratePhysicalDevices = unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
 type GetProperties = unsafe extern "system" fn(*mut c_void, *mut Properties);
+type GetMemory = unsafe extern "system" fn(*mut c_void, *mut MemoryProperties);
+type EnumerateExtensions = unsafe extern "system" fn(*mut c_void, *const c_char, *mut u32, *mut Extension) -> i32;
 type GetProperties2 = unsafe extern "system" fn(*mut c_void, *mut Properties2);
 
 fn text(bytes: &[u8]) -> String {
@@ -173,6 +208,29 @@ fn loader() -> Option<(String, GetInstanceProcAddr)> {
 #[cfg(not(any(target_os = "linux", windows)))]
 fn loader() -> Option<(String, GetInstanceProcAddr)> {
     None
+}
+
+/// Device `d`'s largest device-local heap.
+fn own_memory(d: *mut c_void, f: GetMemory) -> u64 {
+    let mut m =
+        MemoryProperties { types: 0, types_room: [[0; 2]; 32], heaps: 0, heap: [Heap { size: 0, flags: 0 }; 16] };
+    // SAFETY: a device of a live instance; `m` is the whole structure Vulkan writes.
+    unsafe { f(d, &mut m) };
+    let heaps = m.heap.iter().take(m.heaps as usize);
+    heaps.filter(|h| h.flags & DEVICE_LOCAL != 0).map(|h| h.size).max().unwrap_or(0)
+}
+
+/// Whether device `d` has the extension `name`; none when it did not list them.
+fn has_extension(d: *mut c_void, f: EnumerateExtensions, name: &str) -> Option<bool> {
+    let mut n = 0u32;
+    // SAFETY: the count's query (a null list), on a device of a live instance.
+    if unsafe { f(d, std::ptr::null(), &mut n, std::ptr::null_mut()) } != 0 {
+        return None;
+    }
+    let mut all = vec![Extension { name: [0; 256], version: 0 }; n as usize];
+    // SAFETY: a list of `n`, as the count said; the call writes at most `n`.
+    let listed = unsafe { f(d, std::ptr::null(), &mut n, all.as_mut_ptr()) };
+    (listed >= 0).then(|| all.iter().take(n as usize).any(|e| text(&e.name) == name))
 }
 
 /// What this PC's Vulkan says now ([`Vulkan`]). It loads the drivers: a broken one may crash or hang here, so a caller
@@ -233,6 +291,8 @@ pub fn probe() -> Vulkan {
     } else {
         None
     };
+    let memory = get::<GetMemory>(gipa, instance, c"vkGetPhysicalDeviceMemoryProperties");
+    let extensions = get::<EnumerateExtensions>(gipa, instance, c"vkEnumerateDeviceExtensionProperties");
     if let (Some(enumerate), Some(properties)) = (enumerate, properties) {
         let mut n = 0u32;
         // SAFETY: the count's query (a null list), on the instance made above.
@@ -283,6 +343,8 @@ pub fn probe() -> Vulkan {
                 driver_id: driver.driver_id,
                 driver_name: text(&driver.name),
                 driver_info: text(&driver.info),
+                memory: memory.map_or(0, |f| own_memory(d, f)),
+                mesh: extensions.and_then(|f| has_extension(d, f, "VK_EXT_mesh_shader")),
             });
         }
     }
@@ -307,6 +369,8 @@ mod tests {
         assert!(std::mem::size_of::<Properties>() >= 824, "Vulkan's VkPhysicalDeviceProperties fits");
         assert_eq!(std::mem::offset_of!(Properties2, properties), 16);
         assert_eq!(std::mem::offset_of!(DriverProperties, info), 276);
+        assert_eq!((std::mem::size_of::<Heap>(), std::mem::size_of::<Extension>()), (16, 260));
+        assert_eq!((std::mem::offset_of!(MemoryProperties, heap), std::mem::size_of::<MemoryProperties>()), (264, 520));
     }
 
     #[test]

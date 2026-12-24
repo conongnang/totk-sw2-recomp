@@ -68,9 +68,9 @@ options = ["Modern dark", "Classic", "Modern blue"]
 # (then the themes the mods add, api::themes: docs/modding/themes.md)
 choicesFrom = "menuThemes"
 codec = "theme"
-hints = ["The Longshot Launcher's warm browns, cream and mustard.", "The game's own pause menu: tan and gold.", "Slate greys with a soft blue for the selection: the menu's look before the launcher's."]
+hints = ["Warm browns, cream and mustard.", "Tan and gold.", "Slate greys with a soft blue for the selection."]
 label = "Menu theme"
-help = "How this menu looks: Modern dark, the launcher's browns; Modern blue, slate greys and blue; or Classic, the game's own tan and gold. Mods can add themes; if one cannot be read, F10 in this menu, or Y five times, brings back Modern dark."
+help = "How this menu looks: Modern dark, warm browns; Modern blue, slate greys and blue; or Classic, tan and gold. Mods can add themes; if one cannot be read, F10 in this menu, or Y five times, brings back Modern dark."
 store = "options"
 presetExempt = true
 abi = ["renderer"]
@@ -113,6 +113,8 @@ place = { tab = "controls", section = "keyboard_mouse", order = 90 }
 
 [[settings]]
 id = "command_palette_key"
+# (nothing reads the key since the game side in Rust: the palette is the Mods tab's Commands page alone)
+hideWhen = "game.totk"
 type = "choice"
 options = ["None", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"]
 label = "Command palette key"

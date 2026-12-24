@@ -8,7 +8,12 @@ profile keeps them in `%APPDATA%\TotK NS2E`.
 
 ## Bringing a save over
 
-From TotK Recomp, an emulator or a console, with the game closed:
+With the game closed, open the setup options (`TotK NS2E Setup options.cmd` beside the program) and press **Bring a
+save**. It lists the saves of the emulators on this PC by slot and date, or takes a folder you choose: TotK Recomp's, an
+emulator's data folder, or what a console's save manager wrote. The first setup offers the same. The program the save comes
+from keeps it as it is, and the save you had here is moved to `profile\save-backups\import-<date>\` first.
+
+From a terminal, with the source code, a script does the same:
 
 ```text
 python -I scripts\totk_saves.py list   --profile <the program's folder>\profile
@@ -37,11 +42,15 @@ The other program's save is backed up first (`<folder>.backup-<date>`).
 
 ## Backups
 
+Before a new version of TotK NS2E plays your saves for the first time, the setup copies them to
+`profile\save-backups\update-<date>\`. It keeps the last three of these copies.
+
 The game keeps your last three saves by itself. After each save, by you or by the game, it copies the whole save folder to
 `profile\saves\modstore\save-backup\`, in a folder named after the date and time, for example `20261224-103000`. The newest
 one is the save as it is now, the other two are the ones before it. Each holds all your slots, the album and the options.
 
-- **To put one back**, close the game and import it. The save you have now is moved to `profile\save-backups\` first:
+- **To put one back**, close the game, press **Bring a save** in the setup options, then **Another folder...**, and choose
+  the backup's folder. The save you have now is moved to `profile\save-backups\` first. From a terminal:
 
   ```text
   python -I scripts\totk_saves.py import --profile <the program's folder>\profile --from <the program's folder>\profile\saves\modstore\save-backup\<date and time>
