@@ -41,15 +41,18 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 1. Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from this project's
    [releases](https://github.com/conongnang/totk-sw2-recomp/releases) (check it against the release's `SHA256SUMS`
    if you like).
-2. Put it in a folder of its own, with some 30 GB free, and run it.
-3. Pick your own dump of the game when it asks: one `.nup` file of the Nintendo Switch 2 Edition, version 1.4.3, with
-   its upgrade pack. It builds the game (a few minutes; longer on fewer cores), prepares the shaders once, and starts
-   it. Later starts play at once.
+2. Run it. One window asks for everything: your own dump of the game (one `.nup` file of the Nintendo Switch 2 Edition,
+   version 1.4.3, with its upgrade pack), the folder the game goes in, with some 30 GB free, shortcuts, and an upscaler
+   if you want one.
+3. Press **Build the game**. It builds the game (a few minutes; longer on fewer cores), prepares the shaders once, and
+   starts it. Later starts play at once.
+
+To update, run the new setup file: it finds your game and updates it there, and your saves and settings stay.
 
 You need Windows 10 or later, a GPU with Vulkan 1.3 and mesh shaders (NVIDIA GeForce RTX 20 or newer, AMD Radeon RX
-6000 or newer, Intel Arc) and 16 GB of RAM. Saves and settings are kept in the `profile` folder beside the program; a
-save from TotK Recomp, an emulator or a console comes over with `scripts\totk_saves.py`. More:
-[docs/user/](docs/user/getting-started.md).
+6000 or newer, Intel Arc) and 16 GB of RAM. Saves and settings are kept in the `profile` folder in the game's folder; the
+setup can bring a save from TotK Recomp or an emulator, and `scripts\totk_saves.py` does the same from a terminal, a
+console's save too. More: [docs/user/](docs/user/getting-started.md).
 
 The Insert key opens the menu: graphics, controls, mods and About. After a crash a window offers Report, which saves a
 report on your PC for an [issue](https://github.com/conongnang/totk-sw2-recomp/issues): nothing is ever sent anywhere.
