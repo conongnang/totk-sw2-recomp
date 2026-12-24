@@ -17,6 +17,24 @@ finding a later agent needs.
 
 ## Now
 
+- **The first group of upstream fixes is merged; its game runs stopped half way** (2026-12-24, main at `282d7cfb0`, not
+  released; pages [branch-port-gpu.md](branch-port-gpu.md), [branch-port-saves.md](branch-port-saves.md),
+  [branch-port-pace.md](branch-port-pace.md), [branch-port-menu.md](branch-port-menu.md),
+  [branch-port-lifter.md](branch-port-lifter.md)). All checks: 967 passed, 55 skipped, 1 failed (`test_switch_table`, a
+  missing row for `HOS_SAVE_BACKUPS`; added, passes alone). Run `port-saves`: a backup about 0.2 s after each save, the
+  newest three kept, the newest the same as the save byte for byte; F6 refused while the quick save is read, working
+  again after the load; the window closed soon after a save left that save's backup whole. **Not run yet**: fast-forward's
+  speed, the caps paced by the display's rate, the Insert menu and a built-in mod switched off. For fast-forward use a
+  cap under the display's rate: over it V-Sync Auto takes FIFO, and the background window then ran at 8 fps.
+- **This PC's memory held wrong bytes: runs are on hold** (2026-12-24). At 12:37 two starts ended with
+  `romfs_index_bad: ... is damaged`. The file on the disk was right; Windows' cached copy had one wrong byte, and so had
+  `longshot-game.exe` (1) and `image.bin` (3): five single bytes, each at +0x1c of its 64 bytes, their neighbours
+  right. The index was still good at 12:31, when two runs started. A user-mode test of 12 and 14 GB (1.7 TB written and
+  read back) found no error, with no game running. Windows' crash of 2026-12-08 was 0x12B, a corrupted page, so this is
+  older than the merged fixes. **The cause is not known**: the memory (6000, no error correction) or a stray write by a
+  device or driver, the renderer's imported host memory included. Nothing wrong was found on the disk: git's objects,
+  the tracked files, and the builds and profiles compared. `work\memcheck\cachecheck.py rawread.py <folder>` compares
+  cached files with the disk; run it before and after a run. A failure that makes no sense may be this.
 - **Issues 18 and 19: fixes built and run, released in 0.5.1** (2026-12-24, main after `31681aed9`; pages
   [branch-hand18.md](branch-hand18.md), [branch-vanish18.md](branch-vanish18.md), [branch-fov19.md](branch-fov19.md),
   [branch-prompts19.md](branch-prompts19.md), [branch-filters19.md](branch-filters19.md)).
