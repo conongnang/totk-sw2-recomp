@@ -293,11 +293,12 @@ static int font_put(const Font *f, uint8_t *d, const uint8_t *font, uint32_t nfo
 
 /* ---- served */
 
-/* cache/prompts/<rel's file name> into out; its key's path into key */
-static void made_paths(const char *rel, char *out, size_t cap, char *key, size_t key_cap) {
+/* cache/prompts/<rel's file name> into out; its key's path into key. 0 when they are too long: cut, the key's could be the
+   file's own */
+static int made_paths(const char *rel, char *out, size_t cap, char *key, size_t key_cap) {
     const char *slash = strrchr(rel, '/');
-    snprintf(out, cap, "%s%s", now.made, slash ? slash + 1 : rel);
-    snprintf(key, key_cap, "%s%s.key", now.made, slash ? slash + 1 : rel);
+    return snprintf(out, cap, "%s%s", now.made, slash ? slash + 1 : rel) < (int)cap &&
+           snprintf(key, key_cap, "%s%s.key", now.made, slash ? slash + 1 : rel) < (int)key_cap;
 }
 
 /* whether the file at path was made for what this start shows (its key) and is whole (size bytes unpacked) */
@@ -328,7 +329,10 @@ static int make(int kind, const void *of, Name nm, uint32_t size, uint32_t size_
         hos_log("prompts: %s is not the one the build read: the game's own", rel);
         return 0;
     }
-    made_paths(rel, out, cap, key, sizeof key);
+    if (!made_paths(rel, out, cap, key, sizeof key)) {
+        hos_log("prompts: %s: the cache folder's path is too long: the game's own", rel);
+        return 0;
+    }
     const uint64_t hash = fnv(now.hash, rel, strlen(rel));
     if (made_already(out, key, hash, size_made)) return hos_log("prompts: %s as made before", rel), 1;
     size_t n = 0;
@@ -351,7 +355,7 @@ static int make(int kind, const void *of, Name nm, uint32_t size, uint32_t size_
 
 /* The size table: 0 not looked at, 1 ours is served (or will be), 2 none can be: no font archive then */
 static int table_state;
-static char table_key[MAX_PATH], table_path[MAX_PATH];
+static char table_key[MAX_PATH], table_path[MAX_PATH + 16];   /* (now.made and the table's name, whole) */
 
 static void table_find(void *arg, const char *file, int is_dir, uint64_t size) {   /* (hos_romfs_list's visit) */
     (void)size;
@@ -374,7 +378,7 @@ static void table_make(const char *key, const char *mod) {
     table_state = 2;
     snprintf(table_key, sizeof table_key, "%s", key ? key : "");
     table_path[0] = 0;
-    char rel[MAX_PATH];
+    char rel[sizeof table_path];
     hos_romfs_list("System/Resource", table_find, table_key);
     snprintf(rel, sizeof rel, "%s", table_path);
     size_t n = 0, zn = 0;
