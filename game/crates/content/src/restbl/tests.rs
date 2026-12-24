@@ -40,6 +40,8 @@ pub(crate) struct FakeSizes {
     pub host: HashMap<PathBuf, Vec<u8>>,
     /// The prompts' font entry, or none (the entry as it is).
     pub font: Option<u32>,
+    /// What the prompts' font adds to each of its archives.
+    pub archive_growth: u32,
     /// What was written.
     pub written: RefCell<Vec<(PathBuf, Vec<u8>)>>,
     /// RomFS paths whose file is present but does not decode (`game_zs` is `None`: no content size, a dictionary
@@ -79,6 +81,9 @@ impl SizeHost for FakeSizes {
     }
     fn prompts_font_entry(&self, entry: u32) -> u32 {
         self.font.unwrap_or(entry)
+    }
+    fn prompts_archive_entry(&self, _rel: &str, entry: u32) -> u32 {
+        entry + self.archive_growth
     }
     fn write_zs(&self, path: &Path, data: &[u8]) -> bool {
         self.written.borrow_mut().push((path.to_owned(), data.to_vec()));
@@ -304,6 +309,18 @@ fn the_prompts_font_entry_is_raised_first() {
     let t = layered(&mut h, &[("Model/New.bfres.zs", "/m0/romfs/Model/New.bfres.zs", 0, vec![0; 1])]);
     let out = Restbl::parse(&fit(&t, &h).unwrap().unwrap().table.unwrap()).unwrap();
     assert_eq!(out.get(key(PROMPTS_FONT)), Some(500));
+}
+
+#[test]
+fn the_prompts_font_archives_are_raised_by_their_growth() {
+    let mut h = FakeSizes::default();
+    let [first, _, korean, _] = PROMPTS_FONT_ARCHIVES;
+    game(&mut h, &[(key(first), 100), (key(korean), 300)]);
+    h.archive_growth = 64;
+    let t = layered(&mut h, &[("Model/New.bfres.zs", "/m0/romfs/Model/New.bfres.zs", 0, vec![0; 1])]);
+    let out = Restbl::parse(&fit(&t, &h).unwrap().unwrap().table.unwrap()).unwrap();
+    assert_eq!((out.get(key(first)), out.get(key(korean))), (Some(164), Some(364)));
+    assert_eq!(out.get(key(PROMPTS_FONT_ARCHIVES[1])), None, "one the game's table lacks is not added");
 }
 
 #[test]

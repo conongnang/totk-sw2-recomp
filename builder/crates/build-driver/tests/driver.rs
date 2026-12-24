@@ -763,6 +763,7 @@ fn another_game_s_build_makes_none_of_ocarina_of_time_s_texts() {
     assert!(!text.exists(), "another game's build has none of them");
     assert!(build::oot_assets(OOT) && build::oot_assets(&OOT.to_ascii_uppercase()));
     assert!(!build::oot_assets("6fc84352f8ff29908d3e708f11be183a9593c8e6") && !build::oot_assets(""));
+    assert!(build::totk_prompts("6FC84352f8ff29908d3e708f11be183a9593c8e6") && !build::totk_prompts(OOT));
 }
 
 /// A mod's patch that makes f0's `add` (main + 0x14) a `bl` into .rodata (main + 0x200), where no code is.

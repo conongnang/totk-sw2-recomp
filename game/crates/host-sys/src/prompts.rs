@@ -15,6 +15,23 @@ pub fn font_entry(entry: u32) -> u32 {
     }
 }
 
+/// Tears of the Kingdom's: the entry the font archive `rel` needs in a size table whose entry for the game's own is
+/// `entry`, more when the prompts' font grows it. The stand-in host's: `entry`.
+#[must_use]
+pub fn totk_entry(rel: &str, entry: u32) -> u32 {
+    #[cfg(not(feature = "fake"))]
+    {
+        let r = crate::c_string(rel);
+        // SAFETY: a NUL-terminated string that outlives the call; the host reads its own files.
+        unsafe { crate::ffi::hos_totk_prompts_entry(r.as_ptr(), entry) }
+    }
+    #[cfg(feature = "fake")]
+    {
+        let _ = rel;
+        entry
+    }
+}
+
 /// The prompts' file for a RomFS path by its key (lower case, '/'), `None` when they replace none. `mod_file`: a
 /// mod's file for the path: the prompts give way to it, but for the size table, which gets their entries merged in.
 #[must_use]

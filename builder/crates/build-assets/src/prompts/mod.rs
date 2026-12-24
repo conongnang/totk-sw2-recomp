@@ -23,6 +23,7 @@ pub mod icons;
 pub mod keys;
 pub mod layout;
 pub mod textures;
+pub mod totk;
 
 use crate::cache::Cache;
 use crate::romfs::Romfs;
@@ -129,7 +130,7 @@ pub struct Made {
     pub kept: Vec<String>,
 }
 
-fn kenney_fonts(sources: &Sources, cache: &Cache, key: &mut Key) -> Result<BTreeMap<String, Vec<u8>>> {
+pub(crate) fn kenney_fonts(sources: &Sources, cache: &Cache, key: &mut Key) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut out = BTreeMap::new();
     for dir in [&sources.kenney, &sources.kenney_keyboard] {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
@@ -207,7 +208,7 @@ pub fn make(
                 None
             };
             let made = glyphs::faces_font(
-                &glyphs::Fonts { game: &game_font.1, label: label.as_deref(), kenney: &kenney },
+                &glyphs::Fonts { fit: glyphs::Fit::Grow, game: &game_font.1, label: label.as_deref(), kenney: &kenney },
                 names,
             )?;
             fsx::write_atomic(&font_path, &wrap(game_font.0, &made.font))?;

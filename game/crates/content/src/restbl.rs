@@ -78,6 +78,13 @@ pub const ENTRY_MAX: u32 = 0xFFFF_FFF0;
 pub const MOD_ENTRY_MAX: u32 = 256 << 20;
 /// The button prompts' font, whose entry the prompts raise in the game's table (`host/prompts.c`'s `FONT_ROMFS`).
 pub const PROMPTS_FONT: &str = "Font2/Scalable/External.Nin_Ounce_NVN2.bfotf.zs";
+/// Tears of the Kingdom's archives with that font in them, a region's each: the prompts' font grows each.
+pub const PROMPTS_FONT_ARCHIVES: [&str; 4] = [
+    "Font/Font.Nin_Ounce_NVN2.bfarc.zs",
+    "Font/Font_CNzh.Nin_Ounce_NVN2.bfarc.zs",
+    "Font/Font_KRko.Nin_Ounce_NVN2.bfarc.zs",
+    "Font/Font_TWzh.Nin_Ounce_NVN2.bfarc.zs",
+];
 /// The merged table's file in the cache folder.
 pub const MERGED_FILE: &str = "rsizetable.zs";
 
@@ -679,6 +686,11 @@ pub trait SizeHost {
     /// The entry the button prompts' font needs in a table whose entry for the game's font is `entry`
     /// (`hos_prompts_font_entry`: `entry` when that fits, 0 when no prompts' font is served).
     fn prompts_font_entry(&self, entry: u32) -> u32;
+    /// The entry one of [`PROMPTS_FONT_ARCHIVES`] needs in a table whose entry for the game's own is `entry`
+    /// (`hos_totk_prompts_entry`).
+    fn prompts_archive_entry(&self, _rel: &str, entry: u32) -> u32 {
+        entry
+    }
     /// `data` written as a zstd frame at `path`, whole or not at all: whether written.
     fn write_zs(&self, path: &Path, data: &[u8]) -> bool;
     /// Whose measurements the estimates take: the game's ([`Estimates::of_build`] of main's build id).
@@ -735,6 +747,9 @@ impl SizeHost for HostSizes {
     }
     fn prompts_font_entry(&self, entry: u32) -> u32 {
         host_sys::prompts::font_entry(entry)
+    }
+    fn prompts_archive_entry(&self, rel: &str, entry: u32) -> u32 {
+        host_sys::prompts::totk_entry(rel, entry)
     }
     fn write_zs(&self, path: &Path, data: &[u8]) -> bool {
         if let Some(dir) = path.parent() {
@@ -824,6 +839,14 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
         let need = host.prompts_font_entry(entry);
         if need > entry {
             out.raise(font_key, need);
+        }
+    }
+    for rel in PROMPTS_FONT_ARCHIVES {
+        if let Some(entry) = base.get(key(rel)) {
+            let need = host.prompts_archive_entry(rel, entry);
+            if need > entry {
+                out.raise(key(rel), need);
+            }
         }
     }
 

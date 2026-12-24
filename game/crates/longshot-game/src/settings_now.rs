@@ -724,7 +724,7 @@ impl DocOptions {
     }
 
     /// The controller can become available after settings load or change while the game is open.
-    fn refresh_controller_layout(&self) {
+    pub(crate) fn refresh_controller_layout(&self) {
         let preset = controller_preset();
         let changed = {
             let mut table = lock(&self.binds);

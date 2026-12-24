@@ -652,6 +652,10 @@ void game_free(void *p);
 // Moves on when the bindings change: `game_binds_read` again. Any thread.
 uint32_t game_binds_generation(void);
 
+// The face buttons laid out for the first controller connected now, when the Layout preset is Auto: what each frame
+// does, for a reader before the first frame (the button prompts' files). Any thread.
+void game_binds_follow_pad(void);
+
 // The bindings now, copied into `out`. Any thread.
 //
 // # Safety

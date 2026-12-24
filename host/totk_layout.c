@@ -17,6 +17,9 @@
    written; one that does not (a layout the Switch 2 Edition changed, a mod's) is left as it is and counted in the log,
    as that tool does with a mod's archive.
 
+   The button prompts change the same archive (host/prompts_totk.c): put into the rewritten one, and served alone for a
+   16:9 picture.
+
    HOS_TOTK_LAYOUT=0: the game's own layouts (stretched across a wider picture). HOS_TOTK_HUD_WIDTH=21:9 or 16:9 keeps the
    HUD in that middle area of a wider picture (TotK Recomp's hud_width); full (the default) puts it at the screen's
    edges. */
@@ -38,6 +41,7 @@ float hos_totk_picture_ratio(void);
 void hos_totk_picture_size(uint32_t *w, uint32_t *h);
 uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);
 int hos_zs_write(const char *path, const uint8_t *data, size_t n);
+#include "prompts_totk.h"   /* (the button prompts change the same archive) */
 
 #define SIXTEEN_NINE (16.0 / 9.0)
 #define OFF 10000.0   /* (moves a pane out of sight: its shipped value is not checked) */
@@ -541,48 +545,50 @@ int hos_ultrawide_redirect(const char *guest, char *out, size_t cap) {
     const size_t rn = strlen(rel);
     if (rn < 41 || _stricmp(rel + rn - 9, ".blarc.zs")) return 0;
     const float ratio = hos_totk_picture_ratio();
-    if (!hos_totk_display_on() || ratio <= 0) return 0;
+    if (!hos_totk_display_on() || ratio <= 0 || !env_on_or("HOS_TOTK_LAYOUT", 1)) {   /* (the game's shape, or its layouts asked) */
+        static volatile LONG told;
+        if (hos_totk_display_on() && ratio > 0 && !InterlockedExchange(&told, 1))
+            hos_log("totk: layout: the game's own HUD and menus (HOS_TOTK_LAYOUT=0), stretched to the %.4f picture", ratio);
+        return hos_totk_prompts_common(rel, out, cap);
+    }
     static volatile LONG state;   /* 0 not made, 1 being made, 2 made, 3 none */
     static char of[MAX_PATH], path[MAX_PATH];
     if (InterlockedCompareExchange(&state, 1, 0) == 0) {
         LONG result = 3;
         snprintf(of, sizeof of, "%s", rel);
-        if (!env_on_or("HOS_TOTK_LAYOUT", 1)) {
-            hos_log("totk: layout: the game's own HUD and menus (HOS_TOTK_LAYOUT=0), stretched to the %.4f picture", ratio);
+        size_t n = 0;
+        Archive a = {0};
+        a.p = hos_zs_read_romfs(rel, &n, 256u << 20);
+        a.n = n;
+        if (!a.p || !sarc_open(&a)) {
+            hos_log("totk: layout: %s could not be read as a SARC archive: the game's own HUD and menus", rel);
         } else {
-            size_t n = 0;
-            Archive a = {0};
-            a.p = hos_zs_read_romfs(rel, &n, 256u << 20);
-            a.n = n;
-            if (!a.p || !sarc_open(&a)) {
-                hos_log("totk: layout: %s could not be read as a SARC archive: the game's own HUD and menus", rel);
-            } else {
-                Report rep = {0};
-                const double hud = hud_aspect_setting();
-                apply(&a, ratio, hud, &rep);
-                uint32_t pw, ph;
-                hos_totk_picture_size(&pw, &ph);
-                char dir[MAX_PATH];
-                const char *base = strrchr(rel, '/') + 1;
-                if (game_dir(dir, sizeof dir)) {
-                    char sub[MAX_PATH];
-                    snprintf(sub, sizeof sub, "%scache", dir), CreateDirectoryA(sub, NULL);
-                    snprintf(sub, sizeof sub, "%scache/totk-layout", dir), CreateDirectoryA(sub, NULL);
-                    snprintf(sub, sizeof sub, "%scache/totk-layout/%ux%u%s", dir, pw, ph, hud > 0 ? (hud > 2 ? "-hud21x9" : "-hud16x9") : "");
-                    CreateDirectoryA(sub, NULL);
-                    snprintf(path, sizeof path, "%s/%s", sub, base);
-                    if (hos_zs_write(path, a.p, a.n)) result = 2;
-                }
-                hos_log("totk: layout: %s for the %ux%u picture: %d edits written, %d left as the game has them%s", rel, pw, ph,
-                        rep.written, rep.skipped, result == 2 ? "" : " (the file could not be written: the game's own)");
-                for (int i = 0; i < rep.skipped && i < 6; i++) hos_log("totk: layout: left: %s", rep.first[i]);
+            Report rep = {0};
+            const double hud = hud_aspect_setting();
+            apply(&a, ratio, hud, &rep);
+            hos_totk_prompts_common_put(rel, a.p, a.n);
+            uint32_t pw, ph;
+            hos_totk_picture_size(&pw, &ph);
+            char dir[MAX_PATH];
+            const char *base = strrchr(rel, '/') + 1;
+            if (game_dir(dir, sizeof dir)) {
+                char sub[MAX_PATH];
+                snprintf(sub, sizeof sub, "%scache", dir), CreateDirectoryA(sub, NULL);
+                snprintf(sub, sizeof sub, "%scache/totk-layout", dir), CreateDirectoryA(sub, NULL);
+                snprintf(sub, sizeof sub, "%scache/totk-layout/%ux%u%s", dir, pw, ph, hud > 0 ? (hud > 2 ? "-hud21x9" : "-hud16x9") : "");
+                CreateDirectoryA(sub, NULL);
+                snprintf(path, sizeof path, "%s/%s", sub, base);
+                if (hos_zs_write(path, a.p, a.n)) result = 2;
             }
-            free(a.m), free(a.p);
+            hos_log("totk: layout: %s for the %ux%u picture: %d edits written, %d left as the game has them%s", rel, pw, ph,
+                    rep.written, rep.skipped, result == 2 ? "" : " (the file could not be written: the game's own)");
+            for (int i = 0; i < rep.skipped && i < 6; i++) hos_log("totk: layout: left: %s", rep.first[i]);
         }
+        free(a.m), free(a.p);
         InterlockedExchange(&state, result);
     }
     while (state == 1) Sleep(1);
-    if (state != 2 || _stricmp(of, rel)) return 0;
+    if (state != 2 || _stricmp(of, rel)) return hos_totk_prompts_common(rel, out, cap);
     snprintf(out, cap, "%s", path);
     return 1;
 }

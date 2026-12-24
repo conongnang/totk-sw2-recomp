@@ -75,6 +75,13 @@ pub extern "C" fn game_binds_generation() -> u32 {
     GENERATION.load(Ordering::Acquire)
 }
 
+/// The face buttons laid out for the first controller connected now, when the Layout preset is Auto: what each frame
+/// does, for a reader before the first frame (the button prompts' files). Any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn game_binds_follow_pad() {
+    doc().refresh_controller_layout();
+}
+
 /// The bindings now, copied into `out`. Any thread.
 ///
 /// # Safety

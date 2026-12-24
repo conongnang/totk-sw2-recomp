@@ -30,6 +30,10 @@
    (prompts/Common.bntx.base, Common.blarc.base: the game's bytes under every run), and they are left the game's when those
    were made from another game version (game_base).
 
+   Tears of the Kingdom keeps its icons in other files: hos_prompts_romfs hands it to host/prompts_totk.c, which takes
+   the face and the font bound to the controls from here; none of the live part runs for it (a new face shows at the next
+   start).
+
    What reaches the game's memory while it runs is the game side's (the live part, below): the textures and the layouts
    the Button prompts system mod writes (game/mods/prompts), the font and the texts the core's engine callbacks
    (game/crates/game-core/src/prompts.rs). This file keeps the files served, the face, the controls and the runs they choose. */
@@ -47,6 +51,7 @@
 #include "restbl.h"   /* (the game's size table, its font entry raised: own_sizes) */
 #include "../game/game.h"   /* (the game's hooks this file calls; the prompts' bases, patch and live writes: game_prompts_*) */
 #include "game_settings.h"   /* the game's settings snapshot */
+#include "prompts_totk.h"   /* (Tears of the Kingdom's: its own files, prompts_totk.c) */
 
 uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);   /* zs.c */
 uint8_t *hos_zs_decode(const uint8_t *z, size_t zn, size_t *n, size_t limit);
@@ -117,11 +122,26 @@ int hos_pad_device(void) {
     return hos_xinput_pads() ? HOS_PROMPT_XBOX : HOS_PROMPT_KEYBOARD;
 }
 
+/* the first controller SDL opens at the game's start, waited for up to 1.5 s (once): its name ("" none), type and SDL */
+static void first_pad(char *name, size_t cap, int *type, int *sdl) {
+    static int waited;   /* (setup's callers alone, one at a time) */
+    uint64_t b = 0;
+    int32_t s[4] = {0};
+    name[0] = 0, *type = *sdl = 0;
+    for (int i = 0; i < (waited ? 1 : 30) && !name[0]; i++) {
+        hos_sdl_pads(&b, s, NULL);
+        hos_sdl_pad_first(name, cap, type, sdl);
+        if (!name[0] && !waited) Sleep(50);
+    }
+    waited = 1;
+}
+
 /* HOS_PROMPT_* (faces[]) */
 static int choose_face(const char *dir) {
     char path[MAX_PATH];
     int choice = 0;
     snprintf(path, sizeof path, "%sprompts/keyboard", dir);
+    if (hos_game_is_totk()) snprintf(path, sizeof path, "%sprompts/totk.bin", dir);   /* (every face's in one file) */
     keyboard_built = GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
     game_prompts_keyboard_built(keyboard_built);   /* (the texts' sticks: game_core::prompts) */
     snprintf(path, sizeof path, "%sprompts/keyboard/textures.bin", dir);
@@ -129,15 +149,9 @@ static int choose_face(const char *dir) {
     choice = HOS_SETTING_START(button_prompts, 0);   /* (the start's: the game's settings, host/game_settings.h) */
     if (choice >= 1 && choice <= HOS_PROMPT_N) return choice - 1;
     /* Auto: the first controller SDL opens (it scans every second: up to 1.5 s for one, at the game's start) */
-    char name[128] = "";
-    int type = 0, sdl = 0;
-    uint64_t b = 0;
-    int32_t s[4] = {0};
-    for (int i = 0; i < 30 && !name[0]; i++) {
-        hos_sdl_pads(&b, s, NULL);
-        hos_sdl_pad_first(name, sizeof name, &type, &sdl);
-        if (!name[0]) Sleep(50);
-    }
+    char name[128];
+    int type, sdl;
+    first_pad(name, sizeof name, &type, &sdl);
     const int face = auto_face(name, sdl, type);
     hos_log("prompts: auto: controller \"%s\" (SDL%d type %d): %s", name[0] ? name : "(none)", sdl, type, faces[face]);
     return face;
@@ -975,9 +989,32 @@ static int build(char *out, size_t cap) {
     return ok;
 }
 
+/* ---- what prompts_totk.c asks (prompts_totk.h) */
+int hos_prompts_asset(const char *file, char *out, size_t cap) {
+    char dir[MAX_PATH];
+    return asset_dir(dir, sizeof dir) && snprintf(out, cap, "%sprompts/%s", dir, file) < (int)cap &&
+           GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;
+}
+int hos_prompts_start(int *face, char *made, size_t cap) {
+    char dir[MAX_PATH];
+    if (!setup(dir, sizeof dir, face) || !made_dir(made, cap)) return 0;
+    if (*face != HOS_PROMPT_KEYBOARD) {   /* (Auto's layout of A B X Y is the controller's: laid out now, before the first frame) */
+        char name[128];
+        int type, sdl;
+        first_pad(name, sizeof name, &type, &sdl);
+    }
+    game_binds_follow_pad();
+    return 1;
+}
+uint8_t *hos_prompts_font_bound(int face, const int *bind, long *n, uint32_t *key, int *bound) {
+    char dir[MAX_PATH];
+    return asset_dir(dir, sizeof dir) ? font_bound(dir, face, bind, n, key, bound) : NULL;
+}
+
 /* mods.c: the file for a RomFS path the prompts replace (key: lower case, '/'), 1 with one. mod: a mod's file for it, or NULL.
    A mod's own wins, but for the size table: that gets our entries merged in (sizes) */
 int hos_prompts_romfs(const char *key, const char *mod, char *out, size_t cap) {
+    if (hos_game_is_totk()) return hos_totk_prompts_romfs(key, mod, out, cap);
     volatile LONG *const state = romfs_state;
     static char path[3][MAX_PATH];
     const size_t kn = strlen(key);

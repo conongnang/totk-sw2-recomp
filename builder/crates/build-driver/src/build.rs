@@ -256,12 +256,18 @@ fn after_failure(f: &Failure, p: &Places, r: &Reporter) {
     }
 }
 
-/// Whether the game build is the one the finish's own texts, button prompts and pipeline lists are made for (Ocarina of
-/// Time's): they reword its strings, redraw its icon font and layouts, and list pipelines by its shader stages. Another
-/// game's files have none of them (TotK: no string reworded, no prompts font, a warning at every finish, and pipelines
-/// that never match), so they are not made for it; the shader list and the window's icon are any game's.
+/// Whether the game build is the one the finish's own texts and pipeline lists are made for (Ocarina of Time's): they
+/// reword its strings and list pipelines by its shader stages. Another game's files have none of them (TotK: no string
+/// reworded, a warning at every finish, and pipelines that never match), so they are not made for it; the button prompts
+/// are its and TotK's ([`totk_prompts`]), the shader list and the window's icon any game's.
 pub fn oot_assets(build_id: &str) -> bool {
     build_id.to_ascii_lowercase().starts_with(game_files::checks::OOT_BUILD)
+}
+
+/// Whether the build is Tears of the Kingdom's, whose button prompts are drawn from its own files
+/// (`build_assets::prompts::totk`).
+pub fn totk_prompts(build_id: &str) -> bool {
+    build_id.to_ascii_lowercase().starts_with(game_files::checks::TOTK_BUILD)
 }
 
 /// The pipeline state list a game the tools have no lists for prepares from: what this PC's play of that build recorded
@@ -340,18 +346,22 @@ impl PlayedLists {
 
 /// The finish's assets, each with what it is and how its making came out (optional in the game: a failure is a
 /// warning at the finish). `oot`: the build is Ocarina of Time's ([`oot_assets`]); else its own assets are not made,
-/// and what an earlier build of them left in the finish's folder goes.
+/// and what an earlier build of them left in the finish's folder goes. `totk`: Tears of the Kingdom's, with its button
+/// prompts ([`totk_prompts`]).
 fn make_assets(
     st: &Stages,
     at: &stages::AssetPlaces<'_>,
     windows: bool,
     oot: bool,
+    totk: bool,
     played: Option<&PlayedLists>,
     r: &Reporter,
 ) -> Vec<(&'static str, Result<()>)> {
     let mut made = Vec::new();
     if oot {
         made.push(("the texts reworded for a PC", st.assets.texts(at, r)));
+    }
+    if oot || totk {
         made.push(("the other controllers' button prompts", st.assets.prompts(at, r)));
     }
     made.push(("the shader list", st.assets.shader_list(at, r)));
@@ -359,18 +369,13 @@ fn make_assets(
         made.push(("the shipped pipeline lists", st.assets.pipelines(at, r)));
     } else {
         r.log(
-            "the texts reworded for a PC, the button prompts and the shipped pipeline lists are Ocarina of Time's: not \
-             made for this game",
+            "the texts reworded for a PC and the shipped pipeline lists are Ocarina of Time's: not made for this game",
         );
         if let Some(played) = played {
             made.push(("the shipped pipeline lists", played.ship(at.into, r)));
         }
-        let gone: &[&str] = if played.is_some() {
-            &["texts", "prompts"]
-        } else {
-            &["texts", "prompts", build_assets::pipelines::SHIPPED]
-        };
-        for &rel in gone {
+        let gone = [("texts", true), ("prompts", !totk), (build_assets::pipelines::SHIPPED, played.is_none())];
+        for (rel, _) in gone.into_iter().filter(|(_, gone)| *gone) {
             let f = at.into.join(rel);
             if let Err(e) = if f.is_dir() { fsx::remove_tree(&f) } else { fsx::remove_file(&f) } {
                 r.log(format!("{} of an earlier build could not be taken out of the finish ({e})", f.display()));
@@ -724,7 +729,7 @@ pub fn build(o: &BuildOptions, p: &Places, st: &Stages, r: &Reporter) -> Result<
                     root: &p.root,
                     jobs: (p.jobs / 4).max(1),
                 };
-                make_assets(st, &at, windows, oot, played.as_ref(), r)
+                make_assets(st, &at, windows, oot, totk_prompts(&read.build_id), played.as_ref(), r)
             });
             if let Some(e) = &early {
                 let read = ["the shader list", "the shipped pipeline lists"];

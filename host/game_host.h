@@ -532,6 +532,9 @@ int hos_prompts_romfs(const char *key, const char *mod_file, char *out, size_t c
 /* The entry the button prompts' font needs in a size table whose entry for the game's font is `entry`: `entry`
    when that fits, 0 when no prompts' font is served. */
 uint32_t hos_prompts_font_entry(uint32_t entry);
+/* Tears of the Kingdom's (host/prompts_totk.c): the entry a RomFS file (its path, NUL-ended) needs in a size table whose
+   entry for the game's own is `entry`: more for a font archive the prompts' font grows, else `entry`. */
+uint32_t hos_totk_prompts_entry(const char *rel, uint32_t entry);
 
 /* ---- the mouse in the game's own menus (host/display.c): Windows only, as the game's menus' mouse is (game-core's
    menus.rs has it under `_WIN32`; host/posix's display has none of it). */

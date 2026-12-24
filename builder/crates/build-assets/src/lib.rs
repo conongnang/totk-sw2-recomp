@@ -74,11 +74,13 @@ impl<'a> Finish<'a> {
         Ok(())
     }
 
-    /// The button prompts (`prompts/`).
+    /// The button prompts (`prompts/`): Ocarina of Time's when the romfs has that game's icon font, else Tears of the
+    /// Kingdom's ([`prompts::totk`]).
     pub fn prompts(&self, r: &Reporter) -> Result<()> {
         let sources = prompts::Sources::in_checkout(&self.root);
         let options = prompts::Options { jobs: self.jobs, ..Default::default() };
-        let made = prompts::make(self.romfs, &sources, &self.game.join("prompts"), &self.cache, &options, r)?;
+        let make = if self.romfs.has(prompts::FONT) { prompts::make } else { prompts::totk::make };
+        let made = make(self.romfs, &sources, &self.game.join("prompts"), &self.cache, &options, r)?;
         r.log(format!("prompts: {} parts made, {} kept", made.made.len(), made.kept.len()));
         Ok(())
     }

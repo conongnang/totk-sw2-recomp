@@ -33,8 +33,24 @@ const MOST: f64 = 2.2;
 /// A quarter circle's control points, as a fraction of its radius.
 const K: f64 = 0.5523;
 
+/// How a face's icon takes the place of the game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// In the box of the game's icon, a wide one wider than it, its advance with it (Ocarina of Time: its icons run on
+    /// in the texts).
+    Grow,
+    /// As high as the game's A and no wider than the game's icon's own advance, which stays (TotK: a guide's icon has a
+    /// pane of its own beside its text's, and a wider one runs into it).
+    Cell,
+}
+
+/// How far an icon of [`Fit::Cell`] keeps from its advance's ends, in the font's units.
+const CELL_MARGIN: f64 = 22.0;
+
 /// The fonts the font is made from.
 pub struct Fonts<'a> {
+    /// How the icons fit.
+    pub fit: Fit,
     /// The game's icon font (unwrapped OpenType).
     pub game: &'a [u8],
     /// The game's bold font, for the keyboard's word keys (without it: Kenney's keys).
@@ -72,8 +88,11 @@ impl Kenney<'_> {
 
 /// The glyph `kn` of `k` scaled into the box of the game's glyph `target` (as a square round its centre); a wide one
 /// as high as the box, up to [`WIDE`] times as wide, the glyph widened. (The outline, its advance.)
-fn draw(game: &FontEdit<'_>, target: u16, k: &Kenney<'_>, kn: &str, scale: f64) -> Option<(Outline, i32)> {
+fn draw(game: &FontEdit<'_>, fit: Fit, target: u16, k: &Kenney<'_>, kn: &str, scale: f64) -> Option<(Outline, i32)> {
     let glyph = k.glyph(kn)?;
+    if fit == Fit::Cell {
+        return cell(game, target, &glyph);
+    }
     let gb = bounds_of(&game.outline(target));
     let kb = glyph.bounds()?;
     let side = (gb.2 - gb.0).max(gb.3 - gb.1);
@@ -82,6 +101,20 @@ fn draw(game: &FontEdit<'_>, target: u16, k: &Kenney<'_>, kn: &str, scale: f64) 
     let dx = (gb.0 + gb.2 + over) / 2.0 - s * (kb.0 + kb.2) / 2.0;
     let dy = (gb.1 + gb.3) / 2.0 - s * (kb.1 + kb.3) / 2.0;
     Some((glyph.transformed(s, dx, dy), i32::from(game.advance(target)) + round_even(over)))
+}
+
+/// `glyph` in the cell of the game's glyph `target` ([`Fit::Cell`]): the height and the line of the game's A, centred in
+/// the target's advance. (The outline, that advance.)
+fn cell(game: &FontEdit<'_>, target: u16, glyph: &Outline) -> Option<(Outline, i32)> {
+    let a = bounds_of(&game.outline(*game.cmap().get(&SWITCH[0])?));
+    let b = glyph.bounds()?;
+    let advance = f64::from(game.advance(target));
+    let s = ((advance - 2.0 * CELL_MARGIN) / (b.2 - b.0)).min((a.3 - a.1) / (b.3 - b.1));
+    if !s.is_finite() || s <= 0.0 {
+        return None;
+    }
+    let (dx, dy) = (advance / 2.0 - s * (b.0 + b.2) / 2.0, (a.1 + a.3) / 2.0 - s * (b.1 + b.3) / 2.0);
+    Some((glyph.transformed(s, dx, dy), i32::from(game.advance(target))))
 }
 
 /// A rounded rectangle's contour (counter-clockwise, y up).
@@ -150,18 +183,18 @@ impl Label<'_> {
 
 /// A key as high as the game's icon (`b`: that glyph's bounds) and as wide as the word needs, the word cut out of it:
 /// the outline, and how much wider than the icon it is.
-fn word_key(label: &str, b: (f64, f64, f64, f64), l: &Label<'_>) -> Option<(Outline, f64)> {
+fn word_key(label: &str, b: (f64, f64, f64, f64), l: &Label<'_>, fit: Fit) -> Option<(Outline, f64)> {
     let (side, cx, cy) = square_of(b);
     let glyphs: Vec<ttf_parser::GlyphId> = label.chars().map(|c| l.glyph(c)).collect::<Option<_>>()?;
     let width = |g: ttf_parser::GlyphId| f64::from(l.face.glyph_hor_advance(g).unwrap_or(0));
     let adv: f64 = glyphs.iter().map(|&g| width(g)).sum();
     let caph = Outline::of(&l.face, l.glyph('H')?).bounds()?.3;
     let mut s = side * 0.48 / caph; // (the capitals about half the key's height)
-    let pad = side * 0.20;
+    let (pad, most) = if fit == Fit::Cell { (side * 0.10, 1.0) } else { (side * 0.20, MOST) };
     let mut w = side.max(adv * s + 2.0 * pad);
-    if w > side * MOST {
-        s *= (side * MOST - 2.0 * pad) / (adv * s);
-        w = side * MOST;
+    if w > side * most {
+        s *= (side * most - 2.0 * pad) / (adv * s);
+        w = side * most;
     }
     let (x0, y0) = (cx - side / 2.0, cy - side / 2.0);
     let mut o = Outline::default();
@@ -231,7 +264,7 @@ pub fn faces_font(fonts: &Fonts<'_>, names: &[&str]) -> Result<Made> {
             let k = Kenney { face: parse(f.font)? };
             for (i, pad) in PADS.iter().enumerate() {
                 let target = at(SWITCH_ICON[i])?;
-                let g = match f.icon(pad).and_then(|kn| draw(&game, target, &k, &kn, 1.0)) {
+                let g = match f.icon(pad).and_then(|kn| draw(&game, fonts.fit, target, &k, &kn, 1.0)) {
                     Some((o, w)) => game.add(&format!("pad_{name}_{pad}"), &o, w),
                     None => target, // (no such button on this face, the PlayStation's PS button: the game's own icon)
                 };
@@ -239,7 +272,7 @@ pub fn faces_font(fonts: &Fonts<'_>, names: &[&str]) -> Result<Made> {
             }
             for (kx, &(c, sn)) in STATIC.iter().enumerate() {
                 let Some(&target) = cmap.get(&c) else { continue };
-                let g = match draw(&game, target, &k, &format!("{}{sn}", f.prefix), 1.0) {
+                let g = match draw(&game, fonts.fit, target, &k, &format!("{}{sn}", f.prefix), 1.0) {
                     Some((o, w)) => game.add(&format!("static_{name}_{c:04x}"), &o, w),
                     None => target,
                 };
@@ -250,7 +283,7 @@ pub fn faces_font(fonts: &Fonts<'_>, names: &[&str]) -> Result<Made> {
         if name == "keyboard" {
             let k = Kenney { face: parse(keys::FONT)? };
             let label = fonts.label.and_then(|b| ttf_parser::Face::parse(b, 0).ok()).map(|face| Label { face });
-            let (keys_placed, key_widths) = keyboard_glyphs(&mut game, &cmap, label.as_ref(), &k)?;
+            let (keys_placed, key_widths) = keyboard_glyphs(&mut game, &cmap, label.as_ref(), &k, fonts.fit)?;
             face_widths = key_widths;
             placed.extend(keys_placed);
             for i in 0..keys::SLOTS {
@@ -282,6 +315,7 @@ fn keyboard_glyphs(
     cmap: &BTreeMap<u32, u16>,
     label: Option<&Label<'_>>,
     k: &Kenney<'_>,
+    fit: Fit,
 ) -> Result<(BTreeMap<u32, u16>, Vec<u16>)> {
     let target = *cmap.get(&0xE040).ok_or_else(|| Error::format("the game's icon font", "no U+E040"))?; // (each key in the box of the game's A)
     let b = bounds_of(&game.outline(target));
@@ -292,10 +326,10 @@ fn keyboard_glyphs(
         let name = format!("key_{code:02x}");
         let g = if let Some(which) = keys::mouse(code) {
             game.add(&name, &mouse(which, b), width0)
-        } else if let Some((o, over)) = label.zip(keys::label(code)).and_then(|(l, text)| word_key(&text, b, l)) {
+        } else if let Some((o, over)) = label.zip(keys::label(code)).and_then(|(l, text)| word_key(&text, b, l, fit)) {
             game.add(&name, &o, width0 + round_even(over))
         } else if keys::key(code).is_some()
-            && let Some((o, w)) = draw(game, target, k, &keys::kenney_name(code), 1.0)
+            && let Some((o, w)) = draw(game, fit, target, k, &keys::kenney_name(code), 1.0)
         {
             game.add(&name, &o, w)
         } else {
@@ -319,7 +353,7 @@ fn keyboard_glyphs(
             };
             match made.get(kn) {
                 Some(&g) => g,
-                None => match draw(game, target, k, kn, 1.2) {
+                None => match draw(game, fit, target, k, kn, 1.2) {
                     Some((o, w)) => {
                         let g = game.add(&format!("stick_{kn}"), &o, w);
                         made.insert(kn.into(), g);
@@ -334,7 +368,7 @@ fn keyboard_glyphs(
             let text: String = ways.chars().filter_map(|w| char::from_u32(keys::move_key(w))).collect();
             match made.get(&text) {
                 Some(&g) => g,
-                None => match word_key(&text, b, l) {
+                None => match word_key(&text, b, l, fit) {
                     Some((o, over)) => {
                         let g = game.add(&format!("stick_{}", text.to_lowercase()), &o, width0 + round_even(over));
                         made.insert(text, g);

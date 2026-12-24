@@ -12,7 +12,8 @@ exactly its inputs.
 - [`src/prompts/`](src/prompts/mod.rs): other controllers' button prompts: the icon font redrawn per face, the
   textures, the layouts' places (`prompts/`, served by `host/prompts.c`); with [`src/font/`](src/font/mod.rs) (an
   OpenType CFF font with glyphs added) and [`src/texture/`](src/texture/mod.rs) (the game's ASTC and BC4 textures read
-  and written back).
+  and written back). Tears of the Kingdom's, from its own fonts, layouts and messages, are
+  [`src/prompts/totk.rs`](src/prompts/totk.rs)'s (served by `host/prompts_totk.c`).
 - [`src/census.rs`](src/census.rs): every shader program in the game's archives (`longshot_shaders.bin`).
 - [`src/pipelines.rs`](src/pipelines.rs): the pipeline lists a release ships (`longshot_pipeline_states_shipped.bin`);
   [`src/share.rs`](src/share.rs): a player's list zipped for the "Submit your pipelines" issue (`longshot-builder dev share`).

@@ -94,7 +94,10 @@ MacNativeGames contributors); written anew for the Switch 2 build's sites. `totk
 rewritten for another shape than 16:9) is a C port of TotK Recomp's `tools/ultrawide_layout.py` (MIT, Copyright (c)
 2026 Valiantsin Dzerakh; adapted from MacNativeGames' `games/totk/scripts/ultrawide_layout.py`, MIT, Copyright (c) 2026
 MacNativeGames contributors): its pane list, distances and checks; the pane names and distances are the values the
-community TOTK-Ultrawide mod found (only those values, no code). `totk_heap.c` (the HeapDef's dynamic texture heap grown
+community TOTK-Ultrawide mod found (only those values, no code). `prompts_totk.c` (TotK's button prompts) serves what
+`builder/crates/build-assets/src/prompts/totk.rs` found by TotK Recomp's `tools/make_romfs_patches.py` and
+`tools/button_icons.py` (MIT, Copyright (c) 2026 Valiantsin Dzerakh; the latter adapted from MacNativeGames, MIT,
+Copyright (c) 2026 MacNativeGames contributors), written anew. `totk_heap.c` (the HeapDef's dynamic texture heap grown
 with the picture) copies the BYML reader of TotK Recomp's `runtime/resolution.c` (`u32_at`, `key_name`, `field`,
 `heap_size_field`) and follows its `res_heap_extra_kib` and `res_heapdef_build` (MIT, Copyright (c) 2026 Valiantsin
 Dzerakh, after MacNativeGames' `games/totk/runtime`, MIT, Copyright (c) 2026 MacNativeGames contributors), measured
