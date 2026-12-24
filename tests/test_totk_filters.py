@@ -3,7 +3,9 @@
 A ReShade preset was drawn only on the output of Ocarina of Time's upscale network, a dispatch TotK has not, so every preset
 picked in TotK did nothing and the log said nothing. The real guard of vk_draw.cpp's draw() is compiled here over stand-ins:
 the preset is recorded once after TotK's FXAA draw (or the engine's upscale in its place), outside the pass, and not after
-another program's draw, a draw left out, a draw into another target, with no preset, nor in another game. The real present()
+another program's draw, a draw left out, a draw into another target, with no preset, nor in another game. In a frame the game
+leaves FXAA out of (a field of view of 120) it is recorded once too, on the bloom composite's target, before the first draw
+into it or from it: the HUD's, or the window's copy. The real present()
 is too: a picked preset that is not drawn is said once in the log, with the reason, and once more when it is drawn again.
 And the presets of game/mods/reshade-presets all draw on an SDR picture (HDR Vibrance did nothing without Native HDR), and
 the Graphics rows that do nothing in TotK are hidden there. No game, GPU or driver.
@@ -27,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VK = ROOT / "gpu" / "vk"
 
 FIXTURE = r"""
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -84,12 +87,17 @@ namespace reshade = mkwvk::reshade;
 struct Program { uint64_t key; };
 struct Targets { int n = 1; Texture* color[8]{}; uint32_t color_level[8]{}, color_layer[8]{}, width = 3840, height = 2160; };
 enum { DRAWN, LEFT_OUT, ENGINE };
+uint64_t frame = 1;
+uint64_t texture_frame_no() { return frame; }
+std::vector<const Texture*> sampled;
+std::vector<const Texture*>& gfx_sampled() { return sampled; }
 void draw(VkCommandBuffer cmd, const Program& p, const Targets& at, int how) {
 @GUARD@
     if (how == LEFT_OUT) return;
     const bool pre_skip = how == ENGINE;
 @ENGINE@
     if (pre_skip) return;
+@BEFORE@
     events += "draw ";
     reshade_guard.drawn = true;
 }
@@ -124,6 +132,47 @@ int main(int argc, char**) {
     CHECK(drew(fxaa, at) == "draw end record disturbed " && reshade::native);
     reshade::enabled = false;
     CHECK(drew(fxaa, at) == "draw ");
+    reshade::enabled = true, dev.hdr = false;
+
+    // (a frame: the composite into the picture, then what follows; the copy FXAA reads goes into another target)
+    const Program composite{0xb54d1315c967e5caull}, copy{0xab5a27abbe1ac6a4ull}, window{0x92571a803c3187f8ull};
+    const Program widget{0x0c48ea298f2b9450ull};
+    Texture copied{2}, shown{3}, small{4};
+    Targets to_copy = at, to_window = at, to_widget = at;
+    to_copy.color[0] = &copied, to_window.color[0] = &shown;
+    to_widget.color[0] = &small, to_widget.width = to_widget.height = 144;
+    const auto reads = [&](const Program& p, const Targets& t, const Texture* from) {
+        sampled = {from};
+        const std::string e = drew(p, t);
+        sampled.clear();
+        return e;
+    };
+    const std::string before = "end record disturbed draw ";
+    frame++;   // (with FXAA: after it alone, as before)
+    CHECK(drew(composite, at) == "draw " && reads(copy, to_copy, &picture) == "draw ");
+    CHECK(reads(fxaa, at, &copied) == "draw end record disturbed ");
+    CHECK(drew(hud, at) == "draw " && reads(window, to_window, &picture) == "draw ");
+    frame++;   // (without it: before the HUD's first draw, once)
+    reshade::on = nullptr;
+    CHECK(drew(composite, at) == "draw " && drew(widget, to_widget) == "draw ");
+    CHECK(drew(hud, at) == before && reshade::on == &picture);
+    CHECK(drew(hud, at) == "draw " && reads(window, to_window, &picture) == "draw ");
+    frame++;   // (and no HUD: before the window's copy)
+    CHECK(drew(composite, at) == "draw " && reads(window, to_window, &picture) == before);
+    frame++;   // (FXAA left out, its pipeline not made: before the HUD)
+    CHECK(drew(composite, at) == "draw " && reads(copy, to_copy, &picture) == "draw ");
+    CHECK(drew(fxaa, at, LEFT_OUT) == "" && drew(hud, at) == before);
+    frame++;   // (another pass between the composite and FXAA: before it, and not again after FXAA)
+    CHECK(drew(composite, at) == "draw " && reads(widget, to_widget, &picture) == before);
+    CHECK(drew(fxaa, at) == "draw " && drew(hud, at) == "draw ");
+    frame++;   // (the composite left out, or its frame gone: nothing waits)
+    CHECK(drew(composite, at, LEFT_OUT) == "" && drew(hud, at) == "draw ");
+    CHECK(drew(composite, at) == "draw ");
+    frame++;
+    CHECK(drew(hud, at) == "draw ");
+    CHECK(drew(composite, at) == "draw ");
+    reshade::enabled = false;
+    CHECK(drew(hud, at) == "draw ");
 
     auto& s = reshade::state();
     const auto presents = [&](uint32_t n, bool drawn) { for (uint32_t i = 0; i < n; i++) s.drawn = drawn, reshade::present(); };
@@ -158,12 +207,16 @@ def need(text, needles, where):
 def check_guard(cxx):
     draw = (VK / "vk_draw.cpp").read_text(encoding="utf-8")
     runtime = (VK / "reshade" / "fx_runtime.cpp").read_text(encoding="utf-8")
-    guard = between(draw, "    struct ReshadeGuard {",
+    guard = between(draw, "    static totk_picture::Waiting reshade_waiting;",
                     "    // (longshot) a mod's history blend after this program's draws")
     if not draw.index("struct ReshadeGuard {") < draw.index("struct HistoryGuard {") < draw.index("struct AfterGuard {"):
         raise SystemExit("draw(): the preset must end after the mods' effects and the history blend, so be declared before them")
     engine = between(draw, "    if (pre_skip) reshade_guard.drawn = true;", "    if (pre_skip) SKIP_HERE();")
-    source = (FIXTURE.replace("@PRESENT@", block(runtime, "void present() {")).replace("@GUARD@", guard)
+    before = between(draw, "    if (reshade_waiting.picture && reshade::enabled",
+                     "    static const bool barrier_every = ")
+    if not draw.index("gfx_sampled() = draw_sampled();") < draw.index("if (reshade_waiting.picture && reshade::enabled"):
+        raise SystemExit("draw(): the waiting picture is looked for before the draw's textures are known")
+    source = (FIXTURE.replace("@BEFORE@", before).replace("@PRESENT@", block(runtime, "void present() {")).replace("@GUARD@", guard)
               .replace("@ENGINE@", engine))
     with tempfile.TemporaryDirectory(prefix="totk-filters-") as temp:
         src = Path(temp) / "filters.cpp"
@@ -181,9 +234,10 @@ def check_guard(cxx):
     need((VK / "vk_replay.cpp").read_text(encoding="utf-8"),
          ["if (reshade::enabled.load(std::memory_order_relaxed)) reshade::present();"], "vk_replay.cpp")
     record = block(runtime, "bool record(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool native_hdr) {")
-    if record.count("s.undrawn = ") != 3 or record.index("s.drawn = true;") < record.index("render(cmd, *s.active"):
+    if record.count('s.undrawn = "') != 2 or record.count("s.undrawn = s.work.valid()") != 1 or \
+            "s.drawn = true, s.undrawn = nullptr;" not in record or record.index("s.drawn = true") < record.index("render(cmd, *s.active"):
         raise SystemExit("reshade::record: an early way out gives no reason, or the effect is told before it is recorded")
-    print("ReShade after TotK's picture draw: recorded once, outside the pass; its silences are said")
+    print("ReShade on TotK's picture: recorded once a frame, with FXAA and without, outside the pass; its silences are said")
 
 
 def check_rows():

@@ -943,7 +943,7 @@ bool record(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool native_h
         return false;
     }
     render(cmd, *s.active, picture->image, depth);
-    s.drawn = true;
+    s.drawn = true, s.undrawn = nullptr;   // (what held it up before is over: not the reason for a later silence)
     return true;
 }
 

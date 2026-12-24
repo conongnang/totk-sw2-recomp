@@ -28,8 +28,14 @@ If the reporter's filter was CRT or Colour vision, **this branch has not found w
 
 ## Where the preset is drawn
 
-- `gpu/vk/totk_picture.h`: program `3970ec707e5e4bec`, one colour target, level and layer 0, 640x360 or more. In the old
-  dump it draws once a frame into the B10G11R11 picture, and the HUD draws into the same target after it.
+- `gpu/vk/totk_picture.h`: after the FXAA draw, program `3970ec707e5e4bec`: one colour target, level and layer 0, 640x360 or
+  more. It writes the B10G11R11 picture, and the HUD draws into the same target after it.
+- **The game leaves FXAA out of some frames** (after 0.5.1, issue 19: "the filter is off at a field of view of 120"). At
+  Lookout Landing it never draws it at 115 and 120, and at the usual field of view not in the first 800 frames or so after the
+  load. The picture is then the target of the draw before it, the bloom's composite `b54d1315c967e5ca`, and the HUD goes on
+  that; with FXAA, a copy (`ab5a27abbe1ac6a4`) comes between. So the composite's target waits for the preset
+  (`totk_picture::Waiting`): FXAA takes the wait's place, and any other draw into that picture or from it (the HUD's first, or the
+  window's copy) has the preset recorded before it. Once a frame either way.
 - `vk_draw.cpp` `ReshadeGuard`, at the end of `draw()`, gated on TotK's build. It is declared before the history and
   effects guards, so it ends after them. A draw left out (its pipeline not ready) gets nothing; the engine's upscale in the
   draw's place (`RX_VK_TOTK_UPSCALE=1`) does.

@@ -12258,13 +12258,20 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     // has no upscale network, whose dispatch hands it the picture in Ocarina of Time (finish_upscale_picture). A draw left out
     // (a pipeline still being made) wrote no picture: nothing then. Declared before the two
     // guards below, so its end comes after theirs: a history blend keeps the picture without the preset, or it would be
-    // drawn again on what the next frame blends in
+    // drawn again on what the next frame blends in. In a frame without that draw the preset goes before the first one that
+    // touches the picture, once the textures it samples are known (reshade_waiting, below)
+    static totk_picture::Waiting reshade_waiting;
     struct ReshadeGuard {
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         Texture* tex = nullptr;
-        bool drawn = false;
+        bool drawn = false, composite = false;
         ~ReshadeGuard() {
             if (!cmd || !drawn) return;
+            if (composite) {
+                reshade_waiting.composite(tex, texture_frame_no());
+                return;
+            }
+            if (!reshade_waiting.fxaa(texture_frame_no())) return;
             end_pass(cmd);
             if (reshade::record(cmd, tex, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
         }
@@ -12273,6 +12280,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         static const bool totk = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr);
         if (totk && totk_picture::picture_draw(p.key, at.n, at.color_level[0], at.color_layer[0], at.width, at.height))
             reshade_guard.cmd = cmd, reshade_guard.tex = at.color[0];
+        else if (totk && totk_picture::composite_draw(p.key, at.n, at.color_level[0], at.color_layer[0], at.width, at.height))
+            reshade_guard.cmd = cmd, reshade_guard.tex = at.color[0], reshade_guard.composite = true;
     }
     // (longshot) a mod's history blend after this program's draws (gfx.programs.blendHistory: history_blend), on its first
     // colour target, at this draw's end
@@ -12458,6 +12467,20 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     if (pre_recorded) cb.reset();
     if (pre_skip) reshade_guard.drawn = true;   // (the engine wrote the picture in the draw's place)
     if (pre_skip) SKIP_HERE();
+    // (TotK NS2E, issue 19: no FXAA in this frame, and this draw goes on the picture or reads it: the preset before it. The
+    // draw then binds all of its own again, as after an engine's passes above)
+    if (reshade_waiting.picture && reshade::enabled.load(std::memory_order_relaxed)) [[unlikely]] {
+        const Texture* waits = static_cast<const Texture*>(reshade_waiting.picture);
+        const std::vector<const Texture*>& reads = gfx_sampled();
+        Texture* picture = nullptr;
+        for (int i = 0; i < at.n && !picture; i++)
+            if (at.color[i] == waits) picture = at.color[i];
+        if (!picture && std::find(reads.begin(), reads.end(), waits) != reads.end()) picture = const_cast<Texture*>(waits);
+        if (reshade_waiting.before(p.key, picture != nullptr, texture_frame_no())) {
+            end_pass(cmd);
+            if (reshade::record(cmd, picture, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
+        }
+    }
     static const bool barrier_every = env_on("RX_VK_BARRIER_EVERY_DRAW");   // (an experiment: a pass each)
     if (barrier_every) end_pass(cmd);
     static const bool kHasReactive = reactive::wanted();
