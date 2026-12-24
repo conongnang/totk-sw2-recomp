@@ -605,12 +605,26 @@ fn top_in(r: &MenuRow, caps: Option<&LsCapabilities>) -> Option<i64> {
     crate::settings::decl::choice_top(name, most, refresh_mhz)
 }
 
-/// A row's values shown only, never picked: its declaration's (`"notPickable"`), then each choice whose capability
+/// (TotK NS2E, issue 19) The choices that do nothing in TotK, by their row's key: the Upscaler's "Off (no upscaling)" (6)
+/// and "MAKO Scaler" (10) stand in for Ocarina of Time's upscale network, which TotK has not (gpu/vk/vk_temporal.cpp
+/// `temporal_spatial`), so both show the same picture as "Game's own".
+const TOTK_DEAD_CHOICES: &[(&str, &[i64])] = &[("dlss", &[6, 10])];
+
+/// A row's values shown only, never picked, in the running game: [`not_pickable_in`].
+fn not_pickable(r: &MenuRow, caps: Option<&LsCapabilities>) -> Vec<i64> {
+    not_pickable_in(r, caps, crate::settings::facts::is_totk())
+}
+
+/// A row's values shown only, never picked: its declaration's (`"notPickable"`), those that do nothing in TotK while it
+/// runs ([`TOTK_DEAD_CHOICES`]), then each choice whose capability
 /// (`"choiceNeeds"`) this PC or build has not (an upscaler the GPU, the driver or the build cannot run), so the menu lists
 /// such a choice only while it is the value (a saved one: shown by its name, its hint saying why it does not run). With
 /// no capabilities yet, every choice is offered. The values and the saved settings keep their numbers.
-fn not_pickable(r: &MenuRow, caps: Option<&LsCapabilities>) -> Vec<i64> {
+fn not_pickable_in(r: &MenuRow, caps: Option<&LsCapabilities>, totk: bool) -> Vec<i64> {
     let mut out = r.native.not_pickable.clone();
+    if totk {
+        out.extend(TOTK_DEAD_CHOICES.iter().filter(|(key, _)| *key == r.key).flat_map(|(_, dead)| dead.iter().copied()));
+    }
     if let Some(c) = caps {
         for (i, need) in r.native.choice_needs.iter().enumerate() {
             let v = i64::try_from(i).unwrap_or(i64::MAX).saturating_add(r.native.first);
@@ -2485,6 +2499,19 @@ mod tests {
         // (a saved DLSS on a PC without it: still the value, shown by its name)
         r.value = SettingValue::Int(1);
         assert_eq!(service_state_json(&r, Some(&caps), false)["text"], text_json("NVIDIA DLSS"));
+    }
+
+    #[test]
+    fn the_upscalers_that_need_ocarina_of_times_network_are_not_offered_in_totk() {
+        let r = choice("dlss", &["Game's own"; 11], None, 0);
+        assert_eq!(not_pickable_in(&r, None, true), [6, 10], "Off (no upscaling) and MAKO Scaler");
+        assert_eq!(not_pickable_in(&r, None, false), [0_i64; 0], "another game: every one");
+        assert_eq!(not_pickable_in(&choice("upscaling", &["Off"; 11], None, 0), None, true), [0_i64; 0], "another row");
+        // (the numbers are the places of those choices in the Upscaler row as it is declared)
+        let row = include_str!("../../../../mods/graphics/mod.toml").split("id = \"dlss\"").nth(1).unwrap();
+        let list = row.split("options = [").nth(1).unwrap().split(']').next().unwrap();
+        let names: Vec<&str> = list.lines().filter_map(|l| l.trim().strip_prefix('"')?.strip_suffix("\",")).collect();
+        assert_eq!((names[6], names[10]), ("Off (no upscaling)", "MAKO Scaler"));
     }
 
     #[test]

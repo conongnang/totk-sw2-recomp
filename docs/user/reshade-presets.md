@@ -77,7 +77,7 @@ scene untouched for that frame.
 
 **Expanded HDR** uses SDR presets before TotK NS2E's HDR expansion. **Native HDR** supports the included presets.
 Warm, Cool, Clarity and Depth Haze apply their grade in a bounded color range and restore HDR brightness in
-linear light. **HDR Vibrance** is designed specifically for Native HDR.
+linear light. **HDR Vibrance** is made for Native HDR and raises the saturation of an SDR picture too.
 
 Imported SDR presets use Expanded HDR. For an imported effect designed for a linear HDR scene, add
 `LongshotColorSpace=LinearHDR` to the global section of its INI. Native HDR uses RGBA16F scene intermediates and

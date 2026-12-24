@@ -38,6 +38,7 @@ Stream stream{mapped};
 Stream* cur = &stream;
 struct Stats { int draws = 0; } ps;
 int st_draws;
+struct { bool drawn = false; } reshade_guard;   // (TotK's ReShade after a draw that drew: test_totk_filters.py)
 std::vector<uint8_t> game;   // (the game's index buffer)
 bool memory_read_as_submitted(uint64_t, void* dst, uint64_t n) {
     if (n > game.size()) return false;

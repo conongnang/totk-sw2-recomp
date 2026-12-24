@@ -37,6 +37,7 @@ extern const Host* host;
 PROGRAM = r"""
 #include "fx_files.h"
 #include "fx_packs.h"
+#include "fx_watch.h"
 #include "vk_internal.h"
 
 #include <algorithm>

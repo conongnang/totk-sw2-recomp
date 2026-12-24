@@ -5,6 +5,7 @@
 #include "fx_pipeline_cache.h"
 #include "fx_preset.h"
 #include "fx_texture.h"
+#include "fx_watch.h"
 #include "vk_draw.h"
 #include "vk_gprof.h"
 #include "vk_paths.h"
@@ -20,6 +21,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include "vk_work.h"  // Order the effect with the game's recorder and barrier deduplication.
 
@@ -181,6 +183,10 @@ struct State {
     std::optional<std::pair<uint64_t, Scene>> attempted;
     std::unique_ptr<Program> active;
     std::vector<std::pair<uint64_t, std::unique_ptr<Program>>> retired;
+    // (present(): whether the effect was recorded since the last one, and why it last was not, null when never asked to be)
+    Watch watch;
+    bool drawn = false;
+    const char* undrawn = nullptr;
 };
 
 State& state() {
@@ -806,6 +812,7 @@ static void request_preset(State& s, int preset, std::string name, bool reload) 
     if (!reload && s.request.preset == preset && s.request.name == name && s.request.id == id) return;
     s.request = {preset, std::move(name), s.request.revision + 1, std::move(list), std::move(id)};
     s.message = preset ? "Waiting for the gameplay scene" : "Off";
+    s.watch = {}, s.drawn = false, s.undrawn = nullptr;
     enabled.store(preset != 0, std::memory_order_release);
     if (!preset) depth_requested.store(false, std::memory_order_release);
     needs_tick.store(true, std::memory_order_release);
@@ -888,11 +895,28 @@ void tick() {
                      std::memory_order_release);
 }
 
+void present() {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (!s.request.preset) return;
+    const auto say = s.watch.present(std::exchange(s.drawn, false));
+    if (say == Watch::Say::NotDrawn)
+        logf("vk: ReShade: a preset is picked but not drawn in the last %u presents: %s", kUndrawnPresents,
+             s.undrawn ? s.undrawn : "the game drew no 3D picture (a movie, a loading screen or a menu without one)");
+    else if (say == Watch::Say::Again)
+        logf("vk: ReShade: the picked preset is drawn again");
+}
+
 bool record(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool native_hdr) {
     constexpr auto transfer = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!picture || !picture->image || level || picture->layers != 1 || picture->type != VK_IMAGE_TYPE_2D ||
         picture->samples != VK_SAMPLE_COUNT_1_BIT || (picture->usage & transfer) != transfer ||
-        (picture->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !(native_hdr && picture->format == hdr_format))) return false;
+        (picture->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !(native_hdr && picture->format == hdr_format))) {
+        auto& s = state();
+        std::lock_guard lock(s.mutex);
+        s.undrawn = "the picture is not one it can be drawn on (its format, its layers or how it may be copied)";
+        return false;
+    }
     const Scene scene{picture->width, picture->height, picture->format, native_hdr};
     auto& s = state();
     std::lock_guard lock(s.mutex);
@@ -909,10 +933,17 @@ bool record(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool native_h
             s.message = e.what();
         }
     }
-    if (!s.active || s.active->scene != scene) return false;
+    if (!s.active || s.active->scene != scene) {
+        s.undrawn = s.work.valid() ? "it is still being prepared" : "it could not be prepared (the ReShade line before this one)";
+        return false;
+    }
     const auto depth = s.active->depth ? temporal_reshade_depth(cmd, scene.width, scene.height) : VK_NULL_HANDLE;
-    if (s.active->depth && !depth) return false;
+    if (s.active->depth && !depth) {
+        s.undrawn = "it reads the scene's depth, and there is none";
+        return false;
+    }
     render(cmd, *s.active, picture->image, depth);
+    s.drawn = true;
     return true;
 }
 

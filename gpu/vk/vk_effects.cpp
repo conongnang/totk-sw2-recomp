@@ -1070,6 +1070,9 @@ bool fx_output_run(VkCommandBuffer cmd, const FxOutputFrame& f, VkImageView src,
             ef->ring[r] = {true, now};
             ef->ring_at = (r + 1) % kRing;
         }
+        if (!ef->ran)   // (once an effect: a filter picked again is another one)
+            logf("vk: screen effects: %s's output effect %016llx is drawn: %zu pass(es) over the finished picture, %ux%u -> %ux%u, %s",
+                 ef->e.mod, (unsigned long long)ef->e.id, ef->steps.size(), sw, sh, dw, dh, c ? "HDR nits" : "SDR");
         ef->ran = now;
         picture = {s.out[c][at].view, dw, dh};
         at ^= 1;

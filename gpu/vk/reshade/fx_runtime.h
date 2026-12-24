@@ -12,7 +12,7 @@ struct Texture;
 
 namespace reshade {
 
-// Tested only at the gameplay scene boundary. No state is allocated with Off.
+// Tested only at the gameplay scene boundary (TotK's: totk_picture.h) and at the present. No state is allocated with Off.
 extern std::atomic<bool> enabled;
 extern std::atomic<bool> needs_tick;
 extern std::atomic<bool> depth_requested;
@@ -26,6 +26,8 @@ std::vector<std::string> user_presets();
 std::string user_selection();
 std::string status();
 void tick();
+// Once a present while a preset is picked: the log told when it is not drawn for a while, with the reason (fx_watch.h).
+void present();
 bool record(VkCommandBuffer cmd, Texture* picture, uint32_t level, bool native_hdr);
 
 }  // namespace reshade

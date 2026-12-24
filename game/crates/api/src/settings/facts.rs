@@ -135,6 +135,12 @@ fn game_is(build: &str) -> bool {
     RUNNING.get_or_init(|| host_sys::info::build_id().to_ascii_lowercase()) == build
 }
 
+/// Whether the running game is TotK (`game.totk`).
+#[must_use]
+pub fn is_totk() -> bool {
+    game_is(TOTK_BUILD)
+}
+
 /// Whether `name` is a fact this table knows (else it is read as a setting's key).
 #[must_use]
 pub fn known(name: &str) -> bool {
@@ -313,7 +319,7 @@ impl Names for Ctx<'_> {
             "start.dynamicResolution" => self.dynamic_resolution.map(|d| Val::Int(i64::from(d))),
             "start.known" => Some(Val::Int(i64::from(self.dynamic_resolution.is_some()))),
             "game.oot" => Some(Val::Int(i64::from(game_is(OOT_BUILD)))),
-            "game.totk" => Some(Val::Int(i64::from(game_is(TOTK_BUILD)))),
+            "game.totk" => Some(Val::Int(i64::from(is_totk()))),
             "gyro" => Some(Val::Int(i64::from(self.gyro))),
             "missing" => Some(Val::Int(i64::from(self.missing))),
             n if COMPUTED.iter().any(|(c, _)| *c == n) => self.computed(n),

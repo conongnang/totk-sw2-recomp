@@ -101,6 +101,7 @@
 #include "bounded_wait.h"   // (the load-at-create start's wait for its builds, bounded by their progress)
 #include "start_steps.h"    // (a first start's warm and load at create on the bar as one count)
 #include "quick_pipe.h"
+#include "totk_picture.h" // (TotK NS2E: the draw that writes its picture, for ReShade)
 #include "totk_taa.h"     // (TotK NS2E, fix/taa: the scene camera's binding)
 #include "pick_watch.h"   // (TotK NS2E: Ultrahand's candidate list, its buffers for the log)
 #include "left_out.h"    // (TotK NS2E, issue 18: work left out while its pipeline compiles, and whether it ran later)
@@ -12148,6 +12149,26 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         rt::mask_before_draw(cmd, s, p, d, ra);   // (the traced AO into the game's SSAO image, before the combine samples it)
         rt_guard.cmd = cmd, rt_guard.s = &s, rt_guard.p = &p, rt_guard.d = &d;
     }
+    // (TotK NS2E, issue 19) ReShade's preset after the draw that writes TotK's picture, before its HUD (totk_picture.h): TotK
+    // has no upscale network, whose dispatch hands it the picture in Ocarina of Time (finish_upscale_picture). A draw left out
+    // (a pipeline still being made) wrote no picture: nothing then. Declared before the two
+    // guards below, so its end comes after theirs: a history blend keeps the picture without the preset, or it would be
+    // drawn again on what the next frame blends in
+    struct ReshadeGuard {
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        Texture* tex = nullptr;
+        bool drawn = false;
+        ~ReshadeGuard() {
+            if (!cmd || !drawn) return;
+            end_pass(cmd);
+            if (reshade::record(cmd, tex, 0, dev.hdr && opts.hdr == 2)) draw_state_disturbed();
+        }
+    } reshade_guard;
+    if (reshade::enabled.load(std::memory_order_relaxed) && at.n > 0 && at.color[0]) {
+        static const bool totk = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr);
+        if (totk && totk_picture::picture_draw(p.key, at.n, at.color_level[0], at.color_layer[0], at.width, at.height))
+            reshade_guard.cmd = cmd, reshade_guard.tex = at.color[0];
+    }
     // (longshot) a mod's history blend after this program's draws (gfx.programs.blendHistory: history_blend), on its first
     // colour target, at this draw's end
     struct HistoryGuard {
@@ -12330,6 +12351,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         draw_lean_note_check("temporal_pre_bloom", !pre_recorded || after, true, 0, pre_recorded);
     }
     if (pre_recorded) cb.reset();
+    if (pre_skip) reshade_guard.drawn = true;   // (the engine wrote the picture in the draw's place)
     if (pre_skip) SKIP_HERE();
     static const bool barrier_every = env_on("RX_VK_BARRIER_EVERY_DRAW");   // (an experiment: a pass each)
     if (barrier_every) end_pass(cmd);
@@ -12795,6 +12817,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         vkCmdDrawIndexed(cmd, quads * 6, (uint32_t)std::max(1, d.instances), 0, d.indexed ? d.base_vertex : 0,
                          (uint32_t)d.base_instance);
         st_draws++, ps.draws++;
+        reshade_guard.drawn = true;
         return;
     }
     if (d.indirect) {
@@ -12856,6 +12879,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         vkCmdDraw(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), (uint32_t)d.first, (uint32_t)d.base_instance);
     }
     st_draws++, ps.draws++;
+    reshade_guard.drawn = true;
 }
 
 /// A dispatch over 2 ms is logged, 60 times, and only while RX_VK_SLOW_DISPATCH is set. Off, the clock is not read.

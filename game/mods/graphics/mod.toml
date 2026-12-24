@@ -654,6 +654,7 @@ place = { tab = "graphics", after = "handheld_profile", order = 31 }
 
 [[settings]]
 id = "game_aa"
+hideWhen = "game.totk"   # (it leaves out Ocarina of Time's smoothing pass; TotK's FXAA also scales the scene and always runs)
 type = "choice"
 options = ["Game's own", "Off"]
 hints = [

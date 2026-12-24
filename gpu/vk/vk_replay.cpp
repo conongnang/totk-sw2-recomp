@@ -6103,6 +6103,7 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
     temporal_idle();   // (DLSS, FSR: their video memory let go once not used for a while)
     if (reshade::needs_tick.load(std::memory_order_relaxed)) reshade::tick();
     fx_poll();   // (longshot: script mods' screen effects, the game side's list and their GPU times; nothing with none)
+    if (reshade::enabled.load(std::memory_order_relaxed)) reshade::present();
     program_hooks_poll();   // (longshot: the mods' program hooks, the game side's newest list, and the watched programs told)
     world_layer_poll();   // (longshot: script mods' world layer, the game side's newest list; one generation compared with none)
     sharpen_poll();   // (longshot: the Sharpness row's copy, let go while unused)
