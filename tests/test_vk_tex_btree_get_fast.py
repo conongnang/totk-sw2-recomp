@@ -253,6 +253,37 @@ static void test_write_history_eviction_and_overflow() {
     CHECK(obt.newest(0xFFFFFFFF0000ULL, 0xFFFFFFFF1000ULL) == oref.newest(0xFFFFFFFF0000ULL, 0xFFFFFFFF1000ULL));
 }
 
+// A leaf's first span cut short at its start by a write the leaf before took in (absorbed into its last span, or inserted
+// there): the leaf's min_lo has to follow, or newest() picks it for addresses that are now the leaf before's, steps back
+// one span only, and misses the write (a GPU write into a texture's storage not seen: the texture not read again).
+// Both places publish cuts one: the leaf's own and the neighbour's (c == 0 absorbed, c == 1 inserted). Longshot d69514ca9
+static void test_write_history_first_span_clipped() {
+    for (int c = 0; c < 2; ++c) {
+        GpuWriteHistory ref;
+        GpuWriteHistoryBTree bt;
+        // 128 spans, values 1 and 2 in turn: sync_from packs 64 a leaf, [0x3F00, 0x3F80) v2 ends L0, [0x4000, 0x4080) v1 starts L1
+        for (int i = 0; i < 128; ++i) {
+            const uint64_t lo = static_cast<uint64_t>(i) * 0x100ULL;
+            ref.record(lo, lo + 0x80ULL, (i % 2) + 1);
+        }
+        ref.complete(2);
+        bt.sync_from(ref);
+        const uint64_t steps[3][3] = {
+            {c == 0 ? 0x3F80ULL : 0x3E80ULL, 0x4040ULL, c == 0 ? 2ULL : 3ULL},
+            {c == 0 ? 0x4010ULL : 0x4020ULL, 0x4030ULL, 4},   // (a write between L1's old start and its new one)
+            {0x4012ULL, 0x4014ULL, 5},
+        };
+        for (const auto& st : steps) {
+            ref.record(st[0], st[1], st[2]);
+            bt.record(st[0], st[1], st[2]);
+            ref.complete(st[2]);
+            bt.complete(st[2]);
+            for (uint64_t a = 0x3E00ULL; a < 0x4200ULL; a += 2)
+                CHECK(bt.newest(a, a + 2) == ref.newest(a, a + 2));
+        }
+    }
+}
+
 static void test_gpu_owned_fuzz() {
     std::map<uint64_t, std::pair<uint64_t, uint64_t>> ref;
     GpuOwnedBTree bt;
@@ -398,6 +429,7 @@ static void test_tex_get_memo() {
 int main() {
     test_write_history_fuzz();
     test_write_history_eviction_and_overflow();
+    test_write_history_first_span_clipped();
     test_gpu_owned_fuzz();
     test_tex_get_memo();
     std::printf("PASS: GpuWriteHistoryBTree (20k fuzz + eviction + overflow), GpuOwnedBTree (20k fuzz + MRU + eviction), TexGetMemo (64x2 LRU + destroy_gen + raw keys)\n");
@@ -415,6 +447,12 @@ MUST_FAIL_VARIANTS = [
     ("MUST_FAIL_BAD_CLIP_RIGHT",
      "lf.items[j].lo = hi;",
      "lf.items[j].lo = lo;"),
+    ("MUST_FAIL_CLIP_MIN_LO_KEPT",
+     "if (j == 0) lf.min_lo = hi;",
+     ""),
+    ("MUST_FAIL_NEIGHBOUR_CLIP_MIN_LO_KEPT",
+     "if (k == 0) nf.min_lo = hi;",
+     ""),
     ("MUST_FAIL_WRONG_TRIM_FLOOR",
      "            if (excess >= front.count) {\n"
      "                for (uint16_t i = 0; i < front.count; ++i)\n"

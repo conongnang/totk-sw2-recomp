@@ -236,6 +236,7 @@ static void copy_block_attachment(VkCommandBuffer, const Texture&, VkImage, uint
 static void texture_transition_layout(VkCommandBuffer, Texture*, VkImageLayout, bool = false) {}
 static void texture_written(Texture*, const char*) {}
 static void texture_rendered(Texture*) {}
+static void targets_note_icon(const Targets&) {}   // (tests/test_no_stutter.py)
 static void gprof_begin(VkCommandBuffer) {}
 static bool depth_aspect(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT; }
 static bool has_stencil(VkFormat) { return false; }

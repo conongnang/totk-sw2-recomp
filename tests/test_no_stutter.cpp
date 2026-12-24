@@ -65,6 +65,11 @@ int main() {
     Pass cube = icon;
     cube.colors = 1;
     check(!one_shot(cube), "a rotating cube map's face, one colour target, is not");
+    Pass finish = cube;
+    finish.icon_depth = true;
+    check(one_shot(finish), "a pass into one colour target with the depth target the icon's parts were drawn with is");
+    finish.color_recent = true;
+    check(!one_shot(finish), "such a pass into a target drawn each frame is not");
     Pass wide = icon;
     wide.square_d32 = false;
     check(!one_shot(wide), "an earlier frame's screen-shaped targets are not");

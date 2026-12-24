@@ -98,6 +98,7 @@ struct Texture {
     std::atomic<uint8_t> sieve_visited{0}; // (longshot) SIEVE (NSDI 2024) revisited bit: atomic for parallel recording fast path
     uint64_t first_render_frame = 0;   // the present it was first rendered into in (0: never)
     uint64_t last_render_frame = 0, prev_render_frame = 0;   // the last one, and the last before that (no_stutter.h one_shot)
+    uint64_t icon_frame = 0;   // the last present an icon-shaped pass used it in as its depth target (no_stutter.h icon_parts)
     uint64_t last_value = 0;  // the timeline value of the last submission that used it
     uint64_t bytes = 0;       // device memory it holds (the texels', or a sparse image's chunks)
     uint64_t pad = 0;         // (what the allocator gave it beyond that: padding and alignment; counted in the budget with bytes)

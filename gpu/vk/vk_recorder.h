@@ -377,6 +377,21 @@ inline void cpu_pause() {
     _mm_pause();
 #endif
 }
+/// Every store this thread made so far, write-combined ones too, visible to the other cores and the GPU before any later store.
+/// A driver may write a command buffer's memory through a write-combined mapping, and the renderer writes the GPU's memory
+/// through one (the BAR). x86 does not order such stores with a later plain store, and a release store there is a plain MOV:
+/// R or W could be seen while the last commands still sit in this core's write-combining buffers, and the thread that saw it
+/// would end or submit a command buffer whose memory is not written yet (a lost device at a random frame). A locked
+/// instruction (a mutex, an exchange, a seq_cst store) drains the buffers too, so a handoff through one needs no more.
+/// (From TotK Recomp's runtime/vk_rec.c publish_tail and rec_submit (MIT, Copyright (c) 2026 Valiantsin Dzerakh; d276e191), whose
+/// author names mkw-recomp's vk_rec.c as where the fault was found)
+inline void store_fence() {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    _mm_sfence();
+#else
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+}
 inline uint64_t now_ns() {
     return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -515,6 +530,11 @@ struct Recorder {
                 if ((i & 255) == 0) kick();
             }
         }
+    }
+    /// (the recorder) how far it has run: what it recorded is in memory before another thread may see that (store_fence)
+    void publish_run(uint64_t r) {
+        store_fence();
+        R.store(r, std::memory_order_release);
     }
     bool idle_at(uint64_t target) const { return R.load(std::memory_order_acquire) >= target; }
     void note_wait(Bound k, uint64_t ns, bool producer) {   // (a wait's count, time and longest, for the stats line)
@@ -968,7 +988,7 @@ inline void Recorder::loop() {
     const bool poison = g_poison.load(std::memory_order_relaxed);
     for (;;) {
         if (r == seen) {
-            if (r != r_pub) R.store(r, std::memory_order_release), r_pub = r;
+            if (r != r_pub) publish_run(r), r_pub = r;
             if ((seen = W.load(std::memory_order_acquire)) == r) {
                 if (busy0) busy_ns.fetch_add(now_ns() - busy0, std::memory_order_relaxed), busy0 = 0;
                 if (n) packets.fetch_add(n, std::memory_order_relaxed), n = 0;
@@ -985,7 +1005,7 @@ inline void Recorder::loop() {
         const Packet* p = reinterpret_cast<const Packet*>(base + off);
         if (tail < sizeof(Packet) || !p->run) [[unlikely]] {   // (the ring's tail: the next packet is at its start)
             r += tail;
-            if (r - r_pub >= r_batch) R.store(r, std::memory_order_release), r_pub = r;
+            if (r - r_pub >= r_batch) publish_run(r), r_pub = r;
             continue;
         }
         const bool part = p->op == OP_PART;
@@ -1008,7 +1028,7 @@ inline void Recorder::loop() {
         if (poison) [[unlikely]] std::memset(base + off, 0xCD, len);
         r += len, n++;
         if (part || r - r_pub >= r_batch) [[unlikely]] {
-            R.store(r, std::memory_order_release);
+            publish_run(r);
             r_pub = r;
         }
         if (part) [[unlikely]] {   // (parts: its end and submit made; said after R, so that a slot's wait for it finds R past it: slot_begin)
@@ -1398,6 +1418,7 @@ inline uint64_t post_part(const F& f) {
     const uint64_t ticket = g->parts_sent.load(std::memory_order_relaxed) + 1;
     g->parts_sent.store(ticket, std::memory_order_release);
     g->w += (uint64_t)(end - reinterpret_cast<uint8_t*>(hdr));
+    store_fence();   // (the recorder submits what this thread wrote: uploads in mapped memory, commands it recorded directly)
     g->flush();
     return ticket;
 }

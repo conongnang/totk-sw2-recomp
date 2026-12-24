@@ -684,7 +684,7 @@ def main():
              broken(rec, "        if (tail < need) [[unlikely]] {\n            wait_room(tail + need);\n            if (tail >= sizeof(Packet)) {\n                Packet* mk = reinterpret_cast<Packet*>(base + off);\n                mk->run = nullptr, mk->next = nullptr, mk->op = 0, mk->size = 0;\n            }\n",
                     "        if (tail < need) [[unlikely]] {\n            wait_room(tail + need);\n            (void)off;\n", "wrap marker")),
             ("no R flush before idle",
-             broken(rec, "        if (r == seen) {\n            if (r != r_pub) R.store(r, std::memory_order_release), r_pub = r;\n",
+             broken(rec, "        if (r == seen) {\n            if (r != r_pub) publish_run(r), r_pub = r;\n",
                     "        if (r == seen) {\n", "r flush")),
             ("wrong fast op dispatch (DrawIndexed args swapped)",
              broken(rec, "::vkx::vkCmdDrawIndexed(a->cb, a->a, a->b, a->c, a->d, a->e);",

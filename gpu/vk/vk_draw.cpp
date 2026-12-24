@@ -1706,6 +1706,10 @@ static void movie_upscale_prewarm_dispatch() {
             VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
             si.commandBufferInfoCount = 1;
             si.pCommandBufferInfos = &csi;
+            // (one queue: the start-up screen's thread presents on it meanwhile (present_image), so the submit and the wait
+            // take its lock, as the other submits do)
+            std::lock_guard qk(dev.present_mu);
+            queue_flush_locked();
             if (vkQueueSubmit2(dev.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) ok = false;
             else if (vkQueueWaitIdle(dev.queue) != VK_SUCCESS) ok = false;
         }
@@ -7750,6 +7754,19 @@ void left_out_draw(const PipeEntry* pe, uint64_t key, const Targets& at) {
     left_out_say((uint64_t)(uintptr_t)pe, key, recent ? left_out::Kind::kDraw : left_out::Kind::kDrawOld, what);
 }
 
+/// (TotK NS2E) Whether the targets are square with a D32 depth target: an item's icon, a cube map's face (no_stutter.h Pass)
+bool targets_square_d32(const Targets& at) {
+    return at.depth && at.width == at.height && at.depth->format == VK_FORMAT_D32_SFLOAT;
+}
+/// (TotK NS2E) A pass begins: the depth target of one an icon's parts are drawn in is marked for the passes that go on with it
+/// in this frame (no_stutter.h icon_parts, one_shot)
+void targets_note_icon(const Targets& at) {
+    if (!targets_square_d32(at)) return;
+    int colors = 0;
+    for (int i = 0; i < at.n; i++) colors += at.color[i] != nullptr;
+    if (no_stutter::icon_parts(colors, true)) at.depth->icon_frame = texture_frame_no();
+}
+
 /// (TotK NS2E) Whether the draw's targets are those of a picture the game takes once, an item's icon (no_stutter.h one_shot)
 bool targets_one_shot(const Targets& at) {
     const uint64_t now = texture_frame_no();
@@ -7764,7 +7781,8 @@ bool targets_one_shot(const Targets& at) {
         if (!t->first_render_frame || t->first_render_frame == now) p.color_new = true;
     }
     p.depth = at.depth != nullptr;
-    p.square_d32 = at.depth && at.width == at.height && at.depth->format == VK_FORMAT_D32_SFLOAT;
+    p.square_d32 = targets_square_d32(at);
+    p.icon_depth = at.depth && at.depth->icon_frame == now;
     return no_stutter::one_shot(p);
 }
 
@@ -7907,6 +7925,7 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
         sa.loadOp = (depth_clear_aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         if (!ro) texture_written(at.depth, "a pass's depth target");
         texture_rendered(at.depth);
+        targets_note_icon(at);
     }
     ps.depth = at.depth_view;
     ps.depth_layout = at.depth ? at.depth_layout : VK_IMAGE_LAYOUT_UNDEFINED;

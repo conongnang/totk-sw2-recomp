@@ -450,6 +450,7 @@ static void pass_start_barrier(VkCommandBuffer) {}
 static void copy_block_attachment(VkCommandBuffer, const Texture&, VkImage, uint32_t, uint32_t, bool) {}
 static void texture_written(Texture*, const char*) { tex_written_count++; }
 static void texture_rendered(Texture*) {}
+static void targets_note_icon(const Targets&) {}   // (tests/test_no_stutter.py)
 static void gprof_begin(VkCommandBuffer) {}
 static void logf(const char*, ...) {}
 static bool depth_aspect(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D24_UNORM_S8_UINT; }

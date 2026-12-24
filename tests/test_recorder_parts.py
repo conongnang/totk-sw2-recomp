@@ -22,6 +22,9 @@ real vk_work.h, vk_recorder.h and vk_internal.h's QueueMutex.
     retired_on: rec::retired_on (do_present's keep) on with the recorder thread and the switch, off with =0 or the recorder
     broken (no ring or no thread: every call made directly);
     env_retired_on/_off: RX_VK_RECORDER_RETIRED as mode_init reads it from the environment
+  - fence: write-combined stores (modelled: a thread's own until its _mm_sfence) are out before the recorder's position is
+    published and before a part is handed to the recorder for its submit (store_fence); the sources: the recorder's loop
+    publishes its position through publish_run alone
   - the sources: rec::Retired only around pool_take_memory's destroys of the pooled image (exactly), with the ring's mark
     pool_put kept (right after the image's node is made), after the new image is bound to its memory; pool_put the only way into the
     pool. Each retired case makes its call once the recorder is inside the held packet.
@@ -50,7 +53,7 @@ RUN_ALL_ARGS = ["--cxx", "{cxx}", "--headers", "{vulkan_headers}"]
 ROOT = recsync.ROOT
 VK = recsync.VK
 CASES = ("handoff", "settle", "queue", "slot", "timeout", "target", "retired", "retired_off", "retired_drain", "retired_unrun",
-         "retired_unpublished", "retired_no_recorder", "retired_on", "env_retired_on", "env_retired_off")
+         "retired_unpublished", "retired_no_recorder", "retired_on", "env_retired_on", "env_retired_off", "fence")
 CASE_ENV = {"env_retired_on": {"RX_VK_RECORDER": "thread"},   # (the env cases: the switch as mode_init reads it)
             "env_retired_off": {"RX_VK_RECORDER": "thread", "RX_VK_RECORDER_RETIRED": "0"}}
 PUT = "void pool_put(Dead& d) {"
@@ -361,6 +364,12 @@ def test_retired_sources():
           "published with release and read with acquire (controls)")
 
 
+def test_fence_sources(recorder):
+    loop = code(block(recorder, "inline void Recorder::loop() {", where="vk_recorder.h"))
+    if re.search(r"\bR\.(?!load\b)", loop) or loop.count("publish_run(r)") != 3:
+        raise SystemExit("sources: Recorder::loop publishes R only through publish_run (the store fence before it)")
+
+
 def queue_mutex(internal):
     """vk_internal.h's queue_lock_hook and QueueMutex"""
     return between(internal, "inline void (*queue_lock_hook)(int phase, bool settles) = nullptr;", "\nstruct Device {") + "\n"
@@ -474,10 +483,15 @@ def main():
         ("RX_VK_RECORDER_RETIRED not read from the environment", "env_retired_off",
          broken(recorder, 'g_retired.store(env_on_or("RX_VK_RECORDER_RETIRED", 1), std::memory_order_relaxed);',
                 "g_retired.store(true, std::memory_order_relaxed);", "env")),
+        ("the recorder's position published without the store fence", "fence",
+         broken(recorder, "        store_fence();\n        R.store(", "        R.store(", "fence R")),
+        ("a part handed over without the store fence", "fence",
+         broken(recorder, "    store_fence();   // (the recorder submits", "    // (the recorder submits", "fence part")),
         ("Retired's scope not ended", "retired",
          broken(recorder, "    ~Retired() { t_retired = was; }", "    ~Retired() {}", "scope")),
     )
     test_retired_sources()
+    test_fence_sources(recorder)
     bad = []
     with tempfile.TemporaryDirectory(prefix="recorder-parts-") as tmp:
         out = Path(tmp)

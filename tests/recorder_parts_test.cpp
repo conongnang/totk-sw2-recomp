@@ -20,6 +20,9 @@
 //            destroy outside it, and a buffer's within it, wait for the packet; _off: RX_VK_RECORDER_RETIRED=0, both wait;
 //            _drain: the same with RX_VK_RECORDER_PARTS=0; _unrun: the mark after a packet in flight (one written after
 //            the image was pooled): the destroy waits for it. env_retired_on/_off: the switch as mode_init reads it
+//   fence    a store through a write-combined mapping sits in its core's buffers until a store fence (modelled: counted per
+//            thread, let out by _mm_sfence): the recorder's commands are out before the producer sees them run, and the
+//            producer's uploads before the recorder submits what reads them
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -33,6 +36,15 @@
 #include <thread>
 #include <type_traits>
 #include <vector>
+
+// (fence) The write-combined stores: each thread's own until its store fence. A mutex or a seq_cst store would let them out on
+// the real x86 too; the model leaves that out, so that only the header's own fence before it publishes counts
+static std::atomic<int> g_wc_made{0}, g_wc_out{0};
+static thread_local int t_wc = 0;
+static void wc_store() { t_wc++, g_wc_made++; }
+static void wc_fence() { g_wc_out += t_wc, t_wc = 0; }
+#include <immintrin.h>
+#define _mm_sfence() wc_fence()
 
 #include "vk_work.h"
 
@@ -90,7 +102,9 @@ static void note(const std::string& what) {
     g_log.push_back(what);
 }
 static std::string name(const void* h) { return std::to_string((unsigned)(uintptr_t)h); }
+static std::atomic<int> g_unfenced_submits{0};   // (fence: submits made while another thread's stores were not out)
 static void VKAPI_CALL fake_line(VkCommandBuffer cb, float w) {
+    wc_store();   // (the driver writes the command into the command buffer's memory)
     if (w == kGated) {
         std::unique_lock lk(g_mu);
         g_in_gate = true;
@@ -101,11 +115,13 @@ static void VKAPI_CALL fake_line(VkCommandBuffer cb, float w) {
 }
 static VkResult VKAPI_CALL fake_end(VkCommandBuffer cb) {
     if (std::this_thread::get_id() == g_main_id) g_off_main = false;
+    wc_store();
     note("end " + name(cb));
     return VK_SUCCESS;
 }
 static VkResult VKAPI_CALL fake_submit(VkQueue, uint32_t, const VkSubmitInfo2* si, VkFence) {
     if (std::this_thread::get_id() == g_main_id) g_off_main = false;
+    if (g_wc_made - g_wc_out != t_wc) g_unfenced_submits++;   // (its own are the driver's to fence)
     note("submit " + name(si->pCommandBufferInfos[0].commandBuffer));
     return VK_SUCCESS;
 }
@@ -328,6 +344,21 @@ int main(int argc, char** argv) {
         if (!rec::g_rec.escapes.load()) fail("the wait under the queue's lock was not given up");
         queue_mu.unlock();
         if (!soon([] { return rec::g_rec.parts_done.load() >= 2; })) fail("the part did not go on once the lock was let go");
+        pass(c);
+    }
+    if (c == "fence") {
+        watchdog("a wait for the recorder did not come back");
+        replay_mu.lock();
+        for (int i = 0; i < 3; i++) vkCmdSetLineWidth(kA, 1.0f);
+        rec::settle(rec::B_FALLBACK);   // (the producer about to end kA itself, as after a call that is not packed)
+        if (t_wc || g_wc_made != g_wc_out) fail("the producer saw the recorder's commands run while their stores were not out");
+        wc_store();   // (an upload into the GPU's memory, read by the part submitted next)
+        const uint64_t a = part(kB, {2.0f});
+        rec::wait_part(a);
+        if (g_unfenced_submits) fail("a part submitted while the producer's stores were not out");
+        rec::settle(rec::B_FALLBACK);
+        if (g_wc_made != g_wc_out) fail("a part run while its end's stores were not out");
+        replay_mu.unlock();
         pass(c);
     }
     if (c == "slot") {

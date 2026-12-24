@@ -70,18 +70,25 @@ struct Pass {
     bool color_new = false;       // one of them was never rendered into before this frame
     bool depth = false;           // a depth target is bound
     bool square_d32 = false;      // the pass is as wide as high, its depth target D32
+    bool icon_depth = false;      // an icon-shaped pass (icon_parts) rendered with this depth target earlier in the frame
 };
+
+/// Whether a pass has the shape of the one an item's parts are drawn in for its icon: square, D32, two colour targets or more
+inline bool icon_parts(int colors, bool square_d32) { return square_d32 && colors >= 2; }
 
 /// Whether a pass is a picture the game takes once, which no later frame draws again: an item's icon (inventory, quick
 /// select, Fuse), drawn with the item preview's depth buffer into colour targets that are new, or are an earlier item's.
 /// The depth buffer holds an earlier frame's picture, so the draw would pass for one a frame may miss, and the icon the
 /// game then keeps lacks a part. A target drawn every frame has a colour target of the frame before; a rotating cube
-/// map's faces share a depth buffer too, but have one colour target.
-/// (From TotK Recomp's runtime/vk_exec.c vk_exec_targets_recent (MIT, Copyright (c) 2026 Valiantsin Dzerakh; 6d70bcc by
-/// Amrsatrio), written after it for this renderer's targets)
+/// map's faces share a depth buffer too, but have one colour target. After the parts the icon goes on with full-screen passes
+/// into one of its colour targets alone, with the same depth target (left out, the icon lacks a part, as a sword's hilt):
+/// those are told from a cube map's face by the parts' pass before them in the frame (icon_depth), whose depth target no
+/// cube map uses.
+/// (From TotK Recomp's runtime/vk_exec.c vk_exec_targets_recent, tfr_note_pass and tfr_icon (MIT, Copyright (c) 2026 Valiantsin
+/// Dzerakh; 6d70bcc and 5634209c by Amrsatrio), written after it for this renderer's targets)
 inline bool one_shot(const Pass& p) {
     if (!p.depth || !p.colors || p.color_recent) return false;
-    return p.color_new || (p.square_d32 && p.colors >= 2);
+    return p.color_new || icon_parts(p.colors, p.square_d32) || (p.square_d32 && p.icon_depth);
 }
 
 /// Left out only where a later frame draws it again: targets that hold an earlier frame's picture, and no result the game

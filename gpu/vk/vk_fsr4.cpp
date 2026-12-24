@@ -39,6 +39,7 @@
 #include <unistd.h>
 #endif
 
+#include "fsr4_memory.h"
 #include "fsr4_tune.h"
 #include "settings/output.h"
 #include "upscaler_rows.h"
@@ -1085,7 +1086,7 @@ VKAPI_ATTR void VKAPI_CALL cmd_dispatch(VkCommandBuffer cb, uint32_t x, uint32_t
     real_dispatch(cb, x, y, z);
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice d, const char* name) {
-    PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name);
+    PFN_vkVoidFunction f = fsr4_memory::device_proc(d, name);
     if (!f || !name) return f;
     if (!strcmp(name, "vkCreateBuffer")) return (PFN_vkVoidFunction)&create_buffer;
     if (!strcmp(name, "vkDestroyBuffer")) return (PFN_vkVoidFunction)&destroy_buffer;
@@ -1188,7 +1189,8 @@ bool load() {
         logf("vk: AMD FSR 4: %s lacks the FSR API's entry points", kLoader);
         return no(FSR_NO_LIBRARY);
     }
-    l.device_context = VkDeviceContext{dev.device, dev.physical, vkGetDeviceProcAddr};
+    fsr4_memory::init(dev.memory);
+    l.device_context = VkDeviceContext{dev.device, dev.physical, &fsr4_memory::device_proc};
     if (tune::on()) {
         tune::prepare_device();
         l.device_context.vkDeviceProcAddr = &tune::device_proc;
@@ -1355,10 +1357,16 @@ std::shared_ptr<Context> make_context(uint32_t w, uint32_t h, bool hdr, Fsr4Mode
     c->upscale.maxUpscaleSize = {w, h};
     c->upscale.fpMessage = &on_message;
     const auto t0 = std::chrono::steady_clock::now();
-    const auto create = [&](ffxContext* out) { return l.create(out, &c->upscale.header, nullptr); };
+    // (a context whose memory was refused is no context, whatever the library says: fsr4_memory.h)
+    const auto create = [&](ffxContext* out) {
+        return fsr4_memory::checked<ffxReturnCode_t>(FFX_API_RETURN_OK, FFX_API_RETURN_ERROR_MEMORY,
+                                                     [&] { return l.create(out, &c->upscale.header, nullptr); });
+    };
     const auto destroy = [&](ffxContext* out) { l.destroy(out, nullptr); };
     ffxReturnCode_t r = fsr4_models::create_attempt(c->context, (ffxReturnCode_t)FFX_API_RETURN_OK, create, destroy);
-    if ((r != FFX_API_RETURN_OK || !c->context) && effective == FSR4_MODEL_LITE && !g_lite_failed.exchange(true)) {
+    // (not for want of memory: that is no fault of the Lite model)
+    if ((r != FFX_API_RETURN_OK || !c->context) && !fsr4_memory::refused.load() && effective == FSR4_MODEL_LITE &&
+        !g_lite_failed.exchange(true)) {
         logf("vk: AMD FSR 4: AMD's library refused the Lite model; using Auto");
         effective = FSR4_MODEL_AUTO;
         c->effective = effective;
@@ -1373,7 +1381,8 @@ std::shared_ptr<Context> make_context(uint32_t w, uint32_t h, bool hdr, Fsr4Mode
     }
     const double made_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (r != FFX_API_RETURN_OK || !c->context) {
-        logf("vk: AMD FSR 4: its upscaler was not made (%d) for %ux%u", (int)r, w, h);
+        logf("vk: AMD FSR 4: its upscaler was not made (%d) for %ux%u%s", (int)r, w, h,
+             fsr4_memory::refused.load() ? ": no memory for it" : "");
         return nullptr;
     }
     c->width = w, c->height = h, c->hdr = hdr, c->fixed = fixed;
