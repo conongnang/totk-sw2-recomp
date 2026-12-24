@@ -16,7 +16,7 @@
 //! face's buttons, the faces' letters, and where each goes in the game's files, with what the game has there now. The
 //! host writes only over that, so a file of another version keeps the game's icons.
 //!
-//! The image names, the letters' panes and the diamond of a pad whose A is at the bottom ([`diamond`]) are TotK
+//! The image names, the letters' panes and how the diamond goes to another side ([`diamond`]) are TotK
 //! Recomp's `tools/make_romfs_patches.py` and `tools/button_icons.py` (MIT, Copyright (c) 2026 Valiantsin Dzerakh; the
 //! latter adapted from MacNativeGames, MIT, Copyright (c) 2026 MacNativeGames contributors), written again in Rust; the
 //! licence's text is the repository's `LICENSE-MIT`.
@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// The recipe's version ([`crate::cache`]).
-const RECIPE: &str = "prompts totk 1";
+const RECIPE: &str = "prompts totk 3";
 /// The button font in a font archive.
 const FONT: &str = "scft/External.bfotf";
 /// The text font whose letters the keys' words and the diamond take.
@@ -260,100 +260,114 @@ fn message_letters(d: &[u8], lo: usize, hi: usize) -> Result<Vec<(u32, u32)>> {
     Ok(out)
 }
 
-/// The bytes that lay the action prompt's diamond out as a pad whose A is at the bottom, B on the right, X on the left
-/// and Y at the top (each Switch button on the pad's button of its name): (place, the game's byte, the new one).
+/// A byte of the Common archive to change: its place, the game's byte, the new one, and for which button (0 A, 1 B, 2 X,
+/// 3 Y) at which side of the diamond (0 right, 1 bottom, 2 top, 3 left: the side of A, B, X and Y on a Switch).
+type Move = (u32, u8, u8, u8, u8);
+
+/// The bytes that put each button of the action prompt's diamond on another side than a Switch's, one set for each button
+/// and side: the host takes those of the sides the player's controls have the four on, in any order of them.
 ///
 /// The layout has one diamond per button the prompt can name, each with its button and bar (`N_Btn<K>_00`), the three
-/// other letters (`T_<letter>_<n>`) and a base image (`P_Base<K>_00`) that lights the button's side. A button's place on
-/// such a pad is its partner's on a Switch (A's is B's, X's is Y's), so each piece takes the place and look of its
-/// partner's. A pane has its origin at + 0x09, its translation at + 0x2C, its rotation at + 0x38 and its scale
-/// at + 0x44; a text pane its text's place at + 0x5C; a picture its material's number at + 0x64, and a material its first
-/// texture's at + 0x2C.
-fn diamond(d: &[u8], l: &Layout) -> Result<Vec<(u32, u8, u8)>> {
-    const PARTNER: [(char, char); 4] = [('A', 'B'), ('B', 'A'), ('X', 'Y'), ('Y', 'X')];
-    /// The letters' places by button (A B X Y): right, bottom, top, left.
+/// other letters (`T_<letter>_<n>`) and a base image (`P_Base<K>_00`) that lights the button's side. So a button's pieces take
+/// the place and look of those of the button that has the side on a Switch. The bar and its text reach to the right, those on
+/// the left side to the left: a button that goes to the left side, or leaves it, takes them from there too. A pane has its
+/// origin at + 0x09, its translation at + 0x2C, its rotation at + 0x38 and its scale at + 0x44; a text pane its text's place
+/// at + 0x5C; a picture its material's number at + 0x64, and a material its first texture's at + 0x2C.
+fn diamond(d: &[u8], l: &Layout) -> Result<Vec<Move>> {
+    const NAMES: [char; 4] = ['A', 'B', 'X', 'Y'];
+    const LEFT: usize = 3;
+    /// The letters' places by side.
     const PLACES: [(f32, f32); 4] = [(39.0, 1.0), (2.0, -39.0), (1.0, 39.0), (-38.0, 0.0)];
+    /// A's further panes: like `N_BtnA_00`; and those of its bar, each with the one of the others it is like.
+    const A_BUTTONS: [&str; 2] = ["N_BtnA_01", "N_CompanionBtnA_00"];
+    const A_BAR: [(&str, &str); 5] = [
+        ("P_CaptureA_04", "P_Capture?_00"),
+        ("P_CaptureA_08", "P_Capture?_00"),
+        ("W_BaseA_01", "W_Base?_00"),
+        ("T_GuideA_01", "T_Guide?_00"),
+        ("T_GuideA_TW_00", "T_Guide?_TW"),
+    ];
     let pane = |name: &str| -> Result<Pane> {
         l.panes.get(name).copied().ok_or_else(|| bad(LAYOUT, format!("no pane {name}")))
     };
-    let float = |at: usize| u32_at(d, at).map(|v| f32::from_bits(v as u32)).ok_or_else(|| bad(LAYOUT, "cut short"));
-    let mut new: BTreeMap<usize, u8> = BTreeMap::new();
-    let mut put = |at: usize, bytes: &[u8]| new.extend(bytes.iter().enumerate().map(|(i, b)| (at + i, *b)));
     let copy = |at: usize, n: usize| d.get(at..at + n).ok_or_else(|| bad(LAYOUT, "cut short"));
-    for (name, p) in &l.panes {
-        if let Some(b) = letter_of(name) {
-            let (x, y) = PLACES[[1, 0, 3, 2][b as usize]];
-            put(p.at + 0x2C, &x.to_le_bytes());
-            put(p.at + 0x30, &y.to_le_bytes());
-        }
-    }
-    let mut moves: Vec<(String, String)> = [
-        ("N_BtnA_00", "N_BtnB_00"),
-        ("N_BtnA_01", "N_BtnB_00"),
-        ("N_CompanionBtnA_00", "N_BtnB_00"),
-        ("N_BtnB_00", "N_BtnA_00"),
-        ("N_BtnX_00", "N_BtnY_00"),
-        ("N_BtnY_00", "N_BtnX_00"),
-    ]
-    .iter()
-    .map(|(a, b)| (a.to_string(), b.to_string()))
-    .collect();
-    for (k, partner) in PARTNER {
-        for n in 1..4 {
-            moves.push((format!("P_Capture{k}_{n:02}"), format!("P_Capture{partner}_{n:02}")));
-        }
-    }
-    for (name, like) in &moves {
-        put(pane(name)?.at + 0x2C, copy(pane(like)?.at + 0x2C, 8)?);
-    }
-    // (A's hold flashes move as its repeated press's do)
-    let (from, to, hold) = (pane("P_CaptureA_01")?.at, pane("P_CaptureB_01")?.at, pane("N_LoopA_03")?.at);
-    for o in [0x2C, 0x30] {
-        put(hold + o, &(float(hold + o)? + float(to + o)? - float(from + o)?).to_le_bytes());
-    }
-    // X and Y trade the side their bar reaches to: the flash, the bar and the text
-    for (a, b) in [
-        ("P_CaptureX_00", "P_CaptureY_00"),
-        ("W_BaseX_00", "W_BaseY_00"),
-        ("T_GuideX_00", "T_GuideY_00"),
-        ("T_GuideX_TW", "T_GuideY_TW"),
-    ] {
-        let (pa, pb) = (pane(a)?, pane(b)?);
-        if pa.kind != pb.kind {
-            return Err(bad(LAYOUT, format!("{a} and {b} are not alike")));
-        }
-        for (mine, theirs) in [(pa.at, pb.at), (pb.at, pa.at)] {
-            put(mine + 0x09, copy(theirs + 0x09, 1)?);
-            put(mine + 0x2C, copy(theirs + 0x2C, 0x20)?);
-            if &pa.kind == b"txt1" {
-                put(mine + 0x5C, copy(theirs + 0x5C, 1)?);
-            }
-        }
-    }
-    // the base images: the partner's turn and scale, and its texture
-    let material = |p: Pane| -> Result<usize> {
+    let float = |at: usize| u32_at(d, at).map(|v| f32::from_bits(v as u32)).ok_or_else(|| bad(LAYOUT, "cut short"));
+    // (a base image's place in the archive for its texture's number)
+    let texture = |p: Pane| -> Result<usize> {
         let i = u16_at(d, p.at + 0x64).filter(|_| &p.kind == b"pic1");
-        i.and_then(|i| l.materials.get(i).copied()).ok_or_else(|| bad(LAYOUT, "a base image without its material"))
+        let m = i
+            .and_then(|i| l.materials.get(i).copied())
+            .ok_or_else(|| bad(LAYOUT, "a base image without its material"))?;
+        let name = u16_at(d, m + 0x2C).and_then(|i| l.textures.get(i));
+        if !name.is_some_and(|t| t.starts_with("Nt_KeyBtnSubBase")) {
+            return Err(bad(LAYOUT, "a base image does not show the image known"));
+        }
+        Ok(m + 0x2C)
     };
-    for (name, like) in [
-        ("P_BaseA_00", "P_BaseB_00"),
-        ("P_BaseA_01", "P_BaseB_00"),
-        ("P_BaseB_00", "P_BaseA_00"),
-        ("P_BaseX_00", "P_BaseY_00"),
-        ("P_BaseY_00", "P_BaseX_00"),
-    ] {
-        let (mine, theirs) = (pane(name)?, pane(like)?);
-        put(mine.at + 0x38, copy(theirs.at + 0x38, 0x14)?);
-        let (m, t) = (material(mine)? + 0x2C, material(theirs)? + 0x2C);
-        for at in [m, t] {
-            let texture = u16_at(d, at).and_then(|i| l.textures.get(i));
-            if !texture.is_some_and(|t| t.starts_with("Nt_KeyBtnSubBase")) {
-                return Err(bad(LAYOUT, format!("{name} does not show the base image known")));
+    let mut out: Vec<Move> = Vec::new();
+    let mut owner: BTreeMap<usize, usize> = BTreeMap::new();
+    for (button, k) in NAMES.into_iter().enumerate() {
+        for (side, like) in NAMES.into_iter().enumerate().filter(|&(side, _)| side != button) {
+            let mut new: BTreeMap<usize, u8> = BTreeMap::new();
+            let mut put = |at: usize, bytes: &[u8]| new.extend(bytes.iter().enumerate().map(|(i, b)| (at + i, *b)));
+            for (_, p) in l.panes.iter().filter(|(name, _)| letter_of(name) == Some(button as u32)) {
+                put(p.at + 0x2C, &PLACES[side].0.to_le_bytes());
+                put(p.at + 0x30, &PLACES[side].1.to_le_bytes());
+            }
+            let mut moves = vec![(format!("N_Btn{k}_00"), format!("N_Btn{like}_00"))];
+            moves.extend((1..4).map(|n| (format!("P_Capture{k}_{n:02}"), format!("P_Capture{like}_{n:02}"))));
+            if k == 'A' {
+                moves.extend(A_BUTTONS.map(|n| (n.to_string(), format!("N_Btn{like}_00"))));
+                // (its hold flashes move as its repeated press's do)
+                let (from, to) = (pane("P_CaptureA_01")?.at, pane(&format!("P_Capture{like}_01"))?.at);
+                let hold = pane("N_LoopA_03")?.at;
+                for o in [0x2C, 0x30] {
+                    put(hold + o, &(float(hold + o)? + float(to + o)? - float(from + o)?).to_le_bytes());
+                }
+            }
+            for (name, like) in &moves {
+                put(pane(name)?.at + 0x2C, copy(pane(like)?.at + 0x2C, 8)?);
+            }
+            // the side its bar reaches to: the flashes, the bar and the text
+            if (button == LEFT) != (side == LEFT) {
+                let like = if side == LEFT { 'Y' } else { 'X' };
+                let mut bar: Vec<(String, String)> =
+                    ["P_Capture?_00", "P_CaptureKey?_00", "W_Base?_00", "T_Guide?_00", "T_Guide?_TW"]
+                        .map(|n| (n.replace('?', &k.to_string()), n.replace('?', &like.to_string())))
+                        .into();
+                if k == 'A' {
+                    bar.extend(A_BAR.map(|(n, of)| (n.to_string(), of.replace('?', &like.to_string()))));
+                }
+                for (name, like) in bar {
+                    let (mine, theirs) = (pane(&name)?, pane(&like)?);
+                    if mine.kind != theirs.kind {
+                        return Err(bad(LAYOUT, format!("{name} and {like} are not alike")));
+                    }
+                    put(mine.at + 0x09, copy(theirs.at + 0x09, 1)?);
+                    put(mine.at + 0x2C, copy(theirs.at + 0x2C, 0x20)?);
+                    if &mine.kind == b"txt1" {
+                        put(mine.at + 0x5C, copy(theirs.at + 0x5C, 1)?);
+                    }
+                }
+            }
+            // the base images: the turn, the scale and the texture of the side's
+            let theirs = pane(&format!("P_Base{like}_00"))?;
+            for name in [format!("P_Base{k}_00"), format!("P_Base{k}_01")].iter().take(if k == 'A' { 2 } else { 1 }) {
+                let mine = pane(name)?;
+                put(mine.at + 0x38, copy(theirs.at + 0x38, 0x14)?);
+                put(texture(mine)?, copy(texture(theirs)?, 2)?);
+            }
+            for (at, v) in new {
+                if *owner.entry(at).or_insert(button) != button {
+                    return Err(bad(LAYOUT, "two buttons share a place of the diamond"));
+                }
+                if d[at] != v {
+                    out.push((at as u32, d[at], v, button as u8, side as u8));
+                }
             }
         }
-        put(m, copy(t, 2)?);
     }
-    Ok(new.into_iter().filter(|(at, b)| d[*at] != *b).map(|(at, b)| (at as u32, d[at], b)).collect())
+    Ok(out)
 }
 
 /// An image's bytes in its block-linear layout, with how it is laid out: the Tegra X1's GOBs (the archive says
@@ -546,7 +560,7 @@ struct Plan {
     common_size: u32,
     targets: Vec<Target>,
     common_letters: Vec<(u32, u32)>,
-    diamond: Vec<(u32, u8, u8)>,
+    diamond: Vec<Move>,
     messages: Vec<Messages>,
     fonts: Vec<FontPlace>,
     shape: Shape,
@@ -554,13 +568,13 @@ struct Plan {
 }
 
 impl Plan {
-    /// `totk.bin`, little-endian: `HPTK`, u32 version (1), the file's size, the faces, the pad inputs; each face's image
+    /// `totk.bin`, little-endian: `HPTK`, u32 version (3), the file's size, the faces, the pad inputs; each face's image
     /// numbers then its letters (u16 a pad input, 0xffff none), the keys' images then letters (256 each), the
     /// movement's image and a zero (u16); the Common archive's name, its size unpacked; its images (u32 count; each:
     /// place, what it shows, u64 hash), letters (count; place, button) and diamond (count; place, then the byte there,
-    /// the new one, u16 0); the message archives (count; each: name, size, letters); the font archives (count; each:
-    /// name, size, its record's place in the file table, the font's place and length, u64 hash); then u32 pictures,
-    /// each one's bytes, and the pictures. A name is a u32 length and its bytes, padded to 4.
+    /// the new one, the button and the side of [`Move`]); the message archives (count; each: name, size, letters);
+    /// the font archives (count; each: name, size, its record's place in the file table, the font's place and length,
+    /// u64 hash); then u32 pictures, each one's bytes, and the pictures. A name is a u32 length and its bytes, padded to 4.
     fn bytes(&self) -> Vec<u8> {
         fn w(out: &mut Vec<u8>, v: u32) {
             out.extend_from_slice(&v.to_le_bytes());
@@ -578,7 +592,7 @@ impl Plan {
             }
         }
         let mut out = b"HPTK".to_vec();
-        for v in [1, 0, self.images.len() as u32, PADS.len() as u32] {
+        for v in [3, 0, self.images.len() as u32, PADS.len() as u32] {
             w(&mut out, v);
         }
         let mut halves: Vec<u16> = Vec::new();
@@ -598,9 +612,9 @@ impl Plan {
         }
         letters(&mut out, &self.common_letters);
         w(&mut out, self.diamond.len() as u32);
-        for &(at, was, new) in &self.diamond {
+        for &(at, was, new, button, side) in &self.diamond {
             w(&mut out, at);
-            out.extend_from_slice(&[was, new, 0, 0]);
+            out.extend_from_slice(&[was, new, button, side]);
         }
         w(&mut out, self.messages.len() as u32);
         for m in &self.messages {
@@ -933,11 +947,21 @@ mod tests {
             out.push((format!("T_Guide{k}_00"), b"txt1"));
             out.push((format!("T_Guide{k}_TW"), b"txt1"));
             out.push((format!("T_{k}_00"), b"txt1"));
+            out.push((format!("P_CaptureKey{k}_00"), b"pic1"));
         }
         for (n, kind) in [("N_BtnA_01", b"pan1"), ("N_CompanionBtnA_00", b"pan1"), ("N_LoopA_03", b"pan1")] {
             out.push((n.into(), kind));
         }
-        out.push(("P_BaseA_01".into(), b"pic1"));
+        for (n, kind) in [
+            ("P_BaseA_01", b"pic1"),
+            ("P_CaptureA_04", b"pic1"),
+            ("P_CaptureA_08", b"pic1"),
+            ("W_BaseA_01", b"wnd1"),
+            ("T_GuideA_01", b"txt1"),
+            ("T_GuideA_TW_00", b"txt1"),
+        ] {
+            out.push((n.into(), kind));
+        }
         out
     }
 
@@ -1094,23 +1118,78 @@ mod tests {
         assert_eq!(found.iter().map(|&(at, b)| (m[at as usize], b)).collect::<Vec<_>>(), [(b'A', 0), (b'Y', 3)]);
     }
 
+    /// Every order of the four buttons round the diamond: each takes the place of the one that has its side on a Switch.
     #[test]
-    fn the_diamond_gives_each_button_its_partners_place() {
+    fn the_diamond_goes_to_the_sides_the_controls_have() {
+        const NAMES: [char; 4] = ['A', 'B', 'X', 'Y'];
         let d = bflyt();
         let l = layout(&d, 0, d.len()).unwrap();
-        let mut new = d.clone();
-        for (at, was, v) in diamond(&d, &l).unwrap() {
-            assert_eq!(new[at as usize], was);
-            new[at as usize] = v;
-        }
+        let moves = diamond(&d, &l).unwrap();
         let place = |b: &[u8], n: &str| b[l.panes[n].at + 0x2C..][..8].to_vec();
-        for (a, b) in [("N_BtnA_00", "N_BtnB_00"), ("N_BtnY_00", "N_BtnX_00"), ("W_BaseX_00", "W_BaseY_00")] {
-            assert_eq!((place(&new, a), place(&new, b)), (place(&d, b), place(&d, a)));
+        let look = |b: &[u8], n: &str| b[l.panes[n].at + 0x38..][..0x14].to_vec();
+        let texture = |b: &[u8], n: &str| u16_at(b, l.materials[u16_at(b, l.panes[n].at + 0x64).unwrap()] + 0x2C);
+        let letters = [(39f32, 1f32), (2.0, -39.0), (1.0, 39.0), (-38.0, 0.0)];
+        let mut orders = 0;
+        for order in 0..256usize {
+            let sides = [0, 2, 4, 6].map(|s| order >> s & 3);
+            if (0..4).any(|s| !sides.contains(&s)) {
+                continue;
+            }
+            orders += 1;
+            let mut new = d.clone();
+            for &(at, was, v, button, side) in &moves {
+                assert_eq!(d[at as usize], was);
+                assert_ne!(button, side, "nothing to move on its own side");
+                if sides[usize::from(button)] == usize::from(side) {
+                    new[at as usize] = v;
+                }
+            }
+            for (button, side) in sides.into_iter().enumerate() {
+                let (k, like) = (NAMES[button], NAMES[side]);
+                let (mine, theirs) =
+                    (|n: &str| n.replace('?', &k.to_string()), |n: &str| n.replace('?', &like.to_string()));
+                for n in ["N_Btn?_00", "P_Capture?_01", "P_Capture?_02", "P_Capture?_03"] {
+                    assert_eq!(place(&new, &mine(n)), place(&d, &theirs(n)), "{k} at {like}'s side: {n}");
+                }
+                assert_eq!(look(&new, &mine("P_Base?_00")), look(&d, &theirs("P_Base?_00")), "{k} at {like}'s side");
+                assert_eq!(
+                    texture(&new, &mine("P_Base?_00")),
+                    texture(&d, &theirs("P_Base?_00")),
+                    "{k} at {like}'s side"
+                );
+                if side != button {
+                    let (x, y) = letters[side];
+                    assert_eq!(
+                        place(&new, &mine("T_?_00")),
+                        [x.to_le_bytes(), y.to_le_bytes()].concat(),
+                        "{k}'s letter"
+                    );
+                }
+                // (the bar changes only from or to the left side)
+                let bar = match (button == 3, side == 3) {
+                    (false, true) => 'Y',
+                    (true, false) => 'X',
+                    _ => k,
+                };
+                for n in ["W_Base?_00", "T_Guide?_00", "T_Guide?_TW", "P_Capture?_00", "P_CaptureKey?_00"] {
+                    let (mine, theirs) = (mine(n), n.replace('?', &bar.to_string()));
+                    assert_eq!(
+                        (place(&new, &mine), look(&new, &mine)),
+                        (place(&d, &theirs), look(&d, &theirs)),
+                        "{mine}"
+                    );
+                    assert_eq!(new[l.panes[&mine].at + 0x09], d[l.panes[&theirs].at + 0x09], "{mine}");
+                }
+            }
+            let a = NAMES[sides[0]];
+            // (A's other panes go with it)
+            let like =
+                |own: &str, other: &str| if a == 'A' { own.to_owned() } else { other.replace('?', &a.to_string()) };
+            assert_eq!(place(&new, "N_BtnA_01"), place(&d, &like("N_BtnA_01", "N_Btn?_00")));
+            assert_eq!(texture(&new, "P_BaseA_01"), texture(&d, &like("P_BaseA_01", "P_Base?_00")));
+            assert_eq!(place(&new, "W_BaseA_01"), place(&d, if a == 'Y' { "W_BaseY_00" } else { "W_BaseA_01" }));
         }
-        assert_eq!(place(&new, "T_A_00"), [2f32.to_le_bytes(), (-39f32).to_le_bytes()].concat(), "A at the bottom");
-        assert_eq!(place(&new, "W_BaseA_00"), place(&d, "W_BaseA_00"));
-        // (A's base, material 0, takes B's texture)
-        assert_eq!((u16_at(&d, l.materials[0] + 0x2C), u16_at(&new, l.materials[0] + 0x2C)), (Some(0), Some(1)));
+        assert_eq!(orders, 24);
         assert!(diamond(&d, &Layout { panes: BTreeMap::new(), ..layout(&d, 0, d.len()).unwrap() }).is_err());
     }
 

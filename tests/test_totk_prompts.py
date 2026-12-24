@@ -10,6 +10,7 @@ serves nothing.
 python -I -B tests/test_totk_prompts.py [--cc clang]
 """
 import argparse
+import itertools
 from pathlib import Path
 import struct
 import subprocess
@@ -23,6 +24,11 @@ FACES, PADS = 6, 17
 NONE = 0xFFFF
 SWITCH = [1, 0, 3, 2, 7, 8, 9, 10, 15, 16, 6, 4, 13, 11, 14, 12]
 LABELS = [0, 1, 2, 3] + SWITCH[4:]   # (A at the bottom, B right, X left, Y top)
+SWAP_AB = [0, 1, 3, 2] + SWITCH[4:]   # (A at the bottom, B right, X top, Y left: the Swap A/B layout)
+SWAP_XY = [1, 0, 2, 3] + SWITCH[4:]
+GAMECUBE = [0, 2, 1, 3] + SWITCH[4:]   # (A at the bottom, B left, X right, Y top)
+STICK_X = [0, 1, 7, 2] + SWITCH[4:]   # (X on the left stick's click: the side left over, the top)
+SIDE = {1: 0, 0: 1, 3: 2, 2: 3}   # (a pad input's side of the diamond: right, bottom, top, left)
 KEYS = [ord('E'), ord('Q'), ord('R'), ord('F')] + [0] * 12
 WASD = [ord(c) for c in 'WSAD']
 COMMON = 'UI/LayoutArchive/Common.Product.140.Nin_Ounce_NVN2.blarc.zs'
@@ -30,11 +36,17 @@ WORDS = 'Mals/USen.Product.142.sarc.zs'
 FONTS = ['Font/Font.Nin_Ounce_NVN2.bfarc.zs', 'Font/Font_KRko.Nin_Ounce_NVN2.bfarc.zs']
 TABLE = 'System/Resource/ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs'
 PICTURE = 64
+OWN = bytes([201, 202, 203, 204])   # (the byte of the diamond each of A, B, X and Y has on its Switch side)
 
 
 def check(cond, what):
     if not cond:
         raise SystemExit('FAIL: ' + what)
+
+
+def diamond(*sides):
+    """The diamond's bytes with A, B, X and Y on these sides."""
+    return bytes(OWN[b] if s == b else 10 * b + s for b, s in enumerate(sides))
 
 
 def fnv(b):
@@ -77,12 +89,12 @@ def main():
         d = Path(tmp)
         for sub in ('prompts', 'made', 'UI/LayoutArchive', 'Mals', 'Font', 'System/Resource'):
             (d / sub).mkdir(parents=True)
-        # the layout archive: two images (A's, the left stick's), a letter B, two bytes of the diamond
+        # the layout archive: two images (A's, the left stick's), a letter B, a byte of the diamond for each button
         common = bytearray(b'.' * 400)
         common[100:100 + PICTURE] = b'A' * PICTURE
         common[200:200 + PICTURE] = b'S' * PICTURE
         common[300:302] = b'B\0'
-        common[310], common[311] = 7, 8
+        common[310:314] = OWN
         words = bytearray(b'-' * 40)
         words[10:14] = b'A\0Y\0'
         fonts = [font_archive(b'old font' * 3, m) for m in (0, 50)]
@@ -102,13 +114,14 @@ def main():
         plan += name(COMMON) + struct.pack('<II', len(common), 2)
         for at, shows in ((100, 0), (200, 0x101)):
             plan += struct.pack('<IIQ', at, shows, fnv(common[at:at + PICTURE]))
-        plan += struct.pack('<III', 1, 300, 1) + struct.pack('<IIBBHIBBH', 2, 310, 7, 70, 0, 311, 8, 80, 0)
+        plan += struct.pack('<III', 1, 300, 1) + struct.pack('<I', 12)
+        plan += b''.join(struct.pack('<IBBBB', 310 + b, OWN[b], 10 * b + s, b, s) for b in range(4) for s in range(4) if s != b)
         plan += struct.pack('<I', 1) + name(WORDS) + struct.pack('<IIIIII', len(words), 2, 10, 0, 12, 3)
         plan += struct.pack('<I', 2)
         for rel, (b, node, at) in zip(FONTS, fonts):
             plan += name(rel) + struct.pack('<IIIIQ', len(b), node, at, 24, fnv(b[at:at + 24]))
         plan += struct.pack('<II', pictures, PICTURE) + b''.join(bytes([i]) * PICTURE for i in range(pictures))
-        plan = struct.pack('<4sIIII', b'HPTK', 1, 20 + len(plan), FACES, PADS) + plan
+        plan = struct.pack('<4sIIII', b'HPTK', 3, 20 + len(plan), FACES, PADS) + plan
         (d / 'prompts/totk.bin').write_bytes(plan)
 
         exe = d / 'totk_prompts.exe'
@@ -154,8 +167,8 @@ def main():
         check(struct.unpack_from('<HH', w, 10) == (0x4000 + 17, 0x4000 + 17 + 3) and len(w) == len(words), "the texts' letters")
         c = bytes_of(layout)
         check(c[100:164] == bytes([17]) * 64 and c[200:264] == b'S' * 64, "A's image, and the stick's as it was")
-        check(struct.unpack_from('<H', c, 300)[0] == 0x4000 + 18 and c[310:312] == bytes([70, 80]), 'the letter and the diamond')
-        check(sum(a != b for a, b in zip(c, common)) == 64 + 2 + 2, 'nothing else changes')
+        check(struct.unpack_from('<H', c, 300)[0] == 0x4000 + 18 and c[310:314] == diamond(1, 0, 3, 2), 'the letter and the diamond')
+        check(sum(a != b for a, b in zip(c, common)) == 64 + 2 + 4, 'nothing else changes')
         run(1, LABELS, *every, fresh=False)
         check(run.log.count('as made before') == 4, 'made once: ' + run.log)
         run(2, LABELS, *every, fresh=False)
@@ -163,7 +176,14 @@ def main():
 
         # PS4's on the Switch's places: the diamond stays
         c = bytes_of(run(2, SWITCH, 'common:' + COMMON)[0])
-        check(c[100] == 2 * 17 + 1 and c[310:312] == bytes([7, 8]), "an image by its input, the Switch's diamond")
+        check(c[100] == 2 * 17 + 1 and c[310:314] == OWN, "an image by its input, the Switch's diamond")
+        # each button on the side its controls have it on, in any order (issue 19: with A and B alone swapped, Cross stayed on the
+        # right and Circle at the bottom); one that is on no face button has the side left over
+        check(SWAP_AB[:4] == [0, 1, 3, 2], 'the Swap A/B layout')
+        for binds, sides in ((SWAP_AB, (1, 0, 2, 3)), (SWAP_XY, (0, 1, 3, 2)), (GAMECUBE, (1, 3, 0, 2)), (STICK_X, (1, 0, 2, 3)),
+                             *((list(o) + SWITCH[4:], tuple(SIDE[i] for i in o)) for o in itertools.permutations(range(4)))):
+            c = bytes_of(run(2, binds, 'common:' + COMMON)[0])
+            check(c[100] == 2 * 17 + binds[0] and c[310:314] == diamond(*sides), f'{binds[:4]}: {list(c[310:314])}')
         # the Switch's face with A moved
         c = bytes_of(run(0, LABELS, 'common:' + COMMON)[0])
         check(c[100] == 0, "the Switch's icon of the input A is on")
@@ -192,7 +212,7 @@ def main():
         (d / 'shape.bin').write_bytes(other)
         run(1, LABELS, f'put:{COMMON}={d / "shape.bin"}')
         c = (d / 'shape.bin.out').read_bytes()
-        check(c[100:164] == other[100:164] and c[310:312] == bytes([9, 8]) and c[300] == 18, 'only what is known is written over')
+        check(c[100:164] == other[100:164] and c[310:314] == bytes([9, *OWN[1:]]) and c[300] == 18, 'only what is known is written over')
         (d / COMMON).write_bytes(common + b'!')
         check(run(1, LABELS, 'common:' + COMMON) == ['-'], 'another size: not the archive read')
         damaged = bytearray(fonts[0][0])

@@ -34,11 +34,30 @@ a real controller, the Steam Deck's. The field of view half of issue 19 is not l
   served. Files are kept until the face, the controls or the build change.
 - **The controls.** Each Switch button shows the icon of the pad input or key bound to it. The Layout preset's Auto lays A B X Y out
   by the controller, which the game's first frame did after the font was read: the start now waits for a controller (at most 1.5 s,
-  as Auto's face did) and lays them out first (`game_binds_follow_pad`). With A at the bottom, B right, X left and Y top, the action
-  prompt's diamond is laid out so too.
+  as Auto's face did) and lays them out first (`game_binds_follow_pad`). The action
+  prompt's diamond has each button on the side it is bound to, in any order (below).
 - **Mods.** A mod's own font archive, layouts or messages are served as they are; its size table gets the font archives' entries
   (`content::restbl::fit`, or the merge in `prompts_totk.c`).
 - The Switch's face on the default controls serves the game's own files. `HOS_TOTK_PROMPTS=0` does so always.
+
+## The diamond's sides (after 0.5.1)
+
+- Up to 0.5.1 the diamond moved only when all four buttons were as on an Xbox pad. With A and B alone swapped it kept the
+  Switch's sides, so PlayStation icons showed Cross at the right and Circle at the bottom (issue 19).
+- Now `totk.bin` (version 3) has the bytes of every button on every other side, 12 sets, and `prompts_totk.c`
+  `diamond_sides` takes those of the sides the four are bound to: all 24 orders. A button bound to no face button keeps its
+  Switch side if that is free, else takes one left over. The bar and its text reach to the left on the left side, so a button
+  that goes there or leaves it takes the bar's place, turn and text side from the one the Switch has there.
+- [SavageWindRecomp](https://github.com/Revivedx/SavageWindRecomp) (MIT, BotW's Switch version) was the reference: its
+  `glyphs_hud_positions` places the diamond by the bindings in any order, and its Button layout setting has fixed layouts
+  (Nintendo, Swap A/B, Xbox, Swap X/Y, GameCube). No code of it is copied. Ours has no setting apart from the bindings: the
+  picture is always what the pad does. Its other rule, that a changed binding moves the prompt in play, is not here: a new
+  layout's pictures show at the next start.
+- Seen in the Grab prompt with PlayStation 5 icons, right in each: the Switch's sides, A/B swapped, X/Y swapped, both, A at the
+  left (the bar reaches to the left), and GameCube's (A bottom, B left, X right, Y top).
+- Controls page: **A and B** and **X and Y**, each Keep or Swap (`face_ab`, `face_xy`; Custom when the pair is elsewhere).
+  They show what the bindings are and bind the pair when changed; Layout preset then says which preset that makes, or Custom.
+  "Swap Face" is called Swap A/B now; a file with the old name is still read.
 
 ## Checked
 

@@ -90,7 +90,7 @@ static const uint8_t *places(Reader *r, uint32_t *count, uint32_t entry, uint32_
 /* the plan in bytes (owned by *p from then on); 0 when they are not a whole one this reads */
 static int plan_parse(Plan *p, uint8_t *bytes, size_t n) {
     memset(p, 0, sizeof *p);
-    if (n < 24 || memcmp(bytes, "HPTK", 4) || rd32le(bytes + 4) != 1 || rd32le(bytes + 8) != n ||
+    if (n < 24 || memcmp(bytes, "HPTK", 4) || rd32le(bytes + 4) != 3 || rd32le(bytes + 8) != n ||
         rd32le(bytes + 12) != HOS_PROMPT_N || rd32le(bytes + 16) != HOS_PAD_ART_N) return 0;
     Reader r = {bytes, n, 20, 1};
     p->images = take(&r, 2 * HOS_PROMPT_N * HOS_PAD_ART_N);
@@ -252,8 +252,39 @@ static uint32_t picture_of(const Plan *p, int face, const int *bind, uint32_t sh
     return shows == SHOWS_STICK && move[0] == 'W' && move[1] == 'S' && move[2] == 'A' && move[3] == 'D' ? p->move_image : NONE;
 }
 
-/* the Common archive (d, n bytes unpacked) with this face's images, letters and, for a pad with A at the bottom, the diamond's
-   places; how many places changed, -1 when it is not the archive the build read */
+/* the side of the diamond each of A, B, X and Y is on by these controls (0 right, 1 bottom, 2 top, 3 left: where the Switch has
+   A, B, X and Y), each on another: one that is on no face button keeps its Switch side, or takes one left over */
+static void diamond_sides(const int *bind, int side[4]) {
+    static const int button[4] = {HOS_SW_A, HOS_SW_B, HOS_SW_X, HOS_SW_Y};
+    static const int input[4] = {HOS_PAD_EAST, HOS_PAD_SOUTH, HOS_PAD_NORTH, HOS_PAD_WEST};
+    int taken = 0;
+    for (int i = 0; i < 4; i++) {
+        side[i] = -1;
+        for (int s = 0; s < 4; s++)
+            if (bind[button[i]] == input[s] && !(taken >> s & 1)) side[i] = s, taken |= 1 << s;
+    }
+    for (int i = 0; i < 4; i++)
+        if (side[i] < 0 && !(taken >> i & 1)) side[i] = i, taken |= 1 << i;
+    for (int i = 0; i < 4; i++)
+        for (int s = 0; s < 4 && side[i] < 0; s++)
+            if (!(taken >> s & 1)) side[i] = s, taken |= 1 << s;
+}
+
+/* the diamond of the Common archive (d) with each button on its side; whether any of it moved. One that holds another byte
+   anywhere stays as it is: it is not the one the build read */
+static int diamond_put(const Plan *p, uint8_t *d, const int side[4]) {
+    int done = 0;
+    for (uint32_t i = 0; i < p->ndiamond; i++)
+        if (d[rd32le(p->diamond + 8 * i)] != p->diamond[8 * i + 4]) return 0;
+    for (uint32_t i = 0; i < p->ndiamond; i++) {
+        const uint8_t *t = p->diamond + 8 * i;   /* (its place, the byte there, the new one, which button's on which side) */
+        if (t[6] < 4 && side[t[6]] == t[7]) d[rd32le(t)] = t[5], done = 1;
+    }
+    return done;
+}
+
+/* the Common archive (d, n bytes unpacked) with this face's images and letters and, for a pad, each button on its side of the
+   diamond; how many places changed, -1 when it is not the archive the build read */
 static int common_put(const Plan *p, int face, const int *bind, uint8_t *d, size_t n) {
     if (n != p->common_size) return -1;
     int done = 0;
@@ -264,12 +295,10 @@ static int common_put(const Plan *p, int face, const int *bind, uint8_t *d, size
         memcpy(d + o, p->pictures + (size_t)pic * p->picture, p->picture), done++;
     }
     done += put_letters(p, face, bind, d, n, p->common_letters, p->nletters);
-    if (face != HOS_PROMPT_KEYBOARD && pad_of(bind, HOS_SW_A) == HOS_PAD_SOUTH && pad_of(bind, HOS_SW_B) == HOS_PAD_EAST &&
-        pad_of(bind, HOS_SW_X) == HOS_PAD_WEST && pad_of(bind, HOS_SW_Y) == HOS_PAD_NORTH) {
-        int whole = 1;   /* (all of it or none: half a diamond moved is no diamond) */
-        for (uint32_t i = 0; i < p->ndiamond; i++) whole &= d[rd32le(p->diamond + 8 * i)] == p->diamond[8 * i + 4];
-        for (uint32_t i = 0; whole && i < p->ndiamond; i++) d[rd32le(p->diamond + 8 * i)] = p->diamond[8 * i + 5];
-        done += whole && p->ndiamond;
+    if (face != HOS_PROMPT_KEYBOARD) {
+        int side[4];
+        diamond_sides(bind, side);
+        done += diamond_put(p, d, side);
     }
     return done;
 }
