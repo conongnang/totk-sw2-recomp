@@ -48,6 +48,7 @@ the details and what changed.
 | `gpu/vk/upscaler_exposure.h` | `runtime/vk_dlaa.c` `dlss_fixed_exposure` (efb8962, fd08b5c) | the setting's idea and its measurement, written anew for DLSS, FSR 4 and XeSS; the copyright line in its header |
 | `host/totk_guards.c` | `runtime/ov_ability.c`, patch sets `optref`, `ability` and `report` (`recomp/patches-v143.txt`; `report` after Weeping of the Empire, MIT) | the Switch 1 findings found again in the Switch 2 build, the checks written anew; the copyright line in its header |
 | `builder/crates/build-assets/src/prompts/totk.rs` (which images, letters and panes show a button; the diamond of a pad with A at the bottom), `host/prompts_totk.c` (the size table raised by what a font archive grows) | `tools/make_romfs_patches.py`, `tools/button_icons.py` (the latter adapted from MacNativeGames, MIT) | written anew in Rust and C; the copyright lines in `totk.rs` |
+| `host/save_backup.h` | `runtime/fs_host.c` `rotate_backup`, `backup_name`, `backup_cmp`, `backup_names` (c5b16d34, e95813af, f0de1586) | the backups' names, order and rotation after it, the copying written anew; the copyright line in its header |
 | `host/restbl.c`, `host/restbl.h` | `runtime/restbl.c` | after it; the notice in `restbl.h` |
 | `game/mods/cheats/src/lib.rs` | `runtime/cheats.c` | the VM, the opcodes' lengths and the file's parse |
 | `game/crates/content/src/restbl.rs` | `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`) | the size table's estimates |

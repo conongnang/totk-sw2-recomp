@@ -37,5 +37,22 @@ The other program's save is backed up first (`<folder>.backup-<date>`).
 
 ## Backups
 
-Copy the `profile\saves\save\` folder somewhere while the game is closed. The script needs Python 3
+The game keeps your last three saves by itself. After each save, by you or by the game, it copies the whole save folder to
+`profile\saves\modstore\save-backup\`, in a folder named after the date and time, for example `20261224-103000`. The newest
+one is the save as it is now, the other two are the ones before it. Each holds all your slots, the album and the options.
+
+- **To put one back**, close the game and import it. The save you have now is moved to `profile\save-backups\` first:
+
+  ```text
+  python -I scripts\totk_saves.py import --profile <the program's folder>\profile --from <the program's folder>\profile\saves\modstore\save-backup\<date and time>
+  ```
+
+  By hand: close the game, move everything in `profile\saves\save\5a3c9e1f0b7d24680000000000000001\` to a folder of your
+  own, and copy the backup's contents there.
+- **To keep one for good**, rename it (`20261224-103000 before the castle`) or copy it somewhere else. Only folders with
+  the game's own names are deleted when newer ones come.
+- With less than 256 MB free on the drive no backup is made, so that the room is there for the save itself.
+
+A backup of your own is as easy: copy the `profile\saves\save\` folder somewhere while the game is closed. The backups
+above are on the same drive as the save, so they do not help when the drive fails. The script needs Python 3
 (`python.org`); it uses nothing else.

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #ifndef LONGSHOT_ENV_H   /* (env_on: the switches' one rule) */
@@ -164,16 +165,26 @@ const char *hos_fs_romfs_rel(const char *path) { return romfs_rel(path); }
 
 typedef struct SaveNote SaveNote;
 typedef struct Save Save;
+typedef struct SaveKept SaveKept;
 struct SaveNote { SaveNote *next; char path[HOS_FS_PATH]; char kind; int failed, writers; };
+/* (a save written in place, Save.direct: a file the game has open for writing in the player's own folder, by id whatever
+   name opened it. copy: its content from before the first change, a file in save-work, or "". pending: a write failed, no
+   writer is left and the copy could not be put back yet) */
+struct SaveKept {
+    SaveKept *next; Save *owner; char relative[HOS_FS_PATH], path[HOS_FS_PATH], copy[HOS_FS_PATH];
+    uint64_t id[2]; int writers, failed, pending, linked;
+};
 struct Save {
     Save *next; char committed[HOS_FS_PATH], work[HOS_FS_PATH], journal[HOS_FS_PATH];
     SaveNote *notes, *deleted; int lost, handles, writers, cleanup, owned, direct;
     intptr_t owner;   /* (kept open until process exit, including after Unmount or a failed work copy) */
 };
 /* (save_lock comes before mount_lock or handle_lock; neither is held while taking save_lock.
-   Only staged saves take it: exclusive for changes and publishing, shared for reads in W.) */
+   Saves alone take it: exclusive for changes and publishing, shared for reads in W and of a file open for writing in
+   place.) */
 static SRWLOCK save_lock = SRWLOCK_INIT;
 static Save *saves;
+static SaveKept *saves_kept;
 static int fs_trace(void);
 typedef struct { char name[32]; char root[HOS_FS_PATH]; int writable; Save *save; } Mount;
 static Mount mounts[16];
@@ -298,6 +309,7 @@ typedef struct {
     HANDLE h; int writable; HANDLE find; WIN32_FIND_DATAA fd; int find_done, is_dir; char path[HOS_FS_PATH];
     ExtraEntry *extras; int nextras, extra_pos;
     Save *save; char relative[HOS_FS_PATH]; int written;
+    SaveKept *kept;
     HosRomfsFile *rom;   /* (longshot: a file of the RomFS, read through romfs.h; h is none) */
 } Handle;
 static Handle *handles[4096];
@@ -343,7 +355,8 @@ void hos_fs_wait_writes(void) {
 /* (longshot) Then a save being committed (hos_relaunch.c hos_close_finish, after hos_fs_wait_writes): a Commit holds
    save_lock from its start to its end, so taking it waits for one running now, up to 3 s, and keeping it until the
    process exits lets none start after. A Commit cut between its staging and its journal loses that save and leaves
-   its staged file behind */
+   its staged file behind. The last save's backup is waited for too, up to 2 s (save_backup.h) */
+static void backup_wait(void);
 void hos_fs_hold_saves(void) {
     const int64_t t0 = hos_now_ns();
     int waited = 0;
@@ -356,6 +369,7 @@ void hos_fs_hold_saves(void) {
         hos_sleep_ns(10000000);
     }
     if (waited) hos_log("stop: a save was being committed: waited %.0f ms for it", (double)(hos_now_ns() - t0) / 1e6);
+    backup_wait();
 }
 
 /* (a missing entry is different from a failed lookup: never publish a deletion after an access error) */
@@ -432,19 +446,36 @@ static int save_path(char *out, const char *root, const char *rel) {
     DWORD at;
     return save_attr(out, &at) && (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_REPARSE_POINT));
 }
+/* (one name for one path: a repeated or last '/' says nothing) */
+static void save_plain(char out[HOS_FS_PATH], const char *rel) {
+    char *to = out;
+    while (*rel && to < out + HOS_FS_PATH - 1) {
+        if (*rel == '/') { *to++ = '/'; while (*rel == '/') rel++; }
+        else *to++ = *rel++;
+    }
+    if (to > out && to[-1] == '/') to--;
+    *to = 0;
+}
 static int save_guard(const char *root, const char *rel) {
     DWORD at;
     if (!save_attr(root, &at) || at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY) ||
         (at & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
     char normalized[HOS_FS_PATH], checked[HOS_FS_PATH];
-    char *to = normalized;
-    while (*rel) {
-        if (*rel == '/') { *to++ = '/'; while (*rel == '/') rel++; }
-        else *to++ = *rel++;
-    }
-    if (to > normalized && to[-1] == '/') to--;
-    *to = 0;
+    save_plain(normalized, rel);
     return save_path(checked, root, normalized);
+}
+/* (the file itself, whichever of its names opened it, and how many names it has) */
+static int save_file_id(HANDLE h, uint64_t id[2], unsigned *names) {
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(h, &info)) return 0;
+    id[0] = info.dwVolumeSerialNumber, id[1] = (uint64_t)info.nFileIndexHigh << 32 | info.nFileIndexLow;
+    *names = info.nNumberOfLinks;
+    return 1;
+#else
+    extern int hos_posix_save_file_id(HANDLE handle, uint64_t id[2], unsigned *names);
+    return hos_posix_save_file_id(h, id, names);
+#endif
 }
 static int save_mkdir(const char *p) {
     DWORD at;
@@ -452,11 +483,9 @@ static int save_mkdir(const char *p) {
     if (at != INVALID_FILE_ATTRIBUTES) return (at & FILE_ATTRIBUTE_DIRECTORY) && !(at & FILE_ATTRIBUTE_REPARSE_POINT);
     return CreateDirectoryA(p, NULL);
 }
-static int save_copy(const char *from, const char *to, int replace, int flush) {
-    HANDLE in = CreateFileA(from, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (in == INVALID_HANDLE_VALUE) return 0;
-    HANDLE out = CreateFileA(to, GENERIC_WRITE, FILE_SHARE_READ, NULL, replace ? CREATE_ALWAYS : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-    int ok = out != INVALID_HANDLE_VALUE;
+/* (from where both stand to the end of in) */
+static int save_copy_bytes(HANDLE in, HANDLE out, int flush) {
+    int ok = 1;
     char buf[65536];
     while (ok) {
         DWORD got = 0, put = 0;
@@ -464,12 +493,21 @@ static int save_copy(const char *from, const char *to, int replace, int flush) {
         if (!got) break;
         if (!WriteFile(out, buf, got, &put, NULL) || put != got) ok = 0;
     }
-    if (ok && flush && !FlushFileBuffers(out)) ok = 0;
+    return ok && (!flush || FlushFileBuffers(out));
+}
+static int save_copy_from(HANDLE in, const char *to, int replace, int flush) {
+    HANDLE out = CreateFileA(to, GENERIC_WRITE, FILE_SHARE_READ, NULL, replace ? CREATE_ALWAYS : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    int ok = out != INVALID_HANDLE_VALUE && save_copy_bytes(in, out, flush);
     if (out != INVALID_HANDLE_VALUE && !CloseHandle(out)) ok = 0;
-    if (!CloseHandle(in)) ok = 0;
     if (!ok && out != INVALID_HANDLE_VALUE && !replace && !DeleteFileA(to))
         hos_log("fs: save: could not remove incomplete copy: %s", to);
     return ok;
+}
+static int save_copy(const char *from, const char *to, int replace, int flush) {
+    HANDLE in = CreateFileA(from, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (in == INVALID_HANDLE_VALUE) return 0;
+    const int ok = save_copy_from(in, to, replace, flush);
+    return CloseHandle(in) && ok;
 }
 typedef int (*SaveVisit)(void *, const char *, DWORD);
 static int save_walk(const char *dir, SaveVisit visit, void *arg) {
@@ -524,6 +562,7 @@ static int save_copy_tree(const char *from, const char *to) {
     SaveCopy d = {from, to};
     return save_mkdir(to) && save_walk(from, save_copy_child, &d);
 }
+#include "save_backup.h"   /* (the last three saves, copied after a Commit) */
 static void save_free_notes(SaveNote **notes) {
     while (*notes) { SaveNote *n = *notes; *notes = n->next; free(n); }
 }
@@ -574,13 +613,15 @@ static void save_keep_deleted(Save *s, SaveNote *notes) {
     }
 }
 /* (save roots stay allocated; mount_lock protects the list while a new root is added) */
-static Save *save_for_path(const char *path, char *rel) {
+static Save *save_under(const char *path, char *rel, int direct) {
     AcquireSRWLockShared(&mount_lock);
     for (Save *s = saves; s; s = s->next) {
-        const size_t n = strlen(s->work);
+        if (direct && !s->direct) continue;
+        const char *root = direct ? s->committed : s->work;
+        const size_t n = strlen(root);
         size_t i = 0;
         for (; i < n; i++) {
-            char a = path[i], b = s->work[i];
+            char a = path[i], b = root[i];
             if (a == '/') a = '\\';
             if (b == '/') b = '\\';
 #ifdef _WIN32
@@ -605,6 +646,9 @@ static Save *save_for_path(const char *path, char *rel) {
     ReleaseSRWLockShared(&mount_lock);
     return NULL;
 }
+static Save *save_for_path(const char *path, char *rel) { return save_under(path, rel, 0); }
+/* (a path in the player's own folder of a save the game writes in place: rel as save_for_path gives it) */
+static Save *save_in_place(const char *path, char *rel) { return save_under(path, rel, 1); }
 static int save_restore(Save *s, SaveNote *n) {
     char a[HOS_FS_PATH], b[HOS_FS_PATH];
     DWORD at;
@@ -736,7 +780,7 @@ static int save_not_empty(void *arg, const char *name, DWORD at) {
     *(int *)arg = 1;
     return 1;
 }
-static int save_apply(SavePlan *p) {
+static int save_apply_ops(SavePlan *p) {
     if (!save_sync_parent(p->save->journal)) return 0;
     for (SaveOp *o = p->first; o; o = o->next) {
         char path[HOS_FS_PATH], stage[HOS_FS_PATH]; DWORD at;
@@ -791,6 +835,12 @@ static int save_apply(SavePlan *p) {
     }
     if (!save_sync_directory(p->save->committed) || !DeleteFileA(p->save->journal)) return 0;
     return save_sync_parent(p->save->journal);
+}
+static int save_apply(SavePlan *p) {
+    const int held = backup_pause();   /* (a backup being copied lets the save's files go) */
+    const int ok = save_apply_ops(p);
+    backup_go_on(held, ok, p->save->committed);
+    return ok;
 }
 /* (validate the entire journal before applying any line; -1 keeps a valid journal whose replay failed) */
 static int save_replay(Save *s) {
@@ -975,6 +1025,7 @@ static int save_publish(Save *s) {
         snprintf(save_commit_slot, sizeof save_commit_slot, "%s", slot);
         if (!save_join(save_commit_dir, s->committed, slot)) save_commit_dir[0] = 0;
         InterlockedIncrement(&save_commits);
+        backup_ask(s->committed);
     }
     if (ok && !failed) save_clear(s);
     save_plan_free(&p);
@@ -1161,6 +1212,10 @@ static int save_mount(const char *name, const char *uid) {
     if (!owned) pending = 1;
     if (busy) hos_log("fs: save: another running copy of the game has this save; refusing mount");
     else if (!ok) hos_log("fs: save: work copy unavailable%s", pending ? "; journal recovery must finish before mounting" : "; using the committed folder");
+    if (!pending && !ok) {
+        backup_end();
+        hos_log("fs: save backup: none while the game writes the save folder itself");
+    }
     int mounted = !pending && mount_entry(name, ok ? work : committed, 1, ok ? s : NULL);
     if (mounted) {
         if (!ok && s) s->direct = 1;
@@ -1342,6 +1397,132 @@ int hos_fs_resolve_read(const char *guest, char *path, size_t cap) {
     fs_overlay_path(guest, path, cap);
     return 1;
 }
+/* (longshot 55335b66, its issue 4494) With no work copy the game writes in the player's own files, and it cuts progress.sav
+   before it writes it: a write failing then left the slot empty. So the first change to a file open for writing there first
+   copies the file into save-work/, and a failed write puts that copy back at the close. With no copy on the disk the change
+   is refused and the file left as it is: a save through the work copy needs room for a second file too. save_lock is held
+   in all of these. */
+static int say_failed(LONG n) { return n <= 8 || (n & 255) == 0; }   /* (the game may try again without end) */
+/* the file a record is for, or INVALID_HANDLE_VALUE (*other: its path names another one now). Its own handle: on Windows a
+   read the game makes at the same time moves the file pointer of the game's */
+static HANDLE save_kept_file(const SaveKept *k, DWORD access, int *other) {
+    uint64_t id[2];
+    unsigned names;
+    HANDLE h = CreateFileA(k->path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE || (save_file_id(h, id, &names) && id[0] == k->id[0] && id[1] == k->id[1])) return h;
+    CloseHandle(h);
+    *other = 1;
+    return INVALID_HANDLE_VALUE;
+}
+/* 1: nothing is left to do. A file another program put there stays, and so does the copy */
+static int save_kept_restore(SaveKept *k) {
+    int ok = 0, other = 0;
+    /* (written back through the handle that was checked, so never into another file, and so its other names and a handle
+       still reading it have it too; with no room for that a rename does it, unless the file has other names) */
+    HANDLE to = save_kept_file(k, GENERIC_READ | GENERIC_WRITE, &other);
+    if (to != INVALID_HANDLE_VALUE) {
+        HANDLE from = hos_fs_open_read(k->copy);
+        ok = from != INVALID_HANDLE_VALUE && SetEndOfFile(to) && save_copy_bytes(from, to, 1);
+        if (from != INVALID_HANDLE_VALUE) CloseHandle(from);
+        if (!CloseHandle(to)) ok = 0;
+        if (!ok && !k->linked && (to = save_kept_file(k, GENERIC_READ, &other)) != INVALID_HANDLE_VALUE &&   /* (still the same?) */
+            CloseHandle(to) && MoveFileExA(k->copy, k->path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            save_sync_parent(k->path);
+            k->copy[0] = 0;
+            ok = 1;
+        }
+    }
+    static LONG failures;
+    if (say_failed(++failures))
+        hos_log("fs: save: failed write to %s; %s%s", k->relative, ok ? "restored the file from before it" :
+                other ? "another file is there now, and the one from before it is kept at " :
+                "the file from before it is kept at ", ok ? "" : k->copy);
+    if (other) k->copy[0] = 0;
+    return ok || other;
+}
+static void save_kept_drop(SaveKept *k) {
+    if (k->copy[0] && !DeleteFileA(k->copy)) hos_log("fs: save: could not remove %s", k->copy);
+    SaveKept **link = &saves_kept;
+    while (*link != k) link = &(*link)->next;
+    *link = k->next;
+    free(k);
+}
+/* before a file is opened: the ones that could not be put back yet */
+static void save_kept_retry(void) {
+    for (SaveKept *k = saves_kept, *next; k; k = next) {
+        next = k->next;
+        if (k->pending && !k->writers && save_kept_restore(k)) save_kept_drop(k);
+    }
+}
+static SaveKept *save_kept_open(Save *s, HANDLE h, const char *relative, const char *path) {
+    uint64_t id[2];
+    unsigned names;
+    if (!save_file_id(h, id, &names)) return NULL;
+    SaveKept *k = saves_kept;
+    while (k && (k->id[0] != id[0] || k->id[1] != id[1])) k = k->next;
+    if (!k) {
+        if (!(k = calloc(1, sizeof *k))) return NULL;
+        k->owner = s, k->id[0] = id[0], k->id[1] = id[1];
+        save_plain(k->relative, relative);
+        snprintf(k->path, sizeof k->path, "%s", path);
+        k->next = saves_kept, saves_kept = k;
+    }
+    char checked[HOS_FS_PATH];
+    k->writers++;
+    k->linked |= names != 1 || !save_path(checked, s->committed, k->relative);   /* (a link itself, or in a linked folder) */
+    return k;
+}
+/* before a change through fh: 1 when it may go on */
+static int save_kept_ready(Handle *fh) {
+    SaveKept *k = fh->kept;
+    if (!k || (k->copy[0] && !k->pending)) return 1;
+    int other = 0;
+    HANDLE in = k->pending ? INVALID_HANDLE_VALUE : save_kept_file(k, GENERIC_READ, &other);
+    if (in != INVALID_HANDLE_VALUE) {
+        /* (the copy's name says which file it is of. One an earlier run left, cut mid-save or never put back, can be the
+           only good one: never written over) */
+        char name[HOS_FS_PATH], to[HOS_FS_PATH];
+        snprintf(name, sizeof name, "%s", k->relative);
+        for (char *p = name; *p; p++) if (*p == '/' || *p == '\\') *p = '-';
+        DWORD at = 0;
+        for (unsigned i = 0; i < 100; i++) {
+            if (snprintf(to, sizeof to, "%s.%s.%u.kept", k->owner->work, name, i) >= (int)sizeof to || !save_attr(to, &at)) break;
+            if (at != INVALID_FILE_ATTRIBUTES) continue;
+            make_dirs(to);
+            if (save_copy_from(in, to, 0, 1)) {
+                if (save_sync_parent(to)) snprintf(k->copy, sizeof k->copy, "%s", to);
+                else DeleteFileA(to);
+            }
+            break;
+        }
+        CloseHandle(in);
+    }
+    static LONG refused;
+    if (!k->copy[0] || k->pending) {
+        if (say_failed(++refused))
+            hos_log("fs: save: %s; the write to %s is refused and the file left as it is",
+                    k->pending ? "an earlier failed write is not undone yet" : "no copy could be made in save-work", k->relative);
+        return 0;
+    }
+    return 1;
+}
+static void save_kept_close(SaveKept *k, int closed) {
+    if (!closed) k->failed = 1;
+    if (--k->writers) return;
+    k->pending = k->failed && k->copy[0] && !save_kept_restore(k);
+    if (!k->pending) save_kept_drop(k);
+}
+/* (removing or renaming the file, or a folder it is in, would leave its copy with nowhere to go back to) */
+static int save_kept_busy(const Save *s, const char *relative) {
+    if (!s) return 0;
+    char rel[HOS_FS_PATH];
+    save_plain(rel, relative);
+    const size_t n = strlen(rel);
+    for (const SaveKept *k = saves_kept; k; k = k->next)
+        if (k->owner == s && !_strnicmp(k->relative, rel, n) && (!n || !k->relative[n] || k->relative[n] == '/')) return 1;
+    return 0;
+}
+
 /* OpenFile(FileHandle*, char const* path, int mode): mode bit 0 read, bit 1 write, bit 2 append */
 HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
     char path[HOS_FS_PATH];
@@ -1383,7 +1564,9 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
       if (!want_write) hos_stand_in_damaged(g, path, sizeof path); }
     char relative[HOS_FS_PATH], checked[HOS_FS_PATH];
     Save *save = resolved == 2 ? save_for_path(path, relative) : NULL;
-    if (save) AcquireSRWLockExclusive(&save_lock);
+    Save *direct = resolved == 1 && writable ? save_in_place(path, relative) : NULL;
+    if (save || direct) AcquireSRWLockExclusive(&save_lock);
+    if (direct) save_kept_retry();
     if (save && (!save_relative(relative) || !save_path(checked, save->work, relative))) {
         ReleaseSRWLockExclusive(&save_lock);
         if (away) hos_vcore_back();
@@ -1400,18 +1583,22 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
     }
     HANDLE h = rom ? NULL : CreateFileA(path, GENERIC_READ | (want_write ? GENERIC_WRITE : 0), FILE_SHARE_READ | FILE_SHARE_WRITE,
                                         NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (!save && away) hos_vcore_back();
+    if (!save && !direct && away) hos_vcore_back();
     if (h == INVALID_HANDLE_VALUE) {
-        if (save) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
+        if (save || direct) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
         if (hos_trace || fs_trace()) hos_log("fs: OpenFile(%s): not found", g);
         RET(R_PATH_NOT_FOUND);
         return;
     }
     Handle *fh = (Handle *)calloc(1, sizeof *fh);
+    if (fh && want_write && direct && !(fh->kept = save_kept_open(direct, h, relative, path))) {
+        free(fh);
+        fh = NULL;
+    }
     if (!fh) {
         if (rom) hos_romfs_file_close(rom);
         else if (!CloseHandle(h)) hos_log("fs: OpenFile(%s): could not close host handle", g);
-        if (save) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
+        if (save || direct) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
         RET(R_OUT_OF_MEMORY); return;
     }
     fh->h = h;
@@ -1430,7 +1617,7 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
     }
     snprintf(fh->path, sizeof fh->path, "%s", g);
     G64(ARG(0)) = new_handle(fh);
-    if (save) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
+    if (save || direct) { ReleaseSRWLockExclusive(&save_lock); if (away) hos_vcore_back(); }
     if (save && !want_write) game_save_note(1, relative);   /* (a slot's progress.sav read: the mods' storage loads it) */
     if (hos_trace || fs_trace()) hos_log("fs: OpenFile(%s)", g);
     { const size_t n = strlen(g);   /* (game.h: the widescreen mod's movie site, told once the movie is open, so a movie
@@ -1439,14 +1626,14 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
     RET(0);
 }
 
-/* (only staged handles wait for publication or failed-write restoration; other mounts keep their own path) */
+/* (only a save's handles wait for publication or failed-write restoration; other mounts keep their own path) */
 typedef void (*SaveHandleFn)(Ctx *c, Handle *fh);
 static void save_handle_call(Ctx *c, SaveHandleFn fn, int closing) {
     const int away = hos_vcore_away();
     if (closing) AcquireSRWLockExclusive(&file_call_lock);
     else AcquireSRWLockShared(&file_call_lock);
     Handle *fh = get_handle(c, ARG(0));
-    const int saving = fh->save != NULL;
+    const int saving = fh->save || fh->kept;
     if (saving) AcquireSRWLockExclusive(&save_lock);
     fn(c, fh);
     if (saving) ReleaseSRWLockExclusive(&save_lock);
@@ -1457,17 +1644,19 @@ static void save_handle_call(Ctx *c, SaveHandleFn fn, int closing) {
 
 /* (resolve first without the save lock; check a staged path again after taking it) */
 typedef void (*SavePathFn)(Ctx *c, const char *path, Save *save, const char *relative);
-static void save_path_call(Ctx *c, SavePathFn fn) {
+static void save_path_call(Ctx *c, SavePathFn fn, int removes) {
     char path[HOS_FS_PATH], relative[HOS_FS_PATH], checked[HOS_FS_PATH];
     int writable = 0;
     const int resolved = host_path(gstr(ARG(0)), path, sizeof path, &writable);
     if (!resolved || !writable) { RET(R_PATH_NOT_FOUND); return; }
     Save *save = resolved == 2 ? save_for_path(path, relative) : NULL;
-    const int away = save ? hos_vcore_away() : 0;
-    if (save) AcquireSRWLockExclusive(&save_lock);
+    const Save *direct = resolved == 1 ? save_in_place(path, relative) : NULL;
+    const int away = save || direct ? hos_vcore_away() : 0;
+    if (save || direct) AcquireSRWLockExclusive(&save_lock);
     if (save && (!save_relative(relative) || !save_path(checked, save->work, relative))) RET(R_PATH_NOT_FOUND);
+    else if (removes && save_kept_busy(direct, relative)) RET(R_PATH_NOT_FOUND);
     else fn(c, path, save, relative);
-    if (save) ReleaseSRWLockExclusive(&save_lock);
+    if (save || direct) ReleaseSRWLockExclusive(&save_lock);
     if (away) hos_vcore_back();
 }
 
@@ -1504,7 +1693,7 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
         done = got > 0 ? (uint64_t)got : 0;
         if (got < 0) *error = R_READ_FAILED;
     }
-    if (fh->save) AcquireSRWLockShared(&save_lock);
+    if (fh->save || fh->kept) AcquireSRWLockShared(&save_lock);
     while (!fh->rom && done < size) {
         OVERLAPPED ov = {0};
         int64_t o = off + (int64_t)done;
@@ -1518,7 +1707,7 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
         if (!got) break;
         done += got;
     }
-    if (fh->save) ReleaseSRWLockShared(&save_lock);
+    if (fh->save || fh->kept) ReleaseSRWLockShared(&save_lock);
     if (*error) hos_log("fs: reading %s at %lld failed after %llu of %llu bytes", fh->path, (long long)off,
                         (unsigned long long)done, (unsigned long long)size);
     HOS_WRITTEN(GP(buf), (size_t)done);   /* (into guest memory: the GPU may read it) */
@@ -1577,17 +1766,19 @@ static void fs_write_file(Ctx *c, Handle *fh) {
     if (ARG(3) <= 0xFFFFFFFFu && hos_guest_range(ARG(2), ARG(3))) {
         if (ARG(3) && !hos_commit(ARG(2), ARG(3))) {   /* (as the read: refused, an error, not a short write) */
             if (fh->save) { SaveNote *n = save_note(fh->save, fh->relative, 'F'); if (n) n->failed = 1; }
+            if (fh->kept) fh->kept->failed = 1;
             if (fh->writable && fs_trace()) hos_log("fs: write %s at %llu, %llu bytes, result %#x", fh->path,
                 (unsigned long long)ARG(1), (unsigned long long)ARG(3), R_OUT_OF_MEMORY);
             RET(R_OUT_OF_MEMORY);
             return;
         }
         wrote_now();
-        ok = WriteFile(fh->h, GP(ARG(2)), (DWORD)ARG(3), &put, &ov) && put == ARG(3);
+        ok = save_kept_ready(fh) && WriteFile(fh->h, GP(ARG(2)), (DWORD)ARG(3), &put, &ov) && put == ARG(3);
         wrote_now();
     }
     if (fh->save && !ok) { SaveNote *n = save_note(fh->save, fh->relative, 'F'); if (n) n->failed = 1; }
-    const int success = fh->save ? ok : put == ARG(3);
+    if (fh->kept && !ok) fh->kept->failed = 1;
+    const int success = fh->save || fh->kept ? ok : put == ARG(3);
     if (fh->writable && fs_trace()) hos_log("fs: write %s at %llu, %llu bytes, %lu written, result %#x", fh->path,
         (unsigned long long)ARG(1), (unsigned long long)ARG(3), (unsigned long)put, success ? 0 : 0x2EE202);
     RET(success ? 0 : 0x2EE202);
@@ -1597,8 +1788,9 @@ static void fs_set_file_size(Ctx *c, Handle *fh) {
     LARGE_INTEGER sz;
     sz.QuadPart = (LONGLONG)ARG(1);
     wrote_now();
-    const int ok = SetFilePointerEx(fh->h, sz, NULL, FILE_BEGIN) && SetEndOfFile(fh->h);
+    const int ok = save_kept_ready(fh) && SetFilePointerEx(fh->h, sz, NULL, FILE_BEGIN) && SetEndOfFile(fh->h);
     fh->written = 1;
+    if (fh->kept && !ok) fh->kept->failed = 1;
     if (fh->save && !ok) { SaveNote *n = save_note(fh->save, fh->relative, 'F'); if (n) n->failed = 1; }
     if (fh->writable && fs_trace()) hos_log("fs: resize %s to %llu", fh->path, (unsigned long long)ARG(1));
     RET(ok ? 0 : 0x2EE202);
@@ -1624,6 +1816,7 @@ static void fs_close_file(Ctx *c, Handle *fh) {
             if (!n->failed) game_save_note(2, fh->relative);   /* (staged for the mods' storage: its Commit to come) */
         }
     }
+    if (fh->kept) save_kept_close(fh->kept, closed);
     if (fh->writable && fs_trace()) hos_log("fs: close %s, written %d, result %d", fh->path, fh->written, closed);
     free_handle(ARG(0));
     free(fh);
@@ -1682,7 +1875,7 @@ static void fs_create_file(Ctx *c, const char *path, Save *save, const char *rel
     save_changed(save, save ? relative : path, 'F', "create file");
     RET(0);
 }
-HLE(_ZN2nn2fs10CreateFileEPKcl) { save_path_call(c, fs_create_file); }
+HLE(_ZN2nn2fs10CreateFileEPKcl) { save_path_call(c, fs_create_file, 0); }
 static void fs_delete_file(Ctx *c, const char *path, Save *save, const char *relative) {
     if (save_busy(save, relative)) { RET(R_PATH_NOT_FOUND); return; }
     SaveNote *deleted = NULL;
@@ -1694,7 +1887,7 @@ static void fs_delete_file(Ctx *c, const char *path, Save *save, const char *rel
     save_changed(save, save ? relative : path, 'T', "delete file");
     RET(0);
 }
-HLE(_ZN2nn2fs10DeleteFileEPKc) { save_path_call(c, fs_delete_file); }
+HLE(_ZN2nn2fs10DeleteFileEPKc) { save_path_call(c, fs_delete_file, 1); }
 static void fs_create_directory(Ctx *c, const char *path, Save *save, const char *relative) {
     if (save) { if (!save_parents(save, relative)) { RET(0x2EE202); return; } }
     else make_dirs(path);
@@ -1703,7 +1896,7 @@ static void fs_create_directory(Ctx *c, const char *path, Save *save, const char
     if (made && save) game_save_note(3, relative);
     RET(made ? 0 : GetLastError() == ERROR_ALREADY_EXISTS ? R_PATH_EXISTS : R_PATH_NOT_FOUND);
 }
-HLE(_ZN2nn2fs15CreateDirectoryEPKc) { save_path_call(c, fs_create_directory); }
+HLE(_ZN2nn2fs15CreateDirectoryEPKc) { save_path_call(c, fs_create_directory, 0); }
 static void delete_tree(const char *dir) {
     char pat[HOS_FS_PATH];
     WIN32_FIND_DATAA fd;
@@ -1747,7 +1940,7 @@ static void fs_delete_directory_recursively(Ctx *c, const char *path, Save *save
     delete_tree(path);
     RET(0);
 }
-HLE(_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc) { save_path_call(c, fs_delete_directory_recursively); }
+HLE(_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc) { save_path_call(c, fs_delete_directory_recursively, 1); }
 static void fs_rename_file(Ctx *c, const char *a, const char *b, Save *sa, Save *sb, const char *ra, const char *rb) {
     if (save_busy(sa, ra) || save_busy(sb, rb)) { RET(R_PATH_NOT_FOUND); return; }
     SaveNote *deleted = NULL;
@@ -1771,11 +1964,14 @@ HLE(_ZN2nn2fs10RenameFileEPKcS2_) {
     const int r2 = host_path(gstr(ARG(1)), b, sizeof b, &w2);
     if (!r2 || !w2) { RET(R_PATH_NOT_FOUND); return; }
     Save *sa = r1 == 2 ? save_for_path(a, ra) : NULL, *sb = r2 == 2 ? save_for_path(b, rb) : NULL;
-    const int saving = sa || sb;
+    char da[HOS_FS_PATH], db[HOS_FS_PATH];
+    const Save *in_a = r1 == 1 ? save_in_place(a, da) : NULL, *in_b = r2 == 1 ? save_in_place(b, db) : NULL;
+    const int saving = sa || sb || in_a || in_b;
     const int away = saving ? hos_vcore_away() : 0;
     if (saving) AcquireSRWLockExclusive(&save_lock);
     if ((saving && sa != sb) || (sa && (!save_relative(ra) || !save_path(checked, sa->work, ra))) ||
         (sb && (!save_relative(rb) || !save_path(checked, sb->work, rb)))) RET(R_PATH_NOT_FOUND);
+    else if (save_kept_busy(in_a, da) || save_kept_busy(in_b, db)) RET(R_PATH_NOT_FOUND);
     else fs_rename_file(c, a, b, sa, sb, ra, rb);
     if (saving) ReleaseSRWLockExclusive(&save_lock);
     if (away) hos_vcore_back();

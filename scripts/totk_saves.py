@@ -18,6 +18,9 @@ that is searched for one, so any of these works:
   - a save from a console, unpacked by a save manager (JKSV and the like): the folder with option.sav in it.
 When more than one save is found (two emulator users, two programs) the script lists them and stops: name the one.
 
+The game keeps its last three saves in <profile>/saves/modstore/save-backup/<YYYYmmdd-HHMMSS>/ (host/save_backup.h):
+`list` names them, and import --from one of them puts it back.
+
 Import replaces the port's save whole, never merges: the port's save is first moved to
 <profile>/save-backups/import-<YYYYmmdd-HHMMSS>/ and stays there. Export copies the port's save into --to (an empty
 folder, or the save folder of the other program, which is backed up the same way into <--to>.backup-<stamp>). Close the
@@ -53,8 +56,14 @@ def is_save(folder):
         os.path.join(folder, "slot_00", "progress.sav"))
 
 
+# Folders of older saves, never taken for the save itself: the game's own backups (host/save_backup.h; TotK Recomp's have
+# the same name) and this script's
+BACKUP_FOLDERS = ("save-backup", "save-backups")
+
+
 def find_saves(top):
-    """Every TotK save folder at or below `top`, nearest first; the inside of one found is not searched"""
+    """Every TotK save folder at or below `top`, nearest first; the inside of one found is not searched, nor is a folder
+    of backups below `top` (name one of its backups, or the folder, to look there)"""
     found = []
     level = [os.path.abspath(top)]
     for _ in range(MAX_DEPTH + 1):
@@ -66,7 +75,8 @@ def find_saves(top):
             try:
                 with os.scandir(d) as it:
                     for e in it:
-                        if e.is_dir(follow_symlinks=False) and not e.name.startswith("."):
+                        if (e.is_dir(follow_symlinks=False) and not e.name.startswith(".")
+                                and e.name not in BACKUP_FOLDERS):
                             nxt.append(e.path)
             except OSError:
                 pass
@@ -160,10 +170,11 @@ def copy_save(src, dst, dry):
 def cmd_list(a):
     dst = port_save(a.profile)
     print("this port's save:", describe(dst) if os.path.isdir(dst) else f"{dst} (none yet)")
-    backups = os.path.join(a.profile, "save-backups")
-    if os.path.isdir(backups):
-        for n in sorted(os.listdir(backups)):
-            print("backup:", os.path.join(backups, n))
+    for backups in (os.path.join(a.profile, "save-backups"),
+                    os.path.join(a.profile, "saves", "modstore", "save-backup")):
+        if os.path.isdir(backups):
+            for n in sorted(os.listdir(backups)):
+                print("backup:", os.path.join(backups, n))
     return 0
 
 

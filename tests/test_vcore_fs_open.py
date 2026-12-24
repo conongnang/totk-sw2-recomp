@@ -123,7 +123,11 @@ static HosRomfsFile *hos_romfs_open(const char *rel) {
     return rom_found ? &rom_file : NULL;
 }
 static void hos_romfs_file_close(HosRomfsFile *f) { (void)f; }
-typedef struct { HANDLE h; HosRomfsFile *rom; int writable; char path[HOS_FS_PATH]; Save *save; char relative[HOS_FS_PATH]; } Handle;
+typedef struct { HANDLE h; HosRomfsFile *rom; int writable; char path[HOS_FS_PATH]; Save *save; char relative[HOS_FS_PATH]; void *kept; } Handle;
+/* (no save written in place here) */
+static Save *save_in_place(const char *p, char *r) { (void)p; (void)r; return NULL; }
+static void save_kept_retry(void) {}
+static void *save_kept_open(Save *s, HANDLE h, const char *r, const char *p) { (void)s; (void)h; (void)r; (void)p; return NULL; }
 static uint64_t new_handle(Handle *h) { free(h); return 7; }
 static int writes_open;
 

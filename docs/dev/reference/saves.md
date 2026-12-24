@@ -63,6 +63,21 @@ they were. A folder that cannot be made or written ends the start. With no such
 mod the saves are the folder above, untouched. A transfer to an emulator copies `save/<user id>/` alone. (In these docs
 a "profile" is the launcher's alone; the mod API keeps its names, `storage.saves.profile` and `SaveProfile`.)
 
+**Written in place.** The game writes a work copy, `save-work/<user id>/`, which its Commit publishes. When that copy
+can't be made at the mount (a link in the save folder, a full disk), it writes the save folder itself. Then the host first
+copies a file the game is about to change to `save-work/<user id>.<folder>-<file>.<n>.kept`, for example
+`….slot_00-progress.sav.0.kept`. If a write fails, the copy goes back when the game closes the file, so the slot keeps its
+earlier save. With no room for the copy the writes are refused and the file is left as it is. If the copy can't be put
+back, the host keeps it, tries again each time the game opens a file of the save, and refuses changes to that file until
+then; meanwhile the game can't remove or rename it. If another program has put a different file there, that file is left
+alone and the copy stays. A `.kept` file still there after the game closes comes from a game killed during such a save, or
+from a copy that couldn't be put back. It is never written over and never restored by itself.
+
+**The last three saves.** A Commit that wrote a slot asks for a copy of the whole save folder, made on a thread of its own
+in `<saves>/modstore/save-backup/<YYYYMMDD-HHMMSS>/` (`host/save_backup.h` has the rules); the newest three folders with
+such a name stay. The log says `fs: save backup: <folder> (<ms> ms)`, or why there is none. In place (above) there are
+none.
+
 ## The script
 
 ```sh

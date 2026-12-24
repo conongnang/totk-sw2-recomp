@@ -338,6 +338,13 @@ static void reads_watch(int64_t now) {
     else if (m.hits && now - m.last_hit > (int64_t)READ_QUIET_MS * 1000000) reads_end("the load is over");
 }
 
+/* Whether the game may still read the quick save's files, so neither key may begin: a quick save would move the folder away
+   under the reads, a second quick load would end the redirect between two files of one load. With no file read in the time
+   the load's reads take to begin, the presses did not reach the load, and both keys work again */
+static int reads_busy(int64_t now) {
+    return m.reading && (m.hits || now - m.reading <= (int64_t)READ_QUIET_MS * 1000000);
+}
+
 /* Quick load's presses for this read: 1 while it runs (*buttons its press or none) */
 static int load_step(uint64_t *buttons, int64_t now) {
     if (m.step < 0) {
@@ -411,6 +418,9 @@ uint64_t hos_totk_quicksave_input(Ctx *c, uint64_t buttons, int32_t stick[4]) {
         else if (__atomic_load_n(&saving, __ATOMIC_ACQUIRE)) {
             save_wait();
             if (want == REQ_SAVE) InterlockedExchange(&request, REQ_NONE);   /* (a key pressed while it saves is dropped) */
+        } else if (m.step < 0 && reads_busy(now)) {   /* (TotK Recomp a5dacb9f: dropped, not queued) */
+            InterlockedExchange(&request, REQ_NONE);
+            hos_log("%s: not now: the game is still reading the quick save", want == REQ_SAVE ? "quicksave" : "quickload");
         } else if (m.step >= 0 || want == REQ_LOAD) {
             if (want != REQ_NONE) InterlockedExchange(&request, REQ_NONE);   /* (and one pressed while it loads) */
             uint64_t b = 0;
@@ -425,6 +435,7 @@ uint64_t hos_totk_quicksave_input(Ctx *c, uint64_t buttons, int32_t stick[4]) {
             }
         } else if (want == REQ_SAVE) {
             InterlockedExchange(&request, REQ_NONE);
+            if (m.reading) reads_end("a new quick save");   /* (nothing was read: no load may begin on the folder now) */
             save_start(c);
         }
     }

@@ -222,7 +222,7 @@ preset.
 | | Menu shortcut | Insert or F1; F1 only; Insert, F1 or Esc | Insert, F1 or Esc |
 | | Compact menu key | Any key: select it, press the key (Delete there clears it: no key). Makes the menu compact, and full again (a controller's Y does too). A key the menu already uses (Enter, Esc, Backspace, Tab, Space, Delete, the arrows, W, A, S, D, Q, E, Home, End, Page Up, Page Down, a left click) keeps its job in the menu and makes nothing compact | Right Shift |
 | | Command palette key | None, F2 to F9: the key opens the command palette, the commands your mods offer, over the game | None |
-| | Quick save key | Any key, as Compact menu key (Delete clears it: no key). Saves at once as one of the game's own autosaves, where the game itself would autosave, and keeps a copy as the quick save | F6 |
+| | Quick save key | Any key, as Compact menu key (Delete clears it: no key). Saves at once as one of the game's own autosaves, where the game itself would autosave, and keeps a copy as the quick save. Neither key does anything while a quick load is still reading, about ten seconds after the picture is back | F6 |
 | | Quick load key | Any key, as Compact menu key (Delete clears it: no key). Loads the quick save through the pause menu's Load, which shows for a moment | F7 |
 | NFC | NFC tag | None, then the tag files of your NFC folder, by their names | None |
 | | Tap tag | Holds the chosen tag to the game's reader | |

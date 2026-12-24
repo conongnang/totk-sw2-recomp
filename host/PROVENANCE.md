@@ -66,6 +66,11 @@ presses here go by time, not by the game's UI. The size table's TotK estimates a
 `game/crates/content/src/restbl.rs` are after its `runtime/restbl.c` (`type_factor`, `restbl_pack_raise`), under the
 notice already quoted there.
 
+`save_backup.h` (the last three saves kept as backups, included by `nn_fs.c`) has the names, order and rotation of TotK
+Recomp's `runtime/fs_host.c` (`rotate_backup`, `backup_name`, `backup_cmp`, `backup_names`, at `c5b16d34`, `e95813af` and
+`f0de1586`; same repository and licence, `LICENSE-MIT`), the copyright line in its header. What changed: the save folder
+is copied by a thread after the Commit instead of moved by it, and the names have no milliseconds.
+
 `swkbd_answer.h` (the software keyboard's ShowKeyboardArg offsets, UTF-8 / UTF-16 conversions, disabled-key filter and
 result code, used by `nn_swkbd.c`) is from TotK Recomp's `runtime/swkbd.c` (github.com/valentderah/totk-pc-recomp at
 `95d97d4`; MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself adapted from MacNativeGames' `games/totk/runtime/swkbd_host.c`

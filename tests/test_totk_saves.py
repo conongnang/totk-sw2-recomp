@@ -66,6 +66,22 @@ class TotkSavesTests(unittest.TestCase):
         with self.assertRaises(totk_saves.Fail):
             totk_saves.the_save(str(self.profile))
 
+    def test_the_games_backups_are_no_second_save_and_can_be_put_back(self):
+        make_save(self.port, b"now")
+        backups = self.profile / "saves" / "modstore" / "save-backup"
+        make_save(backups / "20261224-101500", b"older")
+        make_save(backups / "20261224-103000", b"now")
+        make_save(self.profile / "save-backups" / "import-20261201-000000", b"import")
+        # (the whole program's folder given as another one's: its save, not its backups)
+        self.assertEqual(Path(totk_saves.the_save(str(self.profile))), self.port)
+        code, said = run("list", "--profile", str(self.profile))
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.count("backup:"), 3, said)
+        code, said = run("import", "--profile", str(self.profile), "--from", str(backups / "20261224-101500"), "--force")
+        self.assertEqual(code, 0, said)
+        self.assertEqual((self.port / "option.sav").read_bytes(), b"opt-older")
+        self.assertEqual((backups / "20261224-101500" / "option.sav").read_bytes(), b"opt-older", "the backup stays")
+
     def test_import_backs_up_and_replaces_whole(self):
         make_save(self.port, b"port")
         (self.port / "slot_03").mkdir()
