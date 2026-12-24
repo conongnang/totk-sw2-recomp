@@ -57,8 +57,9 @@ $setup_ps
   missed.
 - Several faults that could stop the graphics card, close the game or leave a picture wrong are fixed. We never saw one happen.
 
-These were tried in the game on Windows with an AMD card, except a save that fails half way, the slow PC, the frame rate caps, the
-short key taps and a real controller. This version was not tried on Linux, or with an NVIDIA or Intel card.
+These were tried in the game on Windows with an AMD card, except a save that fails half way, a slow PC, a mod with a very long
+name, the frame rate caps, the short key taps and a real controller. This version was not tried on Linux, or with an NVIDIA or
+Intel card.
 
 **Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
 vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
