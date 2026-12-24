@@ -17,14 +17,15 @@ finding a later agent needs.
 
 ## Now
 
-- **Issues 18 and 19: fixes built and run, not released** (2026-12-24, main after `31681aed9`; pages
+- **Issues 18 and 19: fixes built and run, released in 0.5.1** (2026-12-24, main after `31681aed9`; pages
   [branch-hand18.md](branch-hand18.md), [branch-vanish18.md](branch-vanish18.md), [branch-fov19.md](branch-fov19.md),
   [branch-prompts19.md](branch-prompts19.md), [branch-filters19.md](branch-filters19.md)).
   **Ultrahand does nothing (18)**: AMD's driver 26.12.1. Its LLPC compiler drops the fragment shader's output 1 when colour slot 0 is
   empty, so the object-ID picture stays blank and Ultrahand, Fuse, Ascend and Recall find no target. An empty slot gets a dummy
   attachment on that compiler now (`gpu/vk/null_attach.h`, `RX_VK_NULL_ATTACH`; TotK Recomp's fix). Run in the reporter's own shrine
   (`work\profile-ukouh`, runs `hand18-60`, `-off`, `-live`): a board turns green, is grabbed and lifted; the picture is the same with it
-  off, and it costs nothing seen (GPU idle 4.24 and 4.28 ms a frame at 120 fps with it, 4.27 and 4.26 without). **Not proven on 26.12.1**: this PC has 26.11.2, where Ultrahand worked before too. Without the fix: driver 26.11.2 and an empty
+  off, and it costs nothing seen (GPU idle 4.24 and 4.28 ms a frame at 120 fps with it, 4.27 and 4.26 without). **Not proven on
+  26.12.1**: this PC has 26.11.2, where Ultrahand worked before too. Without the fix: driver 26.11.2 and an empty
   `%LOCALAPPDATA%\AMD\VkCache`.
   **Trousers that make Link's legs vanish (18)**: **no cause found, not seen here**: five pairs put on in turn,
   the Archaic Warm Greaves among them, with the caches as they are (`hand18-live`) and with every shader, pipeline and driver cache empty
@@ -39,11 +40,11 @@ finding a later agent needs.
   3D picture before the HUD, and the pause menu is not filtered twice; CRT and Colour vision work; Depth View with FSR 3.1 and
   2x frame generation too. Not run: Native HDR.
   **Tests**: `run_all.py` 962 passed, 55 skipped, 1 failed (`test_lifter`: one line's formatting, mended since).
-  **The runs follow the screen's shape**: with a phone's virtual display connected a run was 2.17:1. For runs to compare, set
-  `system/graphics:ultrawide=0` (the game's 16:9).
+  **The runs follow the screen's shape**: on a display that is not 16:9, set `system/graphics:ultrawide=0` (the game's 16:9) for
+  runs to compare.
 - **What TotK Recomp and Longshot have that this fork lacks**: [upstream-2026-12-24.md](upstream-2026-12-24.md), ranked, none taken yet
   but the dummy attachment.
-- **The code read through by twelve reviewers, about 45 fixes, BUILT AND RUN, not released** (2026-12-23, after 0.5.0, main
+- **The code read through by twelve reviewers, about 45 fixes, built and run, released in 0.5.1** (2026-12-23, after 0.5.0, main
   `0baf76180` and on; the commit messages say what each was). Found by reading, then checked the same evening:
   **Build**: whole, 587 s; 23,979 shader programs prepared, 0 failed; no pipeline not made. **Tests**: `run_all.py` 955 passed,
   55 skipped, 2 failed, both pass now: `test_vk_desc_span_fast` (its touch callback was out of date) and `test_lifter`

@@ -39,23 +39,26 @@ $setup_ps
 
 ## What's new
 
-0.5.0 adds cheats and a clearer view, and fixes cutscenes that ran too fast:
+0.5.1 fixes what you reported on 0.5.0, and about 45 faults found by reading through the code:
 
-- **Cheats**: a new Cheats tab in the Insert menu, with 46 rows that work at once and stay on for the next start. All are
-  off at first. About a dozen were tried in the game, not every one. What a cheat gives you stays in your save, so keep a
-  copy of a save you care about.
-- **Cheat files**: a mod can bring an Atmosphere cheat file, also one made for version 1.4.3 on the first Switch.
-- **Clear fog**, on the Graphics tab: three strengths that thin the haze over the land and in the sky.
-- **Cutscenes at the right speed**: memories and the Blood Moon scene ran too fast above 30 fps, almost 5 times at 144.
-- **The ground in the Depths** no longer turns black after playing on the surface.
-- **Cut grass** flies off again when you swing at it.
-- **A crash in the Depths** under Faron, which closed the game without a message, should be gone. We could not trigger it
-  ourselves, so please tell us if it still happens.
+- **Ultrahand, Fuse, Ascend and Recall on AMD's driver 26.12.1**: with that driver nothing could be picked up or aimed at. The
+  game now works around the driver's fault. Our own PC has 26.11.2, where they always worked, so please tell us if it helps.
+- **Field of view** changes the picture again, from 100 to 150 %.
+- **Button prompts** shows the icons you choose: Xbox, PlayStation 4 and 5, Steam Deck, keyboard or Switch. Restart the game
+  after changing it.
+- **Post-processing filters**: the ReShade presets are drawn now.
+- **Frame generation** makes frames again. AMD FSR 4 and Intel XeSS should also work without HDR now; we could not try those two.
+- **Saves**: quick load finds the quick save before when the last one was cut short, and saving no longer stays refused after the
+  game closed in the middle of a save.
+- **Missing textures**: several faults that could cause them are fixed. We never saw one happen, so please tell us if you
+  still do.
+- Menu rows that do nothing in this game are hidden.
 
-These were checked on Windows and on Linux, each with an AMD card.
+These were checked on Windows with an AMD card. This version was not checked on Linux, or with an NVIDIA or Intel card.
 
-**Known issue**: the game closed once while a save was loading, in about 130 loads. We do not know the cause yet, or whether
-it is new. If it happens to you, start the game again, and please send us the crash report.
+**Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
+vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
+report.
 
 The first start after the update builds the game again, which takes a few minutes. Your saves and settings stay.
 
