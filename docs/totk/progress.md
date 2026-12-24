@@ -120,6 +120,8 @@ finding a later agent needs.
   (`v18-cold`): the legs are there each time. `vk: left out: ...` lines (new) in the reporter's next log are the lead. With the caches
   empty, 61 pipelines' draws were left out while the save loaded and not drawn since, one of them into a 192x192 target of an earlier
   frame (a5c30c9599dd0225): nothing was seen missing.
+  **The reporter says both are fixed in 0.5.1** (2026-12-24, issue 18): Ultrahand (their driver was 26.12.1; whether they kept it they did not say) and the
+  trousers, whose cause is still not known.
   **Field of view (19)**: its script threw at the start on a missing function. Now 100, 130, 140 and 150 % widen the picture as they say.
   **Button prompts (19)**: made from TotK's own font, images and messages. Xbox, PlayStation 4 and 5, keyboard and Switch
   seen in the save list, the inventory, the map and the action prompt, Xbox in 21:9 too. Not seen: a real controller. A layout

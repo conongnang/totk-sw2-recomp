@@ -61,9 +61,9 @@ $setup_ps
 These were tried on Windows with an AMD card. Not tried: DLSS, XeSS and NVIDIA's frame generation, any other card, naming a
 horse at a stable, a real controller, and Linux.
 
-**Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
-vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
-report. Beside the inventory, the tabs of other screens and the button prompts can't be clicked.
+**Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0. We could not make it happen
+again: if you see it, please send us the log or the crash report. Beside the inventory, the tabs of other screens and the
+button prompts can't be clicked.
 
 To update, run the new Setup file: it finds your game and updates it there. The game is built again, which takes a few
 minutes. Your saves and settings stay.
