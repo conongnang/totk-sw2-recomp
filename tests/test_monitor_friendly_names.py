@@ -34,7 +34,8 @@ typedef RECT *LPRECT;
 typedef struct {unsigned cbSize;RECT rcMonitor;unsigned dwFlags;WCHAR szDevice[32];} MONITORINFOEXW;
 typedef MONITORINFOEXW MONITORINFO;
 typedef struct {unsigned cb;WCHAR DeviceID[128],DeviceString[128];} DISPLAY_DEVICEW;
-typedef struct {int adapterId;UINT32 id;} TARGET;
+typedef struct {UINT32 Numerator,Denominator;} DISPLAYCONFIG_RATIONAL;
+typedef struct {int adapterId;UINT32 id;DISPLAYCONFIG_RATIONAL refreshRate;} TARGET;
 typedef struct {TARGET targetInfo;} DISPLAYCONFIG_PATH_INFO;
 typedef struct {int unused;} DISPLAYCONFIG_MODE_INFO;
 typedef struct {int type;unsigned size;int adapterId;UINT32 id;} HEADER;
@@ -54,6 +55,8 @@ typedef struct {char id[512],name[256];int width,height,flags;} MkwVkMonitor;
 #define MONITORINFOF_PRIMARY 1
 #define MONITOR_DEFAULTTONEAREST 2
 static void *hwnd;
+static LONG InterlockedExchange(volatile LONG *p,LONG v){LONG o=*p;*p=v;return o;}
+static LONG InterlockedCompareExchange(volatile LONG *p,LONG v,LONG was){LONG o=*p;if(o==was)*p=v;return o;}
 static MkwVkMonitor window_monitors[4];
 static HMONITOR window_monitor_handles[4];
 static int window_monitor_count,scenario,queries,allocations,fail_alloc,alloc_calls;
@@ -73,7 +76,7 @@ static LONG QueryDisplayConfig(int flags,UINT32 *paths,DISPLAYCONFIG_PATH_INFO *
     (void)modes;(void)m;CHECK(flags==2 && *paths==2 && !topology);queries++;
     if(scenario==2)return 5;
     if(scenario==9 || (scenario==6 && queries<3))return 122;
-    p[0].targetInfo=(TARGET){42,10};p[1].targetInfo=(TARGET){42,20};return 0;
+    p[0].targetInfo=(TARGET){42,10,{60,1}};p[1].targetInfo=(TARGET){42,20,{143912,scenario==10?0:1000}};return 0;
 }
 static LONG DisplayConfigGetDeviceInfo(HEADER *h){
     CHECK(h->adapterId==42 && h->size==sizeof(DISPLAYCONFIG_TARGET_DEVICE_NAME) && h->type==2);
@@ -105,6 +108,15 @@ int main(void){
     run(8,0,"Generic PnP Monitor");CHECK(queries==0);
     run(9,0,"Generic PnP Monitor");CHECK(queries==3); /* bounded retry */
     run(0,1,"Generic PnP Monitor");run(0,2,"Generic PnP Monitor");
+    /* the exact refresh of the window's display, its own path's: also with no name, 0 when not told; another's is not taken */
+    CHECK(hos_display_exact_mhz()==0);
+    hwnd=&scenario;
+    static const struct {int scenario,mhz;} rates[]={{0,143912},{4,143912},{10,0},{0,143912},{2,0},{6,143912},{5,0}};
+    for(unsigned i=0;i<sizeof rates/sizeof *rates;i++){
+        scenario=rates[i].scenario;queries=0;window_monitor_count=0;alloc_calls=0;fail_alloc=0;
+        CHECK(collect_monitor(7,NULL,NULL,0) && allocations==0);
+        CHECK(window_monitors[0].flags==(1|HOS_MONITOR_CURRENT) && hos_display_exact_mhz()==rates[i].mhz);
+    }
     puts("Windows friendly monitor name: 12 scenarios passed; identity and ownership preserved");
     return 0;
 }
@@ -118,6 +130,9 @@ def main():
     raw = args.source.read_text(encoding='utf-8')
     marker = 'static int monitor_friendly_name('
     helper = block(raw, marker) if marker in raw else ''
+    rate = 'static volatile LONG window_exact_mhz;'   # (the display's exact refresh, beside it)
+    if rate in raw:
+        helper = raw[raw.index(rate):raw.index('static int path_mhz;')] + 'static int path_mhz;\n' + helper
     source = STUBS + helper + block(raw, 'static BOOL CALLBACK collect_monitor(') + MAIN
     with tempfile.TemporaryDirectory(prefix='monitor-names-') as temp:
         path = Path(temp) / 'test.c'
@@ -127,7 +142,7 @@ def main():
         subprocess.run([str(exe)], check=True)
         if sys.platform == 'win32' and helper:
             path.write_text('#define WIN32_LEAN_AND_MEAN\n#include <windows.h>\n#include <stdlib.h>\n' + helper +
-                            '\nint probe(const WCHAR *id,char *s){return monitor_friendly_name(id,s,256);}\n', encoding='utf-8')
+                            '\nint probe(const WCHAR *id,char *s){return monitor_friendly_name(id,s,256) && path_mhz>=0;}\n', encoding='utf-8')
             subprocess.run([args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsyntax-only', str(path)], check=True)
             print('Friendly-name helper: real Windows header syntax passed')
 

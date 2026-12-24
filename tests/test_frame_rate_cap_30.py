@@ -62,6 +62,7 @@ int game_menu_up(void) { return 0; }
 int game_loading(void) { return 0; }
 int rx_menu_open(void) { return 0; }
 int rx_display_refresh_mhz(void) { return 0; }
+int hos_display_exact_mhz(void) { return 0; }
 SELECTION
 static int present_interval;
 INTERVAL

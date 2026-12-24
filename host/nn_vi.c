@@ -210,19 +210,36 @@ static int menu_mhz;   /* (a menu is up, at this refresh in mHz, 0 none or not k
    240 still left 80 or 60 presents; over 60 it would be 20 or 15, and the movie's pictures skipped.
    By what is on screen: a menu (menu: its refresh in mHz, 0 none) is presented at the display's refresh, over or under
    the cap; a movie alone at 60; a loading screen at the cap, 60 at most; play at the cap) */
-/* (totk) A cap of 60, or of 60 over a whole number, on a display whose rate over a whole number is within 0.5 % of it
-   (59.94 Hz, 119.88 Hz): the time of a frame at the display's own rate, else 0 (the cap's). At exactly 60 against 59.94
+/* (totk) A cap on a display whose rate over a whole number is within 1 % of it (60 on 59.94 Hz, 120 or 40 on 119.88 Hz, 144
+   or 72 on 143.86 Hz): the time of a frame at the display's own rate, else 0 (the cap's). At exactly 60 against 59.94
    the pacing makes one frame more than the display shows every 16.7 s, which mailbox drops and FIFO holds as a frame of
-   latency. The game's step follows the display times (realtime_step), so its speed stays right at 59.94 frames a second.
-   A display of 60 or 144 Hz keeps the cap, and so does a refresh not known. HOS_REFRESH_LOCK=0: the cap always.
-   (After TotK Recomp's runtime/frame_rate.c monitor_locked_hz (MIT, Copyright (c) 2026 Valiantsin Dzerakh; 42adf57)) */
-static int64_t refresh_locked_period(int cap, int refresh_mhz) {
-    if (cap <= 0 || 60 % cap || refresh_mhz <= 0) return 0;
+   latency (at 144 against 143.86, every 7 s). The game's step follows the display times (realtime_step), so its speed
+   stays right at the display's rate. A display of exactly 60 or 144 Hz keeps the cap, and so does a refresh not known or
+   a cap with no near divisor. vsync_off: frames do not wait for the display's refresh, so only a cap of 60 over a whole
+   number within 0.5 % is taken, as before any other was. A rate over the cap is taken within 0.2 % alone (a display a hair
+   fast): 239 set on a 240 Hz display, to stay under a variable refresh, stays 239. Never under TotK's shortest step. HOS_REFRESH_LOCK=0: the cap
+   always.
+   (After TotK Recomp's runtime/frame_rate.c monitor_locked_hz (MIT, Copyright (c) 2026 Valiantsin Dzerakh; 42adf57,
+   dbab5db; the 1 % for any cap there after SavageWindRecomp 2c5b7c1, MIT, Copyright (c) 2026 Revivedx and the Savage Wind
+   Recomp contributors, Copyright (c) 2026 Peiikai)) */
+static int64_t refresh_locked_period(int cap, int refresh_mhz, int vsync_off) {
+    if (cap <= 0 || refresh_mhz <= 0 || (vsync_off && 60 % cap)) return 0;
     const int64_t want = cap * 1000LL, k = (refresh_mhz + want / 2) / want;
     if (k < 1) return 0;
     const int64_t off = refresh_mhz - want * k;   /* (k times what the display's rate over k is off by) */
-    if (!off || (off < 0 ? -off : off) * 200 >= want * k) return 0;
-    return 1000000000000LL * k / refresh_mhz;
+    const int part = off > 0 && 60 % cap ? 500 : off > 0 || vsync_off ? 200 : 100;   /* (off by less than 1/part) */
+    if (!off || (off < 0 ? -off : off) * part >= want * k) return 0;
+    const int64_t period = 1000000000000LL * k / refresh_mhz;
+    return hos_game_is_totk() && period < 1000000000LL / 240 ? 0 : period;   /* (240: FPS_TOTK_MOST) */
+}
+/* The display's refresh for it, mHz: Windows' ratio (display.c), or the renderer's, which is the mode's whole number or that
+   rate's /1.001. A whole number there can be up to a hertz under the display's real rate (164 for 164.9: a cap of 165
+   would then be paced at 164), so it is taken as not known, 0; a display of that very rate needs no lock */
+static int lock_refresh_mhz(void) {
+    int hos_display_exact_mhz(void);
+    const int told = rx_display_refresh_mhz(), exact = hos_display_exact_mhz(), apart = exact - told;
+    if (told > 0 && exact > 0 && apart <= 1500 && apart >= -1500) return exact;
+    return told > 0 && told % 1000 ? told : 0;
 }
 static int64_t present_period(int cap, int interval, int movie, int menu, int loading) {
     const int64_t sixtieth = 1000000000LL / 60;
@@ -582,7 +599,7 @@ volatile uint64_t hos_step_probe = 0;   /* (f_80706be0's object, set by the lift
 volatile uint32_t hos_frame_seconds_bits = 0;   /* (the frame's seconds as a float's bits for that hook, 0: the game's own step; the
                                                    value frame.seconds the frame.stepDivide and frame.globalStepDivide sites' inline rules read) */
 volatile uint64_t hos_res_module = 0;   /* (f_831f3200's object, whose +0xe5c is the 3D's scale: the site render.fixedScaleFlags) */
-void hos_totk_frame_presented(int64_t now, int cap, int per_frame);   /* (host/totk_frame.c) */
+void hos_totk_frame_presented(int64_t now, int cap, int per_frame, int speed);   /* (host/totk_frame.c) */
 static void realtime_step(int64_t now) {
     fps_refresh();   /* (the menu's Game frame rate cap, in play: this present and the pacing after it run at it) */
     /* (Resolution 100% from the start: the fixed path skipped the dynamic block from the first frame, its fields stayed
@@ -622,11 +639,14 @@ static void realtime_step(int64_t now) {
     /* Fast-forward first: hand the game this frame's speed multiplier (100 = normal, else the held Fast-forward
        speed, from nn_hid.c's trigger state) so the real-time step game_presented runs next already uses it. */
     int hos_fast_forward_percent(void);
-    game_set_fast_forward(hos_fast_forward_percent());
+    const int speed = hos_fast_forward_percent();
+    game_set_fast_forward(speed);
     /* (the game's part: the Camera and Game speed rows read, the engine's frame limiter, its nominal rate and the frame's
        seconds: game/game.h game_presented, at the cap this present runs at) */
     game_presented(now, (uint32_t)fps_max());
-    hos_totk_frame_presented(now, fps_max(), !HOS_SETTING(game_speed, 1));   /* (totk: its own step, host/totk_frame.c) */
+    /* (totk: its own step, host/totk_frame.c. No fast-forward while the game holds its rate for a memory's movie, which
+       goes a picture a frame: the clock would run away from the pictures and their sound) */
+    hos_totk_frame_presented(now, fps_max(), !HOS_SETTING(game_speed, 1), totk_held_interval() ? 100 : speed);
     { void hos_totk_display_presented(void); hos_totk_display_presented(); }   /* (totk: the field of view, host/totk_display.c) */
 }
 /* HOS_PRESENT_TRACE=<csv>: native game present-call returns, not GPU completion or display times.
@@ -699,17 +719,17 @@ void hos_vi_native_presented(const int64_t phases[4]) {
     const int movie = __atomic_load_n(&movie_raised, __ATOMIC_RELAXED);
     const int menu = __atomic_load_n(&menu_mhz, __ATOMIC_RELAXED);
     int64_t period = present_period(fps_max(), present_interval, movie, menu, game_loading());
-    {   /* (the display's own rate, where the cap is that rate's within 0.5 %: refresh_locked_period) */
+    {   /* (the display's own rate, where the cap is near that rate over a whole number: refresh_locked_period) */
         static int lock_on = -1;
         static int64_t said;
         if (lock_on < 0) lock_on = env_on_or("HOS_REFRESH_LOCK", 1);
         const int cap = fps_max(), plain = !movie && menu <= 0 && !whole_vsync_game() && 1000000000LL / cap == period;
-        const int mhz = lock_on && plain && cap <= 60 ? rx_display_refresh_mhz() : 0;
-        const int64_t locked = refresh_locked_period(cap, mhz);
+        const int mhz = lock_on && plain ? lock_refresh_mhz() : 0;
+        const int64_t locked = refresh_locked_period(cap, mhz, HOS_SETTING(vsync, 0) == 2);   /* (V-Sync: 2 Off) */
         if (locked) period = locked;
         if (locked && locked != said) {
             said = locked;
-            hos_log("vi: frame rate cap %d paced at %.3f fps, the display's own %.3f Hz (HOS_REFRESH_LOCK=0: the cap)", cap,
+            hos_log("vi: frame rate cap %d paced at %.3f fps, by the display's own %.3f Hz (HOS_REFRESH_LOCK=0: the cap)", cap,
                     1e9 / (double)locked, mhz / 1000.0);
         }
     }

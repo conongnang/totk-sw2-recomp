@@ -87,6 +87,7 @@ static uint64_t pad_raw_game;
 static int hud_toggles;
 void hos_gameplay_hud_toggle(void) { hud_toggles++; }
 static int key(int vk) { return held[vk & 255]; }
+static int key_tap(int vk, int down) { (void)vk; return down; }   /* (host/key_taps.h: tests/test_key_taps.py) */
 """
 
 MAIN = r"""

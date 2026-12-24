@@ -15,6 +15,9 @@ confirms a choice, Longshot #1306); the left button stays that menu's click.
 held-input: an input held down is the player's input (the game menus' cursor hides by it) when it goes down, not at every
 read while it stays down, so the mouse's hover works while ZL is held for the ocarina's song sheet (Longshot #1253).
 
+key-tap: a key pressed and let go between two reads reaches the game's state as one press; one typed in the Insert menu
+never does (host/key_taps.h, whose rules tests/test_key_taps.py checks).
+
 background-stick: with Mouse camera on Native and Controller in background on, the pads' right stick turns the camera
 with the game's window behind another one: the native camera is told the stick turns it, as in front, instead of putting
 its own angles back every frame (Longshot #3334). Behind with the pads kept out, the player's pads don't turn it (a
@@ -52,7 +55,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ("foreground", "script-background", "script-background-switch", "headless", "noactivate", "live-background",
          "no-script-background", "exclusive-foreground", "exclusive-background", "pads-env", "pads-menu", "pads-off",
          "frame-hold", "live-frame", "reuse-frame", "wall", "zero", "empty", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle",
-         "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "sprint-toggle",
+         "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "key-tap", "sprint-toggle",
          "stick-directions", "background-stick", "background-stick-exclusive")
 
 
@@ -177,6 +180,7 @@ int hos_totk_mouse_shake(void) { return 0; }   /* (host/totk_camera.c: no Ultrah
 void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: ZR or R for the free camera's distance) */
 """
     actual = "\n".join(("static HoldToggle toggles;", cheat_state, cheat_spies, host_spies, block(hid, "static int keyboard_counts("), block(hid, "static int key("), block(hid, "static int kmap_down("),
+        re.search(r"^static KeyTap key_taps\[256\];", hid, re.M).group(0), block(hid, "void hos_hid_note_key("), block(hid, "static int key_tap("),
         block(hid, "static int game_in_front("), hid[start:end],
         re.search(r"^static SRWLOCK tap_lock = SRWLOCK_INIT;\nstatic char tap_text\[256\];", hid, re.M).group(0),
         block(hid, "void hos_hid_tap("), block(hid, "static void host_taps(void) {"), block(hid, "static void stick_max("), block(hid, "static void pads_stick_in("),
@@ -223,7 +227,7 @@ void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: ZR
             + ([] if os.name == "nt" else ["-lm"]))   # (sqrt, the stick's length: libm is its own library on Linux)
         for case in ((a.case,) if a.case else CASES):
             case_env = dict(env)
-            if case not in ("live-background", "no-script-background", "live-frame", "reuse-frame", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle", "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "sprint-toggle", "stick-directions", "background-stick", "background-stick-exclusive"):
+            if case not in ("live-background", "no-script-background", "live-frame", "reuse-frame", "hold-toggle", "hold-mouse", "hold-background", "walk-toggle", "hold-taps", "menu-side-buttons", "deck-mouse", "deck-motion", "item-choice-motion", "held-input", "key-tap", "sprint-toggle", "stick-directions", "background-stick", "background-stick-exclusive"):
                 case_env["HOS_INPUT_SCRIPT"] = "0:A+LUP/200"
             if case == "background-stick-exclusive":   # (the script's own press, the run kept to it, #3334)
                 case_env["HOS_INPUT_SCRIPT"] = "0:RRIGHT/200"

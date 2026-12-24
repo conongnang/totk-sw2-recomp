@@ -46,6 +46,7 @@
 #include "../gpu/vk/vk_api.h"   /* (the controls' names: HOS_SW_*, HOS_PAD_*) */
 #include "hos_motion.h"
 #include "hold_toggle.h"
+#include "key_taps.h"   /* (a key pressed and let go between two reads) */
 #include "input_movie.h"   /* (MoviePad, MovieMotion: input recordings) */
 _Static_assert(sizeof(HosMotionState) == sizeof(((MovieMotion *)0)->v), "a motion reading is 18 floats in a recording");
 #include "hos_atomic_file.h"   /* (the sensitivity is written whole or not at all) */
@@ -126,6 +127,19 @@ static void script_devices_on(const char *why) {
 /* (the Insert menu takes the keyboard while it is open) */
 static int key(int vk) { return !hos_input_held() && keyboard_counts(vk) &&
                                 (script_devices ? script_key_down(vk) : (GetAsyncKeyState(vk) & 0x8000) != 0); }
+
+/* A key press for the game's reads (host/key_taps.h), noted by the window's thread with its message's time (display.c
+   WM_KEYDOWN): not while the Insert menu or a mod's screen has the keyboard, so nothing typed there is the game's input */
+static KeyTap key_taps[256];
+void hos_hid_note_key(unsigned vk, uint32_t ms) {
+    if (vk && vk < 256 && !hos_input_held()) key_tap_note(&key_taps[vk], ms);
+}
+/* Whether a key of the keyboard counts as down in this read: down (key(), now), or tapped since the read before */
+static int key_tap(int vk, int down) {
+    extern volatile LONG64 hos_present_count;   /* (the game's presents) */
+    const int counts = !script_devices && !hos_input_held() && keyboard_counts(vk);
+    return key_tap_read(&key_taps[vk & 255], down, counts, GetTickCount(), __atomic_load_n(&hos_present_count, __ATOMIC_RELAXED));
+}
 
 int hos_mouse_take(int32_t *dx, int32_t *dy);   /* display.c */
 
@@ -413,7 +427,7 @@ static int game_in_front(void) {
 /* (totk, fix/quicksave) A key (or mouse button) down for host/totk_quicksave.c's quick save and quick load keys: the
    game's window in front (or the input script's keys standing for the keyboard: KEY_F6 in HOS_INPUT_SCRIPT), the
    Insert menu not holding the input, the Keyboard row letting the keyboard count */
-int hos_hid_key_down(int vk) { return vk > 0 && vk < 256 && (script_devices || game_in_front()) && key(vk); }
+int hos_hid_key_down(int vk) { return vk > 0 && vk < 256 && (script_devices || game_in_front()) && key_tap(vk, key(vk)); }
 
 /* HOS_INPUT_SCRIPT, and HOS_INPUT_LIVE=<file>: lines appended to that file while the game runs are presses in the
    script's syntax, their times counted from when the line is read ("0:LUP/2000,2:A"): a test can steer the game
@@ -1051,8 +1065,8 @@ int hos_fast_forward_held(void) {
     if (mode <= 0 || hos_input_held()) return 0;
     const int front = game_in_front();
     /* F2 is a keyboard shortcut, so it only counts while the game window is in
-       front (avoid triggering fast-forward from another application). */
-    if (mode == 4) return front && key(0x71);
+       front (avoid triggering fast-forward from another application), or for an input script's KEY_F2. */
+    if (mode == 4) return (script_devices || front) && key(0x71);
     /* Controller triggers follow the same foreground / Controller-in-background
        gate as read_input(); otherwise pad_raw_now retains stale bits from
        before the window lost focus. */
@@ -1109,7 +1123,7 @@ static void mouse_buttons_arm(int captured, int menu) {   /* (once a read) */
         mouse_counts[i] = down && (game ? mouse_armed[i] : mouse_counts[i]);
     }
 }
-/* whether a control's key is down: a key always (kmap_down: not Enter with Alt), a mouse button only with mouse (after
+/* whether a control's key is down: a key always (kmap_down: not Enter with Alt; key_tap: a short tap too), a mouse button only with mouse (after
    mouse_buttons_arm, when it counts) */
 static int bound_down(int i, int mouse) {
     for (int k = 0; k < 2; k++) {
@@ -1119,7 +1133,7 @@ static int bound_down(int i, int mouse) {
             (oc_consumed_keys[vk] || vk == sampled_key(HOS_KEY_TOGGLE_HUD, 0) || vk == sampled_key(HOS_KEY_TOGGLE_HUD, 1)))
             continue;
         const int m = mouse_vk_slot(vk);
-        if (m >= 0 ? mouse && mouse_counts[m] : kmap_down(vk, key)) return 1;
+        if (m >= 0 ? mouse && mouse_counts[m] : key_tap(vk, kmap_down(vk, key))) return 1;
     }
     return 0;
 }

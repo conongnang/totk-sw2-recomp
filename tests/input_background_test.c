@@ -7,6 +7,7 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); exit(1); } } while (0)
 #include "input_constants.inc"
 #include "../host/hold_toggle.h"
+#include "../host/key_taps.h"
 #include "../host/input_movie.h"   /* (MoviePad: npad_states hands each read to the input recording, host/input_movie.c) */
 static int toggle_flags, toggle_reset;
 static struct { unsigned sprint_resets; int sprint, sprint_toggle; } binds;
@@ -45,6 +46,8 @@ LONG64 InterlockedCompareExchange64(volatile LONG64 *p, LONG64 value, LONG64 exp
     return old;
 }
 static int64_t now_ns = 10000000000LL, sampling;
+#define GetTickCount fixture_GetTickCount
+uint32_t GetTickCount(void) { return (uint32_t)(now_ns / 1000000); }
 typedef long LONG;   /* (the note layer's words: production gets it from windows.h) */
 static int key_bind[HOS_KEY_N][2], pad_raw_now;   /* (the keys-only controls after the Switch's buttons) */
 typedef int SRWLOCK;   /* (host/nn_hid.c guards the pad table with these since #1990) */
@@ -547,6 +550,35 @@ static void item_choice_motion_case(void) {
    counts when it goes down, not at every read while it stays down: the ocarina's song sheet is open while ZL is held,
    and a ZL held on a pad or the Z key counted at every read, so the cursor the mouse had just shown was hidden again
    before the menu used it and its hover failed (Longshot #1253). Through the real read_input. */
+/* (a frame on, 50 ms: 20 fps) */
+static void tap_frame(uint64_t buttons, int32_t ly) { now_ns += 50000000; hos_present_count++; packet(buttons, 0, ly, 0); }
+static void key_tap_case(void) {
+    const uint64_t zl = 1ULL << B_ZL;
+    front = controls_case = 1;
+    tap_frame(0, 0);
+    now_ns += 10000000, hos_hid_note_key('Z', GetTickCount());   /* pressed and let go: no read saw it down */
+    hos_hid_note_key('W', GetTickCount());
+    tap_frame(zl, 32767); packet(zl, 0, 32767, 0);   /* (a second read of the frame is given the same) */
+    tap_frame(zl, 32767);
+    CHECK(player_stamps == 4);   /* (one press: the button and the movement key, a stamp each read for the latter) */
+    for (int i = 0; i < 6; i++) tap_frame(0, 0);
+    /* (held: down at each read, and gone when let go, though its press was noted) */
+    now_ns += 10000000, hos_hid_note_key('Z', GetTickCount()), held_keys['Z'] = 1;
+    tap_frame(zl, 0); tap_frame(zl, 0);
+    held_keys['Z'] = 0;
+    for (int i = 0; i < 6; i++) tap_frame(0, 0);
+    /* (typed in the Insert menu, or pressed just before it opened: never the game's, after it closes too) */
+    hos_hid_note_key('Z', GetTickCount());
+    menu_open = 1; packet(0, 0, 0, 0);
+    hos_hid_note_key('Z', GetTickCount());
+    menu_open = 0;
+    for (int i = 0; i < 3; i++) tap_frame(0, 0);
+    /* (behind another window: nothing, and nothing kept past its time) */
+    hos_hid_note_key('Z', GetTickCount());
+    front = 0;
+    for (int i = 0; i < 6; i++) tap_frame(0, 0);
+    front = 1; tap_frame(0, 0);
+}
 static void held_input_case(void) {
     const uint64_t zl = 1ULL << B_ZL, l = 1ULL << B_L;
     front = controls_case = 1;
@@ -793,6 +825,11 @@ int main(int argc, char **argv) {
     if (!strcmp(name, "background-stick-exclusive")) {
         background_stick_exclusive_case();
         puts("PASS: behind another window the bridge's exclusive input and a scripted run tell the native camera the stick turns it, and only while it is tilted");
+        free(memory); return 0;
+    }
+    if (!strcmp(name, "key-tap")) {
+        key_tap_case();
+        puts("PASS: a key tapped between two reads is one press; one typed in the menu is none");
         free(memory); return 0;
     }
     if (!strcmp(name, "held-input")) {

@@ -103,6 +103,7 @@ static const char *hos_options_file(void) {   /* (host/options_path.c: here, bes
 #include "game_binds_stub.h"
 static int held[256];
 static int key(int vk) { return held[vk & 255]; }
+static int key_tap(int vk, int down) { (void)vk; return down; }   /* (host/key_taps.h: tests/test_key_taps.py) */
 static int oc_menu, oc_front = 1;   /* (oc_pad_word shares read_input's gates: the Insert menu, the pads held after it, the window) */
 int rx_option(int id, int otherwise) { return id == 1 ? oc_menu : otherwise; }
 /* (the game's settings by field, as the host reads them: the Ocarina controls row, 1 N64 / GameCube; the Invert camera

@@ -160,7 +160,7 @@ preset.
 | | Microphone level | A live bar, shown while Test microphone runs: the level after the gain | |
 | Gameplay | Game speed | Per frame, Real time | Real time |
 | | Fast-forward trigger | Off, ZL, ZR, ZL + ZR, F2 | Off |
-| | Fast-forward speed | 150% to 400%, in steps of 50% | 200% |
+| | Fast-forward speed | 150% to 400%, in steps of 50%, while the trigger is held. A frame steps at most 1/15 s, so 400% needs 60 fps and 30 fps goes up to 200%; sounds and voices keep their own speed, and a memory's movie its own | 200% |
 | | Pause in background | Off, On: the game stops while another window has the focus or its window is minimised (no picture, no sound, the processor and graphics card nearly idle) and goes on where it was when you come back. Turns Mute in background on and Controller in background off, and keeps them so while on | Off |
 | | Field of view | 50% to 150%, in steps of 5; applies immediately | 100% (original) |
 | | Text speed | Normal, 2x, 4x, Instant (the sages' last words on the white screen keep the game's pace, for their voice) | Normal |

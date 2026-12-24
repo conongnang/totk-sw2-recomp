@@ -410,6 +410,7 @@ static void drawable_size(void *w, int *width, int *height) {
 }
 /* (SDL's display calls belong on this thread: the loop asks every second, the renderer reads what it found) */
 static volatile int refresh_now;
+int hos_display_exact_mhz(void) { return 0; }   /* (host/display.c's: SDL's own rate below is exact) */
 static int refresh_mhz(void *w) { (void)w; return __atomic_load_n(&refresh_now, __ATOMIC_RELAXED); }
 /* (the desktop's size in pixels, read on this thread once the window is made: the Quality preset Auto (this PC)) */
 static volatile int desktop_w, desktop_h;

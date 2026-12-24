@@ -18,7 +18,11 @@
    With the step on, host/nn_vi.c's whole_vsync_game no longer holds TotK to whole vsyncs: the frame rate cap row and
    HOS_FPS_MAX apply, and a frame is shown when it is ready, at the cap at most, whatever interval the game's controller
    asks. HOS_TOTK_REALTIME=0: the whole-vsync step and pacing, as before. Game speed Per frame at the cap of 60: the
-   game's own step, paced at its interval. */
+   game's own step, paced at its interval.
+
+   Fast-forward (the Gameplay tab's trigger and speed): while the trigger is held the step is the frame's time times the
+   speed, still 1/15 s at most, the longest step the game is given at any time: 400 % at 60 fps, 200 % at 30. The frames
+   are paced as before, and sounds play at their own speed. */
 #include "hos.h"
 #include "../game/game.h"
 #include "totk_quality.h"
@@ -105,11 +109,13 @@ static double totk_step_sample(TotkStep *s, int64_t now) {
 void totk_peek_log(void);   /* (fix/realtime2: below, a diagnostic) */
 
 /* The game presented a frame at `now` (host/nn_vi.c realtime_step, the present's thread), paced at `cap`; per_frame:
-   the Insert menu's Game speed is Per frame */
-void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
+   the Insert menu's Game speed is Per frame; speed: the held fast-forward's percent, 100 normal, read again at each
+   present, so letting the trigger go gives the next frame its own time */
+void hos_totk_frame_presented(int64_t now, int cap, int per_frame, int speed) {
     (void)hos_totk_quality();   /* (fix/shadowq: the quality rules' values set before the world is made) */
     if (!hos_totk_realtime()) return;
     static TotkStep st;
+    static double measured;   /* (the frame's time, seconds, before fast-forward; 0: none yet, the game's own step) */
     static double step_now;   /* (the step the value holds, seconds; 0: the game's own) */
     static int64_t win_start;
     static double win_game;
@@ -121,21 +127,35 @@ void hos_totk_frame_presented(int64_t now, int cap, int per_frame) {
         memcpy(&bits, &one, 4);
         __atomic_store_n(&hos_frame_vsyncs_bits, bits, __ATOMIC_RELAXED);
         hos_totk_lightning_step(0);
-        step_now = 0;
+        measured = step_now = 0;
         st.last = 0, st.count = st.next = 0;
         win_start = 0;
         return;
     }
-    if (per_frame && cap == 60) {   /* (the game's own step at its interval: Per frame) */
+    {   /* (said for the first changes alone: ZL and ZR are the game's too, pressed all the time) */
+        static int was = 100, told;
+        if (speed != was && told < 10) {
+            told++;
+            if (speed > 100) hos_log("totk: fast-forward held: the game steps %d %% of each frame's time, 1/15 s at most", speed);
+            else hos_log("totk: fast-forward let go: normal speed");
+        }
+        was = speed;
+    }
+    if (per_frame && cap == 60 && speed <= 100) {   /* (the game's own step at its interval: Per frame; fast-forward
+                                                       scales the measured one) */
         __atomic_store_n(&hos_frame_vsyncs_bits, 0, __ATOMIC_RELAXED);
         hos_totk_lightning_step(0);
-        step_now = 0;
+        measured = step_now = 0;
         st.last = 0, st.count = st.next = 0;
         win_start = 0;
         return;
     }
-    const double step = totk_step_sample(&st, now);
-    if (step > 0) {
+    const double sample = totk_step_sample(&st, now);
+    if (sample > 0) measured = sample;
+    /* (from the frame's own time at each present, one that gave no sample too: a load's long frames after the trigger
+       was let go do not keep the fast step) */
+    const double fast = speed > 100 ? measured * speed / 100.0 : measured, step = fast < STEP_MAX_S ? fast : STEP_MAX_S;
+    if (sample > 0 || step != step_now) {
         step_now = step;
         const float vsyncs = (float)(step * 60.0);
         uint32_t bits;

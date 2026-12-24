@@ -176,9 +176,17 @@ static int window_monitor_count;
 static void
 mouse_capture(HWND w,int on);
 
+/* The refresh of the display the window is on, in mHz, as Windows' display configuration has it (a ratio: 143.912 Hz where
+   the display's mode says 143, 164.9 where it says 164), 0 not known: refresh_monitors asks each second on the window's
+   thread, the frame pacing reads it (nn_vi.c lock_refresh_mhz) */
+static volatile LONG window_exact_mhz;
+int hos_display_exact_mhz(void) { return (int)InterlockedCompareExchange(&window_exact_mhz,0,0); }
+static int path_mhz;   /* (the last monitor_friendly_name's, 0 none; its thread's alone) */
+
 /* The monitor driver's DeviceString can be "Generic PnP Monitor" even when EDID supplies a model.
    Match the target's interface path, never its model name or current enumeration ordinal. */
 static int monitor_friendly_name(const WCHAR *id,char *out,int size) {
+    path_mhz=0;
     for (int attempt=0;attempt<3;attempt++) {
         UINT32 paths=0,modes=0;
         if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS,&paths,&modes)!=ERROR_SUCCESS || !paths) return 0;
@@ -194,8 +202,10 @@ static int monitor_friendly_name(const WCHAR *id,char *out,int size) {
             target.header.size=sizeof target;
             target.header.adapterId=p[i].targetInfo.adapterId;
             target.header.id=p[i].targetInfo.id;
-            if (DisplayConfigGetDeviceInfo(&target.header)==ERROR_SUCCESS &&
-                !lstrcmpiW(id,target.monitorDevicePath) && target.monitorFriendlyDeviceName[0]) {
+            if (DisplayConfigGetDeviceInfo(&target.header)!=ERROR_SUCCESS || lstrcmpiW(id,target.monitorDevicePath)) continue;
+            const DISPLAYCONFIG_RATIONAL rate=p[i].targetInfo.refreshRate;
+            if (rate.Denominator) path_mhz=(int)((rate.Numerator*1000ull+rate.Denominator/2)/rate.Denominator);
+            if (target.monitorFriendlyDeviceName[0]) {
                 found=WideCharToMultiByte(CP_UTF8,0,target.monitorFriendlyDeviceName,-1,out,size,NULL,NULL)!=0;
                 break;
             }
@@ -220,7 +230,10 @@ static BOOL CALLBACK collect_monitor(HMONITOR mon,HDC dc,LPRECT rect,LPARAM data
         !WideCharToMultiByte(CP_UTF8,0,device.DeviceString,-1,item.name,sizeof item.name,NULL,NULL)) return TRUE;
     item.width=mi.rcMonitor.right-mi.rcMonitor.left; item.height=mi.rcMonitor.bottom-mi.rcMonitor.top;
     item.flags=(mi.dwFlags&MONITORINFOF_PRIMARY)?HOS_MONITOR_PRIMARY:0;
-    if (hwnd && mon==MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)) item.flags|=HOS_MONITOR_CURRENT;
+    if (hwnd && mon==MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)) {
+        item.flags|=HOS_MONITOR_CURRENT;
+        InterlockedExchange(&window_exact_mhz,path_mhz);
+    }
     window_monitor_handles[window_monitor_count]=mon;
     window_monitors[window_monitor_count++]=item;
     return TRUE;
@@ -888,6 +901,10 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
            recorded while suppressed, delivered after unplugging). One decision, at the event: F1 and Insert recorded
            either way, the menu still honours its Insert-shortcut row when it takes them) */
         if (first && (counts || way_out)) hos_vk_note_key_press((unsigned)wp);
+        if (first && counts && !hos_text_focus()) {   /* (and for the game's own reads, which miss a short tap: nn_hid.c) */
+            void hos_hid_note_key(unsigned vk, uint32_t ms);
+            hos_hid_note_key((unsigned)wp, (uint32_t)GetMessageTime());
+        }
         if (first && !counts && !way_out) hos_keyboard_note_dropped();
         if (wp == VK_ESCAPE && counts) {   /* (it may open the Insert menu too: a capture let go here comes back. Suppressed, it must not let the capture go: nothing would open the menu to give it back) */
             if (!menu_open && !game_menu_open && mouse_captured) esc_had_capture = 1;

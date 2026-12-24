@@ -2,7 +2,8 @@
 
 The step written to frame.vsyncs (the value the site table's totk.frameStep and totk.globalRatio rules multiply by)
 must be the mean of the last five present intervals in 60 Hz vsyncs, at least 1/240 s and at most 1/15 s a frame,
-kept through a gap (a load) and 0 (the game's own step) with Game speed Per frame at the cap of 60, and nothing at all
+kept through a gap (a load) and 0 (the game's own step) with Game speed Per frame at the cap of 60, times the held
+fast-forward's speed (1/15 s at most) and back to the frame's own time once it is let go, and nothing at all
 in a build whose tables do not place the sites. With the step on, nn_vi.c's whole_vsync_game lets the frame rate cap
 apply to TotK, at most 240; with it off, TotK stays at 60. The equipment-switch cooldown's floor (totk.cooldownFloor) is
 scaled to 0 by the least float while the step is on, and the fades' least increment (totk.fadeFloor) is 1.
@@ -30,7 +31,7 @@ FIXTURE = r'''
 #include <stdlib.h>
 #include <string.h>
 typedef void Ctx;
-static int totk = 1, placed = 1, chosen, per_frame;
+static int totk = 1, placed = 1, chosen, per_frame, speed = 100;
 static const char *realtime_env, *fps_env;
 static int64_t clock_ns = 1000000000LL;
 int64_t hos_now_ns(void) { return clock_ns; }
@@ -60,6 +61,7 @@ int game_loading(void) { return 0; }
 int game_menu_up(void) { return 0; }
 int rx_menu_open(void) { return 0; }
 int rx_display_refresh_mhz(void) { return 0; }
+int hos_display_exact_mhz(void) { return 0; }
 int setting_value(const char *field, int other) {
     return !strcmp(field, "frame_rate_cap") ? chosen : !strcmp(field, "game_speed") ? !per_frame : other;
 }
@@ -68,7 +70,7 @@ STEP
 SELECTION
 static float vsyncs(void) { float f; uint32_t b = hos_frame_vsyncs_bits; memcpy(&f, &b, 4); return f; }
 static void present_every(int64_t ns, int n, int cap) {
-    for (int i = 0; i < n; i++) { clock_ns += ns; hos_totk_frame_presented(clock_ns, cap, per_frame); }
+    for (int i = 0; i < n; i++) { clock_ns += ns; hos_totk_frame_presented(clock_ns, cap, per_frame, speed); }
 }
 static int near(float a, double b) { return fabs(a - b) < 1e-4; }
 int main(int argc, char **argv) {
@@ -99,6 +101,10 @@ int main(int argc, char **argv) {
     chosen = 2; fps_refresh(); assert(fps_max() == 120);
     chosen = 6; fps_refresh(); assert(fps_max() == 240);
     chosen = -1; fps_refresh(); assert(fps_max() == 30);
+    /* (the display's own rate near the cap, but no frame under TotK's 1/240 s) */
+    assert(refresh_locked_period(240, 239760, 0) == 1000000000000LL / 239760);
+    assert(refresh_locked_period(120, 239760, 0) == 2000000000000LL / 239760);
+    assert(refresh_locked_period(240, 240400, 0) == 0);
     /* (issue #13: a rate the game holds, 2 vsyncs for a memory's movie: 30 fps under any cap above it and any menu's
        refresh, a step of 2 vsyncs with it; not held, or under a slower cap, the period stays) */
     {
@@ -137,7 +143,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 410; i++) {   /* (the first 10 fill the mean with this pattern: not counted) */
             const int64_t ns = (i / 5) % 2 ? 6000000 : 3000000;
             clock_ns += ns;
-            hos_totk_frame_presented(clock_ns, 240, per_frame);
+            hos_totk_frame_presented(clock_ns, 240, per_frame, speed);
             if (i < 10) continue;
             wall += ns * 1e-9, game += vsyncs() / 60.0;
             assert(vsyncs() >= 0.25f - 1e-6f);
@@ -158,6 +164,38 @@ int main(int argc, char **argv) {
     assert(hos_frame_vsyncs_bits == 0);
     present_every(8333333, 6, 120);
     assert(near(vsyncs(), 0.5));
+    /* (Fast-forward held: the frame's time times the speed at any cap, 1/15 s at most, and the frame's own time again at
+       the first present after it is let go) */
+    per_frame = 0;
+    {
+        const struct { int cap, speed; double held; } rows[] = {
+            {60, 200, 2.0}, {60, 400, 4.0}, {120, 200, 1.0}, {240, 150, 0.375}, {144, 400, 60.0 / 144 * 4}, {30, 200, 4.0}, {30, 400, 4.0},
+        };
+        for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) {
+            const int64_t ns = 1000000000LL / rows[i].cap;
+            speed = 100, present_every(ns, 12, rows[i].cap);
+            assert(near(vsyncs(), 60.0 / rows[i].cap));
+            speed = rows[i].speed, present_every(ns, 1, rows[i].cap);
+            assert(near(vsyncs(), rows[i].held));
+            present_every(ns, 9, rows[i].cap);
+            assert(near(vsyncs(), rows[i].held));
+            speed = 100, present_every(ns, 1, rows[i].cap);
+            assert(near(vsyncs(), 60.0 / rows[i].cap));
+        }
+        /* (let go in a load, whose frames give no sample) */
+        speed = 200, present_every(16666667, 6, 60);
+        assert(near(vsyncs(), 2.0));
+        speed = 100, present_every(500000000, 1, 60);
+        assert(near(vsyncs(), 1.0));
+    }
+    /* (Per frame at the cap of 60: the measured step while held, the game's own once let go) */
+    per_frame = 1;
+    present_every(16666667, 3, 60);
+    assert(hos_frame_vsyncs_bits == 0);
+    speed = 300, present_every(16666667, 3, 60);
+    assert(near(vsyncs(), 3.0));
+    speed = 100, present_every(16666667, 1, 60);
+    assert(hos_frame_vsyncs_bits == 0);
     return 0;
 }
 '''

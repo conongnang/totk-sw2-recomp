@@ -168,6 +168,7 @@ static int game_in_front(void) { return front; }
 static volatile LONG pad_raw_now;
 /* (#1563) key() now asks the host policy whether the keyboard counts; this fixture's cases are all keyboard-on */
 static int keyboard_counts(int vk) { (void)vk; return 1; }
+static int key_tap(int vk, int down) { (void)vk; return down; }   /* (host/key_taps.h: tests/test_key_taps.py) */
 static uint64_t pad_after_menu, pad_raw_game;   /* (main shares this state with the ocarina note word) */
 static void player_used(void) {}
 void hos_gameplay_hud_toggle(void) {}

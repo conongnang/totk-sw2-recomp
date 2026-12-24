@@ -59,6 +59,10 @@ static int hos_input_held() { return 0; }
 // POLICY
 static int hos_keyboard_counts(int vk) { return keyboard_counts(vk); }
 static void hos_vk_note_key_press(unsigned key) { pending_key = (int)key; }
+static int text_focus, noted_key;   // (a field has the keyboard; the press noted for the game's reads, nn_hid.c)
+static int hos_text_focus() { return text_focus; }
+static long GetMessageTime() { return 1000; }
+void hos_hid_note_key(unsigned key, uint32_t) { noted_key = (int)key; }
 static void win_keydown(int key) {
     const WPARAM wp = (WPARAM)key;
     const LPARAM lp = 0;
@@ -69,6 +73,13 @@ static void check(bool ok, const char* what, int key) {
     if (!ok) { std::fprintf(stderr, "FAIL: %s (%d)\n", what, key); std::exit(1); }
 }
 int main() {
+    // (the press goes to the game's reads too, but not one typed in a text field, nor one the policy refused)
+    row_mode = 1, win_keydown(VK_UP);
+    check(noted_key == VK_UP && take() == VK_UP, "a press was not noted for the game's reads", VK_UP);
+    noted_key = 0, text_focus = 1, win_keydown(VK_UP), text_focus = 0;
+    check(!noted_key && take() == VK_UP, "a key typed in a text field was noted for the game's reads", VK_UP);
+    row_mode = 0, pad_count_now = 1, win_keydown(VK_UP);
+    check(!noted_key && !take(), "a refused press was noted for the game's reads", VK_UP);
     for (int key : {VK_ESCAPE, VK_RETURN, VK_TAB, VK_UP}) {
         row_mode = 0, pad_count_now = 1, win_keydown(key);
         pad_count_now = 0;

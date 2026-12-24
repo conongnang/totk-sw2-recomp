@@ -54,7 +54,7 @@ void hos_sleep_ns(int64_t ns) { slept_ns = ns; }
 int hos_game_is_totk() { return 0; }   // (host/hos_main.c: another game than TotK, Longshot's pacing)
 int hos_totk_realtime() { return 0; }   // (host/totk_frame.c: no TotK step here)
 int hos_fast_forward() { return 0; }   // (host/nn_vi.c HOS_FAST_FORWARD: a test run's, off here)
-void hos_totk_frame_presented(int64_t, int, int) {}
+void hos_totk_frame_presented(int64_t, int, int, int) {}
 void hos_totk_display_presented() {}   // (host/totk_display.c: no TotK picture here)
 int hos_ab_value(const char*, int normal) { return normal; }   // (host/hos.h: no HOS_AB run here)
 static void realtime_step(int64_t now);   // (nn_vi.c's, cut in below: the display queue's step calls it)
@@ -63,6 +63,7 @@ int setting_value(const char* field, int fallback) {
     if (!std::strcmp(field, "frame_rate_cap")) return opts.fps_cap;
     if (!std::strcmp(field, "frame_rate_cap_custom")) return opts.fps_cap_custom;
     if (!std::strcmp(field, "game_speed")) return !per_frame;
+    if (!std::strcmp(field, "vsync")) return opts.vsync;
     return fallback;
 }
 const LsRendererStatus* rx_status() { return nullptr; }   // (no renderer status: dynamic resolution, SDR)
@@ -84,6 +85,8 @@ int loading_now;   // (game/game.h game_loading: a map loads)
 int game_loading() { return loading_now; }
 int refresh_mhz_now;   // (rx_display_refresh_mhz: 0 not known)
 int rx_display_refresh_mhz() { return refresh_mhz_now; }
+int refresh_exact_now;   // (host/display.c hos_display_exact_mhz: Windows' ratio, 0 not known)
+int hos_display_exact_mhz() { return refresh_exact_now; }
 int totk_held_interval() { return 0; }   // (TotK's held rate: none here)
 uint32_t presented_cap;
 void game_presented(int64_t, uint32_t cap) { presented_cap = cap; }
@@ -155,6 +158,7 @@ void host_row(char** args) {
     const int movie_age_ns = atoi(args[4]);  // -1 means a player has never updated
     if (movie_age_ns >= 0) movie_seen_ns = clock_ns - movie_age_ns;
     const int host_cap = atoi(args[5]), overlay_cap = atoi(args[6]), interval = atoi(args[7]);
+    if (opts.fps_cap == 7) opts.fps_cap_custom = overlay_cap;   // (7 Custom: the row's own cap)
     const bool no_pacing = atoi(args[8]) != 0;
 
     realtime_step(clock_ns);
@@ -231,19 +235,38 @@ void host_row(char** args) {
     }
 
     if (!movie_raised && interval == 1) {
-        // (a cap of 60 over a whole number on a 59.94 or 119.88 Hz display is paced at the display's own rate; a display
-        // of a whole rate, or one of no near multiple, leaves the cap)
-        for (const int mhz : {59940, 119880, 60000, 144000, 59000, 143856}) {
-            refresh_mhz_now = mhz;
+        // (a cap near the display's rate over a whole number k is paced at that rate, any cap with V-Sync, 60 over a whole
+        // number without; a display of a whole rate, one of no near divisor or one whose rate is only known to the hertz
+        // leaves the cap)
+        struct Lock { int cap, k; };
+        const struct { int mhz, exact, vsync; Lock locks[5]; } displays[] = {
+            {59940, 0, 0, {{60, 1}, {30, 2}}},
+            {119880, 0, 0, {{120, 1}, {60, 2}, {40, 3}, {30, 4}}},
+            {119880, 119880, 1, {{120, 1}, {60, 2}, {40, 3}, {30, 4}}},
+            {143856, 0, 0, {{144, 1}, {72, 2}, {48, 3}}},
+            {143856, 143912, 0, {{144, 1}, {72, 2}, {48, 3}}},   // (Windows' ratio over the mode's guess)
+            {119880, 119880, 2, {{60, 2}, {30, 4}}},             // (V-Sync Off)
+            {143856, 143912, 2, {}},
+            {60000, 60000, 0, {}}, {144000, 144000, 0, {}}, {59000, 0, 0, {}},
+            {240000, 240000, 0, {}},                             // (239 and 238 stay under a variable refresh's 240)
+            {144050, 144050, 0, {{144, 1}, {72, 2}, {48, 3}}},   // (a display a hair fast)
+            {179000, 0, 0, {}},                                  // (179 to 180 Hz: not known which)
+            {179000, 179940, 0, {{180, 1}, {90, 2}, {60, 3}, {45, 4}, {30, 6}}},
+            {60000, 119880, 0, {}},                              // (the window just moved: the two disagree)
+        };
+        for (const auto& d : displays) {
+            refresh_mhz_now = d.mhz, refresh_exact_now = d.exact, opts.vsync = d.vsync;
             clock_ns += 1000000000LL;
             realtime_step(clock_ns);
             schedule_show(clock_ns);
             slept_ns = 0;
             hos_vi_native_acquire(1);
-            const bool near = (mhz == 59940 || mhz == 119880) && host_cap <= 60 && 60 % host_cap == 0;
-            const int64_t want = near ? 1000000000000LL * (mhz == 59940 ? 60 / host_cap : 120 / host_cap) / mhz : tick;
+            int64_t want = tick;
+            for (const Lock& l : d.locks)
+                if (l.cap == host_cap) want = 1000000000000LL * l.k / (d.exact ? d.exact : d.mhz);
             expect(slept_ns == (no_pacing ? 0 : want), name, "the display's own rate");
         }
+        refresh_exact_now = opts.vsync = 0;
         refresh_mhz_now = 0;
         clock_ns += 1000000000LL;
         realtime_step(clock_ns);
@@ -437,6 +460,9 @@ HOST_ROWS = [
     ("40 preset",             8, 0,        -1,   40,  40, 1, {}),
     ("48 preset, Per frame",  9, 1,        -1,   48,  48, 1, {}),
     ("72 preset",            11, 0,        -1,   72,  72, 1, {}),
+    ("90",                    1, 0,        -1,   90,  90, 1, {}),
+    ("144",                   3, 0,        -1,  144, 144, 1, {}),
+    ("239, custom",           7, 0,        -1,  239, 239, 1, {}),
     ("180 preset",           14, 0,        -1,  180, 180, 1, {}),
     ("unknown cap row",      15, 0,        -1,   60,  60, 1, {}),
 ]
