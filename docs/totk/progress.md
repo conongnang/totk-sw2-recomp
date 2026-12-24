@@ -45,15 +45,29 @@ finding a later agent needs.
   (6000, no error correction) or a stray write by a device or driver. Nothing wrong was found on the disk.
   `sh work/memcheck/preflight.sh` compares the build and the .nup's start-up files with the disk and makes Windows load
   them afresh: run it before a run, and after a failure that makes no sense.
-- **New on GitHub** (2026-12-24, not fixed, not answered):
-  - **19, the filter**: a ReShade preset is off at a field of view of 120. **Reproduced** at Lookout Landing with Vivid (runs
-    `fov100`, `fov115`, `fov120b`; the shots' mean colour strength is about 50 with it, 35 without): at 100 it is drawn most of
-    the time with gaps, at 115 and 120 not at all. This morning's `f19-vivid` has a gap too, so 0.5.1 has the fault. Not the
-    dynamic resolution (held at 100 %). `totk_picture::picture_draw` knows one program, the FXAA draw `3970ec707e5e4bec`: next,
-    dump a frame without the filter and see which draw writes the picture there. The log's reason, "it is still being
-    prepared", is stale then.
-  - **19, the buttons**: with PlayStation icons the four-button picture shows Cross at the right and Circle at the bottom.
-  - **20**: with FSR on the picture shakes while standing still, and a ghost of it moves while walking. Not looked at yet.
+- **Three reports after 0.5.1: fixed on main and run, not released, not answered** (2026-12-24; test save slots used: 3
+  Kakariko, 4 Hyrule Field, 6 Whistling Hill Cave, Continue Lookout Landing):
+  - **19, the filter off at a field of view of 120**: the game leaves its FXAA draw out of such frames, the only place a preset was
+    drawn. The bloom's composite is the picture then, and has the preset before the next draw on it
+    ([branch-filters19.md](branch-filters19.md)). Runs `flt120b` (120 %: colour strength about 54 all through, 35 before) and
+    `flt100b` (100 %: about 50 as before, once a frame).
+  - **19, Cross at the right and Circle at the bottom**: the four-button picture moved only when all four buttons were as on an
+    Xbox pad. Each button goes to the side it is bound to now, in any order, with
+    [SavageWindRecomp](https://github.com/Revivedx/SavageWindRecomp) as the reference ([branch-prompts19.md](branch-prompts19.md)).
+    With PlayStation 5 icons the Grab prompt shows Cross at the bottom, Circle at the right, Square at the left and Triangle at
+    the top in each of six arrangements: the Switch's, A/B swapped, X/Y swapped, both, A at the left, GameCube's (runs
+    `swab-grab2`, `swab-grab3`, `face-xy2`, `face-both`, `face-left`, `face-gc2`).
+    New on the Controls page: **A and B** and **X and Y**, each Keep or Swap; seen in the menu (`swab-menu3`: both changed there
+    and saved). The buttons change at once, the game's pictures of them at the next start.
+  - **20, FSR shakes standing still**: outside places with a depth prepass (Lookout Landing has one, where all earlier runs were)
+    FSR took the deferred lighting's own depth for the scene's. Fixed: in Hyrule Field the picture's shift a frame went from 0.11 to
+    0.006 px across ([branch-taa2.md](branch-taa2.md), runs `fhtr`, `nfield`, `nkak`, `ncave`, `nwalk`). **The ghost image the report
+    names was not seen here**, with the old code or the new; the wrong depth is its likely cause.
+  - All checks: 968 passed, 0 failed, 55 skipped. Not run: a real controller, FSR 4, DLSS.
+  - Run notes: `LONGSHOT_SET` of a layout or a pad row does not bind buttons; put `layout_preset` and `pad_a`.. in the profile's
+    `settings/settings.toml`. A folder built before needs `totk_build.ps1 -Builder` for the new `totk.bin` (version 3).
+    Two runs at once with different controls write the same `cache/prompts/`, and one falls back to the game's own icons
+    (`could not be written`, `face-gc`): run those one after another.
 - **Issues 18 and 19: fixes built and run, released in 0.5.1** (2026-12-24, main after `31681aed9`; pages
   [branch-hand18.md](branch-hand18.md), [branch-vanish18.md](branch-vanish18.md), [branch-fov19.md](branch-fov19.md),
   [branch-prompts19.md](branch-prompts19.md), [branch-filters19.md](branch-filters19.md)).
