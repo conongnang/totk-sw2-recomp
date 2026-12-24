@@ -78,14 +78,40 @@ pub fn status_name(s: PageStatus) -> &'static str {
     }
 }
 
-/// A setting's row as the mod reads it.
+/// `text` in `max` bytes, the most the UI takes of a Choice's option, an input's label or its help (the mod's strings
+/// may translate them to more): whole when it fits, else cut at a character (at a space when one is in its second
+/// half) and ended with "…", as the tab cuts a label. Cut here, where a string's bytes are known at once: a page's labels
+/// and help, as long as a translation makes them, could fill the tab's script's heap before it cut them.
+fn fit(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let mut at = max - '…'.len_utf8();
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let cut = &text[..at];
+    let cut = cut.rfind(char::is_whitespace).filter(|&i| i > cut.len() / 2).map_or(cut, |i| &cut[..i]);
+    format!("{}…", cut.trim_end())
+}
+
+/// A setting's row as the mod reads it, its words in what the UI takes ([`fit`]).
 #[must_use]
 pub fn setting_json(r: &SettingRow) -> J {
     let s = &r.spec;
     let value: J = serde_json::from_str(&r.value).unwrap_or(J::Null);
     let (ty, options, min, max, step, unit, max_length, secret) = match &s.kind {
         SettingType::Toggle => ("toggle", Vec::new(), None, None, None, None, None, false),
-        SettingType::Choice { options } => ("choice", options.clone(), None, None, None, None, None, false),
+        SettingType::Choice { options } => (
+            "choice",
+            options.iter().map(|o| fit(o, game_ui::caps::OPTION_BYTES)).collect(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+        ),
         SettingType::Slider { min, max, step, unit } => {
             ("slider", Vec::new(), Some(*min), Some(*max), Some(*step), unit.clone(), None, false)
         }
@@ -102,8 +128,9 @@ pub fn setting_json(r: &SettingRow) -> J {
     };
     // (a secret's value never leaves: the page shows it empty)
     let value = if secret { J::String(String::new()) } else { value };
+    let help = s.help.as_deref().map(|h| fit(h, game_ui::caps::HELP_BYTES));
     json!({
-        "id": s.id, "label": s.label, "help": s.help, "type": ty, "options": options, "min": min, "max": max,
+        "id": s.id, "label": fit(&s.label, game_ui::caps::LABEL_BYTES), "help": help, "type": ty, "options": options, "min": min, "max": max,
         "step": step, "unit": unit, "maxLength": max_length, "secret": secret, "value": value,
         "isDefault": r.is_default, "editable": r.editable,
     })
@@ -173,7 +200,7 @@ pub fn tab_json(s: &TabSnapshot, builder: bool, safe_start: u8, sandbox: &str, c
         .keybinds
         .iter()
         .map(|k| {
-            json!({ "modId": k.mod_id, "action": k.action, "label": k.label, "key": k.key, "pad": k.pad,
+            json!({ "modId": k.mod_id, "action": k.action, "label": fit(&k.label, game_ui::caps::LABEL_BYTES), "key": k.key, "pad": k.pad,
                 "setting": k.setting, "clashes": k.clashes })
         })
         .collect();
@@ -616,6 +643,36 @@ impl ModsHostApi for Services {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A setting's label, help and options and a keybind's label as the mod's strings translate them, past what the UI
+    /// takes, are answered cut, so the tab's script never holds them whole.
+    #[test]
+    fn a_settings_translated_words_are_answered_cut() {
+        let style = json!({"id": "t", "type": "choice", "label": "T", "options": ["A", "B"]});
+        let mut spec = crate::manifest::setting::read(&style, true).expect("a choice");
+        (spec.label, spec.help) = ("é".repeat(1 << 20), Some("word ".repeat(1 << 20)));
+        spec.kind = SettingType::Choice { options: vec!["é".repeat(100), "B".into()] };
+        let j = setting_json(&SettingRow { value: "0".into(), is_default: true, editable: true, spec });
+        let (label, help) = (j["label"].as_str().unwrap_or(""), j["help"].as_str().unwrap_or(""));
+        assert!(label.len() <= game_ui::caps::LABEL_BYTES && label.ends_with('…'), "the label: {} bytes", label.len());
+        assert!(help.len() <= game_ui::caps::HELP_BYTES && help.ends_with("word…"), "the help: {} bytes", help.len());
+        let option = j["options"][0].as_str().unwrap_or("");
+        assert!(option.len() <= game_ui::caps::OPTION_BYTES && option.ends_with('…'), "the option: {option}");
+        assert_eq!(j["options"][1], "B", "one that fits, whole");
+        let mut snap = TabSnapshot::default();
+        snap.shared.keybinds.push(crate::services::shared::KeyBinding {
+            mod_id: "local/keys".into(),
+            action: "go".into(),
+            label: "é".repeat(1 << 20),
+            key: Some("F6".into()),
+            pad: None,
+            setting: true,
+            clashes: Vec::new(),
+        });
+        let j = tab_json(&snap, false, 0, "", &[]);
+        let label = j["keybinds"][0]["label"].as_str().unwrap_or("");
+        assert!(label.len() <= game_ui::caps::LABEL_BYTES && label.ends_with('…'), "{} bytes", label.len());
+    }
 
     #[test]
     fn every_pages_effects_are_read_each_by_its_mod() {

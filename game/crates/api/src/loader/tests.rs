@@ -644,6 +644,89 @@ fn system_glow(disk: &Arc<MemDisk>, name: &str) -> LoaderConfig {
     cfg
 }
 
+/// A built-in mod the profile has no entry for yet (the player never switched it), switched with a channel to the
+/// builder: its switch is sent too, before the player's own mods (where the builder writes the system mods' entries),
+/// so that the builder keeps it; before, only the entries the profile had were sent and the switch was lost at the next
+/// start.
+#[test]
+fn with_a_list_sink_a_built_in_mods_first_switch_is_sent() {
+    let disk = Arc::new(MemDisk::new());
+    let cfg = system_glow(&disk, "glow");
+    disk.put("/p/mods/grass/romfs/x.bin", "x");
+    let profile = "{\"v\": 1, \"mods\": [{\"id\": \"local/grass\", \"on\": true}]}";
+    disk.put("/p/profile.json", profile);
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    let mut l = Loader::new(cfg);
+    type Sent = Vec<Vec<(String, bool, Option<String>)>>;
+    let sent: Arc<std::sync::Mutex<Sent>> = Arc::default();
+    let s = Arc::clone(&sent);
+    l.set_list_sink(Box::new(move |m| {
+        s.lock().unwrap().push(m.to_vec());
+        true
+    }));
+    let mut scripts = Scripts::default();
+    l.start(&main, &mut services);
+    l.frame(&main, &mut services, &mut scripts);
+    l.tab().edit(Edit::Switch { id: "system/glow".into(), on: false });
+    l.frame(&main, &mut services, &mut scripts);
+    assert_eq!(
+        sent.lock().unwrap().last().cloned(),
+        Some(vec![("system/glow".to_owned(), false, None), ("local/grass".to_owned(), true, None)])
+    );
+    assert_eq!(disk.text("/p/profile.json").unwrap(), profile, "the builder writes the profile");
+}
+
+/// A built-in mod held back in TotK's build (its hook sites are another game's) is not one the player switched off: another
+/// mod's switch writes no entry for it, and a profile with no entry of any built-in mod still reads.
+#[test]
+fn a_built_in_mod_held_back_here_gets_no_entry_from_another_mods_switch() {
+    host_sys::fake::set_build("1.0.0", "6fc84352f8ff29908d3e708f11be183a9593c8e6");
+    let disk = Arc::new(MemDisk::new());
+    let cfg = system_glow(&disk, "text");
+    disk.put("/p/mods/grass/romfs/x.bin", "x");
+    disk.put("/p/profile.json", "{\"v\": 1, \"mods\": [{\"id\": \"local/grass\", \"on\": true}]}");
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    let mut l = Loader::new(cfg);
+    let sent: Arc<std::sync::Mutex<Vec<Vec<String>>>> = Arc::default();
+    let s = Arc::clone(&sent);
+    l.set_list_sink(Box::new(move |m| {
+        s.lock().unwrap().push(m.iter().map(|(id, on, _)| format!("{id} {on}")).collect());
+        true
+    }));
+    let mut scripts = Scripts::default();
+    l.start(&main, &mut services);
+    l.frame(&main, &mut services, &mut scripts);
+    let row = &l.rows()[l.row("system/text").expect("its row")];
+    assert!(row.held.is_some() && row.enabled, "held back, its switch on: {row:?}");
+    l.tab().edit(Edit::Switch { id: "local/grass".into(), on: false });
+    l.frame(&main, &mut services, &mut scripts);
+    assert_eq!(sent.lock().unwrap().last().cloned(), Some(vec!["local/grass false".to_owned()]));
+    host_sys::fake::set_build("", "");
+}
+
+/// Without a channel to the builder the loader writes the profile itself: a built-in mod's first switch gets its entry
+/// with the built-in mods' at the top of the list, as the builder places it.
+#[test]
+fn a_built_in_mods_first_switch_is_written_with_the_built_in_ones() {
+    let disk = Arc::new(MemDisk::new());
+    let cfg = system_glow(&disk, "glow");
+    disk.put("/p/mods/grass/romfs/x.bin", "x");
+    disk.put("/p/profile.json", "{\"v\": 1, \"mods\": [{\"id\": \"local/grass\", \"on\": true}]}");
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    let mut l = Loader::new(cfg);
+    let mut scripts = Scripts::default();
+    l.start(&main, &mut services);
+    l.frame(&main, &mut services, &mut scripts);
+    l.tab().edit(Edit::Switch { id: "system/glow".into(), on: false });
+    l.frame(&main, &mut services, &mut scripts);
+    let written = list::ModsList::parse(disk.text("/p/profile.json").unwrap().as_bytes()).unwrap();
+    let mods: Vec<(&str, bool)> = written.mods.iter().map(|m| (m.id.as_str(), m.enabled)).collect();
+    assert_eq!(mods, [("system/glow", false), ("local/grass", true)]);
+}
+
 #[test]
 fn a_script_built_in_mod_switched_off_hides_its_rows_and_keeps_their_values() {
     let disk = Arc::new(MemDisk::new());
@@ -3123,7 +3206,7 @@ fn a_built_in_mod_stopped_by_its_faults_starts_again_once_after_a_pause_then_sta
         lines.iter().any(|t| t.contains("system/menu: a built-in mod stopped by its faults: it starts again")),
         "{lines:?}"
     );
-    // (stopped by its faults again: it stays stopped for the session, and the menu's fallback shows)
+    // (stopped by its faults again inside cooldown: stays stopped during cooldown, then recovers once cooldown elapses)
     fault_out(&mut s);
     l.frame(&main, &mut services, &mut s);
     host_sys::fake::advance(10 * SYSTEM_RESTART_NS);
@@ -3133,7 +3216,29 @@ fn a_built_in_mod_stopped_by_its_faults_starts_again_once_after_a_pause_then_sta
     assert_eq!(l.rows()[i].state, State::Stopped);
     assert!(l.rows()[i].why.starts_with("stopped after 3 faults"), "{}", l.rows()[i].why);
     assert_eq!(l.rows()[i].fault_stop.as_ref().map(|f| (f.count, f.at.as_str())), Some((3, "longshot/ui flush")));
-    assert_eq!(s.started.len(), 2, "started again once only");
+    assert_eq!(s.started.len(), 2, "still inside the 60 s cooldown");
+    host_sys::fake::advance(SYSTEM_RESTART_COOLDOWN_NS - 10 * SYSTEM_RESTART_NS);
+    for _ in 0..3 {
+        l.frame(&main, &mut services, &mut s);
+    }
+    assert_eq!(l.rows()[i].state, State::Running, "recovers once cooldown elapses: {}", l.rows()[i].why);
+    assert_eq!(s.started.len(), 3, "restarted after cooldown");
+
+    // (manual restart while a retry timer is pending clears the obsolete timer)
+    fault_out(&mut s);
+    l.frame(&main, &mut services, &mut s);
+    assert_eq!(l.rows()[i].state, State::Stopped);
+    assert!(l.restart("system/menu"));
+    for _ in 0..3 {
+        l.frame(&main, &mut services, &mut s);
+    }
+    assert_eq!(l.rows()[i].state, State::Running, "manual restart recovered it");
+    assert_eq!(s.started.len(), 4);
+    host_sys::fake::advance(SYSTEM_RESTART_COOLDOWN_NS);
+    for _ in 0..3 {
+        l.frame(&main, &mut services, &mut s);
+    }
+    assert_eq!(s.started.len(), 4, "no spurious extra restart from cleared timer");
 }
 
 fn system_mods_dir(name: &str) -> Option<String> {

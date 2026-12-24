@@ -31,6 +31,10 @@ pub const SLOT_FILLS: usize = 16;
 pub const OPTIONS: usize = 64;
 /// One option's text, bytes.
 pub const OPTION_BYTES: usize = 128;
+/// An input's label, bytes.
+pub const LABEL_BYTES: usize = 256;
+/// An input's help, bytes.
+pub const HELP_BYTES: usize = 1024;
 /// A style list's ids.
 pub const STYLE_LIST: usize = 16;
 /// A List's items.

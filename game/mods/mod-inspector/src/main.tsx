@@ -12,7 +12,7 @@
 //                    time, with a native mod), coloured past their budgets;
 //   three tabs       Mods: every mod in a table of columns (the numbers right-aligned) that sorts by any of them, with a
 //                    totals row, and beside it the mod chosen: its actions (Restart, Turn off or on, Reload a folder mod),
-//                    its numbers, its last 120 frames as a graph with the 2, 5 and 8 ms budget lines, the frame under the
+//                    its numbers, its last 120 frames as a graph with the 2 and 50 ms budget lines, the frame under the
 //                    mouse read out and a frame to mark (a slider: the controller's and keyboard's way to point), its
 //                    native code's time, where the time of its last slow frame went (inspect()'s lastSlow), its log.
 //                    Log: every mod's last lines together, by mod and level. Frame: every running mod's last frames
@@ -361,8 +361,9 @@ export function drawFrames(d: Draw, size: Size, history: readonly number[], budg
     d.rect({ x: LEFT + (FRAMES - n + k) * slot, y: TOP + p.plotH - bh, w: bw, h: bh,
       fill: v > budget.callbackMs ? "$danger" : v > budget.frameWarnMs ? "$warn" : "$accent" });
   }
-  budgetLines(p, top, [[budget.frameWarnMs, "warning", WARN_LINE], [budget.callbackMs, "callback", "#ff7a59"],
-    [budget.frameFaultMs, "fault", "#ff4d4d"]]);
+  budgetLines(p, top, budget.callbackMs === budget.frameFaultMs
+    ? [[budget.frameWarnMs, "warning", WARN_LINE], [budget.frameFaultMs, "callback / fault", "#ff4d4d"]]
+    : [[budget.frameWarnMs, "warning", WARN_LINE], [budget.callbackMs, "callback", "#ff7a59"], [budget.frameFaultMs, "fault", "#ff4d4d"]]);
   const valueAgo = (ago: number): number => history[history.length - 1 - ago] ?? 0;
   if (n && cursor >= 0 && cursor < n)
     mark(p, cursor, hover >= 0 && hover < n ? null : ms(valueAgo(cursor)), "#ffffff");

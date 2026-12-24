@@ -509,7 +509,7 @@ fn sources_lint(m: &ModDir, manifest: &ModManifest, shipped: &[Shipped], report:
                 "budget.loop",
                 rel,
                 scan.pos(at),
-                "a loop with no end condition: a callback has 5 ms of CPU time, then it is interrupted and counted as \
+                "a loop with no end condition: a callback has 50 ms of CPU time, then it is interrupted and counted as \
                  a fault (3 in a minute stop the mod)",
             );
         }
@@ -540,7 +540,7 @@ fn sources_lint(m: &ModDir, manifest: &ModManifest, shipped: &[Shipped], report:
             None,
             format!(
                 "the mod runs code on every frame ({frame_uses} frame or useFrame use{}): one mod's script has 2 ms a \
-                 frame before it is warned (8 ms, a fault); update, a timer (every) or useGame do less",
+                 frame before it is warned (50 ms, a fault); update, a timer (every) or useGame do less",
                 if frame_uses > 1 { "s" } else { "" }
             ),
         );

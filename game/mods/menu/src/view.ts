@@ -563,6 +563,35 @@ function cutTo(s: string, max: number): string {
   return (space > out.length / 2 ? out.slice(0, space) : out).trimEnd() + "…";
 }
 
+/** The most bytes of UTF-8 an input's `label` takes (the UI refuses more: `longshot/ui`'s create faults). */
+const LABEL_BYTES = 256;
+
+/** The most bytes of UTF-8 an input's `focusKey` and a page's `page` take (the UI refuses more, as a longer label). */
+const KEY_BYTES = 128;
+
+/** `s` as an input's `label`: whole when it fits {@link LABEL_BYTES}, else cut on a character ({@link cutTo}). */
+export function fitLabel(s: string): string {
+  return cutTo(s, LABEL_BYTES);
+}
+
+/** A mod's `name`, then `after` it, as an input's `label`: the name cut on a character to the room `after`
+ *  leaves, `after` whole. */
+export function namedLabel(name: string, after: string): string {
+  return cutTo(name, LABEL_BYTES - utf8Bytes(after)) + after;
+}
+
+/** `key` as an input's `focusKey`: whole when it fits {@link KEY_BYTES}, else cut and
+ *  ended with `#` and a hash of the whole (FNV-1a), so a mod's long id still keys its own input, the same each frame. */
+export function fitKey(key: string): string {
+  if (utf8Bytes(key) <= KEY_BYTES)
+    return key;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++)
+    hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+  const tag = `#${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  return cutTo(key, KEY_BYTES - tag.length) + tag;
+}
+
 /** A help box's text: `first`, then the `kept` lines given (the empty ones left out), each after a blank line, in
  *  {@link HELP_BYTES}; `first` is cut to the room the kept lines leave, and only when they alone are too long is the
  *  whole cut at its end. */

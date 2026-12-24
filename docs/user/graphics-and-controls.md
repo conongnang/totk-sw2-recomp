@@ -625,7 +625,8 @@ adapter first: only one program can have it.
 
 **NFC tags:** where the game asks for a figure's tag, the menu's **NFC** tab gives it one. The tags are dumps of tags you
 own (`.bin`, or a Flipper Zero's `.nfc`) in `%LOCALAPPDATA%\TotK NS2E\nfc` on Windows or `~/.local/share/longshot/nfc` on
-Linux; the launcher's NFC page adds and removes them. Choose one in **NFC tag** and press **Tap tag**. A real
+Linux; the launcher's NFC page adds and removes them. Choose one in **NFC tag** and press **Tap tag**. It holds
+the tag the **NFC tag** row shows, also when you have just changed it. A real
 tag held on that Pro Controller over USB is read too, and **Scan tag on controller** saves one. No tag is ever
 written.
 

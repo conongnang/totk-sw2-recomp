@@ -5,6 +5,7 @@
 // the drawing read the same. The focus keys are system/mods-tab's (src/main.tsx): change them together.
 
 import type { ModsHostMod, ModsHostSetting, ModsHostTab } from "longshot/mods-host";
+import { namedLabel } from "./view.ts";
 
 /** A page of the Mods tab (system/mods-tab's own names). */
 export type ModsPage =
@@ -96,8 +97,9 @@ export function* modEntries(tab: ModsHostTab, say: Say): Generator<ModsEntry, vo
     if (onPage.has(row))
       continue;
     // (a mod's setting is rebound on the Keybinds page; any other key is only shown there, nothing to focus: its link)
-    yield { id: `@mods:keybind:${row}`, label: `${owner(k.modId)}: ${k.label}`, help: "",
-      keywords: `${words(k.modId)} ${words(k.action)} ${k.key ?? ""} ${k.pad ?? ""}`, path: under(say("Keybinds")),
+    yield { id: `@mods:keybind:${row}`, label: namedLabel(owner(k.modId), `: ${k.label}`), help: "",
+      keywords: `${owner(k.modId)} ${words(k.modId)} ${words(k.action)} ${k.key ?? ""} ${k.pad ?? ""}`,
+      path: under(say("Keybinds")),
       to: k.setting ? { page: { kind: "keybinds" }, focus: `@keybind:${i}` } : { page: LIST, focus: "@keybinds" },
       row, late: rows.get(k.modId)?.system ?? false };
   }

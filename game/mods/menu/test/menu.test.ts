@@ -313,7 +313,7 @@ const shows = (game: Game, text: string | RegExp): boolean => page(game).some((n
 
 /** The script's ceilings (ms): a frame of the open menu with a row that changed, and each frame as a tab or page is
  *  switched to (its rows read whole, then drawn: the reconciler renders 2 ms a frame at most, the batch's commit after
- *  it). The game's budget is 5 ms a callback.
+ *  it). The game's budget is 50 ms a callback, over 5 ms a frame a slowdown.
  *
  *  How a ceiling is applied: game.scriptTime is the runtime's own count of the mod's script time each frame, on the
  *  OS's thread CPU clock (not the wall's: time the thread is not running is not counted). A cost is reduced from its
@@ -3150,5 +3150,65 @@ export default {
     assert.deepEqual(upscalerLabels({ ...dlssDecl, notPickable: [2] }, [0, 1], names, say), names, "DLSS runs: its name");
     assert.deepEqual(upscalerLabels({ ...dlssDecl, notPickable: [1] }, [0, 1], names, say), names,
       "its native AA runs: its name");
+  },
+
+  "switching between zh-Hans and zh-Hant updates laid-out headings": async (game: Game, assert: Assert) => {
+    game.menu.setLang("zh-Hans");
+    await started(game, [
+      { page: "gameplay", section: "interface", kind: "choice", key: "menu_language", label: "Menu language", opens: "", lo: 0, hi: 1 },
+    ]);
+    await showTabOf(game, "gameplay");
+    assert.ok(shows(game, "界面"), `zh-Hans heading: ${JSON.stringify(texts(game))}`);
+    game.menu.setLang("zh-Hant");
+    await reread(game);
+    assert.ok(shows(game, "介面"), `zh-Hant heading after switch: ${JSON.stringify(texts(game))}`);
+    game.menu.setLang("en");
+    await reread(game);
+  },
+
+  "search finds a mod of a long id, name and folder, its keybind of a long label and a long cheat: each result drawn":
+    async (game: Game, assert: Assert) => {
+    // (as `@result:` focus keys (128 bytes at most) and labels (256) the UI refused the results whole)
+    const id = "a".repeat(64) + "/" + "b".repeat(64), action = "a" + "b".repeat(63);
+    const name = "Findme " + "Ж".repeat(57) + " Tails", label = "Findme " + "L".repeat(121);
+    const translated = `${label} Wordy`;
+    const folder = "Findme " + "Ж".repeat(150), cheat = "Findme " + "Ч".repeat(150);
+    game.addMod("../mods-tab");
+    game.modsTab.put({ mods: [{ id, name, page: {} },
+      { id: "local/files", folder, cheatsFolder: "codes", page: null }],
+      cheats: [{ name: cheat, folder: "codes", kind: 1 }],
+      keybinds: [{ modId: id, action, label: translated, key: "J", pad: null, clashes: [], setting: true }] });
+    await started(game, menuDecls(game));
+    const find = async (query: string) => {
+      game.ui.change(input(game, "@search"), query);
+      for (let i = 0; i < 400 && (i < 120 || shows(game, "Searching…")); i++)
+        await game.frames(1);
+      await drawn(game);
+      assert.deepEqual(game.faults, [], `${query}: the results drawn, no fault`);
+      const results = page(game).filter((n) => String(n.props?.focusKey ?? "").startsWith("@result:"));
+      return { results, labels: results.map((n) => n.props!.label as string) };
+    };
+    // (by its id alone: the mod's keybind found as one of its mod's)
+    const byId = (await find("a".repeat(64))).labels;
+    assert.ok(byId.some((l) => /^Findme Ж+…: Findme L+ Wordy$/.test(l)), `the keybind by its mod's id: ${byId}`);
+    // (by the last word of its mod's name, which the keybind's label cuts)
+    const byTail = (await find("tails")).labels;
+    assert.ok(byTail.some((l) => /^Findme Ж+…: Findme L+ Wordy$/.test(l)), `the keybind by its name: ${byTail}`);
+    // (by the last word of its label, past the 128 bytes a manifest's label takes)
+    const byLabel = (await find("wordy")).labels;
+    assert.ok(byLabel.some((l) => l.endsWith(`: ${translated}`)), `the keybind by its whole label: ${byLabel}`);
+    const { results, labels } = await find("findme");
+    assert.ok(labels.includes(name), `the mod by its name: ${labels}`);
+    assert.ok(labels.some((l) => /^Findme Ж+…$/.test(l)), `the folder's mod, its name cut: ${labels}`);
+    assert.ok(labels.some((l) => /^Findme Ч+…$/.test(l)), `the cheat, its name cut: ${labels}`);
+    assert.ok(labels.some((l) => /^Findme Ж+…: Findme L+ Wordy$/.test(l) && l.endsWith(`: ${translated}`)),
+      `the keybind, its mod's name cut and its label whole: ${labels}`);
+    const mod = results.find((n) => n.props!.label === name)!;
+    await focusOn(game, mod.props!.focusKey as string);
+    game.ui.nav("confirm");
+    await drawn(game);
+    await game.frames(40);   // (the tab's page drawn, and its ask for the focus over)
+    assert.deepEqual(game.faults, [], "its page drawn, no fault");
+    assert.ok(game.ui.nodes("slot").some((n: Node) => n.kind === "Text" && n.text === name), "the mod's page");
   },
 };

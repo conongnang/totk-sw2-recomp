@@ -692,11 +692,11 @@ impl NodeProps {
                 }
                 "help" => {
                     input()?;
-                    self.help = if off { None } else { Some(text(v, k, 1024)?) };
+                    self.help = if off { None } else { Some(text(v, k, caps::HELP_BYTES)?) };
                 }
                 "label" => {
                     input()?;
-                    self.label = if off { None } else { Some(text(v, k, 256)?) };
+                    self.label = if off { None } else { Some(text(v, k, caps::LABEL_BYTES)?) };
                 }
                 "focusKey" => {
                     input()?;
@@ -873,7 +873,8 @@ impl NodeProps {
                 }
                 "of" => {
                     only(&[K::Slot])?;
-                    self.slot_of = if off { None } else { Some(text(v, k, 128)?) };
+                    // (a mod's id: two parts of 64 bytes and the slash between them)
+                    self.slot_of = if off { None } else { Some(text(v, k, 129)?) };
                 }
                 "item" => {
                     // (the game's own icon of an item, an image the main thread reads: its src is "item:" and the name)
@@ -1426,6 +1427,16 @@ mod tests {
         assert!(e.why.contains("no kind"));
         assert!(parse(&json!([["mount", 1, "window", {"region": "top"}]])).is_err());
         assert!(parse(&json!([["text", 1]])).is_err());
+    }
+
+    #[test]
+    fn a_mod_page_slot_takes_a_mod_id_of_its_most_bytes() {
+        let id = format!("{}/{}", "a".repeat(64), "b".repeat(64));
+        let mut p = NodeProps::default();
+        p.apply(Kind::Slot, json!({"of": id}).as_object().unwrap(), &no_src).unwrap();
+        assert_eq!(p.slot_of.as_deref(), Some(id.as_str()));
+        let longer = json!({"of": format!("{id}c")});
+        assert!(NodeProps::default().apply(Kind::Slot, longer.as_object().unwrap(), &no_src).is_err());
     }
 
     #[test]

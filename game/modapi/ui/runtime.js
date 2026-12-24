@@ -2134,7 +2134,7 @@
    *  (shallowEqual: a selector that makes its items anew each update keeps the rows that did not change), and the same
    *  index, unless render takes the item alone (render.length 1: a row that moved up keeps its render). Without this,
    *  every row of a List rendered again each frame its list was made anew: some 30 us a row in QuickJS, a 200-row
-   *  List past the 5 ms a callback may */
+   *  List past 5 ms */
   function sameItem(a, b) {
     return a.render === b.render && (a.index === b.index || b.render.length === 1) && shallowEqual(a.item, b.item);
   }

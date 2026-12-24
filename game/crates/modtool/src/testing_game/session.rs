@@ -34,7 +34,7 @@ pub const FAKE_PID: u32 = 4242;
 /// [`Session::start_mod`]'s answer for a mod whose switch is off: not started, not a failure.
 const SWITCHED_OFF: &str = "switched off";
 
-/// A test's code between two of the game's steps runs this long at most (its own budget: a mod's 5 ms would fail a
+/// A test's code between two of the game's steps runs this long at most (its own budget: a mod's 50 ms would fail a
 /// slow PC's test, which the game's own watchdog never sees).
 const STEP_NS: i64 = 10_000_000_000;
 /// Frames past a test's own timeout the game steps before it gives up on the runner (which times the test out).

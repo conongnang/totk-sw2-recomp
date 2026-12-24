@@ -1106,7 +1106,7 @@ update.on(() => {
     assert.deepEqual(snap, { total: 2, native: 0.75, running: 2, faults: 2 });
     assert.deepEqual(mods, [
       ["system/insp", "Insp", "running", true, 0, 0, false, false, [], null],
-      ["mooki/a", "A", "running", false, 2, 0.25, false, false, ["camera"], native],
+      ["mooki/a", "A", "running", false, 2, 0.04, false, false, ["camera"], native],
       ["mooki/b", "mooki/b", "stopped", false, 0, 0, true, false, [], null]]);
     assert.deepEqual(blog, [{ frame: 7, level: "warn", text: "b1" }]);
     assert.deepEqual(game.controls, [{ op: "setEnabled", id: "mooki/a", on: false }, { op: "restart", id: "mooki/b" }]);

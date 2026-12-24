@@ -403,6 +403,75 @@ export default {
       assert.ok(typeof op[1] !== "number" || under.has(op[1]), `${JSON.stringify(op)}: on Heart Log's line alone`);
   },
 
+  "long ids, folders and cheats are listed, and each long id's page, own page and permissions open: none refused":
+    async (game: Game, assert: Assert) => {
+    // (ids at their 129 bytes, alike but for the last letter; folders and a cheat of 300 bytes: as a line's focus key
+    //  (128 bytes at most), a page's (128), a section's (`@section:` and its title), a mod page's `of` and a label
+    //  (256) the UI refused the list or the page whole)
+    const ids = ["a".repeat(64) + "/" + "b".repeat(63) + "c", "a".repeat(64) + "/" + "b".repeat(63) + "d"];
+    const folder = "Ж".repeat(150), loose = "Ф".repeat(150), cheat = "Ч".repeat(150);
+    await start(game, { mods: [...MODS.slice(0, 1), ...ids.map((id, i) => ({ id, name: `Long ${i}`, page: {
+      permissions: [{ name: "storage", optional: true }, { name: "ui.settings", granted: true }] } })),
+      { id: `local/${folder}`, folder, page: null }], cheats: [{ name: cheat, folder: loose, kind: 1 }] });
+    assert.deepEqual(game.faults, [], "the list drawn, no fault");
+    const labelled = (f: (label: string) => boolean) => game.ui.nodes("slot")
+      .filter((n: any) => typeof n.props?.focusKey === "string" && f(String(n.props.label ?? "")));
+    const keys = ["Long 0", "Long 1"].map((l) => labelled((x) => x === l).map((n: any) => n.props.focusKey));
+    assert.ok(keys.every((k) => k.length === 1) && keys[0]![0] !== keys[1]![0], `a line and a key each: ${keys}`);
+    for (const cut of [/^Ж+…$/, /^Ч+…$/, /^Cheats: Ф+…$/])
+      assert.equal(labelled((x) => cut.test(x)).length, 1, `the folder's line, the cheat's, the loose cheats': ${cut}`);
+    for (const [i, label] of ["Long 0", "Long 1"].entries()) {
+      game.ui.activate(labelled((x) => x === label)[0]);
+      await drawn(game);
+      assert.ok(key(game, "@switch") && all(game, { kind: "Slot" }).length === 1,
+        `${ids[i]}'s page, its own page in it`);
+      await press(game, "@permissions");
+      assert.ok(key(game, "@perm:0"), `${ids[i]}'s permissions`);
+      await press(game, "@back");
+      await press(game, "@back");
+    }
+    assert.deepEqual(game.faults, [], "no fault");
+  },
+
+  "a permission prompt of a mod of a long name is drawn, Allow and Deny under its name": async (game: Game,
+    assert: Assert) => {
+    // (a name at its 128 bytes: its section's focus key, `@section:` before its name and version, past 128 bytes)
+    const name = "Ж".repeat(64);
+    await start(game, { mods: MODS.slice(0, 1),
+      prompt: { modId: "local/asker", modName: name, version: "1.0.0", asked: ["storage"] } });
+    assert.deepEqual(game.faults, [], "the prompt drawn, no fault");
+    assert.ok(all(game, `${name} 1.0.0`).length >= 1, "its name and version over it");
+    assert.ok(key(game, "@yes") && key(game, "@no"), "Allow and Deny");
+  },
+
+  "a setting's label, help and options as its mod's strings translate them, past the UI's bytes, are drawn cut: none refused":
+    async (game: Game, assert: Assert) => {
+    // (a translation is not held to a manifest's 128 bytes: a label past 256 bytes or an option past 128 made the UI
+    //  refuse the page)
+    const label = "Ж".repeat(200), option = "Д".repeat(100);
+    await start(game, { mods: [{ id: "local/words", name: "Words", page: { settings: [
+      { kind: "choice", key: "style", label: "Style", choices: ["Dot", "Ring"],
+        translated: { label, options: [option, "Кольцо"] } },
+      { kind: "toggle", key: "show", label: "Show", translated: { label } }] } }] });
+    await press(game, "local/words");
+    assert.deepEqual(game.faults, [], "the page drawn, no fault");
+    const style = key(game, "@setting:style");
+    assert.match(style.props.label, /^Ж+…$/, "its label cut");
+    assert.match(style.props.options[0], /^Д+…$/, "its option cut");
+    assert.equal(style.props.options[1], "Кольцо", "an option that fits, whole");
+    assert.match(key(game, "@setting:show").props.label, /^Ж+…$/);
+  },
+
+  "the Keybinds page draws a keybind of a long mod's name and a long translated label: none refused":
+    async (game: Game, assert: Assert) => {
+    const id = "a".repeat(64) + "/" + "b".repeat(64), action = "a" + "b".repeat(63);
+    await start(game, { mods: [{ id, name: "Ж".repeat(64), page: { settings: [{ kind: "keybind", key: action, label: "Go" }] } }],
+      keybinds: [{ modId: id, action, label: "L".repeat(300), key: "J", pad: null, setting: true }] });
+    await press(game, "@keybinds");
+    assert.deepEqual(game.faults, [], "the page drawn, no fault");
+    assert.match(key(game, "@keybind:0").props.label, /^Ж+…: L{125}…$/, "its mod's name cut, its label cut to 128 bytes");
+  },
+
   "Open debug page: a running mod's with ui.settings, refused while it mounted none": async (game: Game, assert: Assert) => {
     const settings = [{ name: "ui.settings" }];
     await start(game, { mods: [...MODS.slice(0, 1),
