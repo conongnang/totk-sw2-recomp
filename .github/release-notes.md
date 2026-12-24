@@ -43,18 +43,19 @@ $setup_ps
 
 - **Ultrahand, Fuse, Ascend and Recall on AMD's driver 26.12.1**: with that driver nothing could be picked up or aimed at. The
   game now works around the driver's fault. Our own PC has 26.11.2, where they always worked, so please tell us if it helps.
-- **Field of view** changes the picture again, from 100 to 150 %.
+- **Field of view** works: the row did nothing before.
 - **Button prompts** shows the icons you choose: Xbox, PlayStation 4 and 5, Steam Deck, keyboard or Switch. Restart the game
   after changing it.
 - **Post-processing filters**: the ReShade presets are drawn now.
-- **Frame generation** makes frames again. AMD FSR 4 and Intel XeSS should also work without HDR now; we could not try those two.
+- **Frame generation** makes frames again. AMD FSR 4 and Intel XeSS should also work without HDR now.
 - **Saves**: quick load finds the quick save before when the last one was cut short, and saving no longer stays refused after the
   game closed in the middle of a save.
 - **Missing textures**: several faults that could cause them are fixed. We never saw one happen, so please tell us if you
   still do.
 - Menu rows that do nothing in this game are hidden.
 
-These were checked on Windows with an AMD card. This version was not checked on Linux, or with an NVIDIA or Intel card.
+These were tried in the game on Windows with an AMD card, except the save fixes, the Steam Deck icons, FSR 4 and XeSS. This
+version was not tried on Linux, or with an NVIDIA or Intel card.
 
 **Known issues**: the game closed once while a save was loading, in about 130 loads of 0.5.0, and one player saw Link's legs
 vanish after putting on trousers. We could not make either happen again. If you see one, please send us the log or the crash
