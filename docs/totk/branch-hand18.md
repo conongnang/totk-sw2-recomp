@@ -19,7 +19,7 @@ log lines that will, and a save in front of a grabbable board to try it on. The 
 
 | Candidate | State |
 |---|---|
-| A regression since v0.4.2 | **Open, first to test.** The checks of Ultrahand by hand (2026-12-07, 2026-12-10) are older than v0.4.2, which changed how the lifter keeps callee-saved registers (d935bcf13), and than the submission and storage buffer changes after it (94bf82abe, 25aa8727c). No log kept in main's `work\` has an ability target line, so Ultrahand is not verified on any build since, main included |
+| A regression since v0.4.2 | **Open, first to test.** The checks of Ultrahand by hand (2026-12-07, 2026-12-10) are older than v0.4.2, which changed how the lifter keeps callee-saved registers (d935bcf13), and than the submission and storage buffer changes after it (94bf82abe, 25aa8727c). Weakened since: both of the maintainer's play logs of 2026-12-23 (`work\play-profile-play.err`, main 1bb19eddb, and `.1.err`, 3dbd2dedc; RX 9070 XT) have `ability target: first reached` and `first target checked`, on builds with the register change. The site serves Recall as well as Ultrahand, so it does not say which was used |
 | A lowering fault in the pick's programs, mended on main after v0.5.0 | Open. a1221f83b (a wide STG of RZ wrote its own address), cd5be02da, 613fd309f and dc18dda7f are address arithmetic and stores, what these programs do. Not checked against them: no copy of the programs was at hand. It would show as v0.5.0 failing and main working |
 | AMD's RDNA 3 compiler | Open, nothing found: no RDNA 3 branch in `gpu/vk` touches the pick, the subgroup size is pinned to 32 |
 | The first shrine itself | Open: earlier checks were outdoors. The save below is for it |
