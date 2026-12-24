@@ -619,6 +619,7 @@ SW(RX_VK_NO_STATE_LIST, kill, bool, "pipeline state list recorded and prepared f
 SW(RX_VK_NO_SUBGROUP_PIN, kill, bool, "subgroup size pinned to 32 where the device supports size control", "Stops pinning shader stages to a subgroup size of 32.")
 SW(RX_VK_NO_WRITEBACK, attempt, bool, "off: GPU writes are copied back to guest memory", "GPU writes to mirrored pools are not copied back to guest memory (an experiment, for A/B).")
 SW(RX_VK_NR_TEST_REJECT_INTENSITY, diag, int, "unset: no injected rejection", "Only in LONGSHOT_NR_TESTING builds: reject a matching NR intensity setting to exercise rollback to the working model; has no effect in ordinary builds.")
+SW(RX_VK_NULL_ATTACH, kill, bool, "on with AMD's LLPC compiler (RDNA 3 and 4 on Windows, AMDGPU-PRO, AMDVLK) where the blend state is dynamic, off elsewhere: an empty colour slot below a pass's last bound one gets a dummy attachment (null_attach.h)", "0 or 1 forces off or on. Off on driver 26.12.1, Ultrahand, Fuse, Ascend and Recall find nothing to aim at.")
 SW(RX_VK_OCC_DRY, diag, bool, "off", "Occlusion queries are made and read but the reports are left at 4096, to time the queries alone.")
 SW(RX_VK_OCC_FIXED, attempt, int, "unset: real queries; the fallback fixed value is 4096", "Every samples-passed report reads this fixed value and real queries are off; -1 uses the per-draw count.")
 SW(RX_VK_OCC_LOG, diag, bool, "off", "Logs occlusion query statistics about every 5,000 reports.")

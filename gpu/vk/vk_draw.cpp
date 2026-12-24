@@ -138,6 +138,7 @@ extern std::atomic<uint32_t> g_table_check_unchecked;
 #include "ubo_ssbo_fast.h"   // (RX_VK_UBO_SSBO_FAST: g_ub_active bypass and 64x2-way L1 ReadSpanTable)
 #include "vk_dlssg.h"        // (dlssg_loaded for temporal scene gating)
 #include "xess_rules.h"      // (xess_rules::env_mode for temporal scene gating)
+#include "null_attach.h"          // (an empty colour slot's dummy attachment: AMD's LLPC compiler)
 #include "draw_overhead_lean.h"   // (RX_VK_DRAW_OVERHEAD_LEAN: inline draw/descriptor/pass lean guards)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
@@ -4153,7 +4154,7 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
         cb[i].srcAlphaBlendFactor = blend_factor(b.src_a);
         cb[i].dstAlphaBlendFactor = blend_factor(b.dst_a);
         cb[i].alphaBlendOp = blend_op(b.eq_a);
-        cb[i].colorWriteMask = target_write_mask(p, s, i);
+        cb[i].colorWriteMask = null_attach::mask(dev.null_attach, at.color_format[i], target_write_mask(p, s, i));
     }
     VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     bs.attachmentCount = (uint32_t)at.n;
@@ -4185,7 +4186,8 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
     dy.pDynamicStates = dyn.data();
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = (uint32_t)at.n;
-    ri.pColorAttachmentFormats = at.color_format;
+    VkFormat told_formats[8];   // (an empty slot's: null_attach.h)
+    ri.pColorAttachmentFormats = null_attach::formats(dev.null_attach, at.color_format, at.n, told_formats);
     if (at.depth) {
         if (depth_aspect(at.depth_format)) ri.depthAttachmentFormat = at.depth_format;
         if (has_stencil(at.depth_format)) ri.stencilAttachmentFormat = at.depth_format;
@@ -7593,7 +7595,9 @@ struct Pass {
     uint16_t sampled_targets = 0;          // (colour i bit i, depth bit 8: targets earlier draws sampled)
     uint16_t written = 0;                  // (its targets written so far: colour i bit i, depth bit 8)
     uint64_t rt_serial = ~0ull;
+    uint32_t null_ready = 0;               // (the dummy attachments this recording gave their layout: bit i image i, null_view)
 };
+static_assert(null_attach::kMax <= 32);
 TLS_OBJECT(pass, Pass)
 /// (vk_replay.cpp maybe_split) whether this thread's command buffer is inside a render pass: a part that ends with none open
 /// ends no pass of the game's early (nothing written out and read back in)
@@ -7770,6 +7774,78 @@ VkImageLayout depth_attachment_layout(bool samples_depth, bool writes_depth, boo
     return VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 }
 
+/// (TotK NS2E, issue 18: null_attach.h) The dummy attachment of a pass's empty colour slots: one image serves every pass it
+/// covers, and all the empty slots of one. Outside a pass. Null (the slot stays empty) when none could be made.
+/// Nothing reads the images, so a recording gives one its layout from UNDEFINED before it first uses it, whatever another
+/// recording did: the parts of a frame are recorded side by side and go to the GPU in their own order
+VkImageView null_view(VkCommandBuffer cmd, uint32_t w, uint32_t h, VkSampleCountFlagBits samples) {
+    static std::mutex mu;
+    static null_attach::Shape shapes[null_attach::kMax];
+    static struct { VkImage image; VmaAllocation allocation; VkImageView view; } made[null_attach::kMax];
+    static int n = 0;
+    static uint64_t retry_frame = 0;   // (one could not be made: not tried again at every pass)
+    static int told = 0;
+    const null_attach::Shape want{w, h, (uint32_t)samples};
+    int i;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    {
+        std::lock_guard lk(mu);
+        i = null_attach::find(shapes, n, want);
+        if (i < 0) {
+            const uint64_t now = texture_frame_no();
+            if (now < retry_frame) return VK_NULL_HANDLE;
+            VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            ci.imageType = VK_IMAGE_TYPE_2D;
+            ci.format = null_attach::kFormat;
+            ci.extent = {w, h, 1};
+            ci.mipLevels = ci.arrayLayers = 1;
+            ci.samples = samples;
+            ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+            ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            auto& m = made[n < null_attach::kMax ? n : 0];
+            bool ok = n < null_attach::kMax && create_image(ci, m.image, m.allocation);
+            if (ok) {
+                VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+                vi.image = m.image, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = ci.format;
+                vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                if (vkCreateImageView(dev.device, &vi, nullptr, &m.view) != VK_SUCCESS) {
+                    destroy_image(m.image, m.allocation);
+                    m = {}, ok = false;
+                }
+            }
+            if (!ok) {
+                retry_frame = now + 300;
+                if (told++ < 4)
+                    logf("vk: no dummy attachment of %ux%u, %u samples (%d made): the pass's empty colour slots stay empty", w, h,
+                         want.samples, n);
+                return VK_NULL_HANDLE;
+            }
+            logf("vk: a dummy attachment of %ux%u, %u samples for the passes with an empty colour slot (%d made)", w, h, want.samples,
+                 n + 1);
+            shapes[i = n++] = want;
+        }
+        image = made[i].image, view = made[i].view;
+    }
+    Pass& ps = pass();
+    if (!(ps.null_ready >> i & 1)) {
+        ps.null_ready |= 1u << i;
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.imageMemoryBarrierCount = 1, di.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &di);
+    }
+    return view;
+}
+
 void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth_clear_aspect = 0,
                 VkClearDepthStencilValue depth_clear_val = VkClearDepthStencilValue()) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
@@ -7799,6 +7875,7 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
     }
     work_since_barrier = true;
     VkRenderingAttachmentInfo ca[8]{};
+    VkImageView null_slots = VK_NULL_HANDLE;   // (the dummy of its empty slots, made at the first)
     for (int i = 0; i < at.n; i++) {
         ca[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         ca[i].imageView = at.color_view[i];
@@ -7808,6 +7885,11 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
         ps.color[i] = at.color_view[i];
         ps.block_image[i] = at.block_image[i];
         ps.tex[i] = at.color[i], ps.level[i] = at.color_level[i], ps.layer[i] = at.color_layer[i];
+        if (dev.null_attach && !at.color_view[i]) {
+            if (!null_slots) null_slots = null_view(cmd, at.width, at.height, at.samples);
+            ca[i].imageView = null_slots;
+            ca[i].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, ca[i].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        }
         texture_written(at.color[i], "a pass's colour target");
         texture_rendered(at.color[i]);
     }
@@ -8193,7 +8275,7 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
         d.en[i] = (s.color.blend_en >> i & 1) && at.color_format[i] ? VK_TRUE : VK_FALSE;
         d.eq[i] = {blend_factor(b.src_rgb), blend_factor(b.dst_rgb), blend_op(b.eq_rgb), blend_factor(b.src_a),
                    blend_factor(b.dst_a), blend_op(b.eq_a)};
-        d.wm[i] = target_write_mask(p, s, i);
+        d.wm[i] = null_attach::mask(dev.null_attach, at.color_format[i], target_write_mask(p, s, i));
     }
     if (dump_on()) {   // (RX_VK_DUMP: the state a program draws with, once per change)
         char line[400];
@@ -8540,7 +8622,8 @@ VkPipeline clear_pipeline(const Targets& at, int index, uint32_t mask, int kind)
     dy.dynamicStateCount = 2, dy.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = (uint32_t)at.n;
-    ri.pColorAttachmentFormats = at.color_format;
+    VkFormat told_formats[8];   // (as the pass it is drawn in has them: null_attach.h)
+    ri.pColorAttachmentFormats = null_attach::formats(dev.null_attach, at.color_format, at.n, told_formats);
     if (at.depth) {
         if (depth_aspect(at.depth_format)) ri.depthAttachmentFormat = at.depth_format;
         if (has_stencil(at.depth_format)) ri.stencilAttachmentFormat = at.depth_format;

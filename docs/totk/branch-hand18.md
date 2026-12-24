@@ -1,8 +1,30 @@
 # fix/hand18: Ultrahand in the first shrine (issue #18)
 
 The report (2026-12-23, RX 7900 XTX, Ryzen 5800X3D, Windows 11, "v0.5.0"): Ultrahand does nothing in the first shrine, the item
-does not turn green. **No cause is shown, and nothing is fixed here.** The attached log cannot show the failure. The branch adds
-log lines that will, and a save in front of a grabbable board to try it on. The game was not run on this branch.
+does not turn green. The attached log is from v0.4.2 and very probably ends before Ultrahand is obtained, so it cannot show the
+failure itself. It does show the driver, and that is the cause.
+
+## Cause: AMD's driver 26.12.1
+
+- The log: `driver 0x8001a8`, `AMD proprietary driver 26.12.1 (LLPC)`, dynamic blend state on.
+- The same person reported the same on TotK Recomp, issue #1971: Ultrahand stopped on the day Adrenalin was updated. Its
+  maintainer found 26.12.1 to break it and 26.11.2 to work, with several users confirming its fix (ac694d74).
+- The fault: that driver's LLPC compiler leaves the fragment shader's output 1 out of a pipeline whose colour slot 0 has no format
+  while the blend state is dynamic.
+- Here: 16 pipelines in this PC's saved list have slot 0 empty, an RGBA16 target at slot 1 and depth. RGBA16 at 2560x1440 is the
+  object-ID picture, from which the GPU finds what Ultrahand, Fuse, Ascend and Recall aim at
+  ([branch-ultrahand.md](branch-ultrahand.md)). Blank, it holds no target.
+- **Not shown on the driver itself**: this PC has 26.11.2 (RX 9070 XT), where Ultrahand works.
+
+## Fix
+
+`gpu/vk/null_attach.h`, `null_view` in `gpu/vk/vk_draw.cpp`: on AMD's LLPC compiler an empty colour slot below the last bound one
+gets a dummy attachment (R8, writes masked, neither loaded nor stored), and the pipelines name its format. The pipelines' keys and
+saved notes keep the slot empty, so nothing saved goes stale. On by the driver's compiler, not its version
+(`device_policy.h` `null_attach`); `RX_VK_NULL_ATTACH=0` or `1` forces it. The log says `an empty colour slot gets a dummy
+attachment` at the start and `a dummy attachment of WxH` for each image made.
+
+For a player on a version without it: driver 26.11.2, with `%LOCALAPPDATA%\AMD\VkCache` emptied.
 
 ## What the attached log shows
 
@@ -15,13 +37,13 @@ log lines that will, and a save in front of a grabbable board to try it on. The 
 - So it very probably ends before Ultrahand is obtained. That is a reading of the scenes and of the missing line, not a proof: the
   line would also be missing if the ability never found a target.
 
-## The candidates
+## The candidates looked at before the driver was found
 
 | Candidate | State |
 |---|---|
 | A regression since v0.4.2 | **Open, first to test.** The checks of Ultrahand by hand (2026-12-07, 2026-12-10) are older than v0.4.2, which changed how the lifter keeps callee-saved registers (d935bcf13), and than the submission and storage buffer changes after it (94bf82abe, 25aa8727c). Weakened since: both of the maintainer's play logs of 2026-12-23 (`work\play-profile-play.err`, main 1bb19eddb, and `.1.err`, 3dbd2dedc; RX 9070 XT) have `ability target: first reached` and `first target checked`, on builds with the register change. The site serves Recall as well as Ultrahand, so it does not say which was used |
 | A lowering fault in the pick's programs, mended on main after v0.5.0 | Open. a1221f83b (a wide STG of RZ wrote its own address), cd5be02da, 613fd309f and dc18dda7f are address arithmetic and stores, what these programs do. Not checked against them: no copy of the programs was at hand. It would show as v0.5.0 failing and main working |
-| AMD's RDNA 3 compiler | Open, nothing found: no RDNA 3 branch in `gpu/vk` touches the pick, the subgroup size is pinned to 32 |
+| AMD's RDNA 3 compiler | **The cause, by its driver's version** (above). It is LLPC on RDNA 4 too |
 | The first shrine itself | Open: earlier checks were outdoors. The save below is for it |
 | 240 fps | No support: this log's play was at 60. Not run at 240 |
 | A draw left out while its pipeline compiles (fix/vanish18) | Does not explain a lasting failure. 713432e014cd6063 writes memory, and such draws wait for their pipeline (`vk_draw.cpp` `writes_memory`); the ID target's draws are left out only until theirs is built. A program that fails for the whole session would, and is logged |
@@ -85,5 +107,5 @@ At 240, by the wall clock (the frame clock would press four times as fast):
 
 ## What is left
 
-- The runs above. This PC has no RDNA 3 card, so a pass here does not clear the reporter's.
+- A run on driver 26.12.1, by the reporter or by updating this PC's driver: the only proof of the fix.
 - From the reporter: a log of the version that fails, with Ultrahand held on an object for a minute, so the counts are in it.

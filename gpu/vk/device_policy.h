@@ -374,6 +374,7 @@ enum class Sw : unsigned {
     sparse_keep,
     mirror_small,
     present_gate,
+    null_attach,
     count
 };
 
@@ -477,6 +478,12 @@ struct DevicePolicy {
     // AMD's Windows driver: the cloth program 5fa56485a6b07619 built without the optimizer, which left its colour pipeline
     // pending. No switch. Site (vk_draw.cpp, which asks the driver again), step 4
     bool amd_cloth_no_optimizer = false;
+    // AMD's LLPC compiler (Windows' driver on RDNA 3 and 4, AMDGPU-PRO, AMDVLK): an empty colour slot below the last bound one
+    // gets a dummy attachment (null_attach.h). Driver 26.12.1 leaves the fragment shader's output 1 out of a pipeline whose slot 0
+    // has no format while its blend state is dynamic, and TotK's object-ID picture is output 1 of such a pass: Ultrahand, Fuse,
+    // Ascend and Recall found no target (issue 18; TotK Recomp's #1971). 26.11.2 compiles it right; on there too, as the driver's
+    // version is not asked. RX_VK_NULL_ATTACH. Read (vk_main.cpp, with the dynamic blend state: dev.null_attach)
+    bool null_attach = false;
     // AMD's Windows driver: one program's builds go to it one at a time, so a second waits outside it and not behind a
     // faulted one (that driver's hang). By the driver, not the vendor: RADV's and AMDVLK's builds are not held.
     // RX_VK_DRIVER_FAULTS=2 on any GPU, read at the site. Read (vk_draw.cpp)
@@ -843,6 +850,8 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
     p.occ_copy = f.driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS && f.discrete();
     const bool amd_prop_compiler = f.amd_win() && f.driver_info && std::strstr(f.driver_info, "proprietary shader compiler");
     const bool amd_win_llpc = f.amd_win() && f.driver_info && std::strstr(f.driver_info, "LLPC");
+    const bool amd_llpc = f.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY && f.driver_info && std::strstr(f.driver_info, "LLPC");
+    p.null_attach = amd_llpc || f.driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE;
     p.fsr4_tune = f.amd();
     p.fsr4_arrays_to_buffer = amd_prop_compiler;
     p.fsr4_postpass_wave64 = amd_win_llpc;
@@ -977,6 +986,10 @@ template <class Get> void device_policy_env(DevicePolicy& p, const DeviceFacts& 
         p.present_gate = !env_value_off(e);
         mark(Sw::present_gate, "RX_VK_PRESENT_GATE", e);
     }
+    if (const char* e = get("RX_VK_NULL_ATTACH"); e && *e) {
+        p.null_attach = !env_value_off(e);
+        mark(Sw::null_attach, "RX_VK_NULL_ATTACH", e);
+    }
     if (const char* e = get("RX_VK_ASTC_CPU"); e && *e) {
         p.astc_on_cpu = !env_value_off(e);
         mark(Sw::astc_on_cpu, "RX_VK_ASTC_CPU", e);
@@ -1064,6 +1077,7 @@ template <class Line> void device_policy_log(const DevicePolicy& p, const Device
         l.flag("mesh_no_optimizer", p.mesh_no_optimizer);
         l.flag("amd_retry_no_optimizer", p.amd_retry_no_optimizer);
         l.flag("amd_cloth_no_optimizer", p.amd_cloth_no_optimizer);
+        l.flag("null_attach", p.null_attach, p.set(Sw::null_attach), "0x8001a8");
         l.flag("fault_gate_serial", p.fault_gate_serial);
         l.flag("compute_gate_amd", p.compute_gate_amd);
         l.flag("task_mesh_fallback", p.task_mesh_fallback, false, "0x800161");

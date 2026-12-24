@@ -945,6 +945,12 @@ bool create_device() {
         device_policy_env(dev.policy, pf, [](const char* name) -> const char* { return getenv(name); });
         // (alpha-to-coverage in the pipeline, not dynamic state: AMD's Windows driver on GCN applies it when the state says off)
         if (dev.policy.a2c_in_pipeline) dev.eds3_a2c = false;
+        // (the driver's fault needs the dynamic blend state; the switch turns the dummies on without it too, to try them)
+        dev.null_attach = dev.policy.null_attach && (dev.eds3_blend || dev.policy.set(Sw::null_attach));
+        if (dev.null_attach)
+            logf("vk: an empty colour slot gets a dummy attachment (%s; RX_VK_NULL_ATTACH=0: left empty)",
+                 dev.policy.set(Sw::null_attach) ? "asked for by its switch"
+                                                 : "AMD's LLPC compiler, whose driver 26.12.1 drops the outputs after it");
         native_zstd_default.store(dev.policy.native_zstd_keep_core ? 2 : 1, std::memory_order_release);
         logf("vk: vendor fixes for %s (%s): out-of-bounds texel fetches 0 %d, NaN tests by bits %d, gather offset %d",
              dev.driver.driverName, dev.driver.driverInfo, (int)dev.policy.fetch_bounds, (int)dev.policy.nan_bits,
