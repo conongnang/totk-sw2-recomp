@@ -103,6 +103,7 @@
 #include "quick_pipe.h"
 #include "totk_taa.h"     // (TotK NS2E, fix/taa: the scene camera's binding)
 #include "pick_watch.h"   // (TotK NS2E: Ultrahand's candidate list, its buffers for the log)
+#include "left_out.h"    // (TotK NS2E, issue 18: work left out while its pipeline compiles, and whether it ran later)
 #include "no_stutter.h"   // (TotK NS2E: stage libraries by default, what a draw whose pipeline is not ready does)
 #include "storage_range.h"   // (TotK NS2E: a bare pointer's buffer ends with its pool)
 
@@ -1831,6 +1832,42 @@ int skip_slot(int line) {
 }
 }  // namespace
 #define SKIP_HERE() do { static const int slot_ = skip_slot(__LINE__); skip_sites[slot_].n.fetch_add(1, std::memory_order_relaxed); st_skipped++; return; } while (0)
+/// (TotK NS2E, issue 18) Work left out while its pipeline compiles: a line when a piece of it is first left out, saying what it
+/// writes, and one when it runs (left_out.h). RX_VK_LOG_LEFT_OUT=0: none of it
+left_out::Tally left_out_tally;
+bool left_out_on() {
+    static const bool on = env_on_or("RX_VK_LOG_LEFT_OUT", 1);
+    return on;
+}
+void left_out_say(uint64_t id, uint64_t key, left_out::Kind kind, const char* what) {
+    if (left_out_on() && left_out_tally.left(id, key, kind, texture_frame_no()))
+        logf("vk: left out: %s of %016llx at frame %llu, its pipeline is still compiling: %s", left_out::name(kind),
+             (unsigned long long)key, (unsigned long long)texture_frame_no(), what);
+}
+void left_out_ran(uint64_t id) {
+    if (!left_out_tally.waiting(id)) [[likely]] return;
+    left_out::Entry e;
+    if (left_out_tally.ran(id, e))
+        logf("vk: left out: %s of %016llx runs at frame %llu: it was left out %llu times, frames %llu to %llu", left_out::name(e.kind),
+             (unsigned long long)e.key, (unsigned long long)texture_frame_no(), (unsigned long long)e.times,
+             (unsigned long long)e.first, (unsigned long long)e.last);
+}
+/// A dispatch left out: what its program writes
+void left_out_dispatch(const Program& p, const uint32_t grid[3], bool indirect) {
+    if (!left_out_on()) return;
+    int buffers = 0, images = 0;
+    bool global = false, network = false;
+    for (const Stage& st : p.stages) {
+        for (const auto& d : st.info.storage_buffers_descriptors) buffers += d.is_written;
+        for (const auto& d : st.info.image_descriptors) images += d.is_written;
+        for (const auto& d : st.info.image_buffer_descriptors) images += d.is_written;
+        global |= st.info.stores_global_memory, network |= st.info.uses_cooperative_matrix;
+    }
+    char what[160];
+    snprintf(what, sizeof what, "grid %ux%ux%u%s, writes %d storage buffers, %d images%s", grid[0], grid[1], grid[2],
+             indirect ? " (indirect)" : "", buffers, images, global ? ", global memory" : "");
+    left_out_say(p.key, p.key, network ? left_out::Kind::kNetwork : left_out::Kind::kDispatch, what);
+}
 /// (TotK NS2E, fix/nostutter) Draws whose pipeline was not ready and that could not be left out, by why (a target made this
 /// frame, memory writes, the turf pools, a target read back), and the time they held their recording thread (a quick build,
 /// a wait): what is left of the stutter once the stage libraries link the rest
@@ -7686,6 +7723,28 @@ bool targets_read_back(const Targets& at) {
     return at.depth && (at.depth->read_back || at.depth->written_back_for);
 }
 
+/// (TotK NS2E, issue 18) A draw left out for its pipeline: its targets, and when they were last drawn before this frame. One drawn
+/// in the frame before is drawn again in the next; into older ones only (an atlas or a kept picture) it may not be
+/// (a texture's frames are the whole texture's: an array layer or a level drawn once beside others drawn every frame is not told)
+void left_out_draw(const PipeEntry* pe, uint64_t key, const Targets& at) {
+    if (!left_out_on()) return;
+    const uint64_t now = texture_frame_no();
+    char what[400];
+    int n = snprintf(what, sizeof what, "into");
+    bool recent = false;
+    const auto target = [&](const Texture* t, uint32_t layer, uint32_t level) {
+        if (!t) return;
+        const uint64_t before = t->last_render_frame == now ? t->prev_render_frame : t->last_render_frame;
+        recent |= before && before + 1 >= now;
+        if (n < (int)sizeof what - 80)
+            n += snprintf(what + n, sizeof what - n, " #%u %ux%u NVN %#x layer %u level %u (last drawn at %llu)", t->id, t->width,
+                          t->height, t->nvn_format, layer, level, (unsigned long long)before);
+    };
+    for (int i = 0; i < at.n; i++) target(at.color[i], at.color_layer[i], at.color_level[i]);
+    target(at.depth, at.depth_layer, at.depth_level);
+    left_out_say((uint64_t)(uintptr_t)pe, key, recent ? left_out::Kind::kDraw : left_out::Kind::kDrawOld, what);
+}
+
 /// (TotK NS2E) Whether the draw's targets are those of a picture the game takes once, an item's icon (no_stutter.h one_shot)
 bool targets_one_shot(const Targets& at) {
     const uint64_t now = texture_frame_no();
@@ -10890,7 +10949,10 @@ bool fallback_compute_pipelines(Program& p) {
 /// while it still compiles is left out, as a dispatch is. compute_state, which only compute programs use otherwise: 0 before, 1
 /// while it compiles, 2 after (made, or refused and left out for good: fallback_compute_pipelines)
 bool fallback_pipelines_ready(Program& p) {
-    if (p.compute_state.load(std::memory_order_acquire) == 2) return !p.fallback_compute.empty();
+    if (p.compute_state.load(std::memory_order_acquire) == 2) {
+        left_out_ran(p.key);
+        return !p.fallback_compute.empty();
+    }
     int none = 0;
     const bool fresh = p.compute_state.compare_exchange_strong(none, 1);
     if (fresh) {
@@ -10914,8 +10976,7 @@ bool fallback_pipelines_ready(Program& p) {
            std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(50))
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     if (p.compute_state.load(std::memory_order_acquire) != 2) {
-        static std::atomic<int> told{0};
-        if (told++ < 40) logf_at(log_debug, "vk: fallback draw of %016llx left out: its compute pipelines are still compiling", (unsigned long long)p.key);
+        left_out_say(p.key, p.key, left_out::Kind::kMeshFallback, "its compute pipelines");
         st_pending_skips++;
         return false;
     }
@@ -12006,7 +12067,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                     },
                     now_ms);
                 if (waited >= 0) st_waits++, st_wait_ms += waited;
-                if (!ready) return use.skipped(), void(st_pending_skips++);
+                if (!ready) return left_out_draw(pe, p.key, at), use.skipped(), void(st_pending_skips++);
             } else {
                 wait_for(pe->ready);
             }
@@ -12015,6 +12076,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     if (use.on) use.pipeline_made(pe->how.load(std::memory_order_relaxed));
     const VkPipeline pl = pe->pipeline;
     if (!pl) SKIP_HERE();
+    left_out_ran((uint64_t)(uintptr_t)pe);
     static const bool kHasDlssTrace = getenv("RX_VK_DLSS_TRACE") && atoi(getenv("RX_VK_DLSS_TRACE")) > 0;
     if (lean_mode != 1 || kHasDlssTrace) [[unlikely]]
     dlss_trace_draw(s, p, d, at);
@@ -15890,8 +15952,7 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
         if (use.on && made_how && p.compute_state.load(std::memory_order_acquire) == 2)
             use.pipeline_made(made_how->load(std::memory_order_relaxed));
         if (p.compute_state.load(std::memory_order_acquire) != 2) {
-            static std::atomic<int> told{0};
-            if (told++ < 40) logf_at(log_debug, "vk: dispatch of %016llx left out: its compute pipeline is still compiling", (unsigned long long)p.key);
+            left_out_dispatch(p, s.grid, indirect != 0);
             st_pending_skips++;
             use.skipped();
             return;
@@ -15923,6 +15984,7 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
         st_pipelines++;
         pcache_built_since_save++;
     }
+    left_out_ran(p.key);
     dclock.t_pipe = slow_dispatch_timing() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     end_pass(cmd);
     grid_patch_want = indirect, grid_patch_at = UINT64_MAX;
@@ -16138,6 +16200,7 @@ void draw_stats(int64_t* draws, int64_t* skipped, int64_t* dispatches, int64_t* 
 void draw_stats2(int64_t* passes, int64_t* mesh, double* pipeline_ms) {
     *passes = st_passes, *mesh = st_mesh, *pipeline_ms = st_pipeline_us.load() / 1000.0;
 }
+std::string left_out_summary() { return left_out_tally.summary(); }
 void draw_stats3(int64_t* pending_skips, int64_t* waits, double* wait_ms) {
     *pending_skips = st_pending_skips, *waits = st_waits, *wait_ms = st_wait_ms;
 }

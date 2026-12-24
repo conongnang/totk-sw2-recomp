@@ -60,6 +60,7 @@ struct Program {
     bool failed = false, fallback = false, fallback_task = false, compute = false;
     int layout = 1, fallback_topology = 0;
     Stages stages{&ready, {}};
+    unsigned long long key = 0;
 };
 struct PipeEntry {
     std::atomic<bool> ready{false};
@@ -140,6 +141,8 @@ bool targets_persistent(const Targets& at) { return at.persistent; }
 bool targets_one_shot(const Targets&) { return false; }   // (an item's icon: tests/test_no_stutter.cpp)
 // (fix/nostutter: no target here is read back; the held draws' counts)
 bool targets_read_back(const Targets&) { return false; }
+void left_out_draw(const PipeEntry*, unsigned long long, const Targets&) {}   // (the log of work left out: tests/test_left_out.py)
+void left_out_ran(unsigned long long) {}
 std::atomic<long long> st_held[4], st_held_us;
 inline bool env_on_or(const char*, int def) { return def != 0; }
 bool exposure_log_on() { return false; }

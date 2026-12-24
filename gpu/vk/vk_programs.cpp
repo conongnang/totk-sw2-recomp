@@ -748,6 +748,11 @@ void ProgramUse::end() {
 }
 
 void programs_census_log(const char* when) {
+    static std::string left_out_said;   // (said again only once it changed)
+    if (std::string s = left_out_summary(); s != left_out_said) {
+        logf("vk: left out so far (%s): %s", when, s.c_str());
+        left_out_said = std::move(s);
+    }
     if (!programs_life_on() && !programs_load_at_create()) return;
     const ProgramCensus& c = census;
     int64_t skips = 0, waits = 0;
