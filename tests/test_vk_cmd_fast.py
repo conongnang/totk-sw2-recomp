@@ -146,7 +146,10 @@ struct Targets {
     bool has_block_images = false;
     uint32_t width = 0, height = 0;
     uint64_t rt_serial = ~0ull;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 };
+static struct { bool null_attach = false; } dev;   // (off: test_target_layouts.py covers the dummy attachment)
+static VkImageView null_view(VkCommandBuffer, uint32_t, uint32_t, VkSampleCountFlagBits) { return VK_NULL_HANDLE; }
 
 struct Pass {
     bool open = false;
