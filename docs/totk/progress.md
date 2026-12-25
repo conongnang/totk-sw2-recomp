@@ -17,6 +17,34 @@ finding a later agent needs.
 
 ## Now
 
+- **Models drawn from old memory: found and fixed** (2026-12-25; not released yet, 0.6.0 does not have it). The user's
+  report: after some play a body is not drawn at all (a bokoblin, only its horn there), at random, with "0 skipped" in the log.
+  **Cause**: the game decodes a model's meshes with its own code and makes the GPU pool over them afterwards. The lifted code
+  marks a store only on a page that already is the GPU's (`host/mark_bitmap.c`), so those bytes were reported to nobody. The
+  renderer copies guest memory into VRAM in pieces larger than a pool (4 MB imports, a sparse mirror's 64 KB blocks): where a
+  neighbour's pool had the piece copied before, the GPU kept the old bytes, often zeros, until the game wrote the page again.
+  Longshot has the same code.
+  **Fix**: a page is reported written when it first becomes the GPU's (`hos_gpu_pages_set`; `HOS_POOL_MARK=0`: as before;
+  `tests/test_pool_marks_pages.py`).
+  **Shown by a new check**, `RX_VK_VERIFY_MIRRORS=1` (`gpu/vk/mirror_audit.h`, `tests/test_mirror_audit.py`): the VRAM copies are
+  read back in turn and compared with the game's memory; `STALE MIRROR` lines name the page, the pool, and the draws that
+  read it; `=2` puts such a page right after 6 s. The same input, two games side by side, the fix off and on:
+
+  | Run | Fix off | Fix on |
+  |---|---|---|
+  | `pm1`, 110 s | 22 stale pages | 0 |
+  | `pm2`, running about, 120 s | 77 stale pages in 11 pools; draws read 8 of them | 0 |
+  | `pm3`, standing and turning, 100 s | 76 stale pages in 3 pools; draws read 54, all of one pool, as vertices and indices | 0 |
+
+  Without the fix no stale page of these came right by itself. All four runs with the fix off and `=2` (`rep1-*`, `rep2-*`) had
+  stale pages too (22 to 515); in `rep1-b` draws read a model's meshes from 12, 8 of them all zero in the GPU's copy.
+  **Not shown**: the bokoblin itself was not reproduced (which model it hits depends on what lay in the neighbouring memory), and no picture
+  shows a body coming back; a texture alone gone is not explained by this. `scripts\totk_play.cmd -Capture` has the check on now.
+  **No cost** (runs `pace-*`, 1920x1080, a cap of 144, each alone on the GPU, off and on in turn, twice, standing and turning): 143.9 fps
+  off, 143.9 and 144.0 on; the render thread's work 4.96 and 5.05 ms a frame off, 4.95 and 4.86 on; no submit over 25 ms
+  in play either way. All checks: 983 passed, 55 skipped, 0 failed.
+  Seen on the way, harmless: Restart in the Insert menu logs "system/menu faulted ... ran past the 50 ms of CPU", since the
+  pipeline cache (525 MB) is saved inside the button's call; the game restarts all the same.
 - **A wave of ten branches is merged and run** (2026-12-24; released in 0.6.0, 2026-12-25). Each page says what changed, how it was
   checked and what is left; what the runs showed is here. No run ended by itself or with a fault.
   - **The mouse in the game's own menus** ([branch-menumouse.md](branch-menumouse.md)): pointer, click and wheel on the title, the
@@ -182,8 +210,8 @@ finding a later agent needs.
   Not checked: the Cheats tab drawn in the menu, the other cheats, the Blood Moon scene, #17's place.
   The tour's comments name the older save's slots: in the present test save slot 3 is Kakariko, 4 Hyrule Field, 5 the tower, 6
   Whistling Hill Cave, and none is in the Depths (`work\saves\totk-current-before-lookout-2026-12-04` has it as the last).
-- **OPEN: textures go missing and things stop being drawn after some play** (told by the user 2026-12-23; at random, not
-  reproduced). Nine runs with the user's settings (2.5 to 7 minutes: about Lookout Landing, and across Hyrule Field)
+- **OPEN, perhaps fixed by the first entry of this list: textures go missing and things stop being drawn after some play**
+  (told by the user 2026-12-23; at random, not reproduced). Nine runs with the user's settings (2.5 to 7 minutes: about Lookout Landing, and across Hyrule Field)
   show nothing missing in the shots looked at. **One fault found by reading and fixed**: the descriptor memo kept the old image's view of
   a texture whose image was made again while a draw looked at it (`tex_desc_touch_slow`; `tests/test_tex_desc_memo.py`).
   No run made an image again that way ("made BC3 again" stays 0), so it is not shown to be what the user sees.
