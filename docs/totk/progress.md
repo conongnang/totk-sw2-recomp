@@ -17,7 +17,7 @@ finding a later agent needs.
 
 ## Now
 
-- **A wave of ten branches is merged and run** (2026-12-24, after 0.5.2; not released). Each page says what changed, how it was
+- **A wave of ten branches is merged and run** (2026-12-24; released in 0.6.0, 2026-12-25). Each page says what changed, how it was
   checked and what is left; what the runs showed is here. No run ended by itself or with a fault.
   - **The mouse in the game's own menus** ([branch-menumouse.md](branch-menumouse.md)): pointer, click and wheel on the title, the
     save lists, the inventory, System and Options; the map moves by the mouse. The right entry was hit at 16:9, 21:9 and 32:9.
