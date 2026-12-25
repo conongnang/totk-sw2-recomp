@@ -17,7 +17,7 @@ finding a later agent needs.
 
 ## Now
 
-- **Models drawn from old memory: found and fixed** (2026-12-25; not released yet, 0.6.0 does not have it). The user's
+- **Models drawn from old memory: found and fixed** (2026-12-25; released in 0.6.1, 0.6.0 does not have it). The user's
   report: after some play a body is not drawn at all (a bokoblin, only its horn there), at random, with "0 skipped" in the log.
   **Cause**: the game decodes a model's meshes with its own code and makes the GPU pool over them afterwards. The lifted code
   marks a store only on a page that already is the GPU's (`host/mark_bitmap.c`), so those bytes were reported to nobody. The
@@ -39,7 +39,8 @@ finding a later agent needs.
   Without the fix no stale page of these came right by itself. All four runs with the fix off and `=2` (`rep1-*`, `rep2-*`) had
   stale pages too (22 to 515); in `rep1-b` draws read a model's meshes from 12, 8 of them all zero in the GPU's copy.
   **Not shown**: the bokoblin itself was not reproduced (which model it hits depends on what lay in the neighbouring memory), and no picture
-  shows a body coming back; a texture alone gone is not explained by this. `scripts\totk_play.cmd -Capture` has the check on now.
+  shows a body coming back; a texture alone gone is not explained by this. The user's own play with the fix the same day (71,760
+  presents, with `-Capture`) showed nothing missing, and the check found 0 stale pages in 90 million looks. `scripts\totk_play.cmd -Capture` has the check on now.
   **No cost** (runs `pace-*`, 1920x1080, a cap of 144, each alone on the GPU, off and on in turn, twice, standing and turning): 143.9 fps
   off, 143.9 and 144.0 on; the render thread's work 4.96 and 5.05 ms a frame off, 4.95 and 4.86 on; no submit over 25 ms
   in play either way. All checks: 983 passed, 55 skipped, 0 failed.

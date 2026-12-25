@@ -313,7 +313,7 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
   `longshot_pipeline_states_shipped.bin`, so the setup's shader preparation builds those pipelines before the first
   title. No asset, or one that is not a list: a warning, and the release ships none. More in
   [docs/totk/branch-precache.md](../../totk/branch-precache.md).
-- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and the notes say so); no deltas or manifest; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
+- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and README.md says so); no deltas or manifest; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
   `release_github.py` alone.
 - **Cached** between runs: downloads only (tools.lock's archives, checked by size and SHA-256 when used, and the cargo
   registry). What the program carries (from-source's tools, crates and objects) is downloaded and built fresh each run.

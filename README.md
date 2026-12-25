@@ -41,9 +41,9 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 1. Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from this project's
    [releases](https://github.com/conongnang/totk-sw2-recomp/releases) (check it against the release's `SHA256SUMS`
    if you like).
-2. Run it. One window asks for everything: your own dump of the game (one `.nup` file of the Nintendo Switch 2 Edition,
-   version 1.4.3, with its upgrade pack), the folder the game goes in, with some 30 GB free, shortcuts, and an upscaler
-   if you want one.
+2. Run it. It is not signed, so Windows SmartScreen may warn the first time (*More info*, *Run anyway*). One window asks
+   for everything: your own dump of the game (one `.nup` file of the Nintendo Switch 2 Edition, version 1.4.3, with its
+   upgrade pack), the folder the game goes in, with some 30 GB free, shortcuts, and an upscaler if you want one.
 3. Press **Build the game**. It builds the game (a few minutes; longer on fewer cores), prepares the shaders once, and
    starts it. Later starts play at once.
 

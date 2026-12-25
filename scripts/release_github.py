@@ -33,7 +33,7 @@ Windows only (the program is built for the PC it runs on, as a player's from-sou
 6. SHA256SUMS (sha256sum's format) of the files in --out.
 
 Leaves out what Longshot's own release does with Tooling's release.py, which this repository has not: the signature by
-Longshot's release key (this release is unsigned, and its notes say so), and the deltas and their manifest. Nothing made from a game goes in: from-source reads no dump.
+Longshot's release key (this release is unsigned, and README.md says so), and the deltas and their manifest. Nothing made from a game goes in: from-source reads no dump.
 
 `notes` writes the release notes from NOTES_TEMPLATE (and the release's title, for the workflow). `name` prints the
 setup file's name, `rust` tools.lock's Rust version (the workflow's rustup toolchain).
