@@ -178,6 +178,7 @@ SW(HOS_PIN_BY_CORE, attempt, bool, "off: game threads are not pinned by core num
 SW(HOS_PLAYTIME_BACKGROUND, diag, bool, "off: a second counts only with the game's window in front", "=1 (a test's) counts the play time with the window in the background too.")
 SW(HOS_POLL_SLEEP_NS, attempt, int, "0: off, sleeps last as asked", "Caps guest sleeps of up to 100 us at the given ns.")
 SW(HOS_POOL_FLAGS_SITES, kill, bool, "on: unmapped descriptor and event pools at f_80966440 and f_80f69040 are flagged CPU_NO_ACCESS", "=0 keeps original NVN2 flags.")
+SW(HOS_POOL_MARK, kill, bool, "on: a page is reported written when it first becomes the GPU's, so a VRAM copy made of it before the game filled it is brought up to date", "=0 does not report it, as before: a mesh written before the game makes its pool may be drawn from old bytes, unseen.")
 SW(HOS_POWER_THROTTLING, kill, bool, "Windows power throttling is turned off for the process", "Non-zero leaves Windows' power throttling (EcoQoS, timer resolution) as the OS sets it.")
 SW(HOS_PREFAULT, attempt, bool, "off: heap pages fault in as the game touches them", "=1 touches new heap pages when the heap grows, so the game's first touches are not page faults.")
 SW(HOS_PRESENT_NOWAIT, hw, bool, "follows the renderer's render thread: on with Threaded rendering/RX_VK_ASYNC, off otherwise", "The game's two present-done event polls are answered 1 at once (1) or read from the GPU (0).")
