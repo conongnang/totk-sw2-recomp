@@ -80,6 +80,7 @@ if ($Capture) {
     $vars['RX_VK_DUMP_DIR'] = $captures
     $vars['RX_VK_REFRESH_KEY'] = '1'
     $vars['RX_VK_VERIFY_WRITES'] = '1'
+    $vars['RX_VK_VERIFY_MIRRORS'] = '1'   # (STALE MIRROR lines: a mesh drawn from an old copy of its memory)
 }
 $saved = @{}
 foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }

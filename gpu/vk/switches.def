@@ -828,6 +828,7 @@ SW(RX_VK_UPSCALE_LOD_BIAS, kill, bool, "on (upscalers add a texture LOD bias for
 SW(RX_VK_UPSCALE_LOG, diag, bool, "off", "Logs once the upscale filter's mode, source, crop and destination sizes.")
 SW(RX_VK_VALIDATION, diag, bool, "off", "Enables the Khronos validation layer on the Vulkan instance.")
 SW(RX_VK_VERIFY_DIM, diag, string, "no verification", "WxH: hashes the guest memory of textures that size at upload and every 300 frames, logging writes the tracking missed.")
+SW(RX_VK_VERIFY_MIRRORS, diag, int, "off", "=1: the VRAM copies of the game's memory (meshes, constants) are read back in turn, 0.5 MB a submission, and compared with it: a page that keeps differing with no write on its way is logged as STALE MIRROR, and the draws that read it (mirror_audit.h). =2 also puts such a page right 6 s later: what it hid comes into view.")
 SW(RX_VK_VERIFY_WRITES, diag, bool, "off", "=1: a thread hashes the pages the GPU reads and logs those that changed with no write reported (MISSED WRITE), and the textures in use are compared with guest memory, 4 MB a frame: STALE TEXTURE, EMPTY TEXTURE (page_verify.h). About half a core.")
 SW(RX_VK_WAIT_GPU, attempt, int, "0: the replay is not held to the GPU", "<frames> keeps the replay no further ahead of the GPU than that many frames (at most 8).")
 SW(RX_VK_WARP64, hw, bool, "long warp path where the GPU's subgroups can exceed 32 lanes, except in stages pinned to 32", "0 or 1 forces the graphics stages' long warp path off or on, whatever the GPU.")

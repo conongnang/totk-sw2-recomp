@@ -44,6 +44,7 @@
 #include "wb_learn.h"
 #include "wb_cpu_words_fast.h"
 #include "page_verify.h"  // (RX_VK_VERIFY_WRITES)
+#include "mirror_audit.h"  // (RX_VK_VERIFY_MIRRORS)
 #include "mem_check.h"   // (RX_VK_MEM_CHECK: the memory sync's rules, counted)
 #include "late_replay.h"   // (a capture's late pages, completed at its take)
 #include "mirror_inherit.h"
@@ -1146,11 +1147,25 @@ void memory_drop_shadow(uint64_t guest, uint64_t size);
 // (a GPU write: RX_VK_GPU_PAGES=1 notes the pages, and the mirror syncs that copy the CPU's version of one over the
 // mirror are counted (the GPU's bytes in that page replaced by what guest memory or a capture held: a page the CPU
 // and the GPU both write). ~1M a race, no effect seen; off by default: its lock on every dirty page cost the replay)
+int mirror_audit_mode() {   // (mirror_audit.h; 2: a stale page is put right kAuditRepair ms after it was told of)
+    static const int v = [] {
+        const char* e = getenv("RX_VK_VERIFY_MIRRORS");
+        return env_on("RX_VK_VERIFY_MIRRORS") ? std::max(1, atoi(e)) : 0;
+    }();
+    return v;
+}
+bool mirror_audit_on() { return mirror_audit_mode() != 0; }
+// (mirror_audit.h) When the game made the pools, by their start: for the line of a stale page
+std::mutex audit_born_mu;
+std::map<uint64_t, std::pair<uint64_t, uint64_t>> audit_born;   // (start -> {end, import_now_ms})
+std::atomic<uint32_t> memory_audit_stale{0};   // (the pages told of and still stale)
+std::mutex audit_stale_mu;
+std::map<uint64_t, uint32_t> audit_stale_pages;   // (page -> when it was told of, import_now_ms)
 std::mutex gpu_pages_mu;
 std::unordered_map<uint32_t, uint64_t> gpu_pages;   // page -> the generation of the GPU's last write
 int64_t st_sync_gpu_pages, st_sync_gpu_live;
 bool gpu_pages_on() {
-    static const bool v = env_on("RX_VK_GPU_PAGES");
+    static const bool v = env_on("RX_VK_GPU_PAGES") || mirror_audit_on();   // (the audit leaves the GPU's own pages out)
     return v;
 }
 // (longshot, ub_snapshot's guard) The GPU writes this thread's recordings have noted that guest memory may not have
@@ -5567,6 +5582,158 @@ void mem_check_probes_resolve() {
     }
 }
 
+// ---- RX_VK_VERIFY_MIRRORS=1: the mirrors compared with the game's memory (mirror_audit.h) ----
+// At each submission some pages of the mirrors, in turn, are read back as the work before left them, and compared once the
+// GPU is done with that with what the game's memory holds then. Only pages of the game's pools that the mirror says it has as
+// they are (no newer generation), that the GPU was not noted to write. A line for each stale page, a summary every 1200
+// submissions.
+namespace {
+constexpr uint32_t kAuditRepair = 6000;   // (ms)
+constexpr uint32_t kAuditSlots = 4096, kAuditEach = 128, kAuditWalk = 4096;   // (pages: 16 MB of read-backs; 0.5 MB a submission)
+struct AuditLook {
+    uint64_t page, gen, value;
+    uint32_t slot;
+};
+VkBuffer audit_buf = VK_NULL_HANDLE;
+VmaAllocation audit_alloc = nullptr;
+uint8_t* audit_map = nullptr;
+std::vector<uint32_t> audit_free;
+std::deque<AuditLook> audit_looks;
+mirror_audit::Judge audit_judge;
+int64_t audit_count[mirror_audit::kResults], audit_passes, audit_stale_pointers;
+void audit_tell(const AuditLook& a, const uint8_t* memory, const uint8_t* copy) {
+    const uint64_t guest = a.page << kPageShift;
+    size_t differ = 0, first = 4096, last = 0;
+    bool zero = true;
+    for (size_t i = 0; i < 4096; i++) {
+        zero &= !copy[i];
+        if (memory[i] != copy[i]) differ++, first = std::min(first, i), last = i;
+    }
+    const auto it = imported.upper_bound(guest);
+    const Pool* p = it == imported.begin() ? nullptr : &std::prev(it)->second;
+    const bool pointers = p && p->gpu_only;
+    audit_stale_pointers += pointers;
+    static int told, told_pointers;
+    if ((pointers ? told_pointers : told)++ >= (pointers ? 20 : 200)) return;
+    char born[160] = "of no known age";
+    {
+        std::lock_guard lk(audit_born_mu);
+        uint64_t best = 0;
+        for (auto b = audit_born.begin(); b != audit_born.end() && b->first < guest + 4096; ++b)
+            if (b->second.first > guest && b->second.second >= best)
+                best = b->second.second, snprintf(born, sizeof born, "%#llx..%#llx, made %.1f s ago", (unsigned long long)b->first,
+                                                  (unsigned long long)b->second.first, (import_now_ms() - (int64_t)best) / 1000.0);
+    }
+    logf("vk: STALE MIRROR page %#llx: the GPU's copy differs from the game's memory in %zu bytes (%zu..%zu%s), page generation %llu, frame %llu; the "
+         "game's pool %s; %s", (unsigned long long)guest, differ, first, last, zero ? ", the copy all zero" : "", (unsigned long long)a.gen,
+         (unsigned long long)texture_frame_no(), born, p ? mem_check_describe(*p, a.page).c_str() : "");
+}
+/// (pools_mu held, at a submission's start: the upload command buffer is open)
+void audit_step() {
+    const uint32_t now = (uint32_t)import_now_ms();
+    if (!audit_map) {
+        void* map = nullptr;
+        // (cached memory: read from the staging kind, which the CPU does not cache, the pages took ~50 ms a frame)
+        if (!create_buffer_cached((uint64_t)kAuditSlots << kPageShift, VK_BUFFER_USAGE_TRANSFER_DST_BIT, audit_buf, audit_alloc, &map, false) || !map) return;
+        audit_map = (uint8_t*)map;
+        for (uint32_t s = kAuditSlots; s-- > 0;) audit_free.push_back(s);
+        logf("vk: verify mirrors: on");
+    }
+    bool read = false;
+    while (!audit_looks.empty() && audit_looks.front().value <= mem_completed) {
+        const AuditLook a = audit_looks.front();
+        audit_looks.pop_front();
+        if (!read) invalidate_mapped(audit_alloc, (uint64_t)kAuditSlots << kPageShift), read = true;
+        const uint8_t* copy = audit_map + ((uint64_t)a.slot << kPageShift);
+        uint8_t memory[4096];
+        const bool got = guarded_copy(memory, (const uint8_t*)host->guest_base() + (a.page << kPageShift), sizeof memory);
+        const bool moved = !got || page_gen(a.page) != a.gen || host->page_written(a.page) || gpu_page(a.page);
+        const auto r = audit_judge.look(a.page, a.gen, page_verify::hash(memory, 4096), page_verify::hash(copy, 4096), moved, now);
+        audit_count[r]++;
+        if (r == mirror_audit::kStale || r == mirror_audit::kHealed) {
+            std::lock_guard lk(audit_stale_mu);
+            if (r == mirror_audit::kStale) audit_stale_pages[a.page] = now;
+            else audit_stale_pages.erase(a.page);
+            memory_audit_stale.store((uint32_t)audit_stale_pages.size(), std::memory_order_relaxed);
+        }
+        if (r == mirror_audit::kStale) audit_tell(a, memory, copy);
+        if (r == mirror_audit::kTold && mirror_audit_mode() == 2) {   // (put right, as a write of the game's would)
+            std::lock_guard lk(audit_stale_mu);
+            if (const auto s = audit_stale_pages.find(a.page); s != audit_stale_pages.end() && now - s->second >= kAuditRepair) {
+                host->mark_written((const uint8_t*)host->guest_base() + (a.page << kPageShift), 4096);
+                logf("vk: STALE MIRROR page %#llx put right (frame %llu)", (unsigned long long)(a.page << kPageShift), (unsigned long long)texture_frame_no());
+            }
+        }
+        audit_free.push_back(a.slot);
+    }
+    uint32_t left = kAuditEach;
+    std::map<VkBuffer, std::vector<VkBufferCopy>> copies;
+    auto take = [&](Pool& p, uint64_t page) {   // (false: no more this time)
+        const uint64_t guest = page << kPageShift;
+        if (guest < p.lo || guest + 4096 > p.hi || page_gen(page) > p.synced_gen || !sparse_has(p, guest - p.lo, 4096) || gpu_page(page) ||
+            host->page_written(page))
+            return true;
+        if (!left || audit_free.empty()) return false;
+        const uint32_t slot = audit_free.back();
+        audit_free.pop_back();
+        append_capture_copy(copies[p.mirror], {guest - p.lo, (uint64_t)slot << kPageShift, 4096});
+        p.last_value = std::max(p.last_value, mem_rec_value);   // (its mirror stays until this is done)
+        audit_looks.push_back({page, page_gen(page), mem_rec_value, slot});
+        left--;
+        return true;
+    };
+    std::vector<uint64_t> due;
+    audit_judge.due(now, kAuditEach / 2, due);
+    for (uint64_t page : due) {
+        auto it = imported.upper_bound(page << kPageShift);
+        if (it == imported.begin()) continue;
+        Pool& p = std::prev(it)->second;
+        if (p.mstate == Pool::MIRROR_ON && p.mirror) take(p, page);
+    }
+    static uint64_t at = 0;   // (the next guest address to look at)
+    uint32_t walked = 0;      // (pages passed over: at most kAuditWalk a submission)
+    while (left && walked < kAuditWalk) {
+        auto it = imported.upper_bound(at);
+        if (it != imported.begin() && std::prev(it)->second.hi > at) --it;
+        while (it != imported.end() && (it->second.mstate != Pool::MIRROR_ON || !it->second.mirror)) ++it;
+        if (it == imported.end()) {
+            at = 0, audit_passes++;
+            break;
+        }
+        Pool& p = it->second;
+        at = std::max(at, p.lo);
+        bool more = true;
+        while (at < p.hi && walked < kAuditWalk) {
+            // (the game's pools alone: the GPU reads nothing else of it)
+            const auto g = std::upper_bound(guest_pools.begin(), guest_pools.end(), at + 4095, [](uint64_t v, const GuestPool& q) { return v < q.lo; });
+            if (!GuestPool::overlapping(guest_pools, at, at + 4096)) {
+                at = g == guest_pools.end() ? p.hi : std::max(at + 4096, g->lo & ~4095ull);
+                walked++;
+                continue;
+            }
+            if (!(more = take(p, at >> kPageShift))) break;
+            at += 4096, walked++;
+        }
+        if (!more) break;
+    }
+    if (!copies.empty()) {
+        VkCommandBuffer up = upload_command_buffer();
+        full_barrier(up, "barrier (verify mirrors)");
+        for (const auto& [mirror, rs] : copies) vkCmdCopyBuffer(up, mirror, audit_buf, (uint32_t)rs.size(), rs.data());
+        full_barrier(up, "barrier (verify mirrors: done)");
+    }
+    static uint64_t logged;
+    if (mirror_epoch - logged >= 1200) {
+        logged = mirror_epoch;
+        logf("vk: verify mirrors: %lld passes; pages looked at: %lld the same, %lld written meanwhile, %lld looks at suspects; STALE %lld (%lld "
+             "of them in pools the GPU writes through pointers), %zu of them stale now, %lld put right",
+             (long long)audit_passes, (long long)audit_count[mirror_audit::kSame], (long long)audit_count[mirror_audit::kMoved],
+             (long long)audit_count[mirror_audit::kSuspect], (long long)audit_count[mirror_audit::kStale], (long long)audit_stale_pointers,
+             audit_judge.stale(), (long long)audit_count[mirror_audit::kHealed]);
+    }
+}
+} // namespace
+
 /// The pages of the pool the CPU wrote since its mirror's sync, copied in (the upload command buffer)
 void mirror_sync(Pool& p) {
 #ifdef TRACY_ENABLE
@@ -5917,6 +6084,10 @@ BufferRef gpu_buffer(uint64_t gpu, uint64_t size) {
 }
 
 void memory_pool_created(uint64_t gpu, uint64_t size) {
+    if (mirror_audit_on()) {
+        std::lock_guard lk(audit_born_mu);
+        audit_born[gpu] = {gpu + size, (uint64_t)import_now_ms()};
+    }
     // (RX_VK_BG_IMPORT=1 only: imported eagerly, every pool the game made, most never used by the GPU, the thread's
     // page locking stalled the game's threads (3-7 fps); chunked imports at first use are the default)
     static const bool on = env_on("RX_VK_BG_IMPORT");
@@ -6301,6 +6472,16 @@ void note_direct_write(Pool& p, uint64_t off, uint64_t size) {   // (pools_mu he
         wb_pages_note(p.lo + off, p.lo + std::min(off + size, p.hi - p.lo), mem_rec_value, 0);
 }
 
+/// (mirror_audit.h) The GPU is to read [guest, guest + size): a line where a stale page is in it, once a page and kind of use
+void memory_audit_read(uint64_t guest, uint64_t size, const char* what) {
+    if (!size) return;
+    std::lock_guard lk(audit_stale_mu);
+    static std::set<std::pair<uint64_t, std::string>> told;
+    for (auto it = audit_stale_pages.lower_bound(guest >> kPageShift); it != audit_stale_pages.end() && it->first <= (guest + size - 1) >> kPageShift; ++it)
+        if (told.size() < 400 && told.insert({it->first, what}).second)
+            logf("vk: STALE MIRROR page %#llx is read as %s: %#llx, %llu bytes (frame %llu)", (unsigned long long)(it->first << kPageShift), what,
+                 (unsigned long long)guest, (unsigned long long)size, (unsigned long long)texture_frame_no());
+}
 BufferRef gpu_buffer_bind(uint64_t gpu, uint64_t size, bool written) {
     if (written) texture_gpu_wrote(gpu, size);
     // (below 1 TB a GPU address is the guest address itself, and a pool holds the whole range or nothing: the host's
@@ -7208,6 +7389,7 @@ void memory_begin_submission() {
     imports_give_back();
     if (tex_capture_on()) publish_tex_spans(texture_frame_no());
     if (!mirror_on()) return;
+    if (mirror_audit_on()) audit_step();   // (RX_VK_VERIFY_MIRRORS)
     mirrors_trim();
     if (mirror_heat_on()) {   // (longshot: mirrors_by_heat; the heat decays by a quarter every 16 submissions)
         if (mirror_epoch % 16 == 0)

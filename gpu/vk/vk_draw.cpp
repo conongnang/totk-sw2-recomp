@@ -5381,6 +5381,7 @@ inline void ubo_ssbo_fast_log_summary_if_due() {
 /// Resolves a read-only UBO/SSBO GPU range through the per-thread 64x2-way L1 ReadSpanTable when
 /// RX_VK_UBO_SSBO_FAST is on, validating 1:1 parity against gpu_buffer_bind in =check mode.
 [[gnu::always_inline]] inline BufferRef fast_read_bind(uint64_t addr, uint64_t size) {
+    if (memory_audit_stale.load(std::memory_order_relaxed)) [[unlikely]] memory_audit_read(addr, size, "a constant or storage buffer");
     if (ubo_ssbo_fast_mode == 0) return gpu_buffer_bind(addr, size, false);
     const uint64_t stamp = g_bind_stamp_fast.load(std::memory_order_relaxed);
     if (ubo_ssbo_fast_mode == 1) {
@@ -12935,6 +12936,11 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         st_mesh++;
         st_draws++, ps.draws++;
         return;
+    }
+    if (memory_audit_stale.load(std::memory_order_relaxed)) {   // (RX_VK_VERIFY_MIRRORS: ahead of what the caches below skip)
+        for (int i = 0; i < 15; i++)
+            if (s.vbuf[i].address) memory_audit_read(s.vbuf[i].address, s.vbuf[i].size, "vertices");
+        if (d.indexed && !d.indirect) memory_audit_read(d.ibuf, (uint64_t)std::max(d.count, 1) << d.itype, "indices");
     }
     // vertex streams (from their pools, strides dynamic) and the zero stream
     // (the same streams are bound for draw after draw: the pool lookup, which was ~8% of a race under the lock, is
