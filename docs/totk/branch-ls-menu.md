@@ -71,6 +71,14 @@ waits at most 1 ms for the UI's thread), `RX_VK_UI_KEEP` (an unchanged UI frame'
 Tests not seen failing without their fix: `what_fits_inside_a_border_of_a_fraction_does_not_scroll`,
 `a_scrollbar_cut_by_the_view_round_it_...`, `a_mouse_that_moved_in_an_earlier_present_is_not_still`.
 
+## Seen in the game
+
+2026-12-27, main `1f8ea28`, runs with the keys of `RX_VK_MENU_SCRIPT` and pictures (`HOS_HEADLESS=1`, `RX_VK_SHOT_MENU=1`): points 1 and
+2 below with the keyboard's keys: the menu opened and closed three times, its page there each time but for one picture soon after the first opening; the
+Controls page and a control's own page; Back page by page. "UI: cost": 0.03 to 0.04 ms median, 0.4 to 1.1 ms p99, 0.8 to 2.7 % shown a present
+late. Mended since: Esc soon after Insert (`game/crates/ui/src/thread.rs`), names that ran out of their boxes. Not seen: a real
+controller, a change of a binding kept over a restart, points 3 to 6.
+
 ## To look for in a run
 
 1. Insert, several times: the menu opens at once the second time, with the right values after a setting changed meanwhile.

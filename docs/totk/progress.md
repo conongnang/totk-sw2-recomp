@@ -56,9 +56,23 @@ finding a later agent needs.
   | [branch-ls-stalls.md](branch-ls-stalls.md) | WriteTexels without a wait for the GPU; the log names what the game's threads wait for; frame pacing at a held cap |
   | [branch-ls-upscale.md](branch-ls-upscale.md) | FSR 3.1's passes do less work (their time not measured) |
   | [branch-ls-fixes.md](branch-ls-fixes.md) | 14 smaller fixes: cheats of a mod switched off, crash logs without game memory, controllers, Linux |
-  | [branch-ls-drawahead.md](branch-ls-drawahead.md) | a helper thread that prepares draws, **off** (`RX_VK_DRAW_AHEAD=1`): its first check named wrong buffers, which was the check's own mistake; the mended check has not run yet |
+  | [branch-ls-drawahead.md](branch-ls-drawahead.md) | a helper thread that prepares draws, **on from 6 physical cores** (`RX_VK_DRAW_AHEAD=0`: off): a frame takes 8.58 ms in place of 9.14 in Hyrule Field |
+  | [branch-ls-menu.md](branch-ls-menu.md) | the Insert menu: one Controls page, a menu that opens again at once, the wheel over the tabs, search results that open at their row |
   | [branch-tr-host.md](branch-tr-host.md) | the frame's threads on a hybrid CPU's fast cores (`HOS_PCORE`), a save's stuck work copy, two crash guards |
   | [branch-tr-render.md](branch-tr-render.md) | whole-target clears as load ops, a refused recording stops the run |
+- **The Insert menu, checked in the game** (2026-12-27, build `1f8ea28`, pictures of each step). The tabs, the one Controls page and a
+  control's own page draw and go back right; the menu costs 0.03 to 0.04 ms a frame in the middle, 0.4 to 1.1 ms at the 99th percentile. Two mistakes found
+  in the runs and mended: Esc soon after Insert often did nothing (Longshot `150ebe84b` has the same mistake: a Back told on a
+  frame that a newer one replaced was lost, `game/crates/ui/src/thread.rs`), and "Right button" ran out of its box.
+- **The controller's guide button and the menu**: it is the Controller menu button row's Home, on by default, and SDL's table for XInput
+  pads has it. The user has it as missing. One gap found and closed: where the game reads XInput itself (SDL has no pad, or Windows' Xbox mode)
+  it asked `XInputGetState`, which never tells of that button. **No press of a real controller has been seen**: none was plugged in.
+  The log now says what opened the menu ("menu: opened (the controller's Home button)"), so one press tells.
+- **The tests, run whole for the first time since the merges**: 69 failed, nine do now. Most only wanted `g++`, `gcc` or `cc`, which are launchers to the
+  portable clang now (`work\portable\gxx`, first in PATH); seven followed code the merges had moved, mended; **eight fail for what
+  this fork leaves out** of Longshot (its saves, state lists, guide pictures): `test_dev_ab`, `test_dev_game_tests`,
+  `test_guide_screenshots`, `test_no_game_title`, `test_parity_gates`, `test_pipeline_state_sources`, `test_routes`,
+  `test_ship_state_list`. `test_walk_key` fails for a new clang warning in its own code. On `21a8422`, before the merges, these nine fail too.
 - **Issue 22, mods that add actors: fixed and shown** ([branch-rsdb22.md](branch-rsdb22.md)). The game's RSDB heap was full; it has 4 MiB more. With
   400 added actors the old size crashes as reported, the new one starts with 1,200.
 - **Issue 21, squares on floors: not reproduced** ([branch-floor21.md](branch-floor21.md)). The likely cause was shown by a probe alone, not in the

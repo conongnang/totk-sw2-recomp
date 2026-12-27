@@ -1,8 +1,7 @@
 # fix/ls-drawahead: a helper thread prepares the next draws for the render thread (2026-12-27)
 
-Longshot `d44ed8e69` (#4220, 34 files) ported. **Off by default.** `RX_VK_DRAW_AHEAD=1` turns it on, `=2` checks it. The check has
-run in the game once (below); what it called wrong was the check's own mistake, now fixed, and it has not run again since. `=1` has not been
-run or timed.
+Longshot `d44ed8e69` (#4220, 34 files) ported. **On from 6 physical cores** since it was checked and timed in the game (at the end of this page); `RX_VK_DRAW_AHEAD=0` turns it
+off, `=2` checks it. What the check's first run called wrong was the check's own mistake.
 
 ## What it does
 
@@ -66,12 +65,12 @@ run anywhere but on the render thread's core, and where the host keeps no core i
 
 ## Switches
 
-- `RX_VK_DRAW_AHEAD`: unset or 0 off; 1 on; 2 the check: nothing taken, every packet compared with the draw as made. `HOS_AB` may
+- `RX_VK_DRAW_AHEAD`: unset: on from 6 physical cores; 0 off; 1 on; 2 the check: nothing taken, every packet compared with the draw as made. `HOS_AB` may
   flip it.
 
 ## Left out of Longshot's commit
 
-- On by default from 6 cores (`draw_ahead` in the device policy, and its tests): off here until it is measured.
+- The device policy's `draw_ahead` and its tests: the same rule is `ahead_core.h` `by_default` here.
 - The parts for macOS, headsets, `RX_VK_ADMISSION`'s handover, segment binding, glass inputs: this fork has none of them.
 - Its doctest layout: the packet test is `tests/draw_ahead_test.cpp` with `tests/test_draw_ahead.py`, in this fork's way.
 
@@ -122,10 +121,17 @@ for its clears is begun by `draw()` itself.
 
 ## Not checked
 
-The game with the check as it is now, `RX_VK_DRAW_AHEAD=1`, and any time. The check compares a copy's place and size, not its bytes: a
+The check compares a copy's place and size, not its bytes: a
 taken packet makes its own copy with the function the draw uses. The Linux side is compiled by nobody here.
 
 ## What to look for in a run
+
+Done (1, 3, 4), 2026-12-27. The check: 10 million packets in Akkala, then 6.4 million in Hyrule Field, by a bokoblin camp, outside and inside a shrine, with
+the Insert menu opened: 0 wrong in each. The time: six runs of one route in Hyrule Field with no window (`HOS_HEADLESS=1`), three with
+`HOS_AB=RX_VK_DRAW_AHEAD=1,3,40` and three the other way round (`RX_VK_DRAW_AHEAD=1` and `HOS_AB=RX_VK_DRAW_AHEAD=0,3,40`), so that each place of the
+route has both sides (three alone do not tell the switch from the place): 9.14 ms a frame off, 8.58 on (-0.55, 95 % -0.65 to -0.46), faster at all 21
+places; 112 and 119 fps; 1 % low 50.6 and 53.7; the render thread's draws 4.22 ms, 1.08 less. Since then on by itself from 6 cores.
+Not checked: an upscaler, a texture pack, a ReShade preset, the Depths, a cutscene's length, any other PC.
 
 1. **`RX_VK_DRAW_AHEAD=2` first**, some minutes in several places (Lookout Landing, the Depths, a menu, a cutscene), then again with
    an upscaler on (the camera's jitter), a ReShade preset, and a texture pack if there is one:
