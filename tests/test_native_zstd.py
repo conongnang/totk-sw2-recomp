@@ -764,6 +764,10 @@ def totk_checks(exe, tmp, quick=False):
     chk(calls[0][0] == 0 and calls[0][1] == 0, "totk: a decode in place done on the host (%s)" % (calls[0][:2],))
     if quick:
         return chk.failed
+    # an output or input that runs past every address: left to the game's decoder, nothing written or marked
+    for what, room, n in (("output room", 2 ** 64 - 0x100, len(frame)), ("input", len(small), 2 ** 64 - 0x100)):
+        calls, _ = run(exe, tmp, [([(SRC[0], frame)], [WORK, DST, room, SRC[0], n, 0, 0, 0])], totk=True)
+        chk(calls[0][0] == 0 and calls[0][1] == 0, "totk: a decode with a wrapping %s done on the host (%s)" % (what, calls[0][:2]))
     # outside TotK the same in-place call is the host's (the generic path is as it was)
     calls, _ = run(exe, tmp, [([(at, compress(text))], [WORK, DST, len(text), at, len(compress(text)), 0, 0, 0])])
     chk(calls[0][0] == 1, "outside totk: a decode in place left to the lifted code")

@@ -1,13 +1,16 @@
-"""TotK's crash guards ported from TotK Recomp (sites totk.abilityTarget, totk.reportHandle; host/totk_guards.c), no game.
+"""TotK's crash guards ported from TotK Recomp (sites totk.abilityTarget, totk.reportHandle, totk.hitListEmpty,
+totk.brokenVariant; host/totk_guards.c), no game.
 
-Two random crashes TotK Recomp guards on Switch 1 (its patch sets optref, ability and report) and that the Switch 2
-build has in the same code:
+Crashes TotK Recomp guards on Switch 1 (its patch sets optref, ability, report and destruct) and that the Switch 2 build
+has in the same code:
 - An ability's target pick (Recall, Ultrahand) loads the result holder from its owner (+0x6b0) and the target actor
   from the holder; the holder can be all ones (players' reports) or reused memory, and the game faults on the holder,
   the actor, the actor's link record, its component or the reference word it updates.
 - gsys::ModelScene::calcGPU_'s per-object loop follows a report handle and the row index it reads with no bound.
 - A charged attack's hit pass hands an empty hit list's stale first item to the hit handler (above 60 fps the pool of
   10 hit records fills and the list stays empty): site totk.hitListEmpty jumps to the game's count check instead.
+- A destructible actor with every piece broken has no model variant on, and its setup reads the first one's type at
+  address 0 while the area loads: site totk.brokenVariant jumps to where the setup's own null tests go.
 
 This checks both sites' rows (a replace of the load, TotK's build only, the signature's word the load itself), that the
 engine, the Rust bindings, the C header and the owners' list name the callbacks, and the callbacks compiled against a
@@ -189,13 +192,23 @@ int main(int argc, char **argv) {
     memset(heap, 0, sizeof heap);
     assert(hit(3) == 0);                                /* (hits: the game hands them on) */
     assert(hit(0) == on);                               /* (empty: to the game's count check, the guard on) */
+    /* ---- the first enabled model variant of a destructible actor */
+    Ctx v;
+    memset(&v, 0, sizeof v);
+    v.x[0] = at(0x40);
+    assert(hos_site_totk_broken_variant(&v) == 0);      /* (a variant: its type read as shipped) */
+    v.x[0] = 0;
+    assert(hos_site_totk_broken_variant(&v) == on);     /* (none: past the read, the guard on) */
     return 0;
 }
 '''
 
 
-JUMPS = {   # name: (callback, fn, offset, to)
-    "totk.hitListEmpty": ("hos_site_totk_hit_list_empty", "f_82a039c0", 0x3c4, 0x3d4),
+JUMPS = {   # name: (callback, fn, offset, to, args, the word at the site, the word at to where the signature or a guard has it)
+    "totk.hitListEmpty": ("hos_site_totk_hit_list_empty", "f_82a039c0", 0x3c4, 0x3d4, [], 0xF94002A8, 0xB98003E8),
+    # (ldr x8, [x21], the stale item's read; ldrsw x8, [sp])
+    "totk.brokenVariant": ("hos_site_totk_broken_variant", "f_809a6bbc", 0x94, 0xd4, ["x0:ptr:variant"], 0xB9400008, None),
+    # (ldr w8, [x0], the missing variant's type)
 }
 
 
@@ -225,17 +238,19 @@ def check_rows():
         assert 0 <= k < len(words), "the signature covers the load"
         assert int(words[k].split("/")[0], 16) == word, f"{name}: the site is the load {word:#x}"
         check_bindings(name, callback)
-    for name, (callback, fn, offset, to) in JUMPS.items():
+    for name, (callback, fn, offset, to, args, word, landing) in JUMPS.items():
         rows = [s for s in table["site"] if s["name"] == name]
         assert len(rows) == 1, f"one {name} row"
         row = rows[0]
         assert row["at"] == "jump" and row["engine"] == callback and row["thread"] == "worker", row
         assert list(row["builds"]) == ["6fc84352"], "TotK's build alone"
         assert row["builds"]["6fc84352"] == {"fn": fn, "offset": offset, "to": to}, row["builds"]
+        assert row["args"] == args, row
         words = row["signature"].split()
         k = (offset - row["signature_offset"]) // 4
-        assert int(words[k], 16) == 0xF94002A8, f"{name}: the site is ldr x8, [x21], the stale item's read"
-        assert int(words[(to - row["signature_offset"]) // 4], 16) == 0xB98003E8, f"{name}: to is ldrsw x8, [sp]"
+        assert int(words[k], 16) == word, f"{name}: the site is the read {word:#x}"
+        if landing:
+            assert int(words[(to - row["signature_offset"]) // 4], 16) == landing, f"{name}: to is {landing:#x}"
         check_bindings(name, callback)
 
 
@@ -256,7 +271,7 @@ def main():
                         str(source), "-o", str(exe)], check=True)
         for case in ("on", "off", "oot"):
             subprocess.run([str(exe), case], check=True)
-    print("PASS: TotK's ability target, report handle and empty hit list are checked where the game reads them")
+    print("PASS: TotK's ability target, report handle, empty hit list and missing model variant are checked where the game reads them")
 
 
 if __name__ == "__main__":

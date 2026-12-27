@@ -63,6 +63,10 @@ they were. A folder that cannot be made or written ends the start. With no such
 mod the saves are the folder above, untouched. A transfer to an emulator copies `save/<user id>/` alone. (In these docs
 a "profile" is the launcher's alone; the mod API keeps its names, `storage.saves.profile` and `SaveProfile`.)
 
+**A work copy that cannot be removed.** Each mount starts from a fresh `save-work/<user id>/`. When the last run's cannot be
+deleted within a second (a file another program keeps open, or one made by a run as administrator), this run's copy is
+`save-work/<user id>-2/` (up to `-9`), and a later start removes what it can.
+
 **Written in place.** The game writes a work copy, `save-work/<user id>/`, which its Commit publishes. When that copy
 can't be made at the mount (a link in the save folder, a full disk), it writes the save folder itself. Then the host first
 copies a file the game is about to change to `save-work/<user id>.<folder>-<file>.<n>.kept`, for example

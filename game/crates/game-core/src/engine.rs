@@ -200,6 +200,7 @@ fn features() -> Vec<EngineCallback> {
         EngineCallback { site: "totk.abilityTarget", handler: Handler::C(host_sys::sites::totk_ability_target()) },
         EngineCallback { site: "totk.reportHandle", handler: Handler::C(host_sys::sites::totk_report_handle()) },
         EngineCallback { site: "totk.hitListEmpty", handler: Handler::C(host_sys::sites::totk_hit_list_empty()) },
+        EngineCallback { site: "totk.brokenVariant", handler: Handler::C(host_sys::sites::totk_broken_variant()) },
         // ---- fix/shadowq: TotK's sun shadow map size, the host's C (host/totk_quality.c) ----
         EngineCallback { site: "totk.shadowSize", handler: Handler::C(host_sys::sites::totk_shadow_size()) },
         // ---- fix/camera: TotK's direct mouse camera, the host's C (host/totk_camera.c) ----

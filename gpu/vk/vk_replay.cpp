@@ -71,6 +71,7 @@
 #ifndef LONGSHOT_ENV_H   // (env_on: the switches' one rule)
 #include "longshot_env.h"
 #endif
+#include "frame_cpus.h"   // (a hybrid CPU: the recorder thread on its fast cores)
 #include "vk_programs.h"
 #include "catchup_causes.h"   // (TotK NS2E: which of the game's calls waited for the render thread, for the log)
 #include "pick_watch.h"   // (TotK NS2E: what the CPU reads of Ultrahand's candidate list, for the log)
@@ -338,6 +339,11 @@ std::atomic<uint64_t> q_values{0};   // the fence values handed out (a submit or
 // (RX_VK_RECORDER=thread: the recorder thread named, and above normal priority as the render thread)
 // RX_VK_RECORDER_PIN (experiment): next = the physical core below the reserved one (the replay thread's: hos_reserved_cpus),
 // sibling = the reserved core itself (shares it with the replay thread), or a hex mask; unset: not pinned
+// (TotK NS2E) Unset on a hybrid CPU under Windows: kept to its fast cores without the reserved one, as the game's main thread and
+// its Presentation Thread are (frame_cpus.h; HOS_PCORE=0: not pinned)
+#ifdef _WIN32
+uint64_t fastest_kind_cpus();
+#endif
 const bool rec_thread_hook = (::mkwvk::rec::g_thread_start_hook = [] {
     SetThreadDescription(GetCurrentThread(), L"mkw_vk recorder");
 #ifdef TRACY_ENABLE
@@ -345,8 +351,18 @@ const bool rec_thread_hook = (::mkwvk::rec::g_thread_start_hook = [] {
 #endif
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     const char* pin = getenv("RX_VK_RECORDER_PIN");
-    if (!pin || !*pin) return;
     const uint64_t reserved = host && host->reserved_cpus ? host->reserved_cpus() : 0;
+    if (!pin || !*pin) {
+#ifdef _WIN32
+        DWORD_PTR proc = 0, sys = 0;
+        if (!env_on_or("HOS_PCORE", 1) || !GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) return;
+        const uint64_t fast = frame_cpus((uint64_t)proc, fastest_kind_cpus(), reserved);
+        if (fast && SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)fast))
+            ::mkwvk::logf("vk: the recorder thread on the CPU's fast cores, logical processors %#llx (HOS_PCORE=0: any)",
+                          (unsigned long long)fast);
+#endif
+        return;
+    }
     uint64_t m = 0;
     if (!strcmp(pin, "next")) m = reserved ? reserved >> __builtin_popcountll(reserved) : 0;
     else if (!strcmp(pin, "sibling")) m = reserved;

@@ -1199,7 +1199,13 @@ static DWORD WINAPI display_main(void *p) {
    game itself goes on starting as it did: held at the start instead, it left holes in the ground */
 void hos_renderer_wait(void) {
     if (env_on("HOS_NO_RENDERER_WAIT")) return;   /* (=0: the wait, as without it) */   /* (a test: the game's first GPU work no longer waits for the renderer, as before lighting-fix) */
-    if (renderer_up) WaitForSingleObject(renderer_up, INFINITE);
+    if (!renderer_up) return;
+    /* (totk) TotK's Presentation Thread, the best priority there is on its core, waits here, for seconds while the shaders are
+       prepared. It kept its virtual core meanwhile: the eight game threads of that core stood still for two seconds, then ran
+       without one (hos_thread.c's escape), which is not how the game's threads share a core. A block gives it up, as any other */
+    const int away = env_on_or("HOS_RENDERER_WAIT_AWAY", 1) && hos_vcore_away();
+    WaitForSingleObject(renderer_up, INFINITE);
+    if (away) hos_vcore_back();
 }
 
 void hos_display_start(void) {

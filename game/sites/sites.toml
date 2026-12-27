@@ -5143,6 +5143,23 @@ signature = "f94007f5 f94002a8 911303e1 f9400100 94000000/fc000000 b98003e8 3400
 guards = [{ offset = 0x37c, signature = "34000248" }, { offset = 0x3a4, signature = "34000108" }]   # (the two loops' cbz w8 to the site: an empty list)
 builds.6fc84352 = { fn = "f_82a039c0", offset = 0x3c4, to = 0x3d4 }   # (ldr x8, [x21]) # (ldrsw x8, [sp]: the game's count check)
 
+# A destructible rock or wall with every piece broken (TotK Recomp's set destruct, Switch 1 1.4.3 main+0x96b4c4 in
+# main+0x96b434; the same code in the Switch 2 main, the only `ldr w8, [x0]; sub w8, w8, #7` there): the function asks the
+# actor's model group for its first enabled variant (vtable+0x20, null when none is on) and reads the variant's type with no
+# test. A null one goes where the function's own null tests before it go: only the type's store is skipped.
+[[site]]
+name = "totk.brokenVariant"
+engine = "hos_site_totk_broken_variant"
+doc = "A destructible actor's setup is about to read the type of its first enabled model variant (ldr w8, [x0]): non-zero for no variant (every piece broken), and the setup goes past the read, as for the null pointers it tests before"
+at = "jump"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:variant"]
+signature_offset = 0x84
+signature = "f9400288 aa1403e0 f9401108 d63f0100 b9400008 51001d08 7100751f"   # (ldr x8, [x20]; mov x0, x20; ldr x8, [x8, #0x20]; blr x8; ldr w8, [x0]; sub w8, w8, #7; cmp w8, #0x1d)
+guards = [{ offset = 0x80, signature = "b40002b4" }, { offset = 0xcc, signature = "f9408eca b8297948" }]   # (cbz x20 to +0xd4, the function's own null test; ldr x10, [x22, #0x118]; str w8, [x10, x9, lsl #2]: all that is skipped)
+builds.6fc84352 = { fn = "f_809a6bbc", offset = 0x94, to = 0xd4 }   # (ldr w8, [x0]) # (adrp x8: the function's next part)
+
 # ---- fix/shadowq: TotK's quality sets (host/totk_quality.c): the sun shadow map size and cascade range, the grass
 # range, the lightning above 60 fps. TotK Recomp's sets shadow, cascade, grass and lightning (Switch 1 1.4.3
 # main+0x683604, 0x6836ec, 0x683740; 0xa38e58.., 0x2063454..; 0x62b1fc, 0x62b3d8, 0x62b51c), found again by their code's

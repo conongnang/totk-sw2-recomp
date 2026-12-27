@@ -11,6 +11,7 @@
 #include "hos_report_prefixes.h"
 #ifndef LONGSHOT_ENV_H   /* (env_on: the switches' one rule) */
 #include "../gpu/vk/compat/longshot_env.h"
+#include "../gpu/vk/frame_cpus.h"   /* (a hybrid CPU: the frame's threads on its fast cores) */
 #endif
 #include <errno.h>
 #include <stdint.h>
@@ -1252,20 +1253,64 @@ uint64_t hos_reserved_cpus(void) {
     return mask;
 }
 
-void hos_thread_pin(void *h, const char *name) {
+#if defined(_WIN32)
+/* (TotK NS2E) The logical processors of the cores of the fastest kind (EfficiencyClass) in the calling thread's group; 0
+   when they could not be read. Read again for each of the frame's two threads as it is named, not kept. */
+static uint64_t fastest_cpus(void) {
+    DWORD len = 0;
+    uint64_t mask = 0;
+    int best = -1;
+    GROUP_AFFINITY ga;
+    const WORD group = GetThreadGroupAffinity(GetCurrentThread(), &ga) ? ga.Group : 0;
+    if (GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &len) || GetLastError() != ERROR_INSUFFICIENT_BUFFER) return 0;
+    char *buf = (char *)malloc(len);
+    if (buf && GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)buf, &len))
+        for (DWORD at = 0; at < len;) {
+            const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *e = (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)(buf + at);
+            if (!e->Size) break;
+            if (e->Relationship == RelationProcessorCore && e->Processor.GroupCount && e->Processor.GroupMask[0].Group == group) {
+                const int cls = e->Processor.EfficiencyClass;
+                if (cls > best) best = cls, mask = 0;
+                if (cls == best) mask |= (uint64_t)e->Processor.GroupMask[0].Mask;
+            }
+            at += e->Size;
+        }
+    free(buf);
+    return mask;
+}
+#endif
+/* The logical processors a game thread is kept to: all of the process's but the reserved core's; on a CPU with a larger L3,
+   those that share it; and the frame's serial threads (serial_name) on a hybrid CPU's fast cores alone (gpu/vk/frame_cpus.h,
+   HOS_PCORE=0: not). A thread named again gets the mask of its new name. */
+static void game_cpus(void *h, const char *name) {
     const uint64_t reserved = hos_reserved_cpus();
 #if defined(_WIN32)
     const uint64_t cache = hos_cache_cpus();   /* (longshot: the cores of the largest L3, when the CPU's differ) */
 #else
     const uint64_t cache = 0;
 #endif
-    if (reserved || cache) {
-        DWORD_PTR proc = 0, sys = 0;
-        GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys);
-        uint64_t may = (uint64_t)proc;
-        if (cache && (may & cache)) may &= cache;
-        if (may & ~reserved) SetThreadAffinityMask(h, (DWORD_PTR)(may & ~reserved));
+    if (!reserved && !cache) return;
+    DWORD_PTR proc = 0, sys = 0;
+    GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys);
+    uint64_t may = (uint64_t)proc;
+    if (cache && (may & cache)) may &= cache;
+#if defined(_WIN32)
+    if (serial_name(name) && env_on_or("HOS_PCORE", 1)) {
+        const uint64_t fast = frame_cpus(may, fastest_cpus(), reserved);
+        if (fast) {
+            may = fast;
+            hos_log("threads: %s on the CPU's fast cores, logical processors %#llx (HOS_PCORE=0: any but the replay's)", name,
+                    (unsigned long long)may);
+        }
     }
+#else
+    (void)name;
+#endif
+    if (may & ~reserved) SetThreadAffinityMask(h, (DWORD_PTR)(may & ~reserved));
+}
+
+void hos_thread_pin(void *h, const char *name) {
+    game_cpus(h, name);
     static NameSpec pins[24], prios[24];
     static int npins = -1, nprios;
     static SRWLOCK lk = SRWLOCK_INIT;

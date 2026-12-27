@@ -391,7 +391,9 @@ int hos_zstd_stream(Ctx *c) {
        which the game's zstd rejects some valid frames (corruption_detected on a 473 KB frame libzstd decodes), and the
        game relies on that answer. Told by its return address (ZF_TOTK_KEEP_LR);
      - a call whose input lies in its output room (in place) keeps the game's decoder: the result depends on how the
-       decoder's writes overtake its reads;
+       decoder's writes overtake its reads. So does one whose input or output runs past the addresses a process has
+       (ZF_ADDRESS_END; TotK Recomp's 9a61f1f1): the sum that tells the two apart would wrap, the host's marks would take the
+       whole length and check mode would allocate it, while the game's decoder stops at the frame's own sizes;
      - a frame libzstd refuses goes to the game's decoder, which writes its own answer (one the game's older copy accepts
        still decodes).
    HOS_ZSTD_CHECK=1 (TotK only) decodes each call both ways: libzstd into a buffer of its own, then the game's decoder (the
@@ -399,6 +401,7 @@ int hos_zstd_stream(Ctx *c) {
    the two differ is logged (the first 8). */
 #define ZF_TOTK_FN 0x803a8de0ull        /* f_803a8de0, ZSTD_decompressMultiFrame */
 #define ZF_TOTK_KEEP_LR 0x8071a2ccull   /* the return address of f_8071a228's call: its static context */
+#define ZF_ADDRESS_END (1ull << 47)
 #include "game_call.h"
 static __thread int zf_inside;   /* (the check mode's call of the game's decoder: the site inside it answers 0) */
 
@@ -450,6 +453,8 @@ int hos_zstd_frames(Ctx *c) {
     if (totk) {
         if (zf_inside) return 0;
         if (c->x[30] == ZF_TOTK_KEEP_LR) return zf_to_game("whole-buffer decode with the static context the game relies on");
+        if (src >= ZF_ADDRESS_END || n > ZF_ADDRESS_END - src || dst >= ZF_ADDRESS_END || room > ZF_ADDRESS_END - dst)
+            return zf_to_game("whole-buffer decode of a length no buffer has");
         if (room && src < dst + room && dst < src + n) return zf_to_game("whole-buffer decode in place");
     }
     if (c->x[5] || c->x[6] || G32(dctx + D_FORMAT)) {
