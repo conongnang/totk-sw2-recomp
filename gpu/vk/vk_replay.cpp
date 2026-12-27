@@ -8459,6 +8459,7 @@ void vmap_changing(uint64_t gpu, uint64_t size) {
         if (behind) {
             wait_queue_empty();
             listed_after = texture_gpu_written_in(gpu, size);
+            catchup::remap_looked(listed_after);
         }
     }
     if (log_calls && logged++ < 300)

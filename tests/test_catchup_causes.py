@@ -104,6 +104,16 @@ int main() {
     }
     check(lines.size() == 3 && said().find("nvnQueueFinish 0 (1 of 1 calls held, 8.0 ms") == 0,
           "a wait for the GPU alone counts, and is told again after a line");
+    for (const bool found : {false, true, false}) {
+        catchup::Held h(catchup::kRemap, 0x10000000000, 0x10000);
+        queue(9), catchup::remap_looked(found);
+    }
+    const std::string r = said();
+    std::printf("      %s\n", r.c_str());
+    check(r.find("Finalize 3 (3 of 3 calls held, 27.0 ms in all") != std::string::npos &&
+          r.find(", of 3 that waited to learn what the GPU drew there 1 found a texture") != std::string::npos,
+          "the remaps say how many waits found a texture");
+    check(said() == "none", "and those counts start from 0 again too");
     char tiny[8];
     {
         catchup::Held h(catchup::kQueueFinish);
@@ -149,6 +159,8 @@ def main():
     total = len(waits.findall(code))
     assert total == seen, "vk_replay.cpp waits for the queue at %d places, %d of them in a call with a cause" % (total, seen)
     assert "catchup::queue_waited(t0, ns, jobs);" in block(replay, "void wait_queue_empty() {"), "a catch-up is not counted by cause"
+    assert "catchup::remap_looked(listed_after);" in block(replay, "void vmap_changing(uint64_t gpu, uint64_t size) {"), \
+        "vmap_changing does not say what its wait found"
     log = block(replay, "void bh_log() {")
     assert log.index('"vk: the render thread (600') < log.index('"vk: catch-ups by cause (600 presents): %s"'), \
         "the causes are not logged beside the render thread's line"

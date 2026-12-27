@@ -41,6 +41,10 @@ struct Count {
     std::atomic<bool> told{false};
 };
 inline Count counts[kCauses];
+/// (kRemap) The remaps whose texture list had to wait for the render thread, and those where the wait found one the GPU drew
+/// there: the others waited to learn that nothing was to be written back (vk_replay.cpp vmap_changing)
+inline std::atomic<int64_t> remaps_looked{0}, remaps_found{0};
+inline void remap_looked(bool found) { remaps_looked++, remaps_found += found; }
 
 inline int64_t steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -118,6 +122,11 @@ inline void line(char* out, size_t cap) {
                                     "%s%s %lld (%lld of %lld calls held, %.1f ms in all: %.1f the render thread, %.1f the GPU; the longest %.1f)",
                                     at ? "; " : "", kNames[i], waits, held, calls, whole, queue, gpu, longest);
         if (n > 0) at = at + (size_t)n < cap ? at + (size_t)n : cap - 1;
+        if (i != kRemap || at + 1 >= cap) continue;
+        const long long looked = remaps_looked.exchange(0), found = remaps_found.exchange(0);
+        const int m = std::snprintf(out + at, cap - at, ", of %lld that waited to learn what the GPU drew there %lld found a texture", looked,
+                                    found);
+        if (m > 0) at = at + (size_t)m < cap ? at + (size_t)m : cap - 1;
     }
     if (!at && cap) std::snprintf(out, cap, "none");
 }
