@@ -106,6 +106,7 @@
 #include "shaders/mako_scale_comp_spv.h"
 #include "shaders/mako_scale_rgba_comp_spv.h"
 #include "reshade/fx_runtime.h"
+#include "vk_gprof.h"   // (RX_VK_PASS_TIMING=1: GPU timestamps for the temporal chain's passes)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
 namespace mkwvk {
@@ -1830,6 +1831,7 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
     full_barrier(cmd);   // (the scene's colour and depth, written before)
     texture_transition_layout(cmd, cam.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     {
+        GprofSpan gp(cmd, "dlss_prep");
         const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, dview, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
                                                {VK_NULL_HANDLE, s.color.view, VK_IMAGE_LAYOUT_GENERAL},
@@ -2116,6 +2118,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     const VkPipelineLayout out_layout = rgba ? s.out_rgba_layout : hdr ? s.out_hdr_layout : s.out_layout;
 
     const auto prep = [&] {
+        GprofSpan gp(cmd, "dlss_prep");
         const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, dview, zcopy ? VK_IMAGE_LAYOUT_GENERAL
                                                                       : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
@@ -2215,6 +2218,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     if (!fuse_out && dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
     checkpoint_mark(cmd, key, 'o');
     if (!fuse_out && !(pre && totk_alternate && (now & 1))) {
+        GprofSpan gp(cmd, "dlss_out");
         const int32_t opc[2] = {(int32_t)ow, (int32_t)oh};
         const VkDescriptorImageInfo info[2] = {{native ? s.linear : s.point, final_picture.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, out_view, VK_IMAGE_LAYOUT_GENERAL}};

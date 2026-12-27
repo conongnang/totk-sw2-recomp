@@ -17,6 +17,7 @@
 #include "settings/settings.h"   // (settings_start: the reactive mask's scale and limit)
 
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
+#include "vk_gprof.h"   // (RX_VK_PASS_TIMING=1: the mask's GPU time)
 #include "shaders/reactive_mask_comp_spv.h"
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
@@ -275,6 +276,7 @@ bool mask(VkCommandBuffer cmd, uint32_t width, uint32_t height, uint32_t image_w
     static_assert(sizeof pc == 20, "reactive_mask.comp's push constants");
     full_barrier(cmd);   // (the scene's target and the copy, written before; the colour input, by the upscaler's own pass)
     {
+        GprofSpan gp(cmd, "reactive_mask");
         const VkDescriptorImageInfo info[4] = {{s.point, s.opaque.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, now, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, s.mask.view, VK_IMAGE_LAYOUT_GENERAL},

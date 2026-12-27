@@ -32,6 +32,7 @@
 #include "shaders/totk_motion_frag_spv.h"
 #include "totk_motion.h"
 #include "vk_builtin_spv.h"
+#include "vk_gprof.h"   // (RX_VK_PASS_TIMING=1: this pass's GPU time)
 #include "vk_jobs.h"
 #include "vk_progcache.h"
 #include "vk_temporal.h"
@@ -556,6 +557,8 @@ int totk_motion_draw(VkCommandBuffer cmd, const Texture* depth, VkImageView view
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {w, h}}, ri.layerCount = 1, ri.colorAttachmentCount = 1, ri.pColorAttachments = &ca;
+    GprofSpan gp(cmd, "totk_motion");
+    gp.items = (int)draws.size();
     vkCmdBeginRendering(cmd, &ri);
     const VkRect2D scissor{{0, 0}, {w, h}};
     vkCmdSetScissor(cmd, 0, 1, &scissor);
