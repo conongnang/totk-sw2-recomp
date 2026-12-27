@@ -8467,6 +8467,16 @@ void set_texture_pool_size(int) {}
 void read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* dst, uint64_t row,
                  uint64_t img) {
     catchup::Held held(catchup::kReadTexels, t ? t->gpu : 0, t ? t->L.size : 0);
+    // (TotK NS2E) A texture the GPU never wrote is only in the game's memory: read at once, as the console's CPU does. TotK reads the
+    // material textures of new terrain so (BC4 from its files) to build its roughness atlas, up to 25 ms of waiting each. One the
+    // GPU wrote, or with a page written back from a mirror, waits as before: write_texels' test of it. A write submitted and not
+    // replayed yet is not known here; a game that reads it waits for its fence first, and the replay is past it then.
+    // RX_VK_READ_TEXELS_NO_WAIT=0: always waited
+    static const bool no_wait = env_on_or("RX_VK_READ_TEXELS_NO_WAIT", 1) && async_on() && !env_on("RX_VK_LOG_READ_TEXELS");
+    if (no_wait && t && t->gpu && !memory_writeback_ever(host->gpu_guest(t->gpu), t->L.size) && !texture_gpu_written_ever(t->gpu, t->L.size)) {
+        texture_read_texels(t, level, layer0, r, dst, row, img, false);
+        return;
+    }
     finish();   // (what the submits before it wrote)
     std::lock_guard lk(replay_mu);
     {   // (RX_VK_LOG_READ_TEXELS=1: the CPU reading textures back, 200 lines: are they ones the GPU wrote?)
@@ -8513,7 +8523,7 @@ void vmap_changing(uint64_t gpu, uint64_t size) {
     const int n = texture_flush_to_guest(gpu, size);
     if (log_calls && logged < 300) logf("vk: vmap changing %#llx: %d written back", (unsigned long long)gpu, n);
 }
-void texels_written_job(const nvn_tex* t);   // (below enqueue)
+void texels_written_job(const nvn_tex* t, TexelRuns&& wrote);   // (below enqueue)
 void write_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, const uint8_t* src,
                   uint64_t row, uint64_t img) {
     catchup::Held held(catchup::kWriteTexels, t ? t->gpu : 0, t ? t->L.size : 0);
@@ -8537,7 +8547,9 @@ void write_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNco
     if (no_wait && !gpu_wrote) {
         // (a write that copied nothing, as without the switch: no bookkeeping, which would let a texture the GPU drew at that
         // address be loaded again from guest memory)
-        if (texture_read_texels(t, level, layer0, r, const_cast<uint8_t*>(src), row, img, true, false)) texels_written_job(t);
+        TexelRuns wrote;
+        if (texture_read_texels(t, level, layer0, r, const_cast<uint8_t*>(src), row, img, true, false, &wrote))
+            texels_written_job(t, std::move(wrote));
         return;
     }
     finish();   // (after the submits before it read the texture)
@@ -8574,6 +8586,7 @@ struct Job {
     TurfActorSnapshot turf_actor;
     nvn_tex tex;
     bool has_tex = false;
+    TexelRuns wrote;            // (a WriteTexels: the parts of the texture's storage it wrote)
     int id = 0;                 // (a registration's slot, its view and sampler)
     nvn_view view{};
     bool has_view = false;
@@ -9652,7 +9665,7 @@ void replay_thread_main() {
                 logged++, logf("vk: a WriteTexels at %#llx +%#llx met the first write-back of a page of it: its texels may be older ones",
                                (unsigned long long)guest, (unsigned long long)j.tex.L.size);
             std::lock_guard lk(replay_mu);
-            texture_texels_written(&j.tex);
+            texture_texels_written(&j.tex, j.wrote);
             break;
         }
         case JOB_EVENT_SIGNAL:   // (the CPU set an event: the stopped ones may go on)
@@ -9765,9 +9778,9 @@ void enqueue(Job&& j) {
     q_cv.notify_one();
     rt_ready_note();   // (q_mu is let go right after)
 }
-void texels_written_job(const nvn_tex* t) {   // (write_texels' bookkeeping, to the render thread)
+void texels_written_job(const nvn_tex* t, TexelRuns&& wrote) {   // (write_texels' bookkeeping, to the render thread)
     Job j{JOB_TEXELS_WRITTEN};
-    j.tex = *t, j.has_tex = true;
+    j.tex = *t, j.has_tex = true, j.wrote = std::move(wrote);
     enqueue(std::move(j));
 }
 
