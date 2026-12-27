@@ -38,6 +38,11 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 
 ## For players
 
+On **Linux** there is no download: don't run the Windows setup through Proton, which has not been tested. Build the native
+version from source with one script instead: [Linux (from source, experimental)](#linux-from-source-experimental).
+
+On Windows:
+
 1. Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from this project's
    [releases](https://github.com/conongnang/totk-sw2-recomp/releases) (check it against the release's `SHA256SUMS`
    if you like).
