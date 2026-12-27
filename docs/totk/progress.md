@@ -19,31 +19,50 @@ finding a later agent needs.
 
 - **Frame drops while walking: two causes found, fixed and measured** (2026-12-27; [branch-atlas.md](branch-atlas.md); the user's
   report: heavy drops on this PC that Longshot and TotK Recomp do not have). RX 6800, i7-13700, 4K 144 Hz, the user's graphics
-  settings; a scripted walk through Akkala Highlands by day (Link runs, enemies shoot at him), 40 to 100 s of the run, each run from the
-  same pipeline cache, `-Exclusive`; agents' compiles and tests ran on the CPU beside them:
+  settings, main `e811ebe`; a scripted run through Hyrule Field at night (the load list's second entry), 40 to 100 s of it, three
+  rounds in turn, each run from the same pipeline cache, `-Exclusive`; agents' compiles and tests ran on the CPU beside them:
 
-  | Run | 1% low | Frames over 16.7 ms | Worst |
-  |---|---|---|---|
-  | both fixes (`at-on2`) | 54.1 fps | 38 | 29.4 ms |
-  | without the atlas fix (`at-off1`, `at-off2`) | 43.5, 47.0 | 74, 73 | 35.2, 33.9 |
-  | the build before it, link budget on (`lb-on1`, `lb-on2`) | 43.1, 37.7 | 70, 128 | 38.4, 60.0 |
-  | the build before it, link budget off (`lb-off1`, `lb-off2`) | 38.8, 41.1 | 109, 100 | 96.8, 95.3 |
+  | Runs | 1% low | Frames over 16.7 ms | Over 25 ms | Worst frame |
+  |---|---|---|---|---|
+  | as it is (`hf-now1` to `3`) | 54.5, 57.0, 54.9 fps | 35, 25, 29 | 3, 2, 5 | 48, 67, 60 ms |
+  | the atlas fix off (`hf-notex1` to `3`) | 42.0, 47.8, 45.6 | 115, 60, 78 | 16, 10, 11 | 58, 63, 48 |
+  | all of today's frame-time changes off (`hf-old1` to `3`) | 42.3, 47.8, 46.0 | 86, 59, 69 | 13, 9, 10 | 48, 49, 48 |
 
-  1. **Pipelines linked on the render thread.** New ground brings dozens of new pipelines at once, each linked inside its draw: one
-     frame of 95 ms a walk, 74 to 76 ms of it links. Now 3 ms a frame at most, the rest by a worker (`RX_VK_LINK_BUDGET_MS`, 0: as
-     before; draws a later frame repeats are left out until then, any other waits). The long frame is gone (12 ms of pipelines at
-     most); the 1% low is the same within the runs' spread.
-  2. **The terrain's roughness atlas (5120x5120 BC4, 17 MB) uploaded whole**, about 30 frames in a row as new ground came: the game
+  "All off" is `RX_VK_TEXELS_PART`, `RX_VK_READ_TEXELS_NO_WAIT`, `RX_VK_TEXELS_NO_WAIT`, `RX_VK_LINK_BUDGET_MS`,
+  `RX_VK_PACE_MAIN_WAIT` and `HOS_PCORE` at 0; it is near 0.6.1, not 0.6.1 itself. The mean is 114 to 115 fps against 109 to 113.
+
+  1. **The terrain's roughness atlas (5120x5120 BC4, 17 MB) uploaded whole**, about 30 frames in a row as new ground came: the game
      writes a cell with WriteTexels and the port marked all of the texture. It marks what was written now (`RX_VK_TEXELS_PART=0`: as
      before). And ReadTexels of a texture the GPU never wrote does not wait for the render thread and the GPU
-     (`RX_VK_READ_TEXELS_NO_WAIT=0`: as before; 733 ms of waits in 600 presents without it, none with it).
+     (`RX_VK_READ_TEXELS_NO_WAIT=0`: as before). This is what the 1% low gained: with it alone off the numbers are those of all off.
+  2. **Pipelines linked on the render thread.** New ground brings dozens of new pipelines at once, each linked inside its draw: up to
+     76 ms of links in one frame. Now 3 ms a frame at most, the rest by a worker (`RX_VK_LINK_BUDGET_MS`, 0: as before; draws a later
+     frame repeats are left out until then, any other waits). Here the most in a frame is 7 ms, not 30 to 32. It takes the single
+     long frames away; the 1% low does not show it.
 
-  A run of the walk counts only where its draws a frame stay with the others': enemies shoot at Link, and a hit can leave him
-  looking at the sky for the rest of it. `at-on1` (59.2 fps) did that from 50 s on (900 draws a frame, not 3,000) and is left out.
+  **What is left, the next step**: one frame at about 63 s of this route takes 48 to 67 ms in every run, fixes or not. Some 63 textures
+  (75 MB) come into sight in it, and the render thread makes and uploads all of them at once (26 to 33 ms of draws, 14 of texture
+  lookups, 8 to 10 of uploads); a second later 28 to 35 more (31 to 34 MB). Spreading them over frames, or making them on a worker, is not done.
+  A third of the other slow frames are pipelines and programs.
 
-  Before both, WriteTexels' own wait for all GPU work (3,385 catch-ups, 23 s, in the user's play log) went with fix/ls-stalls
-  (`RX_VK_TEXELS_NO_WAIT`). **What is left** of the slow frames: pipelines and programs in 17 of 38 of them; the others
-  are the main thread's own lateness, not looked into.
+  **How to time it**: not on the Akkala Highlands save (the fifth entry). Enemies shoot at Link there, and a hit can leave him looking at
+  the sky: 3 of 9 runs left the route, seen in their draws a frame (900, not 3,000), and one of them had given a gain that was not
+  real. In Hyrule Field all nine runs' draws agree within 6 % in every 5 s.
+- **Longshot and TotK Recomp read again** (2026-12-27, to Longshot `150ebe84b` and TotK Recomp `dfe9f1b6`; every commit has its row in the
+  pages). In main, built and run, the picture right in Hyrule Field, Akkala and a shrine, no crash in some 45 runs:
+
+  | Page | What came |
+  |---|---|
+  | [branch-ls-stalls.md](branch-ls-stalls.md) | WriteTexels without a wait for the GPU; the log names what the game's threads wait for; frame pacing at a held cap |
+  | [branch-ls-upscale.md](branch-ls-upscale.md) | FSR 3.1's passes do less work (their time not measured) |
+  | [branch-ls-fixes.md](branch-ls-fixes.md) | 14 smaller fixes: cheats of a mod switched off, crash logs without game memory, controllers, Linux |
+  | [branch-ls-drawahead.md](branch-ls-drawahead.md) | a helper thread that prepares draws, **off** (`RX_VK_DRAW_AHEAD=1`): its first check named wrong buffers, which was the check's own mistake; the mended check has not run yet |
+  | [branch-tr-host.md](branch-tr-host.md) | the frame's threads on a hybrid CPU's fast cores (`HOS_PCORE`), a save's stuck work copy, two crash guards |
+  | [branch-tr-render.md](branch-tr-render.md) | whole-target clears as load ops, a refused recording stops the run |
+- **Issue 22, mods that add actors: fixed and shown** ([branch-rsdb22.md](branch-rsdb22.md)). The game's RSDB heap was full; it has 4 MiB more. With
+  400 added actors the old size crashes as reported, the new one starts with 1,200.
+- **Issue 21, squares on floors: not reproduced** ([branch-floor21.md](branch-floor21.md)). The likely cause was shown by a probe alone, not in the
+  game on an RX 6800. It needs an RX 7000 card.
 - **Models drawn from old memory: found and fixed** (2026-12-25; released in 0.6.1, 0.6.0 does not have it). The user's
   report: after some play a body is not drawn at all (a bokoblin, only its horn there), at random, with "0 skipped" in the log.
   **Cause**: the game decodes a model's meshes with its own code and makes the GPU pool over them afterwards. The lifted code

@@ -88,4 +88,9 @@ first (above), then the game with and without `RX_VK_SELF_READ_TARGETS=0`.
 
 With no switch the picture is right (run `m4-view`), and the log has the line on uncompressed targets; a frame has 1 to 3 passes
 ended before such a draw and 18 to 38 draws recorded depth first. The changes stay: a real missing barrier is closed, and the
-uncompressed targets are asked for on AMD alone. Their cost was not measured on its own.
+uncompressed targets are asked for on AMD alone.
+
+Depth first leaves no holes: Link standing still on the shrine's pebbles (`ab-wood`) and its wood (`ab-wood2`), the switch flipped every 3 s
+in one run (`HOS_AB=RX_VK_SELF_READ_DEPTH_FIRST=0,3,46`), 3840x2160: the same picture both ways. There 384 to 408 of 765 such draws a frame
+are recorded twice; in `ab-wood` no difference in frame time shows (12.0 ms with it, 12.3 without; the 95 % interval -0.4 to +0.9 ms). The
+other two changes' cost was not measured.

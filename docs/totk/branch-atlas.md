@@ -24,7 +24,10 @@ and writes them, a cell at a time, into the atlas with WriteTexels.
 
 ## Measured
 
-The same walk on one build (progress.md has the table): with both switches as they are, 1% low 54.1 fps, 38 frames over 16.7 ms (one run;
-a second left the route and is left out); with both at 0, 43.5 and 47.0 fps, 74 and 73 frames. Frames with over 2 ms of uploads: 1
-against 36 and 16. The log names the atlas uploaded with 96 to 224 KB, once 5,738 KB, where it was 17,386 KB each time. No "ReadTexels" is left in
-the catch-up lines.
+In Hyrule Field, three runs each way in turn on one build, every run on the same route (progress.md has the table and how it was timed):
+1% low 54.5, 57.0 and 54.9 fps as it is; 42.0, 47.8 and 45.6 with both switches at 0. Frames over 16.7 ms: 35, 25, 29 against 115, 60,
+78. Frames with over 2 ms of uploads: 2, 3, 3 against 56, 36, 35. The log names the atlas uploaded with 96 to 224 KB, once 5,738 KB,
+where it was 17,386 KB each time.
+
+An earlier comparison in the Akkala Highlands is not used: enemies' hits took some runs off the route, and the runs that kept to it
+did not agree on a gain (51.4 and 54.1 fps with the fix, 43.5 to 51.2 without).
