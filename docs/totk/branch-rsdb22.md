@@ -1,7 +1,7 @@
 # fix/rsdb22: mods that add actors (issue 22, 2026-12-27)
 
 A mod whose `RSDB/ActorInfo` has more than about 15,476 rows (the game's: 15,376) crashed at the start: a write to guest
-address 0. Found from the report and the game's code. **No run was made.**
+address 0. Found from the report and the game's code, and shown in the game on 2026-12-27 (below).
 
 ## The cause
 
@@ -62,21 +62,24 @@ is in reading the rows), a malformed row (the reporter's halves), a limit on the
 - `scripts/totk_rsdb_rows.py`'s patches, applied by the port's own `content` crate to the real tables outside the game: 165
   rows added, 15,541 in all, sorted, none twice; also 5,000.
 
-**Not checked**: any of it in the game. More actors may meet another limit later than the start.
+**Not checked**: the world with that many more actors, which may meet another limit later than the start.
 
-## What a run has to show
+## Shown in the game
 
 `scripts/totk_rsdb_rows.py` writes a mod of row patches (names only, nothing of the game's): the port copies a row of the
-player's own table 165 times at the start.
+player's own table N times at the start, in ActorInfo and GameActorInfo. Starts with a throwaway profile, main `e811ebe`,
+RX 6800, 40 to 45 s each:
 
-    python -I scripts/totk_rsdb_rows.py work\rsdb-rows --table ActorInfo --table GameActorInfo
+    python -I scripts/totk_rsdb_rows.py work\rsdb-rows-400 --table ActorInfo --table GameActorInfo --rows 400
 
-Then three starts with a throwaway profile and `LONGSHOT_DEV_MODS=<that folder>`:
+| Rows added | `HOS_TOTK_RSDB_HEAP` | What happened |
+|---|---|---|
+| 165 | `0` (the game's size) | started |
+| 400 | `0` | the report's crash after 8 s: write to guest 0, `lr 0x80366efc 0x8099d28c 0x8099d060 0x8099ce5c 0x80ae6f38` |
+| 1,200 | `0` | write to guest 0 on the same path, in an earlier table (`lr 0x80366efc 0x80364f04 0x80364b60`) |
+| 165 | not set | started; `totk: heap: RSDB 9728 -> 13824 KiB` |
+| 1,200 | not set | started, 1,440 frames |
+| 165, `HOS_TOTK_DRAW_DISTANCE=150` | not set | started; `8670 kinds of scenery drawn 150 % as far (Draw distance), in a mod's actor table` |
 
-| Run | Expected |
-|---|---|
-| `HOS_TOTK_RSDB_HEAP=0` | the report's crash: write to guest 0, `lr 0x80366efc 0x8099d28c 0x8099d060` |
-| no switch | the title; `totk: heap: RSDB 9728 -> 13824 KiB` in the log |
-| no switch, `HOS_TOTK_DRAW_DISTANCE=150` | the title; `drawn 150 % as far (Draw distance), in a mod's actor table` |
-
-If the first does not crash, the cause above is wrong or the rows never arrived: look for the mod in the log's `mods:` lines.
+The reporter's mod failed from 115 rows on; copies of `Obj_ArmorSpike_A` need more than 165. Why is not settled: that row may
+hold less than the reporter's. Only the start was tried: no world with such a mod, and not the reporter's own mod.
