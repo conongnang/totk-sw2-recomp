@@ -1,7 +1,8 @@
 # fix/ls-drawahead: a helper thread prepares the next draws for the render thread (2026-12-27)
 
-Longshot `d44ed8e69` (#4220, 34 files) ported. **Off by default.** `RX_VK_DRAW_AHEAD=1` turns it on, `=2` checks it. Nothing here
-was run in the game and the whole game was not built: the four changed renderer files compile, and the tests below pass.
+Longshot `d44ed8e69` (#4220, 34 files) ported. **Off by default.** `RX_VK_DRAW_AHEAD=1` turns it on, `=2` checks it. The check has
+run in the game once (below); what it called wrong was the check's own mistake, now fixed, and it has not run again since. `=1` has not been
+run or timed.
 
 ## What it does
 
@@ -74,10 +75,36 @@ run anywhere but on the render thread's core, and where the host keeps no core i
 - The parts for macOS, headsets, `RX_VK_ADMISSION`'s handover, segment binding, glass inputs: this fork has none of them.
 - Its doctest layout: the packet test is `tests/draw_ahead_test.cpp` with `tests/test_draw_ahead.py`, in this fork's way.
 
+## The check's first run: uniform buffers called wrong
+
+The main session's run with `=2` (2026-12-27, no crash) compared about 9.1 million packets: programs, pipelines and vertex buffers 0
+wrong, descriptors 305 wrong (87, 144 and 74 in the last three of the log's eight check lines). The 30 the log names are all one program's
+uniform buffer of 0x60 bytes: the packet had the game's memory, the draw a buffer that was not the recording's stream.
+
+**Cause: the check, not the packets.** A uniform buffer the stream updated is bound as a copy in the recording's stream (512 KB). A
+recording that needs more goes on in a bigger one and keeps the first, for what is bound from it. The draw made its small copy,
+then a later copy of the same draw did not fit (119 KB were left) and moved the recording. The check asked only for the stream in use
+at the end, and called the first copy wrong. Longshot's check has the same line.
+
+- From the code: with `=2` a draw builds all its descriptors anew, and the only buffer of a recording's own that `uniform_range` can
+  give is its stream at that moment.
+- From the log: the first eight mismatches each come right after one of the eight lines "a recording needed more than its 512 KB
+  stream" (the log stops at eight of those). No check line has a mismatch before the first of them. Each "right" buffer goes with one
+  stream, and is never itself the stream in use.
+- Not named by the log: which later copy asked for the room, and the 275 mismatches past the first 30.
+
+**A taken packet was right there all along**: `bind_desc` makes the same copies at the draw and binds each in the stream it went into.
+So nothing of `=1` changed.
+
+The fix: the check finds a copy in any stream the recording has used, and no other: a buffer of the slot's that this recording did not
+reach is wrong, so is a copy with no update under it. It is stricter in two places: a copy must have the packet's size, and a
+driver bank's bytes are compared in an earlier stream too (they were let through unseen). The check line counts these copies.
+
 ## Checked
 
 - `tests/test_draw_ahead.py`: Longshot's cases and this fork's (a pack's images, a put-off upload, the program, the camera's jitter,
-  the storage buffer's end, the core). 12 broken variants are each caught, five of them Longshot's own.
+  the check over a recording that changes its stream, on the real stream functions, the storage buffer's end, the core). 16 broken variants
+  are each caught, five of them Longshot's own.
 - The tests that cut or quote the changed code, by name (about 90): they pass. 19 of them were changed for it, most with a stand-in
   for the helper, as Longshot's were.
 - 9 tests ask for `g++`, which this PC lacks, and were run by hand with clang++. `test_gfx_world` was run with main's generated
@@ -95,14 +122,16 @@ for its clears is begun by `draw()` itself.
 
 ## Not checked
 
-The game: neither that packets are right with TotK's draws, nor any time. The Linux side is compiled by nobody here.
+The game with the check as it is now, `RX_VK_DRAW_AHEAD=1`, and any time. The check compares a copy's place and size, not its bytes: a
+taken packet makes its own copy with the function the draw uses. The Linux side is compiled by nobody here.
 
 ## What to look for in a run
 
 1. **`RX_VK_DRAW_AHEAD=2` first**, some minutes in several places (Lookout Landing, the Depths, a menu, a cutscene), then again with
    an upscaler on (the camera's jitter), a ReShade preset, and a texture pack if there is one:
-   `vk: draw ahead check: N packets compared: program wrong 0, pipeline wrong 0, descriptors wrong 0, vertex buffers wrong 0`.
-   Anything but 0 is a fault; the first 30 are named in the log (`vk: draw ahead check: ...`). Leave it off then.
+   `vk: draw ahead check: N packets compared: program wrong 0, pipeline wrong 0, descriptors wrong 0, vertex buffers wrong 0
+   (M uniform copies in a stream their recording went on from)`. M is above 0 once the log has "a recording needed more than its 512 KB
+   stream", as in the second half of the first run's log: only a run with M above 0 shows the fix. Anything but 0 before the bracket is a fault; the first 30 are named in the log (`vk: draw ahead check: ...`). Leave it off then.
 2. `vk: draw ahead: the helper thread runs on 0x3000 (the render thread's core 0xc000)`.
 3. The share: `vk: draw ahead, the helper, a frame: ... prepared ..., a program left alone ...`, and
    `vk: draw ahead, a frame: N draws, M with a packet (K ahead), ... taken: pipelines, descriptors, vertex, index; refused: ...`.
