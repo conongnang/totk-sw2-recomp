@@ -2,7 +2,8 @@
 vk_texture.cpp; no game/GPU).
 
 Compiles and runs tests/test_self_read.cpp: the rules of which images are made uncompressed and how. Checks in the sources that the images are made by those
-rules wherever vk_texture.cpp makes one of a texture's again, and that the device asks for what they need. Which drivers get it: tests/test_device_policy.py.
+rules wherever vk_texture.cpp makes one of a texture's again, and that the device asks for what they need. Which drivers get it: tests/test_device_policy.py. A draw that samples and writes what
+its pass wrote before it: tests/test_vk_cmd_fast.py.
 
 --gpu builds and runs gpu/vk/tests/self_read_probe.cpp too, on this PC's GPU (Windows; a few seconds; no game, no window): it counts
 the wrong pixels with and without the fix. Not part of a run of all the checks.
@@ -45,7 +46,7 @@ def check_sources():
           "dev.self_read.usage = ask(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME",
           "dev.self_read.control = ask(VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME", "vkCreateDevice(dev.physical"])
     switches = (VK / "switches.def").read_text(encoding="utf-8")
-    for name in ("RX_VK_SELF_READ_TARGETS, kill", "RX_VK_TARGET_COMPRESS, diag"):
+    for name in ("RX_VK_SELF_READ_TARGETS, kill", "RX_VK_SELF_READ_PASS, kill", "RX_VK_TARGET_COMPRESS, diag"):
         need(switches, "switches.def", [f"SW({name}, bool,"])
 
 
