@@ -3524,6 +3524,128 @@ fn f10_or_the_compact_button_five_times_asks_for_modern_dark_back_from_a_mods_th
     assert_eq!(u.core.output().theme_resets, 2);
 }
 
+/// The Insert menu as the Mods tab is in it: the hosted page (mod 1) has Tabs (2), the first tab a Scroll (3) round a
+/// Slot, the second a row (9); the Mods tab (mod 2) fills the Slot with one of its own, and a mod's page (mod 3) that one:
+/// a Scroll (5) as tall as what it holds (the kit's PageBody), a long text (6), then thirty rows (10 on).
+fn mods_page() -> (Ui, impl Fn(u32) -> Input) {
+    let mut u = Ui::new();
+    let fill = json!({"flexGrow": 1, "flexDirection": "column", "size": {"width": "100%"}, "minSize": {"height": 0}});
+    let page = json!({"flexDirection": "column", "size": {"width": "100%", "height": "100%"}});
+    let row = json!({"size": {"height": 50}, "flexShrink": 0});
+    u.commit(json!([["style", 1, page], ["style", 2, fill], ["style", 3, row], ["create", 1, "Box", {"style": 1}],
+        ["create", 2, "Tabs", {"titles": ["Mods", "Other"], "selected": 0, "onChange": true, "style": 2}],
+        ["create", 7, "Box", {"style": 2}], ["create", 8, "Box", {"style": 2}],
+        ["create", 3, "Scroll", {"style": 2}], ["create", 4, "Slot", {"name": "body"}],
+        ["create", 9, "Pressable", {"onPress": true, "style": 3}],
+        ["insert", 3, 4, 0], ["insert", 7, 3, 0], ["insert", 8, 9, 0], ["insert", 2, 7, 0], ["insert", 2, 8, 0],
+        ["insert", 1, 2, 0], ["mount", 1, "settings", null]]));
+    let mut mount = |serial: u32, id: &str, b: Vec<Value>| {
+        let changes = Shadow::default().commit(&Value::Array(b), ALL, &|_| Ok(())).unwrap();
+        u.core.apply(Msg::Batch { mod_serial: serial, id: Arc::from(id), name: Arc::from(id), changes });
+    };
+    let column = json!(["style", 1, {"flexDirection": "column", "size": {"width": "100%"}}]);
+    let slot = |of: &str, name: &str| json!({"hash": format!("{:x}", crate::ops::slot_hash(of, name))});
+    mount(
+        2,
+        "mods-tab",
+        vec![
+            column.clone(),
+            json!(["create", 5, "Box", {"style": 1}]),
+            json!(["create", 4, "Slot", {"name": "inner"}]),
+            json!(["insert", 5, 4, 0]),
+            json!(["mount", 5, "slot", slot("test", "body")]),
+        ],
+    );
+    let mut b = vec![
+        column,
+        json!(["style", 3, row]),
+        json!(["create", 5, "Scroll", {"style": 1}]),
+        json!(["create", 6, "Text", null]),
+        json!(["text", 6, "A long text. ".repeat(150)]),
+        json!(["insert", 5, 6, 0]),
+    ];
+    for i in 0..30 {
+        b.push(json!(["create", 10 + i, "Pressable", {"onPress": true, "style": 3}]));
+        b.push(json!(["insert", 5, 10 + i, 0]));
+    }
+    b.push(json!(["mount", 5, "slot", slot("mods-tab", "inner")]));
+    mount(3, "far", b);
+    let host = Some(Host {
+        rect: [100.0, 100.0, 900.0, 700.0],
+        mod_id: "test".into(),
+        surface: 1,
+        bar: None,
+        fallback: None,
+        unhosted: None,
+        hint_bar: 0.0,
+        lift: false,
+        action: None,
+        density: 1.0,
+    });
+    let menu = move |nav| Input { flags: flag::MENU_OPEN | flag::HOSTED, nav, dt: 0.05, host: host.clone(), ..Input::default() };
+    for _ in 0..5 {
+        u.tick(&menu(0));
+    }
+    (u, menu)
+}
+
+/// A mod's page left open in the Mods tab is not shown once the player goes to another tab, though its slot is in the
+/// Mods tab's page and not the menu's own: it takes no input there and is not laid out. It was laid out 0 px wide in the
+/// frame that hid it (a long text wrapped at every letter), and stayed after it.
+#[test]
+fn a_mods_page_in_the_mods_tab_is_hidden_with_the_tab() {
+    let (mut u, menu) = mods_page();
+    let row = (3, 12);
+    let height = u.core.layout_of(3, 6).expect("the text is laid out")[3];
+    assert!(u.core.hit(row).is_some() && height > 10.0, "shown: {height}");
+    u.core.set_focus(Some(row));
+    u.tick(&menu(0));
+    u.core.take_events();
+
+    u.commit(json!([["set", 2, {"selected": 1}]]));
+    u.tick(&menu(0));
+    assert!(u.core.hit((1, 9)).is_some(), "the other tab shows");
+    assert!(u.core.hit(row).is_none(), "the mod's page does not");
+    assert!(!u.core.hits_of((1, 1)).iter().any(|h| h.serial == 3), "and has nothing to press");
+    u.tick(&menu(navb::CONFIRM));
+    u.tick(&menu(0));
+    let evs = u.core.take_events();
+    assert!(!evs.iter().any(|e| e.mod_serial == 3 && e.kind == Ev::Press), "Confirm does not reach it: {evs:?}");
+    if let Some(now) = u.core.layout_of(3, 6) {
+        assert_eq!(now[3], height, "never laid out with no width");
+    }
+
+    u.commit(json!([["set", 2, {"selected": 0}]]));
+    u.tick(&menu(0));
+    assert!(u.core.hit(row).is_some(), "shown again, in the first frame");
+    assert_eq!(u.core.layout_of(3, 6).unwrap()[3], height);
+}
+
+/// The wheel over a mod's page in the Mods tab scrolls the menu: the page's own Scroll is as tall as its rows,
+/// has nothing to scroll and took the wheel for itself. (Longshot's #4520)
+#[test]
+fn the_wheel_over_a_mods_page_with_nothing_to_scroll_scrolls_the_menu() {
+    let (mut u, menu) = mods_page();
+    assert_eq!(u.core.scroll_most((3, 5)), 0.0, "the mod's page has nothing to scroll");
+    assert!(u.core.scroll_most((1, 3)) > 500.0, "the menu's has");
+    // (the middle of the window: the mod's long text)
+    let pointer = [550.0, 500.0];
+    let over = u.core.top_hit((1, 1), pointer, &|h| h.kind == Kind::Scroll).expect("a view under the pointer");
+    assert_eq!((over.serial, over.id), (3, 5), "the mod's own");
+    let turn = |by: f32| Input { pointer, wheel: [0.0, by], flags: menu(0).flags | flag::POINTER_IN, ..menu(0) };
+    u.tick(&turn(-1.0));
+    for _ in 0..40 {
+        u.tick(&menu(0));
+    }
+    let down = u.core.scroll_now((1, 3));
+    assert!(down > 10.0, "down: {down}");
+    u.tick(&turn(1.0));
+    for _ in 0..40 {
+        u.tick(&menu(0));
+    }
+    assert!(u.core.scroll_now((1, 3)) < down, "and up again");
+}
+
 /// The Insert menu's Mods tab: a hosted page's Scroll around a Slot, another mod's list filling it, drawn as kit Pages
 /// draws one. The focus walked down it is scrolled into view.
 #[test]

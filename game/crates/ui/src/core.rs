@@ -1278,7 +1278,9 @@ impl Core {
         }
     }
 
-    /// The fillers of the slots in `k` (a root shown, or a filler), each slot's in mount order, and theirs after them.
+    /// The fillers shown in the slots of `k` (a root shown, or a filler), each slot's in mount order, and theirs after
+    /// them. A slot with no place (not painted yet, or in what is hidden) has none shown, nor has any slot inside them,
+    /// whatever place that had last.
     fn fillers_in(&self, k: Key, depth: usize, out: &mut Vec<(Key, Key)>) {
         if depth > 3 {
             return;
@@ -1287,6 +1289,7 @@ impl Core {
             .filler_of
             .iter()
             .filter(|(_, slot)| slot.0 == k.0 && self.mods.get(&k.0).is_some_and(|d| d.root_of(slot.1) == k.1))
+            .filter(|(_, slot)| self.slot_at.contains_key(slot))
             .map(|(f, s)| (*f, *s))
             .collect();
         mine.sort_unstable();
@@ -1523,7 +1526,6 @@ impl Core {
         for k in &order {
             self.fillers_in(*k, 0, &mut fillers);
         }
-        fillers.retain(|(_, slot)| self.slot_at.contains_key(slot));
         order.extend(fillers.iter().map(|f| f.0));
         (order, hud_end, fillers)
     }
@@ -2004,6 +2006,11 @@ impl Core {
         let mut cascade = self.cascade;
         let mut hud_stack: HashMap<u8, f32> = HashMap::new();
         for k in order {
+            // (a filler whose slot, or one round it, lost its place in this pass: there is no width to lay it out to, and
+            //  the next pass leaves it out)
+            if !self.placed(*k) {
+                continue;
+            }
             let Some(r) = self.roots.get(k) else { continue };
             let surface = self.mods.get(&k.0).and_then(|d| d.nodes.get(&k.1)).and_then(|n| n.mount);
             let was_dirty = r.dirty;
@@ -3058,6 +3065,11 @@ impl Core {
         w.0 == k.0 || self.mods.get(&k.0).is_some_and(|d| self.fills(w, (k.0, d.root_of(k.1))))
     }
 
+    /// Whether root `r` fills no slot, or one that has a place now, as have all round it.
+    fn placed(&self, r: Key) -> bool {
+        self.roots_out(r).iter().all(|k| self.filler_of.get(k).is_none_or(|slot| self.slot_at.contains_key(slot)))
+    }
+
     /// Whether root `r` fills a slot of root `w`, or of a filler of its, as deep as [`Core::fillers_in`] follows them.
     fn fills(&self, w: Key, r: Key) -> bool {
         let mut fillers = Vec::new();
@@ -3110,6 +3122,15 @@ impl Core {
             at = root_of(slot);
         }
         out
+    }
+
+    /// The Scroll or List the wheel over `h` scrolls: that one, or the innermost round it that has something to scroll (a
+    /// mod's page in the Mods tab is as tall as its rows: the menu's own). `h` again when none has, so what lies behind it
+    /// never gets the wheel. A pixel is nothing to scroll: the layout's rounding can leave one.
+    fn wheel_view(&self, h: &Hit) -> Key {
+        let k = (h.serial, h.id);
+        let mut views = std::iter::once(k).chain(h.scrollers.iter().copied()).chain(self.slot_scrollers(k));
+        views.find(|v| self.scroll_most(*v) > 1.0).unwrap_or(k)
     }
 
     /// The roots a control is shown in, its own first, then that of the slot it fills, and so on out (as deep as
@@ -3306,8 +3327,7 @@ impl Core {
             return None;
         }
         let h = self.hit(k)?;
-        let (view, content) =
-            self.roots.values().flat_map(|r| r.painted.extents.iter()).find(|e| e.0 == k.1).map(|e| (e.1, e.2))?;
+        let (view, content) = self.scroll_extent(k)?;
         let s = self.scale_of(k);
         let thumb = paint::scrollbar_thumb(h.visible, view[1], content[1], self.scroll_now(k), s)?;
         Some((thumb, paint::scrollbar_track(h.visible, s)))
@@ -3389,10 +3409,15 @@ impl Core {
         self.widgets.easing.get(&k).map_or(now, |e| e.rest(now))
     }
 
+    /// A Scroll's or List's view and content, as last painted: in its own root, as another mod's node can have its number.
+    fn scroll_extent(&self, k: Key) -> Option<([f32; 2], [f32; 2])> {
+        let root = (k.0, self.mods.get(&k.0)?.root_of(k.1));
+        self.roots.get(&root)?.painted.extents.iter().find(|e| e.0 == k.1).map(|e| (e.1, e.2))
+    }
+
     /// The most a Scroll or List scrolls (its content past its view; unbounded before it was painted).
     fn scroll_most(&self, k: Key) -> f32 {
-        let ext = self.roots.values().flat_map(|r| r.painted.extents.iter()).find(|e| e.0 == k.1).map(|e| (e.1, e.2));
-        ext.map_or(f32::INFINITY, |(view, content)| (content[1] - view[1]).max(0.0))
+        self.scroll_extent(k).map_or(f32::INFINITY, |(view, content)| (content[1] - view[1]).max(0.0))
     }
 
     /// A Scroll's or List's offset sprung to `to` (virtual px), keeping the velocity it has: a new target while it moves
@@ -3622,7 +3647,7 @@ impl Core {
             && let Some(w) = over_window
             && let Some(h) = self.top_hit(w, p, &|h| matches!(h.kind, Kind::Scroll | Kind::List))
         {
-            self.scroll_by((h.serial, h.id), -inp.wheel[1]);
+            self.scroll_by(self.wheel_view(&h), -inp.wheel[1]);
         }
         // (the keys and the controller: only for the window with the focus)
         let Some(w) = self.window_focus else { return };
