@@ -287,7 +287,7 @@ const char *hos_nfc_name(int index) {
 }
 /* The NFC tag of that place in the list held to the reader (-1: taken away). 1: done; 0: its file is not a tag's */
 int hos_nfc_tap(int index) {
-    uint8_t read[TAG_SIZE];   /* (not into tag: a file that is no tag's leaves the one at the reader as it is) */
+    uint8_t read[TAG_SIZE];   /* (not into tag: half a file read is never at the reader) */
     int ok = 1;
     AcquireSRWLockExclusive(&nfc_lk);
     if (index < 0 || index >= nfc_n) {
@@ -301,12 +301,14 @@ int hos_nfc_tap(int index) {
         tag_held = 1;
         tag_sticky = 1;
         area_load();
-        if (dev_state == ST_SEARCHING) dev_state = ST_FOUND, tag_event(1);
+        if (dev_state == ST_SEARCHING || dev_state == ST_FOUND || dev_state == ST_MOUNTED) dev_state = ST_FOUND, tag_event(1);
         hos_log("nfp: the NFC tag \"%s\" held to the reader (model %02x%02x%02x%02x%02x%02x%02x%02x); the game %s", tag_name,
                 tag[0x54], tag[0x55], tag[0x56], tag[0x57], tag[0x58], tag[0x59], tag[0x5a], tag[0x5b],
                 dev_state == ST_FOUND ? "was waiting for one" : "is not asking for one now: it stays there until it does");
     } else {
         hos_log("nfp: \"%s\" is not an NFC tag's dump (an NTAG215's 540 bytes, or a Flipper NFC file of one)", nfc_files[index].name);
+        tag_held = tag_sticky = 0;   /* (what the row names is not at the reader: neither is the one before it) */
+        if (dev_state == ST_FOUND || dev_state == ST_MOUNTED) dev_state = ST_REMOVED, tag_event(0);
         ok = 0;
     }
     ReleaseSRWLockExclusive(&nfc_lk);

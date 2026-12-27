@@ -429,8 +429,8 @@ the Controls page.
 
 **NFC tags:** where the game asks for an amiibo, the menu's **NFC** tab gives it one. The tags are dumps of figures you own
 (`.bin`, or a Flipper Zero's `.nfc`): put the files in `%LOCALAPPDATA%\TotK NS2E\nfc`. Choose one in **NFC tag**: it is
-attached at once and stays there until another tag is chosen or **Remove tag** is pressed. **Tap tag** attaches the chosen
-one again after it was removed. A real figure held on a Switch 2 Pro Controller over USB is read too, and **Scan tag on
+held to the reader at once and stays there until you choose another, press **Remove tag** or close the game. **Tap tag**
+holds the chosen one there again. A real figure held on a Switch 2 Pro Controller over USB is read too, and **Scan tag on
 controller** saves it as a file. No tag is ever written.
 
 <details>

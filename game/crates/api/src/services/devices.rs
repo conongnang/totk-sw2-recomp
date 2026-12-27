@@ -180,14 +180,16 @@ impl Devices {
             self.refresh_monitors();
         }
         // (choosing a tag holds it to the reader: the chosen tag stays there, another replaces it, and None takes it
-        // off. The list is read before the run's first choice and as the menu opens, so the saved choice can be held at
-        // the start too.)
+        // off. The list is read before the run's first choice and as the menu opens.)
         let tag = s.nfc_tag;
-        if start || tag != self.nfc_tag {
+        if start {
+            self.nfc_tag = tag;   // (a choice saved by an earlier run waits for Tap tag)
+        }
+        if tag != self.nfc_tag {
             self.nfc_tag = tag;
             if tag > 0 {
                 self.tap_tag(tag);
-            } else if !start {
+            } else {
                 host::nfc_tap(None);
             }
         }
