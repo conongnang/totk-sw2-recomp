@@ -174,6 +174,8 @@ struct Pass {
     uint16_t sampled_targets = 0;
     uint16_t written = 0;
     uint64_t rt_serial = ~0ull;
+    bool deferred = false, start_depth = false, start_stencil = false;   // (RX_VK_LOAD_OP_CLEAR: test_target_layouts.py)
+    VkRenderingAttachmentInfo start_color[8]{}, start_da{}, start_sa{};
 };
 
 struct DescWriter {
@@ -200,6 +202,7 @@ static void push_constants_disturbed() { bound().push_valid = false; }
 
 static Pass g_pass;
 static Pass& pass() { return g_pass; }
+static void pass_commit(VkCommandBuffer) { CHECK(!g_pass.deferred); }   // (no begin is left out here)
 
 static std::vector<const Texture*> g_gfx_sampled;
 static std::vector<Texture*> g_gfx_depth_sampled;

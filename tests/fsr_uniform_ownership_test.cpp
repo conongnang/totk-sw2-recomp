@@ -84,6 +84,7 @@ std::atomic<uint64_t> pools_grown{0};
 void tex_desc_memo_begin_recording() {}   // (vk_draw.cpp: the memos a recording begins afresh, none kept here)
 void pipe_fast_begin_recording() {}
 void cmd_fast_begin_recording() {}
+void load_op_clear_begin_recording() {}
 void desc_span_fast_begin_recording() {}
 void ubo_ssbo_fast_begin_recording() {}
 void span_heat_plain_begin_recording() {}
