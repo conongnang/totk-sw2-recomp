@@ -667,7 +667,7 @@ fn waits_for_build(r: &Row) -> bool {
 }
 
 /// Whether two host paths name the same file, as the C compared them (any case and either separator on Windows).
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         // (the watch names a folder with `/` between its names, a row with `\`: watch.rs's slashes)
         let (a, b) = (a.to_string_lossy().replace('\\', "/"), b.to_string_lossy().replace('\\', "/"));
@@ -2458,6 +2458,12 @@ impl Loader {
             self.want_start = self.start_pending(main, services, scripts);
             self.tab_dirty = true;
         }
+        services.sync_cheats_on(
+            self.rows
+                .iter()
+                .filter(|r| matches!(r.kind, RowKind::Files { cheats: true, .. }) && r.enabled && !r.gone)
+                .map(|r| r.path.as_path()),
+        );
         game_sites::cost_step!("loader.natives", self.native_frames(main, services));
         // (dev.reloading, order 18, and the reloads, before stopping, 19: stopped here, started next frame)
         game_sites::cost_step!("loader.watch", self.watch_frame(main, services, scripts));

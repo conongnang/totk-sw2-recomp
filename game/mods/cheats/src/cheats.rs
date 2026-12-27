@@ -146,6 +146,8 @@ pub struct Cheat {
     key: SwitchKey,
     kind: CheatKind,
     on: bool,
+    /// Its mod is switched on ([`Cheats::set_mod_on`]).
+    mod_on: bool,
     program: Program,
     /// The flag of one that changes the game's code, and the buttons that must be held for it (0: none).
     flag: Option<(u16, u32)>,
@@ -301,6 +303,7 @@ impl Cheats {
                     key: parsed.key,
                     kind,
                     on,
+                    mod_on: true,
                     program,
                     flag,
                 });
@@ -362,7 +365,7 @@ impl Cheats {
         for c in &self.cheats {
             if let Some((flag, buttons)) = c.flag {
                 let buttons = u64::from(buttons);
-                *out.entry(flag).or_insert(false) |= c.on && held & buttons == buttons;
+                *out.entry(flag).or_insert(false) |= c.on && c.mod_on && held & buttons == buttons;
             }
         }
         out
@@ -409,10 +412,18 @@ impl Cheats {
         }
     }
 
+    /// Says whether the mod that brings the cheat at `index` is switched on: none of its cheats runs while it is not,
+    /// and each one's own switch stays as it is.
+    pub fn set_mod_on(&mut self, index: usize, on: bool) {
+        if let Some(c) = self.cheats.get_mut(index) {
+            c.mod_on = on;
+        }
+    }
+
     /// Whether any cheat runs.
     #[must_use]
     pub fn any_on(&self) -> bool {
-        self.cheats.iter().any(|c| c.on)
+        self.cheats.iter().any(|c| c.on && c.mod_on)
     }
 
     /// The VM, for its static registers.
@@ -440,7 +451,7 @@ impl Cheats {
         let vm = &mut self.vm;
         self.cheats
             .iter()
-            .filter(|c| c.on && c.flag.is_none())
+            .filter(|c| c.on && c.mod_on && c.flag.is_none())
             .map(|c| (&c.key, vm.run(&c.program, mem, held)))
             .collect()
     }
@@ -662,6 +673,8 @@ mod tests {
         }
         assert_eq!(cheats.flags(0), BTreeMap::from([(0, true), (1, false)]), "its button is not held");
         assert_eq!(cheats.flags(0x30), BTreeMap::from([(0, true), (1, true)]));
+        cheats.set_mod_on(0, false);
+        assert_eq!(cheats.flags(0x30), BTreeMap::from([(0, false), (1, true)]), "its mod switched off");
     }
 
     #[test]
@@ -708,5 +721,32 @@ mod tests {
         cheats.set(ten.as_str(), true, &mut switches).expect("switches");
         assert_eq!(cheats.frame(&mut mem, &0u64).len(), 2);
         assert_eq!(mem.get(HEAP + 0x14, 4), 10);
+    }
+
+    /// The cheats of a mod switched off do not run, a master one neither, and another mod's go on; switched on again,
+    /// those left on are on again. (Longshot's #4539)
+    #[test]
+    fn a_mod_switched_off_runs_none_of_its_cheats() {
+        let other = "{Master}\n04100000 00000020 00000005\n";
+        let source = Source::default()
+            .with("Rupees", Some(&[("E0F3CCFAF50065AE.txt", FILE)]))
+            .with("Other", Some(&[("E0F3CCFAF50065AE.txt", other)]));
+        let ten = SwitchKey::new("Rupees", b"Ten Rupees", 1);
+        let (mut cheats, _) = load(&source, &BTreeMap::from([(ten.as_str().to_owned(), true)]));
+        let rupees = |cheats: &mut Cheats, on| (0..5).for_each(|i| cheats.set_mod_on(i, on));
+        let mut mem = Fake::default();
+        rupees(&mut cheats, false);
+        for _ in 0..WARM_UP_FRAMES {
+            cheats.frame(&mut mem, &0u64);
+        }
+        let held = |mem: &Fake| [0x10, 0x14, 0x20].map(|at| mem.get(HEAP + at, 4));
+        assert_eq!(held(&mem), [0, 0, 5], "the other mod's alone");
+        assert!(cheats.get(ten.as_str()).expect("listed").is_on(), "its own switch stays");
+        rupees(&mut cheats, true);
+        cheats.frame(&mut mem, &0u64);
+        assert_eq!(held(&mem), [1, 10, 5]);
+        rupees(&mut cheats, false);
+        cheats.set_mod_on(5, false);
+        assert!(!cheats.any_on(), "both off: nothing runs");
     }
 }
