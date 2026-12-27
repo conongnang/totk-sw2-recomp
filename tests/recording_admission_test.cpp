@@ -140,6 +140,7 @@ void make_dummies() {}
 void make_depth_dummies() {}
 void cmd_fast_begin_recording() {}
 void load_op_clear_begin_recording() {}
+void self_read_begin_recording() {}
 void desc_span_fast_begin_recording() {}
 void pipe_fast_begin_recording() {}
 void ubo_ssbo_fast_begin_recording() {}

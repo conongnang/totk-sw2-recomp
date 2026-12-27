@@ -85,6 +85,7 @@ void tex_desc_memo_begin_recording() {}   // (vk_draw.cpp: the memos a recording
 void pipe_fast_begin_recording() {}
 void cmd_fast_begin_recording() {}
 void load_op_clear_begin_recording() {}
+void self_read_begin_recording() {}
 void record_check(VkResult r, const char*) { if (r != VK_SUCCESS) std::abort(); }
 void desc_span_fast_begin_recording() {}
 void ubo_ssbo_fast_begin_recording() {}
