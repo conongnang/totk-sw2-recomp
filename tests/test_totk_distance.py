@@ -5,7 +5,8 @@ setting the scenery's DisplayRadius grows by it up to 1000 m, its LoadRadius sta
 less than the game's; a creature, a radius past 1000 m and a record without radii are left alone, the file's size and
 every other byte unchanged. A table cut short or no table at all is refused with nothing written. Then the actor heaps of
 a HeapDef: both grown by the setting's memory, or neither where one is missing. And the radii are lengthened only when
-the game was given the grown heaps, and in TotK alone.
+the game was given the grown heaps, and in TotK alone. A mod's own actor table is the one lengthened (issue 22): the game's
+took its place, without the actors the mod adds.
 
 Run with python -I -B tests/test_totk_distance.py [--cc clang].
 """
@@ -200,7 +201,7 @@ def main():
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                         "-Wno-unknown-warning-option", "-Wno-format-truncation",
                         str(t / "fixture.c"), "-o", str(exe)], check=True)
-        for mode in ("pure", "default", "set", "nogrow", "oot"):
+        for mode in ("pure", "default", "set", "mod", "nogrow", "oot"):
             r = subprocess.run([str(exe), mode, str(t)], capture_output=True, text=True)
             if r.returncode:
                 sys.exit(f"FAIL: {mode}: {r.stdout}{r.stderr}")
