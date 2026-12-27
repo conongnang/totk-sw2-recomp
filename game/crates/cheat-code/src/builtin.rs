@@ -84,7 +84,7 @@ const TOGGLES: &[(&str, &[(u32, u32)])] = &[
     ("cheat_devices", &[(0x214_E8B0, 0x2A1F_03E1)]),
     ("cheat_device_time", &[(0xE7_08F4, 0x1E27_03E2)]),
     ("cheat_device_limit", &[(0x1C8_4694, 0x5280_0028)]),
-    ("cheat_amiibo", &[(0x201_910C, NOP)]),
+    ("cheat_amiibo", &[(0x201_9154, 0x1400_000A)]),
     ("cheat_blood_moon", &[(0x206_642C, 0x1E3E_1001)]),
     // (the map: what each kind of icon waits for before it shows)
     (
