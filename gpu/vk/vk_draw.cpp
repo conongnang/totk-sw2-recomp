@@ -1819,6 +1819,7 @@ struct PipeEntry {
     std::atomic<VkPipeline> pipeline{VK_NULL_HANDLE};   // (a fast-linked one first, the worker's full build over it)
     std::atomic<uint8_t> how{0};   // (the census: how play made it, UseCounters::made_how; 0: before play, or not made)
     std::atomic<uint8_t> quick{0};   // (longshot: quick_pipeline's, before the full build: quick_pipe.h's kNone, kMaking, kTried)
+    std::atomic<bool> linking{false};   // (TotK NS2E, RX_VK_LINK_BUDGET_MS: a worker links it; ready once linked, or built where it cannot be)
 };
 std::unordered_map<uint64_t, std::unique_ptr<PipeEntry>> pipelines;   // (the replay thread's)
 // (longshot) Pipelines made ahead of their first draw by the load at a program's create call (vk_programs.cpp), by their keys.
@@ -3823,6 +3824,87 @@ uint64_t pipeline_key(const Program& p, const NvnState& s, const Targets& at, Vk
 
 bool predicted_key(uint64_t key);   // (the predicted pipelines' keys, below)
 void predicted_use(int how);
+
+/// A pipeline a worker makes: what it is built from, copied from the draw that found it missing
+struct PipeJob {
+    PipeEntry* e = nullptr;
+    const Program* p = nullptr;
+    NvnState s;
+    Targets at;
+    VkPrimitiveTopology topo{};
+    uint64_t cold[2]{};
+    bool predicted = false;
+};
+/// (a worker's, or a waiting draw's: jobs_wait) The optimised build of a pipeline, and its cold libraries after it
+void pipe_build(const std::shared_ptr<PipeJob>& job) {
+    // (over a linked one or a quick one, which are left alone: draws recorded with them may still be on their way. Neither is
+    // destroyed: nothing here knows when the recordings that read the handle are done on the GPU, so a replaced quick
+    // pipeline stays for the session, one more per entry that got one, counted in quick_pipeline's log line)
+    if (!program_cache_complete_graphics(*job->p)) {
+        job->e->ready.store(true, std::memory_order_release);
+        return;
+    }
+    use_counters.made_how = 0;
+    VkPipeline full;
+    {   // (RX_VK_TEST_SLOW_MS: held inside the driver-fault gate, build_graphics)
+        const quick_pipe::Raise slow(slow_full_build);
+        full = build_graphics(*job->p, job->s, job->at, job->topo);
+    }
+    if (full) {
+        job->e->pipeline = full;
+    } else if (job->e->pipeline.load(std::memory_order_acquire)) {
+        // (longshot, deliberate) a full build that failed, or that the driver faulted on, leaves a quick pipeline (no optimizer)
+        // the entry's for the session: its draws are drawn with it, where without one they would be left out (SKIP_HERE)
+        static std::atomic<int> told{0};
+        if (told++ < 10)
+            logf("vk: the full pipeline of %016llx was not made: the one made ahead of it is drawn with for the session",
+                 (unsigned long long)job->p->key);
+    }
+    job->e->how.store(use_counters.made_how, std::memory_order_relaxed);
+    if (job->predicted) predicted_use(use_counters.made_how);
+    job->e->ready.store(true, std::memory_order_release);
+    // (the cold libraries after it and behind what is queued, with no flag: the draw waits for the pipeline above, and
+    // jobs_wait runs one job)
+    for (int i = 0; i < 2; i++)
+        if (job->cold[i])
+            jobs_push([job, i] { gpl_build_cold(*job->p, job->s, job->at, job->topo, i + 1, job->cold[i]); });
+}
+
+/// (TotK NS2E) RX_VK_LINK_BUDGET_MS: this recording thread's links of the frame (no_stutter.h LinkBudget)
+thread_local no_stutter::LinkBudget link_budget;
+double link_budget_ms() {
+    static const double ms = [] {
+        const char* e = getenv("RX_VK_LINK_BUDGET_MS");
+        return e && *e ? atof(e) : no_stutter::kLinkBudgetMs;
+    }();
+    return ms;
+}
+std::atomic<int64_t> st_links_worker{0}, st_links_worker_us{0};
+/// The link and then the optimised build, on a worker and ahead of the builds queued there. The entry is ready once linked, so
+/// the next frame's draw has it; where it cannot be linked (a library cold), once built. A draw that may not be left out waits
+/// for it, and runs it itself if no worker has begun it (jobs_wait)
+PipeEntry* link_on_worker(PipeEntry& e, const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool predicted) {
+    e.linking.store(true, std::memory_order_release);
+    auto job = std::make_shared<PipeJob>();
+    job->e = &e, job->p = &p, job->s = s, job->at = at, job->topo = topo, job->predicted = predicted;
+    jobs_push([job] {
+        const auto t0 = std::chrono::steady_clock::now();
+        if (const VkPipeline linked = gpl_link(*job->p, job->s, job->at, job->topo, job->cold)) {
+            job->e->pipeline = linked;
+            job->e->ready.store(true, std::memory_order_release);
+            const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+            const int64_t all_us = st_links_worker_us += us, n = ++st_links_worker;
+            if (n == 1 || n % 100 == 0)
+                logf("vk: %lld pipelines linked by the workers, %.2f ms each: the ones past %.1f ms of links in a frame (RX_VK_LINK_BUDGET_MS)",
+                     (long long)n, all_us / 1000.0 / n, link_budget_ms());
+            jobs_push([job] { pipe_build(job); });
+        } else {
+            pipe_build(job);
+        }
+    }, true, &e.ready, [job]() noexcept { job->e->ready.store(true, std::memory_order_release); });
+    return &e;
+}
+
 PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, const uint8_t color_types[8]) {
     // the key: what is baked into it (the rest is dynamic state)
     // (longshot: and which variant: p.key is the same for all the variants of a program by its textures' types, and a draw of
@@ -4008,11 +4090,13 @@ PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets&
             e->ready.store(true, std::memory_order_release);
             return remember(e);
         }
+        if (link_budget.spent(texture_frame_no(), link_budget_ms())) return remember(link_on_worker(*e, p, s, at, topo, predicted));
         const auto t0 = std::chrono::steady_clock::now();
         const VkPipeline linked = gpl_link(p, s, at, topo, cold);
         const int64_t link_us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
         st_link_us += link_us;
         st_links++;
+        link_budget.spend(texture_frame_no(), link_us / 1000.0);
         if (link_us >= 20000) {   // (fix/nostutter: a link is a fraction of a millisecond; one that held the draw is said)
             static std::atomic<int> told{0};
             if (told++ < 20)
@@ -4024,51 +4108,10 @@ PipeEntry* graphics_pipeline(const Program& p, const NvnState& s, const Targets&
             e->ready.store(true, std::memory_order_release);
         }
     }
-    struct Job {
-        PipeEntry* e;
-        const Program* p;
-        NvnState s;
-        Targets at;
-        VkPrimitiveTopology topo;
-        uint64_t cold[2];
-        bool predicted;
-    };
-    auto job = std::make_shared<Job>();
+    auto job = std::make_shared<PipeJob>();
     job->e = e, job->p = &p, job->s = s, job->at = at, job->topo = topo, job->cold[0] = cold[0], job->cold[1] = cold[1];
     job->predicted = predicted;
-    auto build = [job] {
-        // (over a linked one or a quick one, which are left alone: draws recorded with them may still be on their way. Neither is
-        // destroyed: nothing here knows when the recordings that read the handle are done on the GPU, so a replaced quick
-        // pipeline stays for the session, one more per entry that got one, counted in quick_pipeline's log line)
-        if (!program_cache_complete_graphics(*job->p)) {
-            job->e->ready.store(true, std::memory_order_release);
-            return;
-        }
-        use_counters.made_how = 0;
-        VkPipeline full;
-        {   // (RX_VK_TEST_SLOW_MS: held inside the driver-fault gate, build_graphics)
-            const quick_pipe::Raise slow(slow_full_build);
-            full = build_graphics(*job->p, job->s, job->at, job->topo);
-        }
-        if (full) {
-            job->e->pipeline = full;
-        } else if (job->e->pipeline.load(std::memory_order_acquire)) {
-            // (longshot, deliberate) a full build that failed, or that the driver faulted on, leaves a quick pipeline (no optimizer)
-            // the entry's for the session: its draws are drawn with it, where without one they would be left out (SKIP_HERE)
-            static std::atomic<int> told{0};
-            if (told++ < 10)
-                logf("vk: the full pipeline of %016llx was not made: the one made ahead of it is drawn with for the session",
-                     (unsigned long long)job->p->key);
-        }
-        job->e->how.store(use_counters.made_how, std::memory_order_relaxed);
-        if (job->predicted) predicted_use(use_counters.made_how);
-        job->e->ready.store(true, std::memory_order_release);
-        // (the cold libraries after it and behind what is queued, with no flag: the draw waits for the pipeline above, and
-        // jobs_wait runs one job)
-        for (int i = 0; i < 2; i++)
-            if (job->cold[i])
-                jobs_push([job, i] { gpl_build_cold(*job->p, job->s, job->at, job->topo, i + 1, job->cold[i]); });
-    };
+    auto build = [job] { pipe_build(job); };
     auto failed = [job]() noexcept {
         // Keep a linked pipeline if one was already usable; otherwise null means the completed build failed.
         job->e->ready.store(true, std::memory_order_release);
@@ -12249,6 +12292,9 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         // every full pipeline, as it says: no quick one
         if (always_wait) {
             wait_for(pe->ready);
+        } else if (pe->linking.load(std::memory_order_acquire)) {   // (RX_VK_LINK_BUDGET_MS: linked in a moment, nothing quicker to make)
+            if (may_skip && !pe->ready.load(std::memory_order_acquire)) return left_out_draw(pe, p.key, at), use.skipped(), void(st_pending_skips++);
+            if (!may_skip) wait_for(pe->ready);
         } else if (!pe->pipeline.load(std::memory_order_acquire) && !quick_pipeline(*pe, p, s, at, topo, !may_skip)) {
             if (may_skip) {
                 static thread_local quick_pipe::FrameBudget wait_budget;

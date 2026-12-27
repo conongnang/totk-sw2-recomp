@@ -147,6 +147,87 @@ def check_icon(cxx, tmp):
     print("PASS: the pass that finishes an item's icon waits for its pipeline (control: without the mark it does not)")
 
 
+LINK = r"""
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <memory>
+#include "%(header)s"
+using VkPipeline = int*;
+#define VK_NULL_HANDLE nullptr
+using VkPrimitiveTopology = int;
+struct Program {}; struct NvnState { int v = 0; }; struct Targets { int n = 0; };
+struct PipeEntry { std::atomic<bool> ready{false}; std::atomic<VkPipeline> pipeline{nullptr}; std::atomic<bool> linking{false}; };
+struct PipeJob { PipeEntry* e = nullptr; const Program* p = nullptr; NvnState s; Targets at; VkPrimitiveTopology topo{}; uint64_t cold[2]{}; bool predicted = false; };
+int linked_one, full_one, links, builds;
+bool cold_library;
+template <class... A> void logf(const char*, A...) {}
+VkPipeline gpl_link(const Program&, const NvnState& s, const Targets&, VkPrimitiveTopology, uint64_t cold[2]) {
+    links++;
+    if (s.v != 5) return nullptr;   // (the state is the draw's, copied)
+    if (cold_library) { cold[0] = 9; return nullptr; }
+    return &linked_one;
+}
+void pipe_build(const std::shared_ptr<PipeJob>& j) { builds++; j->e->pipeline = &full_one; j->e->ready = true; }
+double link_budget_ms() { return 3; }
+std::atomic<int64_t> st_links_worker{0}, st_links_worker_us{0};
+struct Queued { std::function<void()> fn; bool urgent; const std::atomic<bool>* flag; std::function<void()> failed; };
+std::deque<Queued> queue;
+void jobs_push(std::function<void()> fn, bool urgent = false, const std::atomic<bool>* flag = nullptr, std::function<void()> failed = {}) {
+    queue.push_back({std::move(fn), urgent, flag, std::move(failed)});
+}
+%(actual)s
+int failed;
+#define CHECK(x) ((x) ? (void)0 : (void)(failed++, printf("line %%d: %%s\n", __LINE__, #x)))
+int main() {
+    Program p; Targets at;
+    for (int cold = 0; cold < 2; cold++) {
+        cold_library = cold;
+        links = builds = 0;
+        PipeEntry e;
+        { NvnState s; s.v = 5; CHECK(link_on_worker(e, p, s, at, 0, false) == &e); s.v = 0; }
+        CHECK(e.linking && !e.ready && !e.pipeline.load() && !links && !builds);   // (nothing on the render thread)
+        CHECK(queue.size() == 1 && queue[0].urgent && queue[0].flag == &e.ready && queue[0].failed);
+        Queued q = std::move(queue.front()); queue.pop_front(); q.fn();
+        CHECK(links == 1 && e.ready);
+        if (cold) { CHECK(e.pipeline.load() == &full_one && builds == 1 && queue.empty()); continue; }
+        CHECK(e.pipeline.load() == &linked_one && !builds);   // (drawn with before the optimised build)
+        CHECK(queue.size() == 1 && !queue[0].urgent && !queue[0].flag);
+        q = std::move(queue.front()); queue.pop_front(); q.fn();
+        CHECK(builds == 1 && e.pipeline.load() == &full_one);
+        PipeEntry thrown; { NvnState s; link_on_worker(thrown, p, s, at, 0, false); }
+        queue.front().failed(); queue.clear();
+        CHECK(thrown.ready);   // (a draw that waits for it goes on)
+    }
+    return failed ? 1 : 0;
+}
+"""
+
+
+def check_link_worker(cxx, tmp):
+    """link_on_worker as it is in the source, and draw()'s answer to an entry it holds"""
+    draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
+    actual = between(draw, "PipeEntry* link_on_worker(", "\n}\n") + "\n}\n"
+    source, exe = Path(tmp) / "link.cpp", Path(tmp) / "link.exe"
+    source.write_text(LINK % {"header": (ROOT / "gpu/vk/no_stutter.h").as_posix(), "actual": actual}, encoding="utf-8")
+    subprocess.run([cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(exe)], check=True)
+    done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    if done.returncode:
+        raise SystemExit("a link given to a worker:\n" + done.stdout)
+    entry = between(draw, "PipeEntry* graphics_pipeline(", "\n}\n")
+    ask, link = entry.index("if (link_budget.spent(texture_frame_no(), link_budget_ms()))"), entry.index("= gpl_link(p, s, at, topo, cold);")
+    if not ask < link < entry.index("link_budget.spend(texture_frame_no(), link_us / 1000.0);"):
+        raise SystemExit("graphics_pipeline does not ask the frame's link budget before a link and count it after")
+    body = draw[draw.index("void draw(VkCommandBuffer"):]
+    held = between(body, "} else if (pe->linking.load(std::memory_order_acquire)) {", "} else if (!pe->pipeline.load(")
+    if "if (may_skip &&" not in held or "left_out_draw(pe, p.key, at)" not in held or "if (!may_skip) wait_for(pe->ready);" not in held:
+        raise SystemExit("draw(): an entry a worker links is not left out where a later frame repeats it, and waited for elsewhere")
+    print("PASS: past the frame's budget a worker links, the entry is ready once linked, and its full build comes after")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     default = "clang++"
@@ -158,6 +239,7 @@ def main():
     check_source()
     with tempfile.TemporaryDirectory(prefix="no-stutter-") as tmp:
         check_icon(args.cxx, tmp)
+        check_link_worker(args.cxx, tmp)
         exe = Path(tmp) / "no-stutter.exe"
         subprocess.run([args.cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", str(ROOT / "tests/test_no_stutter.cpp"),
                         "-o", str(exe)], check=True)

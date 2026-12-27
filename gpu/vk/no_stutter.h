@@ -9,6 +9,7 @@
 // program that is never linked (the mesh fallback): such a draw is left out while a worker builds its pipeline, unless
 // leaving it out would lose something no later frame makes again (decide).
 #pragma once
+#include <cstdint>
 #include <cstring>
 
 namespace no_stutter {
@@ -61,6 +62,26 @@ struct Draw {
     bool read_back = false;       // a target whose texels have gone to guest memory for the CPU (a pick target, a capture)
     bool one_shot = false;        // a picture taken once, an item's icon (one_shot below; RX_VK_PIPE_ICON)
     bool persistent = false;      // every target holds an earlier frame's picture (what a left-out draw shows instead)
+};
+
+/// How long the render thread may link pipelines from the stage libraries in one frame before the rest go to the workers
+/// (RX_VK_LINK_BUDGET_MS, unset: kLinkBudgetMs). A link is about 1 ms on AMD's driver, so one or two are not seen, but new
+/// scenery brings 20 to 60 materials into one frame: 20-110 ms of links in it. Past the budget a draw that a later frame
+/// repeats (decide: kSkip) is left out until a worker has linked its pipeline, a frame or two; any other draw links here as
+/// before, whatever was spent
+constexpr double kLinkBudgetMs = 3.0;
+struct LinkBudget {
+    uint64_t frame = ~0ull;
+    double used = 0;
+    /// whether the frame's next link is a worker's. budget_ms 0 or less: never
+    bool spent(uint64_t now, double budget_ms) {
+        if (now != frame) frame = now, used = 0;
+        return budget_ms > 0 && used >= budget_ms;
+    }
+    void spend(uint64_t now, double ms) {
+        if (now != frame) frame = now, used = 0;
+        used += ms;
+    }
 };
 
 /// The targets of a draw, for one_shot
