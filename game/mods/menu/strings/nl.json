@@ -712,8 +712,6 @@
  "your home folder": "je thuismap",
  "Controller": "Controller",
  "Cheats": "Cheats",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Welke twee toetsen elke knop van de Switch indrukken, en de schakelaar van elke besturing.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Welke twee gamepadknoppen elke knop van de Switch indrukken, en de schakelaar van elke besturing.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nits",
@@ -1133,5 +1131,9 @@
  "Combat": "Gevecht",
  "Shown on the map": "Getoond op de kaart",
  "Stopped": "Gestopt",
- "Start": "Starten"
+ "Start": "Starten",
+ "More": "Meer",
+ "Clear": "Wissen",
+ "Keys": "Toetsen",
+ "Buttons": "Knoppen"
 }

@@ -727,8 +727,6 @@
  "your home folder": "tu carpeta personal",
  "Controller": "Mando",
  "Cheats": "Trucos",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Qué dos teclas pulsan cada botón de la Switch, y el modo alterno de cada control.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Qué dos botones del mando pulsan cada botón de la Switch, y el modo alterno de cada control.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nits",
@@ -1148,5 +1146,9 @@
  "Combat": "Combate",
  "Shown on the map": "Se muestran en el mapa",
  "Stopped": "Detenido",
- "Start": "Iniciar"
+ "Start": "Iniciar",
+ "More": "Más",
+ "Clear": "Borrar",
+ "Keys": "Teclas",
+ "Buttons": "Botones"
 }

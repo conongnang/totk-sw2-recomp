@@ -29,6 +29,8 @@ pub struct Hit {
     pub kind: Kind,
     /// Its box, target px: left, top, right, bottom.
     pub rect: [f32; 4],
+    /// Its box inside its border, target px: where a Scroll or a List shows its content.
+    pub inside: [f32; 4],
     /// What of it shows (its Scrolls' views): empty when none.
     pub visible: [f32; 4],
     /// Its props.
@@ -87,7 +89,8 @@ pub struct Painted {
     pub ranges: Vec<(u32, u32, u32)>,
     /// Each node with `onLayout`: its id and size, virtual px.
     pub sizes: Vec<(u32, [f32; 2])>,
-    /// Each Scroll's and List's view and content heights, virtual px (to hold its offset to its ends).
+    /// Each Scroll's and List's view (its box inside its border) and content sizes, virtual px (to hold its offset to
+    /// its ends).
     pub extents: Vec<(u32, [f32; 2], [f32; 2])>,
     /// Each Slot: its id, its box and what of it shows (pixels), and the Scrolls it is in.
     pub slots: Vec<SlotPlace>,
@@ -198,6 +201,17 @@ impl P<'_, '_> {
             && self.out.list.clips.get(clip as usize).is_some_and(|c| c.rect[2] <= c.rect[0] || c.rect[3] <= c.rect[1])
     }
 
+    /// `r` (target px), grown by `grow` above and below, lies wholly above or below clip `clip`'s rect.
+    fn above_or_below_clip(&self, clip: u32, r: [f32; 4], grow: f32) -> bool {
+        clip != 0
+            && self
+                .out
+                .list
+                .clips
+                .get(clip as usize)
+                .is_some_and(|c| r[3] + grow <= c.rect[1] || r[1] - grow >= c.rect[3])
+    }
+
     /// A rounded rect: its fill, and its border (`border.0` the widths, left, top, right, bottom) inside its edge.
     fn shape(&mut self, r: [f32; 4], fill: [f32; 4], radii: [f32; 4], border: ([f32; 4], [f32; 4]), clip: u32) {
         if fill[3] <= 0.0 && (border.0.iter().all(|w| *w <= 0.0) || border.1[3] <= 0.0) || self.cut_away(clip) {
@@ -285,6 +299,7 @@ impl P<'_, '_> {
             id,
             kind: Kind::Choice,
             rect: a,
+            inside: a,
             visible: a,
             props: Arc::clone(props),
             scrollers: Vec::new(),
@@ -415,6 +430,7 @@ impl P<'_, '_> {
         self.out.list.transform_since_in(marks, &t, clip);
         for h in self.out.hits.iter_mut().skip(hits) {
             h.rect = t.rect(h.rect);
+            h.inside = t.rect(h.inside);
             h.visible = t.rect(h.visible);
             if let Some(c) = self.out.list.clips.get(clip as usize)
                 && clip != 0
@@ -435,7 +451,7 @@ impl P<'_, '_> {
     #[allow(clippy::too_many_lines)]
     fn body(&mut self, i: usize, shift: [f32; 2], alpha: f32, clip: u32, scrollers: &[Key], look: Option<Look>) {
         let Some(n) = self.lay.nodes.get(i).cloned() else { return };
-        let Laid { id, kind, rect: v, computed: c, inh, props, border, padding, builtin, .. } = n;
+        let Laid { id, kind, rect: v, content, computed: c, inh, props, border, padding, builtin, .. } = n;
         let value = |p: usize, own: [f32; 4]| look.map_or(own, |l| l.0[p]);
         if c.layout.display == taffy::style::Display::None {
             return;
@@ -552,6 +568,7 @@ impl P<'_, '_> {
                 id,
                 kind,
                 rect: r,
+                inside,
                 visible,
                 props: Arc::clone(&props),
                 scrollers: scrollers.to_vec(),
@@ -584,12 +601,19 @@ impl P<'_, '_> {
         }
         match kind {
             Kind::Text => {
-                if let Some(e) = self.cx.texts.get(&(self.doc.serial, id)).filter(|_| !self.cut_away(clip)) {
-                    let padx = padding[0] * s;
-                    let pady = padding[2] * s;
+                let entry = self.cx.texts.get(&(self.doc.serial, id));
+                let padx = padding[0] * s;
+                let pady = padding[2] * s;
+                // (its lines, from where they are drawn as tall as they are laid out (past its box when it is too short
+                //  for them), wholly above or below its clip's view, an em of a glyph's overhang allowed: not a glyph
+                //  of it looked up. Across, a line that does not wrap may run past its box: not culled that way)
+                let top = (inside[1] + pady).round();
+                let lines = [r[0], top, r[2], top + entry.map_or(0.0, |e| e.layout.size().1) * s];
+                let away = self.cut_away(clip) || self.above_or_below_clip(clip, lines, inh.font_size * s);
+                if let Some(e) = entry.filter(|_| !away) {
                     text::paint(
                         &e.layout,
-                        [inside[0] + padx, (inside[1] + pady).round()],
+                        [inside[0] + padx, top],
                         inside[2] - inside[0] - (padding[0] + padding[1]) * s,
                         ink,
                         clip,
@@ -890,16 +914,10 @@ impl P<'_, '_> {
             if let Some(h) = self.out.hits.iter_mut().rev().find(|h| h.id == id) {
                 h.visible = crate::draw::intersect(h.visible, inside);
             }
-            let content = if kind == Kind::List {
-                #[allow(clippy::cast_precision_loss)]
-                let all = props.count as f32 * props.item_size;
-                [v[2], all]
-            } else {
-                self.lay.nodes.get(i).map_or([v[2], v[3]], |l| l.content)
-            };
-            self.out.extents.push((id, [v[2], v[3]], content));
+            let view = [v[2] - border[0] - border[1], v[3] - border[2] - border[3]].map(|x| x.max(0.0));
+            self.out.extents.push((id, view, content));
             if kind == Kind::List {
-                let (f, l) = list_range(&props, off[1], v[3], 4);
+                let (f, l) = list_range(&props, off[1], view[1], 4);
                 self.out.ranges.push((id, f, l));
             }
         }

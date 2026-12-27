@@ -23,7 +23,15 @@ use crate::screens::startup::Startup;
 
 fn thread() -> Option<&'static Mutex<UiThread>> {
     static T: OnceLock<Option<Mutex<UiThread>>> = OnceLock::new();
-    T.get_or_init(|| match UiThread::spawn(host_sys::run::thread_background) {
+    // (at the game's own priority: what the player sees move (a scroll, a hover, a window opening) is this thread's
+    //  frame, and below the game's busy threads its tick came a present late, the picture shown twice, then a jump.
+    //  It sleeps while nothing changes. HOS_UI_WAIT=0: below them, as it was)
+    let prepare = || {
+        if !game_ui::thread::waits_on() {
+            host_sys::run::thread_background();
+        }
+    };
+    T.get_or_init(|| match UiThread::spawn(prepare) {
         Ok(t) => {
             host_sys::log::info("mods: UI: its thread runs");
             Some(Mutex::new(t))
@@ -89,6 +97,46 @@ struct Presents {
     language: String,
     /// The player's asks for Modern dark back, as last acted on (`Output::theme_resets`).
     theme_resets: u32,
+    /// The presents with the UI in use since its cost was last told ([`tell_cost`]).
+    live: u32,
+}
+
+/// Presents with the UI in use between two lines of its cost in the log.
+const COST_EVERY: u32 = 600;
+
+/// The UI's cost in the log, every [`COST_EVERY`] presents with the UI in use (`Handed::in_use`: the menu open, a window
+/// focused, the pointer over one; a HUD's animation alone is not): its ticks' time then (median, p99, most), the share of
+/// those presents whose frame did not answer their own input yet (shown a present late), and why: not waited for (the
+/// ticks too slow, or `HOS_UI_WAIT=0`), or the wait ran out.
+fn tell_cost(p: &mut Presents, t: &mut UiThread, live: bool) {
+    if !live {
+        return;
+    }
+    p.live += 1;
+    if p.live < COST_EVERY {
+        return;
+    }
+    let (mut ticks, waits) = t.take_cost();
+    ticks.sort_unstable();
+    let at = |q: f64| {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+        let i = ((ticks.len().saturating_sub(1)) as f64 * q).round() as usize;
+        ticks.get(i).map_or(0.0, |v| f64::from(*v) / 1000.0)
+    };
+    host_sys::log::info(&format!(
+        "mods: UI: cost over {} presents in use: {} ticks, {:.2} ms median, {:.2} ms p99, {:.2} ms most; {:.1}% shown a \
+         present late; waits: {} met, {} ran out, {} not waited for",
+        p.live,
+        ticks.len(),
+        at(0.5),
+        at(0.99),
+        at(1.0),
+        f64::from(waits.late) * 100.0 / f64::from(p.live),
+        waits.met,
+        waits.ran_out,
+        waits.slow
+    ));
+    p.live = 0;
 }
 
 /// The C views of the windows popped out, kept with the presents.
@@ -140,6 +188,8 @@ unsafe fn input_of(c: &InputC) -> Input {
         // (the controls held are the game's to say: menu_input)
         pad: 0,
         pad_trail: game_ui::input::PadTrail::default(),
+        inputs: 0,
+        inputs_trail: game_ui::input::PadTrail::default(),
         pad_lost: false,
         keys: keys.to_vec(),
         text: String::from_utf8_lossy(text).into_owned(),
@@ -189,7 +239,7 @@ pub unsafe extern "C" fn game_ui_present(
     let mut p = presents().lock().unwrap_or_else(PoisonError::into_inner);
     let p = &mut *p;
     let mut g = t.lock().unwrap_or_else(PoisonError::into_inner);
-    // (the engine's screens' messages of this present, handed over with its input at once (UiThread::present_with): the
+    // (the engine's screens' messages of this present, handed over with its input at once (UiThread::hand): the
     //  thread never applies the menu's frame's Gone with an older input that still hosts its page)
     let mut msgs = Vec::new();
     // (the themes, when the list is another than the UI's: the mods' at the start, then each change)
@@ -272,14 +322,22 @@ pub unsafe extern "C" fn game_ui_present(
                     (h.action.name().to_owned(), h.label.to_string(), h.key_name.as_deref().unwrap_or("").to_owned())
                 })
                 .collect(),
+            unseen: p.asked.unseen,
         }
     });
     p.menu_frame.tick(menu, &mut |x| msgs.push(x));
-    let (frame, o) = g.present_with(msgs, inp, width, height);
+    // (handed over, the wait for its tick made without the thread's lock: a mod's batch sent meanwhile is not held up)
+    let mut handed = g.hand(msgs, inp, width, height);
+    drop(g);
+    handed.wait();
+    let mut g = t.lock().unwrap_or_else(PoisonError::into_inner);
+    let in_use = handed.in_use; // (the presents its tick times and waits are of: one count, game_ui::thread::in_use)
+    let (frame, o) = g.take(handed);
     let hosted = frame.is_some_and(|f| f.roots.iter().any(|r| r.kind == game_ui::draw::root::HOSTED));
     p.hosted = hosted;
     crate::menu_input::presented(hosted, &o);
     let view = frame.map(|f| View(f.view()));
+    tell_cost(p, &mut g, in_use);
     drop(g);
     // (the compact key or button: the Compact menu row flipped, once for each ask)
     if o.compacts.wrapping_sub(p.compacts) % 2 == 1 {

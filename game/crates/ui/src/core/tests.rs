@@ -392,6 +392,258 @@ fn a_virtualised_list_asks_for_the_items_that_show() {
     assert!(e.iter().any(|e| e.kind == Ev::Range && matches!(e.payload, Payload::Range(f, _) if f > 0)), "{e:?}");
 }
 
+/// A window with a Scroll or a List (node 2) 100 high in `style`, of `rows` rows 30 high (nodes 10 on, Pressables) and
+/// `props` more, at rest.
+fn bordered(kind: &str, style: &Value, rows: u32, props: &Value) -> Ui {
+    let mut outer = json!({"size": {"width": 200, "height": 100}, "flexShrink": 0, "flexDirection": "column"});
+    outer.as_object_mut().unwrap().extend(style.as_object().unwrap().clone());
+    let mut own = if kind == "List" { json!({"count": rows, "itemSize": 30}) } else { json!({}) };
+    own.as_object_mut().unwrap().extend(props.as_object().unwrap().clone());
+    own["style"] = json!(1);
+    let mut b = vec![
+        json!(["style", 1, outer]),
+        json!(["style", 2, {"size": {"height": 30}, "flexShrink": 0}]),
+        json!(["create", 1, "Window", null]),
+        json!(["create", 2, kind, own]),
+        json!(["insert", 1, 2, 0]),
+    ];
+    for id in 10..10 + rows {
+        b.push(json!(["create", id, if kind == "List" { "Box" } else { "Pressable" }, {"style": 2}]));
+        b.push(json!(["insert", 2, id, 0]));
+    }
+    b.push(json!(["mount", 1, "window", {"focus": true}]));
+    let mut u = Ui::new();
+    u.commit(Value::Array(b));
+    at_rest(&mut u);
+    u
+}
+
+fn at_rest(u: &mut Ui) {
+    for _ in 0..4 {
+        u.tick(&Input { dt: 1.0, ..Input::default() });
+    }
+}
+
+/// How far row `n`'s top and bottom are inside [`bordered`]'s borders (`top` and `bottom` wide), as scrolled now.
+fn room_round(u: &Ui, n: u32, top: f32, bottom: f32) -> [f32; 2] {
+    let (all, row) = (u.core.layout_of(1, 2).unwrap(), u.core.layout_of(1, 10 + n).unwrap());
+    let at = row[1] - u.core.scroll_of((1, 2)).0;
+    [at - (all[1] + top), all[1] + all[3] - bottom - (at + row[3])]
+}
+
+/// A Scroll and a List with a border scroll until the end of what they hold is at the border's inner edge, and what
+/// fits inside the border does not scroll.
+#[test]
+fn a_bordered_scroll_and_list_scroll_to_their_very_end() {
+    for (border, top, bottom) in [
+        (json!(0), 0.0, 0.0),
+        (json!(1), 1.0, 1.0),
+        (json!(8), 8.0, 8.0),
+        (json!({"top": 6}), 6.0, 0.0),
+        (json!({"bottom": 6}), 0.0, 6.0),
+        (json!({"left": 6, "right": 6}), 0.0, 0.0),
+    ] {
+        for kind in ["Scroll", "List"] {
+            let case = format!("{kind}, {border}");
+            let u = bordered(kind, &json!({"border": border}), 5, &json!({"follow": "end"}));
+            assert_eq!(u.core.scroll_most((1, 2)), 5.0 * 30.0 - (100.0 - top - bottom), "{case}");
+            assert_eq!(room_round(&u, 4, top, bottom)[1], 0.0, "{case}: the last row's foot is at the border");
+            // (three rows take 90: they fit until the border leaves them less)
+            let most = (90.0 - (100.0 - top - bottom)).max(0.0);
+            assert_eq!(
+                bordered(kind, &json!({"border": border}), 3, &json!({})).core.scroll_most((1, 2)),
+                most,
+                "{case}"
+            );
+        }
+        // (its padding scrolls with what it holds: all of it shows past the last row)
+        let style = json!({"border": border, "padding": 12});
+        let u = bordered("Scroll", &style, 5, &json!({"follow": "end"}));
+        assert_eq!(room_round(&u, 4, top, bottom)[1], 12.0, "{border}: the padding under the last row");
+        assert_eq!(bordered("Scroll", &style, 2, &json!({})).core.scroll_most((1, 2)), 0.0, "{border}: two rows fit");
+    }
+}
+
+/// What exactly fits inside a border of a fraction of a pixel does not scroll by what rounding the layout adds, wherever
+/// the box is.
+#[test]
+fn what_fits_inside_a_border_of_a_fraction_does_not_scroll() {
+    for kind in ["Scroll", "List"] {
+        for border in [0.4f32, 0.5, 1.3, 1.5, 2.6] {
+            for over in [0.0f32, 0.2, 0.3, 0.5, 0.7] {
+                let high = 90.0 + 2.0 * border;
+                let style = json!({"border": border, "margin": {"top": over}, "size": {"width": 200, "height": high}});
+                let most = bordered(kind, &style, 3, &json!({})).core.scroll_most((1, 2));
+                assert_eq!(most, 0.0, "{kind}, a border of {border}, {over} down");
+            }
+        }
+    }
+}
+
+/// A List with no height of its own is as tall as its rows and its border: all of each row shows.
+#[test]
+fn a_bordered_list_with_no_height_is_as_tall_as_its_rows_and_its_border() {
+    for sizing in ["borderBox", "contentBox"] {
+        for (count, high) in [(3, 90.0), (100, 480.0)] {
+            let mut u = Ui::new();
+            u.commit(json!([["style", 1, {"border": {"top": 2, "bottom": 5}, "boxSizing": sizing, "flexShrink": 0}],
+                ["create", 1, "Window", null], ["create", 2, "List", {"count": count, "itemSize": 30, "style": 1}],
+                ["insert", 1, 2, 0], ["mount", 1, "window", {"focus": true}]]));
+            u.tick(&Input::default());
+            assert_eq!(u.core.layout_of(1, 2).map(|r| r[3]), Some(high + 7.0), "{sizing}, {count}");
+            #[allow(clippy::cast_precision_loss)]
+            let most = count as f32 * 30.0 - high;
+            assert_eq!(u.core.scroll_most((1, 2)), most, "{sizing}, {count}");
+        }
+    }
+    // (a border in percent is of its parent's width: 10 of 200)
+    for sizing in ["borderBox", "contentBox"] {
+        let mut u = Ui::new();
+        u.commit(json!([["style", 1, {"border": {"top": "5%", "bottom": "5%"}, "boxSizing": sizing, "flexShrink": 0}],
+            ["style", 2, {"size": {"width": 200}, "flexDirection": "column"}], ["create", 1, "Window", null],
+            ["create", 3, "Box", {"style": 2}], ["insert", 1, 3, 0],
+            ["create", 2, "List", {"count": 3, "itemSize": 30, "style": 1}], ["insert", 3, 2, 0],
+            ["mount", 1, "window", {"focus": true}]]));
+        for count in [3, 4] {
+            u.commit(json!([["set", 2, {"count": count}]]));
+            u.tick(&Input::default());
+            #[allow(clippy::cast_precision_loss)]
+            let high = count as f32 * 30.0 + 20.0;
+            assert_eq!(u.core.layout_of(1, 2).map(|r| r[3]), Some(high), "{sizing}, {count} in percent");
+            assert_eq!(u.core.layout_of(1, 3).map(|r| r[3]), Some(high), "{sizing}, {count}: the box round it");
+            assert_eq!(u.core.scroll_most((1, 2)), 0.0, "{sizing}, {count} in percent");
+        }
+    }
+}
+
+/// A List that is another List's row keeps the row's height whatever its border, and scrolls to its own last row.
+#[test]
+fn a_bordered_list_in_a_lists_row_keeps_the_rows_height() {
+    for (border, edges) in [(json!({"top": "5%", "bottom": "5%"}), 20.0), (json!({"top": 10, "bottom": 10}), 20.0)] {
+        let mut u = Ui::new();
+        u.commit(json!([["style", 1, {"border": border}], ["style", 2, {"size": {"width": 200, "height": 160}}],
+            ["create", 1, "Window", null], ["create", 2, "List", {"count": 2, "itemSize": 60, "style": 2}],
+            ["insert", 1, 2, 0], ["create", 3, "List", {"count": 3, "itemSize": 30, "style": 1}], ["insert", 2, 3, 0],
+            ["create", 4, "Box", {}], ["insert", 2, 4, 0], ["mount", 1, "window", {"focus": true}]]));
+        u.tick(&Input::default());
+        let at = |id| u.core.layout_of(1, id).unwrap();
+        assert_eq!(at(3)[3], 60.0, "{border}: as tall as the row");
+        assert_eq!(at(3)[1] + at(3)[3], at(4)[1], "{border}: the next row under it");
+        assert_eq!(u.core.scroll_most((1, 3)), 90.0 - (60.0 - edges), "{border}: to its last row");
+    }
+}
+
+/// A bordered List's scroll bar, partly out of the view of the Scroll round it, is taken where it is painted: a click on
+/// what shows of its thumb is no click on a row.
+#[test]
+fn a_scrollbar_cut_by_the_view_round_it_is_taken_where_it_is_painted() {
+    let mut u = Ui::new();
+    u.commit(json!([
+        ["style", 1, {"size": {"width": 300, "height": 200}, "flexShrink": 0, "flexDirection": "column"}],
+        ["style", 2, {"size": {"width": 200, "height": 100}, "border": 8, "flexShrink": 0}],
+        ["style", 3, {"size": {"height": 400}, "flexShrink": 0}],
+        ["create", 1, "Window", null], ["create", 3, "Scroll", {"style": 1}], ["insert", 1, 3, 0],
+        ["create", 2, "List", {"count": 3, "itemSize": 30, "style": 2, "onChange": true}], ["insert", 3, 2, 0],
+        ["create", 4, "Box", {"style": 3}], ["insert", 3, 4, 0], ["mount", 1, "window", {"focus": true}]
+    ]));
+    let at = |p: [f32; 2]| Input { pointer: p, flags: flag::POINTER_IN, ..Input::default() };
+    u.tick(&at([0.0; 2]));
+    // (the outer view 30 down: the list's box is cut by 30, its thumb, from 16 down in it, by 14)
+    u.core.ease_scroll((1, 3), 30.0);
+    for _ in 0..4 {
+        u.tick(&Input { dt: 1.0, ..at([0.0; 2]) });
+    }
+    u.core.take_events();
+    let h = u.core.hit((1, 2)).unwrap();
+    assert!((h.visible[1] - h.rect[1] - 30.0).abs() < 0.01, "cut by the view round it: {h:?}");
+    let p = [h.rect[2] - 14.0, h.rect[1] + 33.0];
+    u.tick(&Input { pressed: button::LEFT, buttons: button::LEFT, ..at(p) });
+    let e = u.core.take_events();
+    assert!(!e.iter().any(|e| e.kind == Ev::Change), "no row chosen: {e:?}");
+    assert!(matches!(u.core.widgets.drag, Some(Drag::Scroll((1, 2), ..))), "its thumb held");
+}
+
+/// A Scroll's `selected` child, a List's row the D-pad goes to, and a control in a bordered Scroll that is itself in
+/// another Scroll are brought in to the border's inner edge, not under the border.
+#[test]
+fn a_row_brought_into_a_bordered_view_shows_whole() {
+    let style = json!({"border": {"top": 8, "bottom": 10}});
+    let inside = |u: &Ui, n: u32, at: usize, case: &str| {
+        let room = room_round(u, n, 8.0, 10.0);
+        assert!(room[at].abs() < 0.01, "{case}: {room:?} round row {n}");
+    };
+    let mut u = bordered("Scroll", &style, 6, &json!({"selected": 0}));
+    // (down to it: its foot at the view's; back up: its top at the view's)
+    for (row, at) in [(4, 1), (1, 0)] {
+        u.commit(json!([["set", 2, {"selected": row}]]));
+        at_rest(&mut u);
+        inside(&u, row, at, "Scroll");
+    }
+    let mut u = bordered("List", &style, 6, &json!({"onChange": true}));
+    for (key, row, at) in [(navb::DOWN, 5, 1), (navb::UP, 0, 0)] {
+        for _ in 0..6 {
+            u.tick(&Input { nav: key, ..Input::default() });
+        }
+        at_rest(&mut u);
+        inside(&u, row, at, "by the D-pad");
+    }
+}
+
+/// The same for a control in a bordered Scroll in another Scroll: its row shows whole at both ends.
+#[test]
+fn the_focus_in_a_bordered_scroll_in_another_shows_whole() {
+    let mut b = vec![
+        json!(["style", 1, {"size": {"width": 300, "height": 400}, "flexShrink": 0, "flexDirection": "column"}]),
+        json!(["style", 2, {"size": {"width": 200, "height": 100}, "flexShrink": 0, "flexDirection": "column",
+            "border": 40}]),
+        json!(["style", 3, {"size": {"height": 18}, "flexShrink": 0}]),
+        json!(["create", 1, "Window", null]),
+        json!(["create", 3, "Scroll", {"style": 1}]),
+        json!(["insert", 1, 3, 0]),
+        json!(["create", 2, "Scroll", {"style": 2}]),
+        json!(["insert", 3, 2, 0]),
+    ];
+    for id in 10..16 {
+        b.push(json!(["create", id, "Pressable", {"style": 3, "onPress": true}]));
+        b.push(json!(["insert", 2, id, 0]));
+    }
+    b.push(json!(["mount", 1, "window", {"focus": true}]));
+    let mut u = Ui::new();
+    u.commit(Value::Array(b));
+    at_rest(&mut u);
+    for (key, row) in [(navb::DOWN, 15), (navb::UP, 10)] {
+        for _ in 0..6 {
+            u.tick(&Input { nav: key, ..Input::default() });
+            at_rest(&mut u);
+            let h = u.core.hit(u.core.focus.expect("a focus")).expect("on screen");
+            let shown = h.visible[3] - h.visible[1];
+            assert!((shown - 18.0).abs() < 0.01, "{shown} of node {} shows", h.id);
+        }
+        assert_eq!(u.core.focus, Some((1, row)));
+    }
+}
+
+/// The row under the pointer in a List with a border is the one painted there, up to each row's last pixel.
+#[test]
+fn the_row_under_the_pointer_in_a_bordered_list_is_the_one_shown_there() {
+    // (from the box's top: the rows start 8 down)
+    for (y, row) in [(9.0, 0.0), (37.0, 0.0), (39.0, 1.0), (67.0, 1.0), (69.0, 2.0)] {
+        let mut u = bordered("List", &json!({"border": 8}), 6, &json!({"onChange": true}));
+        let r = u.core.hit((1, 2)).unwrap().rect;
+        u.core.take_events();
+        let p = [r[0] + 60.0, r[1] + y];
+        u.tick(&Input {
+            pointer: p,
+            pressed: button::LEFT,
+            buttons: button::LEFT,
+            flags: flag::POINTER_IN,
+            ..Input::default()
+        });
+        let e = u.core.take_events();
+        assert!(e.iter().any(|e| e.kind == Ev::Change && e.payload == Payload::Number(row)), "{y} down: {e:?}");
+    }
+}
+
 #[test]
 fn a_list_that_grows_changes_and_is_emptied_lays_out_again() {
     // (link-hud's rupee log: a row, then a new one before it, then all gone. Its rows are out of flow, which taffy keeps
@@ -598,6 +850,12 @@ fn fillers_autofocus(filler: &str, takes: bool) {
     u.tick(&Input { nav: navb::UP, ..Input::default() });
     send(&mut u, json!([["set", 6, {"label": "again"}]]));
     assert_eq!(u.core.focused().1, Some((1, 2)), "still asking, not newly: the focus stays");
+    // (hidden and shown again, its layout kept meanwhile: back, its control asks anew and takes the focus, as when the
+    //  filler first came)
+    send(&mut u, json!([["unmount", 5]]));
+    assert_eq!(u.core.focused().1, Some((1, 2)));
+    send(&mut u, json!([["mount", 5, "slot", {"hash": hash}]]));
+    assert_eq!(u.core.focused().1, Some((2, 6)), "shown again: its control's ask is new again");
 }
 
 /// A slot's epoch moved on (its host chose it again: a tab chosen again) tells each root filling it, onOpen at its root.
@@ -905,6 +1163,86 @@ fn exit_leads_to_the_last_tab_and_the_first_whichever_is_shown() {
     }
 }
 
+/// The wheel over the hosted page's titles: a tab a notch from the one last asked for, halves of a notch added up, no
+/// further than either end, and nothing of it scrolls the page under them. Below the titles it scrolls the page, and a
+/// Keybind that listens keeps the page it is on.
+#[test]
+fn the_wheel_over_the_hosted_pages_titles_switches_its_tabs() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", null],
+        ["create", 2, "Tabs", {"titles": ["A", "B", "C", "D"], "selected": 0, "onChange": true}],
+        ["style", 1, {"size": {"width": 400, "height": 300}}], ["style", 2, {"size": {"height": 60}, "flexShrink": 0}],
+        ["create", 3, "Scroll", {"style": 1}], ["insert", 1, 2, 0], ["insert", 2, 3, 0], ["mount", 1, "settings", null]]));
+    for i in 0..12 {
+        u.commit(json!([["create", 10 + i, "Keybind", {"style": 2, "onChange": true}], ["insert", 3, 10 + i, 0]]));
+    }
+    let host = Some(Host {
+        rect: [100.0, 100.0, 900.0, 700.0],
+        mod_id: "test".into(),
+        surface: 1,
+        bar: Some([0.0, 0.0, 1920.0, 80.0]),
+        fallback: None,
+        unhosted: None,
+        hint_bar: 0.0,
+        lift: false,
+        action: None,
+        density: 1.0,
+    });
+    let menu = |pointer: [f32; 2], wheel: f32| Input {
+        flags: flag::MENU_OPEN | flag::HOSTED | flag::POINTER_IN,
+        dt: 1.0 / 60.0,
+        pointer,
+        wheel: [0.0, wheel],
+        host: host.clone(),
+        ..Input::default()
+    };
+    let asked = |u: &mut Ui| -> Vec<f64> {
+        let evs = u.core.take_events();
+        evs.iter()
+            .filter(|e| e.node == 2 && e.kind == Ev::Change)
+            .filter_map(|e| if let Payload::Number(v) = e.payload { Some(v) } else { None })
+            .collect()
+    };
+    let title = [960.0, 40.0]; // (among the titles, centred in the banner)
+    u.tick(&menu(title, 0.0));
+    u.tick(&menu(title, 0.0));
+    asked(&mut u);
+    u.tick(&menu(title, -0.5));
+    assert!(asked(&mut u).is_empty(), "half a notch");
+    u.tick(&menu(title, -0.5));
+    assert_eq!(asked(&mut u), [1.0], "and the other half");
+    u.tick(&menu(title, -1.0));
+    assert_eq!(asked(&mut u), [2.0], "from the tab asked for, not shown yet");
+    u.commit(json!([["set", 2, {"selected": 1}]]));
+    u.tick(&menu(title, -1.0));
+    assert_eq!(asked(&mut u), [3.0], "one of the two shown by now");
+    u.commit(json!([["set", 2, {"selected": 3}]]));
+    u.tick(&menu(title, -3.0));
+    assert!(asked(&mut u).is_empty(), "the last");
+    u.tick(&menu(title, 2.0));
+    assert_eq!(asked(&mut u), [1.0], "two notches back");
+    u.commit(json!([["set", 2, {"selected": 0}]])); // (another input's tab since: the one with the page)
+    for _ in 0..60 {
+        u.tick(&menu(title, 0.0));
+    }
+    assert!(u.core.scroll_of((1, 3)).0.abs() < 0.01, "the page under them is not scrolled");
+    u.tick(&menu([1800.0, 40.0], -1.0));
+    assert!(asked(&mut u).is_empty(), "beside the titles");
+    let page = u.core.layout_of(1, 10).map(|r| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]).unwrap();
+    u.tick(&menu(page, -1.0));
+    for _ in 0..60 {
+        u.tick(&menu(page, 0.0));
+    }
+    assert!(asked(&mut u).is_empty(), "over the page");
+    assert!(u.core.scroll_of((1, 3)).0 > 1.0, "the page scrolls");
+    let press = |pressed, released| Input { pressed, released, ..menu(page, 0.0) };
+    u.tick(&press(button::LEFT, 0));
+    u.tick(&press(0, button::LEFT));
+    assert!(u.core.widgets.listening.is_some(), "a Keybind listens");
+    u.tick(&menu(title, -1.0));
+    assert!(asked(&mut u).is_empty(), "while it does, no other page");
+}
+
 #[test]
 fn a_slider_shows_its_value_and_a_compare_moves_by_the_arrows() {
     let mut p = crate::ops::NodeProps { min: 0.0, max: 2.0, step: 1.0, ..Default::default() };
@@ -1200,11 +1538,13 @@ fn a_scrollbars_thumb_drags_its_scroll_one_to_one() {
     let travel = (track[3] - track[1]) - (thumb[3] - thumb[1]);
     let at = [(thumb[0] + thumb[2]) * 0.5, thumb[1] + 5.0];
     move_to(&mut u, at, button::LEFT);
+    let layouts = u.core.work.layouts;
     for dy in [10.0, 50.0, 120.0] {
         move_to(&mut u, [at[0] + 300.0, at[1] + dy], 0);
         let (now, _) = u.core.scroll_of((1, 2));
         assert!((now - dy / travel * most).abs() < 0.5, "{dy}: {now}");
     }
+    assert_eq!(u.core.work.layouts, layouts, "the thumb dragged: the page painted again, not laid out");
     move_to(&mut u, [at[0], at[1] + 5000.0], 0);
     assert!((u.core.scroll_of((1, 2)).0 - most).abs() < 0.5, "at its end at most");
 }
@@ -4497,6 +4837,94 @@ fn a_pad_keybind_keeps_the_let_gos_between_two_ticks() {
     assert_eq!((kept[0], kept[14], kept[15]), (1, 15, 20));
 }
 
+/// A pad Keybind of one input (`pad: "one"`, a game control's): it takes the controller's own input, whatever is bound
+/// to it, by its place's name; the first pressed, not a chord, and one tapped between two ticks too.
+#[test]
+fn a_pad_keybind_of_one_input_takes_the_controllers_own_input_by_its_place() {
+    const EAST: u32 = 1 << 1;
+    const L: u32 = 1 << 9;
+    const GL: u32 = 1 << 18;
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+        ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": "one"}], ["insert", 1, 2, 0],
+        ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let changes = |u: &mut Ui| -> Vec<Payload> {
+        u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).map(|e| e.payload).collect()
+    };
+    let listens = |u: &mut Ui| u.core.output().flags & out::LISTENS_PAD != 0;
+    // (`pad`: the Switch's control the input presses, none for GL)
+    let held = |inputs: u32, nav: u32| Input {
+        inputs,
+        pad: u32::from(inputs & EAST != 0),
+        nav,
+        flags: flag::PAD,
+        ..Input::default()
+    };
+    u.tick(&held(EAST, navb::CONFIRM));
+    assert!(listens(&mut u), "listening, A still held");
+    u.tick(&held(0, 0));
+    assert_eq!(changes(&mut u), [], "the A that started it is not taken");
+    u.tick(&held(L, 0));
+    u.tick(&held(L | GL, 0));
+    u.tick(&held(GL, 0));
+    assert!(listens(&mut u), "one of them still held");
+    u.tick(&held(0, 0));
+    assert_eq!(changes(&mut u), [Payload::Text("l".into())], "the first pressed alone");
+    assert!(!listens(&mut u));
+    // (GL, which presses nothing on the Switch, tapped in a present the UI's thread did not take)
+    u.tick(&held(EAST, navb::CONFIRM));
+    u.tick(&held(0, 0));
+    let mut now = held(0, 0);
+    now.absorb(held(GL, 0));
+    u.tick(&now);
+    assert_eq!(changes(&mut u), [Payload::Text("gl".into())]);
+    u.tick(&held(EAST, navb::CONFIRM));
+    u.tick(&held(0, 0));
+    u.tick(&held(EAST, navb::BACK));
+    u.tick(&held(0, 0));
+    assert_eq!(changes(&mut u), [Payload::Text("east".into())], "by its place, not by the A it is");
+}
+
+/// A pad Keybind with nothing pressed for five seconds stops by itself, with no change: a controller's way out, every
+/// button of its own being one to take. A button held is no quiet, the A that started it neither.
+#[test]
+fn a_pad_keybind_left_alone_for_five_seconds_stops_with_no_change() {
+    const EAST: u32 = 1 << 1;
+    const GL: u32 = 1 << 18;
+    const S: i64 = 1_000_000_000;
+    for pad in [json!("one"), json!(true)] {
+        let mut u = Ui::new();
+        u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+            ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": pad}], ["insert", 1, 2, 0],
+            ["mount", 1, "window", {"focus": true}]]));
+        u.tick(&Input::default());
+        let changes = |u: &mut Ui| u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).count();
+        let listens = |u: &mut Ui| u.core.output().flags & out::LISTENS_PAD != 0;
+        let at = |inputs: u32, now_ns: i64| Input {
+            inputs, pad: u32::from(inputs != 0), now_ns, flags: flag::PAD, ..Input::default()
+        };
+        u.tick(&Input { nav: navb::CONFIRM, ..at(EAST, S) });
+        u.tick(&at(EAST, 8 * S));
+        assert!(listens(&mut u), "{pad}: the A that started it held seven seconds");
+        u.tick(&at(0, 9 * S));
+        u.tick(&at(0, 13 * S));
+        assert!(listens(&mut u), "{pad}: four seconds of nothing");
+        u.tick(&at(0, 14 * S));
+        assert!(!listens(&mut u), "{pad}: five: it stopped");
+        assert_eq!(changes(&mut u), 0, "{pad}: with no change");
+        // (begun again, the time counts anew, and a button held is no quiet)
+        u.tick(&Input { nav: navb::CONFIRM, ..at(EAST, 20 * S) });
+        u.tick(&at(0, 21 * S));
+        u.tick(&at(0, 25 * S));
+        u.tick(&at(GL, 25 * S + 1));
+        u.tick(&at(GL, 40 * S));
+        assert!(listens(&mut u), "{pad}: held");
+        u.tick(&at(0, 41 * S));
+        assert_eq!(changes(&mut u), 1, "{pad}: and taken once let go");
+    }
+}
+
 /// A pad Keybind (`pad`: a keybind setting's second field in the Mods tab) takes the controller's buttons, never a key
 /// (the setting's check refuses a key's name as a `pad`: "\"pad\" is a button's name"). The controls pressed while it
 /// listens are its chord, named in `PadButton`'s order once all are let go; the button held as it began (the A that
@@ -4703,6 +5131,433 @@ fn page_down_goes_through_a_mods_own_page() {
     }
 }
 
+/// A window with a Scroll (2) 130 high of `parts`, down the page: a control's id, height and focus key; a part with no
+/// key is a long text's Box (no control).
+fn paged_window(parts: &[(u32, f32, Option<&str>)]) -> Ui {
+    let mut u = Ui::new();
+    let mut b = vec![
+        json!(["create", 1, "Window", {"title": "W", "onClose": true}]),
+        json!(["style", 2, {"size": {"height": 130}, "flexShrink": 0}]),
+        json!(["create", 2, "Scroll", {"style": 2}]),
+        json!(["insert", 1, 2, 0]),
+    ];
+    for (id, height, key) in parts {
+        b.push(json!(["style", id, {"size": {"height": height}, "flexShrink": 0}]));
+        b.push(match key {
+            Some(key) => json!(["create", id, "Pressable",
+                {"onPress": true, "onReset": true, "style": id, "focusKey": key, "label": key}]),
+            None => json!(["create", id, "Box", {"style": id}]),
+        });
+        b.push(json!(["insert", 2, id, 0]));
+    }
+    b.push(json!(["mount", 1, "window", {"focus": true}]));
+    u.commit(Value::Array(b));
+    press_still(&mut u, 0);
+    u
+}
+
+/// `nav` pressed, and what scrolls at rest after it.
+fn press_still(u: &mut Ui, nav: u32) {
+    u.tick(&Input { nav, ..Input::default() });
+    for _ in 0..4 {
+        u.tick(&Input { dt: 0.5, ..Input::default() });
+    }
+}
+
+/// Page Up or Page Down (`key`) pressed in a [`paged_window`]: the offset it goes to.
+fn page_to(u: &mut Ui, key: u16) -> f32 {
+    u.tick(&Input { keys: vec![key], ..Input::default() });
+    press_still(u, 0);
+    u.core.scroll_of((1, 2)).0
+}
+
+/// Whether control `id` of a [`paged_window`] shows.
+fn on_view(u: &Ui, id: u32) -> bool {
+    let v = u.core.hit((1, id)).expect("a control").visible;
+    v[3] - v[1] > 25.0
+}
+
+/// The keys that act on the control with the focus do nothing, and nothing says what it is.
+fn nothing_to_press(u: &mut Ui, case: &str) {
+    let (focus, at) = (u.core.focused().1, u.core.scroll_of((1, 2)).0);
+    let o = u.core.output();
+    assert_eq!((o.label, o.focus, u.core.lit_row()), (None, None, None), "{case}: no control's name or light");
+    u.core.take_events();
+    for nav in [navb::CONFIRM, navb::RESET, navb::LEFT, navb::RIGHT] {
+        press_still(u, nav);
+        let acts = |e: &Event| matches!(e.kind, Ev::Press | Ev::Change | Ev::Reset | Ev::Focus);
+        assert!(!u.core.take_events().iter().any(acts), "{case}: {nav} acts on a control out of view");
+    }
+    assert_eq!((u.core.focused().1, u.core.scroll_of((1, 2)).0), (focus, at), "{case}: nothing moves");
+}
+
+const NEAR: f32 = 2.0;
+
+/// #4495: where only a long text shows, Page Down lights no control and no key acts on one out of view; Up and Down go on
+/// from what shows, also while the page still eases there.
+#[test]
+fn page_down_into_a_long_text_leaves_no_unseen_control_to_press() {
+    let parts = [(10, 60.0, Some("a")), (11, 400.0, None), (12, 60.0, Some("b"))];
+    let mut u = paged_window(&parts);
+    assert_eq!(u.core.focused().1, Some((1, 10)));
+    let at = page_to(&mut u, vk::NEXT);
+    assert!((at - 130.0).abs() < NEAR, "a view down: {at}");
+    nothing_to_press(&mut u, "in the text");
+    press_still(&mut u, navb::UP);
+    assert_eq!(u.core.focused().1, Some((1, 10)), "Up: the control over the text");
+    assert!(on_view(&u, 10), "scrolled back to");
+    u.core.take_events();
+    press_still(&mut u, navb::CONFIRM);
+    assert!(u.core.take_events().iter().any(|e| e.node == 10 && e.kind == Ev::Press), "pressed, now it shows");
+    for still in [true, false] {
+        for (nav, to) in [(navb::DOWN, 12), (navb::UP, 10)] {
+            let mut u = paged_window(&parts);
+            page_to(&mut u, vk::NEXT);
+            u.tick(&Input { keys: vec![vk::NEXT], ..Input::default() });
+            if still {
+                press_still(&mut u, 0);
+            }
+            press_still(&mut u, nav);
+            assert_eq!(u.core.focused().1, Some((1, to)), "{nav}, at rest {still}");
+            assert!(on_view(&u, to), "{nav}: scrolled to, at rest {still}");
+        }
+    }
+}
+
+/// #4495: at the end of a page that ends with a long text, and at the start of one that begins with it, no control out of
+/// view takes the keys.
+#[test]
+fn a_long_text_at_a_pages_end_or_start_leaves_no_unseen_control_to_press() {
+    let mut u = paged_window(&[(10, 60.0, Some("a")), (11, 60.0, Some("b")), (12, 400.0, None)]);
+    for _ in 0..6 {
+        page_to(&mut u, vk::NEXT);
+    }
+    let end = u.core.scroll_of((1, 2)).0;
+    assert!((end - 390.0).abs() < NEAR, "the page's end: {end}");
+    nothing_to_press(&mut u, "the end");
+    press_still(&mut u, navb::DOWN);
+    assert!((u.core.scroll_of((1, 2)).0 - end).abs() < NEAR, "Down finds none under it: the text stays");
+    press_still(&mut u, navb::UP);
+    assert_eq!(u.core.focused().1, Some((1, 11)), "Up: the nearest over it");
+    assert!(on_view(&u, 11));
+
+    let mut u = paged_window(&[(10, 400.0, None), (11, 60.0, Some("a")), (12, 60.0, Some("b"))]);
+    for _ in 0..6 {
+        page_to(&mut u, vk::PRIOR);
+    }
+    let top = u.core.scroll_of((1, 2)).0;
+    assert!(top.abs() < NEAR, "the page's start: {top}");
+    nothing_to_press(&mut u, "the start");
+    press_still(&mut u, navb::DOWN);
+    assert_eq!(u.core.focused().1, Some((1, 11)), "Down: the nearest under it");
+    assert!(on_view(&u, 11));
+}
+
+/// #4495: a section's long text is gone through by a view, both ways, and the next section's title still comes to the top.
+#[test]
+fn page_keys_go_through_a_sections_long_text_by_a_view() {
+    let mut u = paged_window(&[
+        (10, 60.0, Some("@section:A")),
+        (11, 60.0, Some("a")),
+        (12, 400.0, None),
+        (13, 60.0, Some("@section:B")),
+        (14, 60.0, Some("b")),
+        (15, 60.0, Some("c")),
+        (16, 60.0, Some("d")),
+    ]);
+    for _ in 0..3 {
+        page_to(&mut u, vk::PRIOR);
+    }
+    assert_eq!(u.core.focused().1, Some((1, 10)), "the page's first control");
+    for want in [130.0, 260.0, 390.0, 520.0] {
+        let at = page_to(&mut u, vk::NEXT);
+        assert!((at - want).abs() < NEAR, "down: {at}, not {want}");
+    }
+    assert_eq!(u.core.focused().1, Some((1, 13)), "the next section's title, at the top");
+    for want in [390.0, 260.0, 130.0, 0.0] {
+        let at = page_to(&mut u, vk::PRIOR);
+        assert!((at - want).abs() < NEAR, "up: {at}, not {want}");
+    }
+    assert_eq!(u.core.focused().1, Some((1, 10)), "the section's own title");
+}
+
+/// #4495: a page of sections that begins with a long text: Page Down goes through it from the top, to the first title.
+#[test]
+fn page_down_goes_through_a_long_text_over_the_first_section() {
+    let mut u = paged_window(&[
+        (10, 400.0, None),
+        (11, 60.0, Some("@section:A")),
+        (12, 60.0, Some("a")),
+        (13, 60.0, Some("b")),
+        (14, 60.0, Some("c")),
+    ]);
+    for _ in 0..6 {
+        page_to(&mut u, vk::PRIOR);
+    }
+    let top = u.core.scroll_of((1, 2)).0;
+    assert!(top.abs() < NEAR, "the page's top: {top}");
+    for want in [130.0, 260.0, 390.0] {
+        let at = page_to(&mut u, vk::NEXT);
+        assert!((at - want).abs() < NEAR, "down: {at}, not {want}");
+    }
+    assert_eq!(u.core.focused().1, Some((1, 11)), "the first section's title, once it shows");
+}
+
+/// Sections with rows alone, or a text that fits the view, keep their stops: from title to title.
+#[test]
+fn page_keys_go_from_title_to_title_where_no_long_text_is() {
+    let mut u = paged_window(&[
+        (10, 60.0, Some("@section:A")),
+        (11, 60.0, Some("a")),
+        (12, 60.0, Some("b")),
+        (13, 60.0, Some("c")),
+        (14, 100.0, None),
+        (15, 60.0, Some("@section:B")),
+        (16, 120.0, None),
+        (17, 60.0, Some("@section:C")),
+        (18, 60.0, Some("d")),
+        (19, 60.0, Some("e")),
+    ]);
+    press_still(&mut u, navb::UP);
+    let stops: Vec<Option<Key>> = [vk::NEXT, vk::NEXT, vk::NEXT, vk::PRIOR, vk::PRIOR]
+        .map(|key| {
+            page_to(&mut u, key);
+            u.core.focused().1
+        })
+        .to_vec();
+    assert_eq!(stops, [15, 17, 19, 15, 10].map(|id| Some((1, id))));
+}
+
+/// #4495: a `focusEnter` row left behind by Page Down is left: Back is the window's, not the unseen row's.
+#[test]
+fn page_down_past_an_entered_row_leaves_it() {
+    let mut u = paged_window(&[(10, 60.0, None), (11, 400.0, None)]);
+    u.commit(json!([["set", 10, {"style": 10, "focusRow": true, "focusEnter": true}],
+        ["style", 20, {"size": {"width": 50, "height": 50}}],
+        ["create", 20, "Pressable", {"onPress": true, "style": 20}], ["insert", 10, 20, 0]]));
+    press_still(&mut u, 0);
+    u.core.set_focus(Some((1, 20)));
+    press_still(&mut u, navb::CONFIRM);
+    assert!(u.core.entered.is_some(), "entered");
+    page_to(&mut u, vk::NEXT);
+    u.core.take_events();
+    press_still(&mut u, navb::BACK);
+    assert!(u.core.take_events().iter().any(|e| e.kind == Ev::Close), "Back closes the window");
+}
+
+/// #4495: the controller's Y takes no item of a reorderable list paged out of view.
+#[test]
+fn the_controller_takes_no_item_paged_out_of_view() {
+    let mut u = paged_window(&[(10, 60.0, None), (11, 400.0, None)]);
+    u.commit(json!([["set", 10, {"style": 10, "onReorder": true, "onGrab": true}],
+        ["style", 20, {"size": {"width": 200, "height": 28}}],
+        ["create", 21, "Box", {"style": 20}], ["create", 22, "Box", {"style": 20}],
+        ["create", 31, "Pressable", {"onPress": true, "style": 20}],
+        ["create", 32, "Pressable", {"onPress": true, "style": 20}],
+        ["insert", 21, 31, 0], ["insert", 22, 32, 0], ["insert", 10, 21, 0], ["insert", 10, 22, 0]]));
+    press_still(&mut u, 0);
+    u.core.set_focus(Some((1, 31)));
+    let y = Input { nav: navb::COMPACT, flags: flag::PAD, ..Input::default() };
+    page_to(&mut u, vk::NEXT);
+    u.tick(&y);
+    assert!(u.core.reorder_held().is_none(), "out of view");
+    page_to(&mut u, vk::PRIOR);
+    u.tick(&y);
+    assert!(u.core.reorder_held().is_some(), "shown again");
+}
+
+/// #4495: a control that Page Down gives the focus to takes no key before it shows, the page still easing to it; after
+/// that a wheel's scroll changes nothing about the keys, as with any other focus.
+#[test]
+fn no_key_acts_on_a_control_that_page_down_still_scrolls_to() {
+    let mut u = paged_window(&[(10, 60.0, Some("a")), (11, 100.0, None), (12, 60.0, Some("b")), (13, 200.0, None)]);
+    let acts = |u: &mut Ui| {
+        let heard = u.core.take_events();
+        heard.iter().any(|e| matches!(e.kind, Ev::Press | Ev::Reset))
+    };
+    u.tick(&Input { keys: vec![vk::NEXT], ..Input::default() });
+    assert_eq!(u.core.focused().1, Some((1, 12)));
+    u.core.take_events();
+    for nav in [navb::CONFIRM, navb::RESET, navb::LEFT, navb::RIGHT] {
+        u.tick(&Input { nav, dt: 0.001, ..Input::default() });
+        assert!(!acts(&mut u), "{nav} before it shows");
+        assert_eq!(u.core.focused().1, Some((1, 12)));
+    }
+    press_still(&mut u, 0);
+    assert!(on_view(&u, 12));
+    press_still(&mut u, navb::CONFIRM);
+    assert!(acts(&mut u), "once it shows");
+    u.core.ease_scroll((1, 2), 0.0);
+    press_still(&mut u, 0);
+    assert!(!on_view(&u, 12), "scrolled away as by the wheel");
+    press_still(&mut u, navb::CONFIRM);
+    assert!(acts(&mut u), "as with any other focus");
+}
+
+/// #4495: a List half in view takes the focus only where its selected row shows: Confirm presses that row.
+#[test]
+fn page_down_focuses_a_list_only_where_its_selected_row_shows() {
+    for (selected, shown) in [(0, false), (3, true)] {
+        let mut u = paged_window(&[(10, 60.0, Some("a")), (13, 150.0, None), (11, 400.0, None)]);
+        u.commit(json!([["create", 20, "List", {"count": 5, "itemSize": 30, "selected": selected, "style": 21,
+                "onPress": true, "onChange": true}],
+            ["style", 21, {"size": {"width": "100%", "height": 150}}], ["insert", 13, 20, 0]]));
+        press_still(&mut u, 0);
+        page_to(&mut u, vk::NEXT);
+        assert_eq!(u.core.focused().1, Some((1, if shown { 20 } else { 10 })), "row {selected}");
+        u.core.take_events();
+        press_still(&mut u, navb::CONFIRM);
+        let pressed = u.core.take_events().iter().any(|e| e.node == 20 && e.kind == Ev::Press);
+        assert_eq!(pressed, shown, "row {selected}");
+    }
+}
+
+/// #4495: the rows of a List with a border start inside it: the selected one is looked for there.
+#[test]
+fn page_down_finds_the_selected_row_of_a_list_with_a_border() {
+    let mut u = paged_window(&[(10, 60.0, Some("a")), (13, 210.0, None), (11, 400.0, None)]);
+    u.commit(json!([["create", 20, "List", {"count": 5, "itemSize": 30, "selected": 0, "style": 21, "onPress": true,
+            "onChange": true}],
+        ["style", 21, {"size": {"width": "100%", "height": 210}, "border": {"top": 60}}], ["insert", 13, 20, 0]]));
+    press_still(&mut u, 0);
+    let at = page_to(&mut u, vk::NEXT);
+    assert!((at - 130.0).abs() < NEAR, "{at}: its first row, from 120 to 150, is at the view's top");
+    assert_eq!(u.core.focused().1, Some((1, 20)));
+}
+
+/// #4495: a page whose only control is a `List` is paged through its long text too.
+#[test]
+fn page_keys_page_a_text_whose_page_has_only_a_list() {
+    let mut u = paged_window(&[(13, 60.0, None), (11, 400.0, None)]);
+    u.commit(json!([["create", 20, "List", {"count": 2, "itemSize": 30, "style": 21, "onChange": true}],
+        ["style", 21, {"size": {"width": "100%", "height": 60}}], ["insert", 13, 20, 0]]));
+    press_still(&mut u, 0);
+    u.core.set_focus(Some((1, 20)));
+    for (key, want) in [(vk::NEXT, 130.0), (vk::NEXT, 260.0), (vk::PRIOR, 130.0), (vk::PRIOR, 0.0)] {
+        let at = page_to(&mut u, key);
+        assert!((at - want).abs() < NEAR, "{at}, not {want}");
+    }
+}
+
+/// Whether the frame draws the focus's edge (`focus`, the theme's colour of it) round `r`.
+fn edged(f: &Frame, focus: [f32; 4], r: [f32; 4]) -> bool {
+    f.list.quads.iter().any(|q| {
+        q.border[0] > 0.0
+            && (0..3).all(|i| (q.border_color[i] - focus[i] * q.border_color[3] / focus[3].max(1e-3)).abs() < 0.02)
+            && (0..4).all(|i| (q.rect[i] - r[i]).abs() < 0.5)
+    })
+}
+
+/// #4495: a strip left of a control paged out of view isn't lit: no key acts on that control.
+#[test]
+fn a_strip_of_a_control_paged_out_of_view_is_not_lit() {
+    let mut u = paged_window(&[(10, 100.0, None), (12, 40.0, Some("a")), (11, 400.0, None)]);
+    u.core.set_focus_still((1, 12));
+    u.core.ease_scroll((1, 2), 0.0);
+    press_still(&mut u, 0);
+    let focus = u.core.color("$focus").expect("the theme's focus colour");
+    let lit = |u: &mut Ui| {
+        let r = u.core.hit((1, 12)).expect("a control").rect;
+        u.core.set_ring(false);
+        u.core.set_ring(true);
+        let f = u.tick(&Input::default()).expect("a frame");
+        edged(&f, focus, r)
+    };
+    assert!(lit(&mut u), "in view: lit");
+    page_to(&mut u, vk::NEXT);
+    let v = u.core.hit((1, 12)).expect("a control").visible;
+    assert!(v[3] - v[1] > 5.0, "a strip shows: {v:?}");
+    assert!(!lit(&mut u), "the strip isn't");
+    assert_eq!(u.core.lit_row(), None);
+}
+
+/// #4495: in the Insert menu, Y while the page still eases to a reorderable item neither takes it nor makes the menu
+/// compact; where nothing is lit it is the bar's Compact, and takes no item out of view.
+#[test]
+fn y_in_the_menu_takes_no_reorderable_item_out_of_view() {
+    let mut u = Ui::new();
+    let mut ops = vec![
+        json!(["style", 1, {"size": {"width": 400, "height": 130}, "flexShrink": 0}]),
+        json!(["style", 2, {"size": {"width": 200, "height": 60}, "flexShrink": 0}]),
+        // (painted: a page with nothing drawn is not kept in view as its size changes)
+        json!(["style", 3, {"size": {"width": 200, "height": 400}, "flexShrink": 0, "background": "#445566"}]),
+        json!(["style", 4, {"flexDirection": "column", "flexShrink": 0}]),
+        json!(["create", 1, "Box", null]),
+        json!(["create", 2, "Scroll", {"style": 1}]),
+        json!(["insert", 1, 2, 0]),
+        json!(["create", 3, "Box", {"style": 4, "onReorder": true, "onGrab": true}]),
+    ];
+    for i in [10, 11, 12, 13] {
+        ops.push(json!(["create", i, "Box", {"style": 2}]));
+        ops.push(json!(["create", i + 10, "Pressable", {"onPress": true, "style": 2}]));
+        ops.push(json!(["insert", i, i + 10, 0]));
+        ops.push(json!(["insert", 3, i, 0]));
+    }
+    ops.extend([
+        json!(["insert", 2, 3, 0]),
+        json!(["create", 5, "Box", {"style": 3}]),
+        json!(["insert", 2, 5, 0]),
+        json!(["mount", 1, "settings", null]),
+    ]);
+    u.commit(json!(ops));
+    let tick = |u: &mut Ui, nav: u32, keys: Vec<u16>, dt: f32| {
+        let i = menu_input(is_compact(u), nav);
+        u.tick(&Input { keys, dt, flags: i.flags | flag::PAD, ..i });
+    };
+    let still = |u: &mut Ui| (0..60).for_each(|_| tick(u, 0, vec![], 1.0 / 60.0));
+    still(&mut u);
+    u.core.set_focus(Some((1, 20)));
+    tick(&mut u, 0, vec![vk::NEXT], 0.001);
+    assert_eq!(u.core.focused().1, Some((1, 23)), "the first whole one there");
+    tick(&mut u, navb::COMPACT, vec![], 0.001);
+    assert!(u.core.reorder_held().is_none() && !is_compact(&mut u), "on its way: neither");
+    still(&mut u);
+    for _ in 0..2 {
+        tick(&mut u, 0, vec![vk::NEXT], 1.0 / 60.0);
+        still(&mut u);
+    }
+    let at = u.core.scroll_of((1, 2)).0;
+    for compact in [true, false] {
+        tick(&mut u, navb::COMPACT, vec![], 1.0 / 60.0);
+        assert!(u.core.reorder_held().is_none() && is_compact(&mut u) == compact, "nothing lit: the bar's Compact");
+        still(&mut u);
+        assert!((u.core.scroll_of((1, 2)).0 - at).abs() < NEAR, "compact {compact}: the text stays where it was");
+        assert!(u.core.unseen() && u.core.lit_row().is_none(), "compact {compact}: still nothing lit");
+    }
+}
+
+/// #4495: a page left in the middle of a long text and come back to is where it was, and still no control out of view
+/// takes the keys.
+#[test]
+fn a_page_come_back_to_in_a_long_text_has_no_unseen_control_to_press() {
+    let mut u = paged_window(&[(10, 60.0, Some("a")), (11, 400.0, None), (12, 60.0, Some("b"))]);
+    u.commit(json!([["set", 2, {"style": 2, "page": "text"}], ["style", 40, {"display": "none"}],
+        ["style", 41, {"size": {"height": 60}}],
+        ["create", 41, "Pressable", {"onPress": true, "style": [41, 40], "focusKey": "other"}], ["insert", 1, 41, 0]]));
+    press_still(&mut u, navb::DOWN);
+    press_still(&mut u, navb::UP);
+    let at = page_to(&mut u, vk::NEXT);
+    u.commit(json!([["set", 2, {"style": [2, 40], "page": "text"}], ["set", 41, {"style": 41}]]));
+    press_still(&mut u, 0);
+    assert_eq!(u.core.focused().1, Some((1, 41)), "the other page's");
+    u.commit(json!([["set", 2, {"style": 2, "page": "text"}], ["set", 41, {"style": [41, 40]}]]));
+    press_still(&mut u, 0);
+    assert_eq!(u.core.focused().1, Some((1, 10)));
+    assert!((u.core.scroll_of((1, 2)).0 - at).abs() < NEAR, "where it was");
+    nothing_to_press(&mut u, "come back to");
+}
+
+/// #4495: where only a `List` shows, it takes the focus: it has rows to press.
+#[test]
+fn page_down_to_where_only_a_list_shows_focuses_it() {
+    let mut u = paged_window(&[(10, 60.0, Some("a")), (11, 70.0, None), (13, 300.0, None), (12, 60.0, Some("b"))]);
+    u.commit(json!([["create", 20, "List", {"count": 30, "itemSize": 30, "style": 21, "onChange": true}],
+        ["style", 21, {"size": {"width": "100%", "height": 130}}], ["insert", 13, 20, 0]]));
+    press_still(&mut u, 0);
+    page_to(&mut u, vk::NEXT);
+    assert_eq!(u.core.focused().1, Some((1, 20)));
+}
+
 #[test]
 fn back_on_a_mods_own_page_is_that_pages_back_first() {
     let mut u = Ui::new();
@@ -4718,4 +5573,358 @@ fn back_on_a_mods_own_page_is_that_pages_back_first() {
         u.tick(&input(navb::BACK, &[]));
         assert_eq!(pressed(&mut u), [back], "Back with the focus on {focus:?}");
     }
+}
+
+/// #4551: a named Scroll turning to a never-opened named page whose `autoFocus` row is below the view scrolls that row
+/// wholly into view in the frame it opens (whether the previous page was at its top or scrolled down).
+#[test]
+fn a_named_page_opened_for_the_first_time_scrolls_its_autofocus_control_into_view() {
+    let mut u = Ui::new();
+    u.commit(json!([
+        ["style", 1, {"size": {"width": 400, "height": 300}}],
+        ["style", 2, {"size": {"width": 300, "height": 200}, "flexDirection": "column"}],
+        ["style", 3, {"size": {"width": 280, "height": 40}, "flexShrink": 0}],
+        ["create", 1, "Window", {"title": "W", "style": 1}],
+        ["create", 2, "Scroll", {"style": 2, "page": "first"}],
+        ["insert", 1, 2, 0],
+        ["create", 10, "Pressable", {"onPress": true, "style": 3}],
+        ["insert", 2, 10, 0],
+        ["mount", 1, "window", {"focus": true}]
+    ]));
+    let tick = |u: &mut Ui| {
+        u.tick(&Input { dt: 1.0 / 60.0, ..Input::default() });
+    };
+    tick(&mut u);
+    assert_eq!(u.core.focused().1, Some((1, 10)));
+
+    let open_page = |u: &mut Ui, page: &str, remove: Vec<u32>, base: u32, focus_idx: u32| {
+        let mut ops: Vec<Value> = remove.into_iter().map(|id| json!(["remove", id])).collect();
+        ops.push(json!(["set", 2, {"page": page}]));
+        for i in 0..20 {
+            let id = base + i;
+            let props = if i == focus_idx {
+                json!({"onPress": true, "style": 3, "autoFocus": true})
+            } else {
+                json!({"onPress": true, "style": 3})
+            };
+            ops.push(json!(["create", id, "Pressable", props]));
+            ops.push(json!(["insert", 2, id, 0]));
+        }
+        u.commit(Value::Array(ops));
+        tick(u);
+    };
+    let assert_wholly_shown = |u: &Ui, id: u32, label: &str| {
+        assert_eq!(u.core.focused().1, Some((1, id)), "{label}: focused");
+        let h = u.core.hit((1, id)).expect("painted");
+        let tall = h.rect[3] - h.rect[1];
+        assert!(
+            h.visible[3] - h.visible[1] >= tall - 0.5,
+            "{label}: autoFocus row not wholly in view (rect={:?}, visible={:?}, scroll={:?})",
+            h.rect,
+            h.visible,
+            u.core.scroll_of((1, 2)),
+        );
+    };
+
+    // Case 1: previous page at scroll 0.0 -> never-opened "second" with autoFocus on its last row.
+    open_page(&mut u, "second", vec![10], 100, 19);
+    assert_wholly_shown(&u, 119, "from top to second");
+
+    // Case 2: previous page scrolled down -> never-opened "third" with autoFocus on its last row.
+    let old: Vec<u32> = (100..120).collect();
+    assert!(u.core.scroll_of((1, 2)).0 > 100.0, "second scrolled down: {:?}", u.core.scroll_of((1, 2)));
+    open_page(&mut u, "third", old, 200, 19);
+    assert_wholly_shown(&u, 219, "from scrolled to third");
+}
+
+/// The menu opened by a controller before the cursor's first place is known: that place is no move of the mouse, so the
+/// focused row stays lit; the next one is.
+#[test]
+fn a_controller_open_keeps_the_row_lit_when_the_cursor_first_appears() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", {"focusRow": true}],
+        ["create", 2, "Pressable", {"onPress": true}], ["insert", 1, 2, 0], ["mount", 1, "settings", null]]));
+    u.tick(&Input { pointer: [30.0, 20.0], flags: flag::POINTER_IN, ..Input::default() });
+    let mut menu = menu_input(false, 0);
+    menu.flags |= flag::PAD;
+    u.tick(&menu);
+    menu.flags |= flag::POINTER_IN;
+    menu.pointer = [600.0, 300.0];
+    u.tick(&menu);
+    assert_eq!(u.core.lit_row(), Some((1, 1)));
+    menu.pointer[0] += 20.0;
+    u.tick(&menu);
+    assert!(u.core.pointer_mode());
+}
+
+/// The Fullscreen row pressed with Enter: the window grows under a still mouse, whose place in it changes. The focused row
+/// keeps its ring; the mouse moved by the player after hides it.
+#[test]
+fn a_window_resized_under_a_still_mouse_keeps_the_keys_focus_ring() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", null], ["style", 1, {"size": {"height": 60}}],
+        ["create", 2, "Pressable", {"onPress": true, "style": 1, "autoFocus": true}],
+        ["insert", 1, 2, 0], ["mount", 1, "settings", null]]));
+    let host = Some(Host { rect: [100.0, 100.0, 900.0, 700.0], mod_id: "test".into(), surface: 1, ..Host::default() });
+    let menu = |pointer, flags, nav| Input {
+        flags: flag::MENU_OPEN | flag::HOSTED | flag::POINTER_IN | flags,
+        pointer,
+        nav,
+        host: host.clone(),
+        ..Input::default()
+    };
+    u.tick(&menu([700.0, 500.0], 0, 0));
+    u.tick(&menu([700.0, 500.0], flag::POINTER_STILL, navb::CONFIRM));
+    assert!(!u.core.pointer_mode(), "Enter: the keys' look");
+    u.tick(&menu([960.0, 640.0], flag::POINTER_STILL, 0));
+    assert!(!u.core.pointer_mode(), "the window moved, the mouse did not: the ring stays");
+    // (a window that leaves fullscreen and no longer covers the mouse: no place in it, the mouse still)
+    let out = Input { flags: flag::MENU_OPEN | flag::HOSTED | flag::POINTER_STILL, ..menu([0.0, 0.0], 0, 0) };
+    u.tick(&out);
+    assert!(!u.core.pointer_mode(), "the mouse out of the window: the ring stays");
+    u.tick(&menu([960.0, 640.0], flag::POINTER_STILL, 0));
+    assert!(!u.core.pointer_mode(), "and back under it");
+    u.tick(&menu([960.0, 700.0], 0, 0));
+    assert!(u.core.pointer_mode(), "the mouse moved: the pointer's look");
+}
+
+/// A window of a Scroll of `rows` rows, 60 high each, each a Pressable whose hover changes its colour alone (style 1)
+/// or its height too (`grow`), with a Text in it.
+fn rows_window(rows: u32, grow: bool) -> Ui {
+    let hover =
+        if grow { json!({"background": "#ff0000", "size": {"height": 80}}) } else { json!({"background": "#ff0000"}) };
+    rows_window_hovered(rows, hover)
+}
+
+/// [`rows_window`] with its rows' hover style `hover`; focused, a row's text is green.
+fn rows_window_hovered(rows: u32, hover: Value) -> Ui {
+    let mut u = Ui::new();
+    let mut b = vec![
+        json!(["create", 1, "Window", {"title": "W"}]),
+        json!(["style", 1, {"size": {"height": 60}, "flexShrink": 0, "background": "#202020", "hover": hover,
+            "focus": {"color": "#00ff00"}}]),
+        json!(["style", 2, {"size": {"height": 300}}]),
+        json!(["create", 2, "Scroll", {"style": 2}]),
+        json!(["insert", 1, 2, 0]),
+    ];
+    for i in 0..rows {
+        b.push(json!(["create", 10 + 2 * i, "Pressable", {"onPress": true, "style": 1}]));
+        b.push(json!(["create", 11 + 2 * i, "Text", null]));
+        b.push(json!(["text", 11 + 2 * i, format!("Row {i}")]));
+        b.push(json!(["insert", 10 + 2 * i, 11 + 2 * i, 0]));
+        b.push(json!(["insert", 2, 10 + 2 * i, 0]));
+    }
+    b.push(json!(["mount", 1, "window", {"focus": true}]));
+    u.commit(Value::Array(b));
+    u.tick(&Input::default());
+    u.tick(&Input::default());
+    u
+}
+
+/// The wheel's scroll, its glide and a dragged thumb move what is painted, never the layout: no root is laid out again.
+#[test]
+fn a_scroll_paints_again_and_lays_nothing_out() {
+    let mut u = rows_window(30, false);
+    let over = middle(u.core.hit((1, 2)).unwrap().rect);
+    let layouts = u.core.work.layouts;
+    let paints = u.core.work.paints;
+    let at = |wheel: f32| Input {
+        pointer: over,
+        wheel: [0.0, wheel],
+        flags: flag::POINTER_IN,
+        dt: 1.0 / 60.0,
+        ..Input::default()
+    };
+    for i in 0..40 {
+        u.tick(&at(if i % 4 == 0 { -1.0 } else { 0.0 }));
+    }
+    assert!(u.core.scroll_of((1, 2)).1 > 100.0, "it scrolled: {:?}", u.core.scroll_of((1, 2)));
+    assert!(u.core.work.paints > paints + 10, "painted as it moved");
+    assert_eq!(u.core.work.layouts, layouts, "nothing laid out again");
+    // (the rows it scrolled to are hit where they are drawn now)
+    let row = (10..70).step_by(2).find(|r| u.core.hit((1, *r)).is_some_and(|h| h.visible[3] > h.visible[1] + 30.0));
+    let row = row.expect("a row in view");
+    assert!(row > 14, "a row from further down is in view: {row}");
+}
+
+/// The pointer moved over rows whose hover changes their colour alone restyles them in place, laid out no more; a
+/// hover that changes a row's height lays it out again.
+#[test]
+fn a_hover_that_changes_no_size_lays_nothing_out_and_one_that_does_lays_out() {
+    for grow in [false, true] {
+        let mut u = rows_window(6, grow);
+        let layouts = u.core.work.layouts;
+        let restyles = u.core.work.restyles;
+        let first = middle(u.core.hit((1, 10)).unwrap().rect);
+        let f = u.tick(&Input { pointer: first, flags: flag::POINTER_IN, dt: 1.0 / 60.0, ..Input::default() });
+        assert_eq!(u.core.hovered(), Some((1, 10)));
+        let red = crate::style::parse_color("#ff0000").ok().map(|c| match c {
+            crate::style::Color::Rgba(c) => c,
+            crate::style::Color::Token(_) => unreachable!(),
+        });
+        let drawn = f.expect("a frame").list.quads.iter().any(|q| Some(q.color) == red);
+        assert!(drawn, "the hovered row drawn in its hover colour (grow {grow})");
+        if grow {
+            assert!(u.core.work.layouts > layouts, "its size changed: laid out again");
+            assert_eq!(u.core.layout_of(1, 10).unwrap()[3], 80.0);
+        } else {
+            assert_eq!(u.core.work.layouts, layouts, "colour alone: nothing laid out");
+            assert_eq!(u.core.work.restyles, restyles + 1, "restyled in place");
+            assert_eq!(u.core.layout_of(1, 10).unwrap()[3], 60.0);
+        }
+        // (and back: the row its plain colour again)
+        let away = Input { pointer: [5.0, 5.0], flags: flag::POINTER_IN, dt: 1.0 / 60.0, ..Input::default() };
+        let f = u.tick(&away).expect("a frame");
+        assert!(!f.list.quads.iter().any(|q| Some(q.color) == red), "the hover's colour gone (grow {grow})");
+    }
+}
+
+/// The keys' Down moves the focus through the rows, the focus look in place and the scroll eased to it: whatever the
+/// focus's style, no root is laid out again when it changes no size; rows out of the view draw nothing, and are still
+/// reached.
+#[test]
+fn the_focus_moving_down_a_long_list_lays_nothing_out_and_reaches_rows_drawn_out_of_view() {
+    let mut u = rows_window(30, false);
+    let layouts = u.core.work.layouts;
+    assert_eq!(u.core.focused().1, Some((1, 10)));
+    let drawn = u.core.roots.get(&(1, 1)).unwrap().painted.list.quads.len();
+    assert!(drawn > 4 && drawn < 30 * 2, "the rows out of the view draw nothing: {drawn} quads");
+    for i in 1..20 {
+        u.tick(&Input { nav: navb::DOWN, dt: 1.0 / 60.0, ..Input::default() });
+        u.tick(&Input { dt: 1.0, ..Input::default() });
+        assert_eq!(u.core.focused().1, Some((1, 10 + 2 * i)), "Down reaches row {i}");
+        let v = u.core.hit((1, 10 + 2 * i)).unwrap().visible;
+        assert!(v[3] > v[1], "row {i} scrolled into the view");
+    }
+    assert_eq!(u.core.work.layouts, layouts, "nothing laid out again");
+    let green = crate::style::parse_color("#00ff00").ok().map(|c| match c {
+        crate::style::Color::Rgba(c) => c,
+        crate::style::Color::Token(_) => unreachable!(),
+    });
+    let painted = &u.core.roots.get(&(1, 1)).unwrap().painted.list.quads;
+    let glyphs = painted.iter().filter(|q| Some(q.color) == green).count();
+    assert!((1..="Row 19".len()).contains(&glyphs), "the focused row's text alone in its focus look: {glyphs} glyphs");
+}
+
+/// A hover whose style changes a size its texts inherit (the font's), not its own box's: laid out again, its text taller.
+#[test]
+fn a_hover_that_changes_an_inherited_text_size_lays_out() {
+    let mut u = rows_window_hovered(4, json!({"fontSize": 40}));
+    let layouts = u.core.work.layouts;
+    let tall = u.core.layout_of(1, 11).unwrap(); // ([x, y, width, height])
+    let first = middle(u.core.hit((1, 10)).unwrap().rect);
+    u.tick(&Input { pointer: first, flags: flag::POINTER_IN, dt: 1.0 / 60.0, ..Input::default() });
+    assert_eq!(u.core.hovered(), Some((1, 10)));
+    assert!(u.core.work.layouts > layouts, "laid out again");
+    let now = u.core.layout_of(1, 11).unwrap();
+    assert!(now[2] > tall[2] + 20.0, "its text laid out at the hover's size, wider: {tall:?} {now:?}");
+}
+
+/// The hosted page moved, its size the same (the menu sliding in): painted where it is now, not laid out again.
+#[test]
+fn the_hosted_page_moved_alone_is_painted_where_it_is_not_laid_out() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", null], ["create", 2, "Pressable", {"onPress": true}],
+        ["insert", 1, 2, 0], ["mount", 1, "settings", null]]));
+    let menu = |x: f32| Input {
+        flags: flag::MENU_OPEN | flag::HOSTED,
+        host: Some(Host {
+            rect: [x, 100.0, x + 800.0, 700.0],
+            mod_id: "test".into(),
+            surface: 1,
+            density: 1.0,
+            ..Host::default()
+        }),
+        ..Input::default()
+    };
+    u.tick(&menu(100.0));
+    u.tick(&menu(100.0));
+    let layouts = u.core.work.layouts;
+    for x in [110.0, 120.0, 130.0] {
+        u.tick(&menu(x));
+        assert_eq!(u.core.layout_of(1, 1).map(|r| r[0]), Some(x), "where it is now");
+    }
+    assert_eq!(u.core.work.layouts, layouts, "moved alone: not laid out");
+}
+
+/// A window closed and opened again is laid out from what it kept: its taffy tree, whose nodes' styles are not set
+/// again, so a big window reopens in far less work than it first opened in; it looks the same, and a text changed while
+/// it was closed is laid out as it opens.
+#[test]
+fn a_window_reopened_is_laid_out_from_what_it_kept_and_looks_the_same() {
+    let mut u = rows_window(40, false);
+    let rect = u.core.layout_of(1, 30).unwrap();
+    let text = u.core.layout_of(1, 11).unwrap();
+    let set = u.core.roots.get(&(1, 1)).unwrap().tree.styles_set;
+    u.commit(json!([["unmount", 1]]));
+    for _ in 0..30 {
+        u.tick(&Input { dt: 1.0 / 60.0, ..Input::default() });
+    }
+    assert!(u.core.layout_of(1, 30).is_none(), "closed: not shown");
+    assert!(u.core.parked.contains_key(&(1, 1)), "its layout kept");
+    u.commit(json!([["text", 11, "Row 0, renamed while closed"], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    assert!(!u.core.parked.contains_key(&(1, 1)), "shown again");
+    let again = u.core.roots.get(&(1, 1)).unwrap().tree.styles_set;
+    assert!(again - set < 4, "its taffy tree kept: {} styles set again for 80 nodes", again - set);
+    assert_eq!(u.core.layout_of(1, 30).unwrap(), rect, "where it was");
+    let renamed = u.core.layout_of(1, 11).unwrap();
+    assert!(renamed[2] > text[2] + 20.0, "the text changed while closed laid out: {text:?} {renamed:?}");
+    // (a node removed lets go of its parked root, as does its mod gone or a reset)
+    u.commit(json!([["unmount", 1]]));
+    u.tick(&Input::default());
+    assert!(u.core.parked.contains_key(&(1, 1)));
+    u.commit(json!([["remove", 1]]));
+    u.tick(&Input::default());
+    assert!(u.core.parked.is_empty(), "removed: not kept");
+}
+
+/// A wrapping Text moved out of a closed window into a narrower one, wrapped there, and back: the window reopened lays
+/// it out again (the texts' cache is every root's), its lines and its box the same height.
+#[test]
+fn a_text_moved_out_of_a_closed_window_and_back_is_laid_out_again_when_it_reopens() {
+    let mut u = Ui::new();
+    let long = "a few words that wrap onto more lines the narrower the window they are in is, many more of them";
+    u.commit(json!([["create", 1, "Window", {"title": "Wide", "width": 600}], ["create", 3, "Text", null],
+        ["text", 3, long], ["insert", 1, 3, 0], ["mount", 1, "window", {"focus": true}],
+        ["create", 10, "Window", {"title": "Narrow", "width": 160}], ["create", 11, "Box", null],
+        ["insert", 10, 11, 0], ["mount", 10, "window", {}]]));
+    u.tick(&Input::default());
+    let lines = |u: &Ui| u.core.texts.get(&(1, 3)).expect("shaped").layout.size().1;
+    let wide = u.core.layout_of(1, 3).unwrap();
+    assert!((lines(&u) - wide[3]).abs() < 1.0, "{} {wide:?}", lines(&u));
+    u.commit(json!([["unmount", 1]]));
+    u.tick(&Input::default());
+    assert!(u.core.parked.contains_key(&(1, 1)));
+    u.commit(json!([["insert", 11, 3, 0]]));
+    u.tick(&Input::default());
+    let narrow = u.core.layout_of(1, 3).unwrap();
+    assert!(narrow[3] > wide[3] + 10.0, "wrapped onto more lines there: {wide:?} {narrow:?}");
+    u.commit(json!([["insert", 1, 3, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let back = u.core.layout_of(1, 3).unwrap();
+    assert!((back[3] - wide[3]).abs() < 1.0, "as tall as before: {wide:?} {back:?}");
+    assert!((lines(&u) - back[3]).abs() < 1.0, "its lines those of its box: {} {back:?}", lines(&u));
+    // (the window closed and the text moved out in one batch, before the window was parked: not parked then)
+    u.commit(json!([["unmount", 1], ["insert", 11, 3, 0]]));
+    u.tick(&Input::default());
+    assert!(!u.core.parked.contains_key(&(1, 1)), "a node left it: not kept");
+    u.commit(json!([["insert", 1, 3, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    let again = u.core.layout_of(1, 3).unwrap();
+    assert!((again[3] - wide[3]).abs() < 1.0, "as tall as before: {wide:?} {again:?}");
+    assert!((lines(&u) - again[3]).abs() < 1.0, "its lines those of its box: {} {again:?}", lines(&u));
+}
+
+/// A window closed while its list reorders (a node inserted again under the root it was under) keeps its layout.
+#[test]
+fn a_window_closed_while_its_list_reorders_keeps_its_layout() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Window", {"title": "W"}], ["create", 2, "Box", null],
+        ["create", 3, "Text", null], ["text", 3, "one"], ["create", 4, "Text", null], ["text", 4, "two"],
+        ["insert", 2, 3, 0], ["insert", 2, 4, 0], ["insert", 1, 2, 0], ["mount", 1, "window", {"focus": true}]]));
+    u.tick(&Input::default());
+    u.commit(json!([["unmount", 1], ["insert", 2, 4, 3]]));
+    u.tick(&Input::default());
+    assert!(u.core.parked.contains_key(&(1, 1)), "only reordered: kept");
 }

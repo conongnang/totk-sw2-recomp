@@ -728,8 +728,6 @@
  "your home folder": "用户主文件夹",
  "Controller": "手柄",
  "Cheats": "作弊",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "哪两个键按下 Switch 的每个按钮，以及每个操作的切换。",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "哪两个手柄按钮按下 Switch 的每个按钮，以及每个操作的切换。",
  " FPS": " FPS",
  " ms": " 毫秒",
  " nits": " 尼特",
@@ -1150,5 +1148,9 @@
  "Combat": "战斗",
  "Shown on the map": "在地图上显示",
  "Stopped": "停止",
- "Start": "开始"
+ "Start": "开始",
+ "More": "更多",
+ "Clear": "清除",
+ "Keys": "按键",
+ "Buttons": "按钮"
 }

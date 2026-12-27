@@ -9,7 +9,7 @@ which settings to start with on your PC, and what every row does.
 |---|---|---|
 | **Keyboard** | <kbd>F1</kbd>, <kbd>Insert</kbd> or <kbd>Esc</kbd> | <kbd>Q</kbd> and <kbd>E</kbd> (or <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd>) switch tabs, the arrow keys choose and change, <kbd>Enter</kbd> changes too, <kbd>Esc</kbd> goes back |
 | **Controller** | **Select** and **Start** together, or the button picked in **Controls → Controller menu button** (**Home** by default; a back button, or the touchpad's click on a DualShock 4 or DualSense) | LB and RB (or the triggers) switch tabs, the D-pad or the left stick chooses and changes, A changes and opens a page, B goes back |
-| **Mouse** | | Click a tab or a row's name, click the left or right half of a value to lower or raise it, drag a slider, turn the wheel to scroll, right-click to go back |
+| **Mouse** | | Click a tab or a row's name, click the left or right half of a value to lower or raise it, drag a slider, turn the wheel to scroll (over the tabs: the next or the previous tab), right-click to go back |
 
 - <kbd>F1</kbd> always opens the menu. **Controls → Menu shortcut** can take <kbd>Esc</kbd> or <kbd>Insert</kbd> off
   the list.
@@ -130,15 +130,13 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | Menu theme | Modern dark (browns), Modern blue (slate greys and blue), Classic (tan and gold), then any [themes your mods add](../modding/themes.md); the menu, the FPS counter and the start-up screen. If a mod's theme cannot be read, open the menu and press F10 (or Y on a controller five times) to get Modern dark back | Modern dark |
 | | Game language | The game's 16 languages, each by its own name (after a restart) | The language your version was built in, else English (US) |
 | | Menu language | Auto (the game's language), or English, Português (Brasil), Español (Latinoamérica), Español (España), Français, Deutsch, Italiano, Nederlands, Polski, Русский, 日本語, 한국어, 简体中文, 繁體中文 | Auto |
-| Controls | Controls | Opens the Controls page | |
+| Controls | Controls | Opens the Controls page: these rows, then each control on a line, its key and its gamepad button side by side, and **…**, which opens the rest of it (its second key and button, its Toggle where it has one, Clear and Reset); at its end the Mods tab's page of your mods' keybinds | |
 | | Layout preset | Auto follows the first controller. Confirm is on the right on Switch controllers, A on GameCube controllers, and on the bottom on Xbox, PlayStation, Steam and other PC controllers. Nintendo, Xbox / PC, Swap A/B and Switch 2 Pro select a fixed layout. A face-button rebind also selects a fixed layout. | Auto |
 | | A and B | Keep (as on the Switch: A on the right, B at the bottom), Swap (A at the bottom, B on the right); on the Controls page. Shows what the layout preset gives, and changing it selects a fixed layout. X and Y stay as they are. The buttons change at once, the game's button icons with them | As the layout preset |
 | | X and Y | Keep (as on the Switch: X at the top, Y on the left), Swap (X on the left, Y at the top); on the Controls page, as A and B | As the layout preset |
 | | Keyboard layout | On the Controls page (Windows only; Linux reads the keys by their place): Auto (the keyboard Windows uses for the game's window, read once that is in front), QWERTY, AZERTY, QWERTZ, Dvorak, Colemak. The default keys go to their places on it (Z Q S D to move on AZERTY). A key that is not its control's default is yours and stays; a default whose new key one of yours has is left empty, and comes back with a layout where it is free. The game's one picture of all the movement keys exists for W A S D alone: on another layout it shows the stick | Auto |
 | | Button prompts | Auto (the device you used last: the first controller, by its type, or the keyboard and mouse; a nudged mouse or a drifting stick is no use of it), Switch, Xbox, PlayStation 4, PlayStation 5, Steam Deck, Keyboard (on the Controls page; changes at once, with a mod's button font after a restart) | Auto |
-| | Keyboard | Opens the Keyboard page (on the Controls page): each control's two keys (Confirm, then the key; Delete puts it back), its Reset, its Toggle where it has one, and Reset to defaults | |
-| | Controller | Opens the Controller page (on the Controls page): each control's two gamepad inputs (Delete on one puts the control's defaults back), its Toggle where it has one, and Reset to defaults | |
-| | Reset to defaults | an action, on the Keyboard and Controller pages: puts every binding back to its default, after asking first | — |
+| | Reset to defaults | an action, on the Controls page: puts every binding back to its default, after asking first | — |
 | | Controller in background | Off, On; off, and locked, while Pause in background (Gameplay) is on | Off |
 | | Stick dead zone | Default (24%), 5%, 10%, 15%, 20%, 30% | Default (24%) |
 | | Stick range | 70% to 100%, in steps of 5 | 100% |
@@ -384,15 +382,14 @@ changes those alone.
 <kbd>E</kbd> past the last tab or <kbd>Q</kbd> before the first (Right or Left on the tab bar), then <kbd>Enter</kbd>;
 choose Restart or Quit, each asked first.
 
-**Change a binding** on the Controls tab's **Controls** page, then **Keyboard** or **Controller**: each control is a
-row, its name, then its two keys and **Reset** (or its two gamepad inputs). On the Keyboard page choose a key's box,
-press <kbd>Enter</kbd> (or the bottom face button), then the new key; <kbd>Esc</kbd> cancels, and <kbd>Delete</kbd> on
-a box puts that control's defaults back. On the Controller page each input is a list of
-the gamepad's inputs: with the keys or a controller press Confirm on a control, choose one of its two inputs with Left
-and Right, press Confirm again to open its list, and Back to leave the control. **Reset**
-restores that control's defaults, and **Reset to defaults** at the bottom of either page restores all of them; both ask
-first. If a new binding is already in use, the menu names the input and the control that has it, and asks: Rebind
-removes the old assignment and applies the new one. A control's **Toggle** checkbox, under its row, makes the button stay
+**Change a binding** on the Controls tab's **Controls** page: each control is a line, its name, then its key, its gamepad
+button and **…**. Left and Right move between them. Press <kbd>Enter</kbd> (or Confirm, or click) on the key's or the
+button's box, then the new key or the new button; <kbd>Esc</kbd> cancels (a button's box also stops by
+itself after five seconds with nothing pressed), and <kbd>Delete</kbd> on a box puts that
+control's defaults back. **…** opens the control's own page: its two keys, its two buttons, its **Toggle**, **Clear** (it
+then has none) and **Reset** (its defaults). **Reset to defaults** at the Controls page's end restores every control; both
+ask first. If a new binding is already in use, the menu names the input and the control that has it, and asks: Rebind
+removes the old assignment and applies the new one. A control's **Toggle** makes the button stay
 held from one press to the next (off by default).
 
 **Mouse in the game's menus (Windows):** while you play with the keyboard and mouse, the title screen, the save and load
@@ -428,7 +425,7 @@ adapter first: only one program can have it.
 
 A third-party adapter with a **PC** mode also works in that mode, with no driver to change: A, B, X and Y are the game's
 A, B, X and Y there too. If you had rebound them to work around a version where they weren't, use **Reset to defaults** on
-the Controller page.
+the Controls page.
 
 **NFC tags:** where the game asks for an amiibo, the menu's **NFC** tab gives it one. The tags are dumps of figures you own
 (`.bin`, or a Flipper Zero's `.nfc`): put the files in `%LOCALAPPDATA%\TotK NS2E\nfc`. Choose one in **NFC tag** and

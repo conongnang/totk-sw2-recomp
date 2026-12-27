@@ -25,6 +25,21 @@ pub const SERIAL: u32 = api::services::ui::SERIAL_BIT | 0x7fff_ff01;
 pub const LINE_ID: &str = "engine:menu-starting";
 /// Its UI serial.
 pub const LINE_SERIAL: u32 = api::services::ui::SERIAL_BIT | 0x7fff_ff02;
+/// An image's width, height and RGBA bytes.
+type Pixels = (u32, u32, Arc<[u8]>);
+
+/// The logo's pixels, decoded once a run (the menu sends them again each time it opens, and the present that opens it is
+/// where they are sent: a PNG decoded there each time held that present up).
+fn logo_pixels() -> Option<Pixels> {
+    static DECODED: std::sync::OnceLock<Option<Pixels>> = std::sync::OnceLock::new();
+    DECODED
+        .get_or_init(|| {
+            let img = content::assets::png::decode_rgba(super::startup::LOGO_PNG, 1024).ok()?;
+            Some((img.width, img.height, Arc::from(img.rgba)))
+        })
+        .clone()
+}
+
 /// The logo's image id.
 const LOGO_ID: u32 = 0x7fff_ff01; // (below MKW_UI_PAGE_BIT)
 const LOGO_SRC: &str = "longshot.png";
@@ -73,6 +88,8 @@ pub struct FrameIn {
     /// The page's own hints (`hints` on its nodes, the focus's nearest): action ("confirm", "back", "updown",
     /// "leftright", "tabs", "key"), label, and a key's name; shown first, the built-in ones of other actions after.
     pub hints: Vec<(String, String, String)>,
+    /// The control with the focus was paged out of view, none lit (`Output::unseen`): no hint of what acts on it.
+    pub unseen: bool,
 }
 
 impl FrameIn {
@@ -456,8 +473,9 @@ fn build(f: &FrameIn) -> Built {
     // (the page's own first (not while a text field is typed into or a dropdown is open: theirs are the engine's), then
     //  the built-in ones of the other actions)
     let own: &[(String, String, String)] = if f.typing || f.dropdown || !f.hosted { &[] } else { &f.hints };
-    let mut prompts: Vec<(String, String, String)> = own.to_vec();
-    for (a, l) in builtin {
+    let acts = |a: &str| !(f.unseen && matches!(a, "confirm" | "leftright"));
+    let mut prompts: Vec<(String, String, String)> = own.iter().filter(|h| acts(&h.0)).cloned().collect();
+    for (a, l) in builtin.into_iter().filter(|(a, _)| acts(a)) {
         if !own.iter().any(|h| h.0 == a) {
             let key = if a == "compact" { f.compact_key.clone().unwrap_or_default() } else { String::new() };
             prompts.push((a.to_owned(), l, key));
@@ -603,15 +621,8 @@ impl MenuFrame {
         }
         if !self.logo_sent {
             self.logo_sent = true;
-            if let Ok(img) = content::assets::png::decode_rgba(super::startup::LOGO_PNG, 1024) {
-                send(Msg::Image {
-                    mod_serial: SERIAL,
-                    src: Arc::from(LOGO_SRC),
-                    id: LOGO_ID,
-                    width: img.width,
-                    height: img.height,
-                    rgba: Arc::from(img.rgba),
-                });
+            if let Some((width, height, rgba)) = logo_pixels() {
+                send(Msg::Image { mod_serial: SERIAL, src: Arc::from(LOGO_SRC), id: LOGO_ID, width, height, rgba });
             }
         }
         // (its line, laid out by the window, the unit, compact and the language alone: not sent again for the rest)
@@ -658,6 +669,17 @@ mod tests {
             pad: false,
             dropdown: false,
             hints: Vec::new(),
+            unseen: false,
+        }
+    }
+
+    #[test]
+    fn a_control_paged_out_of_view_has_no_hint_of_what_acts_on_it() {
+        let hints = vec![("confirm".into(), "Change".into(), String::new())];
+        let f = FrameIn { keys: true, unseen: true, hints, ..input(true, false, 1920.0) };
+        let ops = build(&f).tree.ops();
+        for (action, shown) in [("confirm", false), ("leftright", false), ("updown", true), ("back", true)] {
+            assert_eq!(ops.contains(&format!("\"action\":\"{action}\"")), shown, "{action}");
         }
     }
 

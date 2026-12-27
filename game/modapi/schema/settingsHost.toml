@@ -281,7 +281,7 @@ the keys, 4 the toggle."""
 params = [
   { name = "key", type = "string", doc = "The binding's key." },
   { name = "slot", type = "int", doc = "The slot, 0 to 4." },
-  { name = "input", type = "value", doc = "A gamepad's input by its code, a key by its name (`F7`), the toggle 0 or 1, null for none." },
+  { name = "input", type = "value", doc = "A gamepad's input by its code or its place's name (`south`), a key by its name (`F7`), the toggle 0 or 1, null for none." },
 ]
 returns = { type = "string", doc = "The question (`\"\"`: none)." }
 ts = "bindQuestion(key: string, slot: number, input: number | string | null): string"

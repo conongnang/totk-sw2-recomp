@@ -60,7 +60,7 @@ and `margin`, `hideWithGame`. A slot's: `mod` and `name` (the slot's owner and i
 | `List` | a virtualised list: `items` (or `count`), `itemSize`, `render(item, index)`, `keyOf`, `selected`, `onPress`, `onChange`, `onRange` |
 | `ChoiceBase` | a Choice's behaviour with no look of its own: Left and Right step through `options`, A or a click opens them as a list over everything; its children are its look and take its states (the kit's `Choice` is one) |
 | `SliderBase` | a Slider's behaviour with no look of its own: Left and Right step it, the pointer drags along the child with `part: "track"`; the engine makes the child with `part: "fill"` the value's share of its parent wide, and writes the value (its `options`' step, or its number and `unit`) into the Text with `part: "value"`, as dragged |
-| `KeybindBase` | a Keybind's behaviour with no look of its own: A or a click waits for a key (or with `pad` a controller's button or chord: the buttons held, named once all are let go, as `"l+r"`; Esc stops it), its children `selected` while it waits; Delete clears it |
+| `KeybindBase` | a Keybind's behaviour with no look of its own: A or a click waits for a key (or with `pad` a controller's button or chord: the buttons held, named once all are let go, as `"l+r"`; with `pad="one"` one of the controller's own inputs, whatever is bound to it, named by its place, as `"south"` or `"l"`; Esc stops it), its children `selected` while it waits; Delete clears it |
 | `TextInputBase` | a text field: the engine types into it (the IME's composition too) and draws its text, caret and selection; its box is its style's |
 | `Scroll` | its children scrolled (`axis`: `"block"`, `"inline"`, `"both"`; `follow: "end"` for a log) |
 | `Canvas` | free drawing, `onDraw(d)` as [below](#free-drawing-canvas), its colours tokens too (`"$accent"`) |
@@ -515,7 +515,10 @@ What each part gives, and where it lives:
   them.
 - **Page Up and Page Down** (engine): the previous and the next `Section`: its title comes to the top of the view (as far
   as the page scrolls) and has the focus, so the arrows go on from it. A shut section counts, and stays shut; the rows
-  before the first title are one too. A page with no sections scrolls by a view. **Home and End** are the previous and
+  before the first title are one too. A page with no sections scrolls by a view. A page with sections does too where a
+  part with no control in it is taller than the view (a long text, pictures), so all of it can be read. Where no control
+  shows, none is lit: Confirm, Left and Right do nothing, and Up and Down go to the nearest control over or under what
+  shows. (The control that had the focus keeps it meanwhile: it hears no `onBlur`.) **Home and End** are the previous and
   the next tab, as Q and E. Not while a text field is typed into, a `Keybind` listens or a dropdown is open.
 - **Keys on a hosted page** (engine): W, A, S and D are the arrows, Q and E the tab keys, Space is Enter, by the
   keys' places (AZERTY's Z, Q, S, D and A, E), except while a text field is typed into or a Keybind listens.
@@ -554,12 +557,15 @@ function Tracker({ small }: { small: boolean }) {
 
 ## A big tree over a few frames
 
-The reconciler renders until the mod's script has run 0.5 ms of CPU in the frame (every callback of the frame counted, as
-the 2 ms warning counts them). A component still to render past that (one made, or one given new
-props) renders at the next frame, what it showed staying till then: a page of a few hundred nodes built whole, or a
-big tree drawn again, takes a few frames, and the frame stays under the 2 ms warning (the batch is committed after
-the render). Each frame renders at least one component, so it always gets there. Components render in the order they
-appear; a page that must appear whole is the kit's `Pages`. Under `mod test`'s fake game a frame renders 24
+The reconciler stops rendering for the frame once the mod's script has run 0.5 ms of CPU in it (every callback of the
+frame counted, as the 2 ms warning counts them), looking every two components. A component still to render past that
+(one made, or one given new props) renders at the next frame, what it showed staying till then: a page of a few hundred
+nodes built whole, or a big tree drawn again, takes a few frames. The threshold is where rendering stops, not the
+frame's whole cost: the components rendered before the look, the batch committed and the effects run after it, and
+the collector, come on top. While the player waits on it, the threshold is 1.2 ms: for half a second (30 frames at 60
+per second) after the player's input reached the mod's UI (a tab chosen, a button pressed, the focus moved) or a window
+opened, or until nothing is left to render; a List's rows in view changing, by a scroll or by its data, keeps 0.5 ms.
+Each frame renders at least one component, so it always gets there. Components render in the order they appear; a page that must appear whole is the kit's `Pages`. Under `mod test`'s fake game a frame renders 24
 components at most instead, the same on every PC: a test waits for a page drawn whole until `game.ui.pending` is false
 (testing.md), not a count of frames.
 
@@ -583,6 +589,8 @@ Every row is `itemSize` virtual px along the list, so the game knows where each 
 rows show (with some to spare) as the list scrolls, and the `List` renders those alone. Ten thousand rows cost the
 twenty that show, in the mod's script and in the game. Each row is a component of its own (it may use hooks). Up and
 Down walk the list row by row, past its view too, which scrolls the row reached into it.
+With no height in its style, a list is as tall as its rows, 480 virtual px of them at most, with its `border` round
+them.
 
 ## Measuring
 

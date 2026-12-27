@@ -728,8 +728,6 @@
  "your home folder": "ホームフォルダー",
  "Controller": "コントローラー",
  "Cheats": "チート",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Switchの各ボタンを押す2つのキーと、各操作の切り替え。",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Switchの各ボタンを押す2つのゲームパッドのボタンと、各操作の切り替え。",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nit",
@@ -1150,5 +1148,9 @@
  "Combat": "戦闘",
  "Shown on the map": "マップに表示",
  "Stopped": "停止",
- "Start": "開始"
+ "Start": "開始",
+ "More": "詳細",
+ "Clear": "クリア",
+ "Keys": "キー",
+ "Buttons": "ボタン"
 }

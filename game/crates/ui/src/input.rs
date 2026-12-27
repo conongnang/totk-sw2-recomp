@@ -48,6 +48,9 @@ pub mod flag {
     /// The host can pop a window out of the game's picture into a window of the system's own ([`super::Input::popouts`]):
     /// each window's title bar has a pop-out box.
     pub const POPOUTS: u32 = 256;
+    /// The mouse did not move (over the window or not, [`POINTER_IN`]): a new [`super::Input::pointer`] is the window's
+    /// doing (moved, resized, made fullscreen).
+    pub const POINTER_STILL: u32 = 1024;
 }
 
 /// A window the host shows popped out, in a window of the system's own, this present.
@@ -343,6 +346,9 @@ pub struct Output {
     pub focus: Option<Arc<str>>,
     /// A control has the focus (in the window with it): the host's hint bar shows only then.
     pub focused: bool,
+    /// Page Up or Page Down left that control out of view, where none shows (a long text): nothing is lit, and Confirm,
+    /// Left and Right do nothing, so the host's hint bar leaves their hints out.
+    pub unseen: bool,
     /// The system cursor's shape for what is under the pointer ([`cursor`]).
     pub cursor: u32,
     /// How many times the player asked for the compact menu, or the full one ([`nav::COMPACT`]), since the start: its
@@ -413,6 +419,16 @@ impl PadTrail {
         }
     }
 
+    /// This trail after an earlier present's: that one's changes, the `pad` it ended on, then these.
+    #[must_use]
+    pub fn after(&self, mut earlier: PadTrail, pad: u32) -> PadTrail {
+        earlier.push(pad);
+        for p in self.iter() {
+            earlier.push(p);
+        }
+        earlier
+    }
+
     /// The changes kept.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -461,6 +477,11 @@ pub struct Input {
     /// The controls held in the earlier presents the UI did not take yet ([`Input::absorb`]), oldest first: so presses
     /// and let-gos between two ticks keep their order ([`Input::pad`] is the last present's).
     pub pad_trail: PadTrail,
+    /// The controller's own inputs held now, whatever is bound to them, a bit each in `binds::PAD_INPUTS`' order: what a
+    /// pad Keybind of one input takes. The game fills it, as `pad`.
+    pub inputs: u32,
+    /// Those of the earlier presents the UI did not take yet, as `pad_trail`.
+    pub inputs_trail: PadTrail,
     /// The game's window is not in front: the controller is not the player's here (not that every control was let go).
     /// The game says it (`longshot-game` `menu_input.rs`).
     pub pad_lost: bool,
@@ -486,22 +507,34 @@ pub struct Input {
 }
 
 impl Input {
+    /// Whether the player acted in this input (a key, a button, the wheel, the pointer moved from `pointer_was`): what
+    /// it changes is what the player waits to see ([`crate::thread`]'s wait for its tick).
+    pub(crate) fn acts(&self, pointer_was: [f32; 2]) -> bool {
+        self.pressed != 0
+            || self.released != 0
+            || self.nav != 0
+            || !self.keys.is_empty()
+            || !self.text.is_empty()
+            || self.wheel != [0.0, 0.0]
+            || self.pointer != pointer_was
+    }
+
     /// This present's input over `earlier`, a present the UI did not take yet: what happened in that one (its presses,
     /// its moves, its keys and text, its wheel, its time) is kept in this one, never lost because the UI's thread was
-    /// behind; the state (the pointer, the buttons held, the flags, the host) is this one's.
+    /// behind; the state (the pointer, the buttons held, the flags, the host) is this one's, the mouse still
+    /// ([`flag::POINTER_STILL`]) only when it was in both.
     pub fn absorb(&mut self, earlier: Input) {
+        if !earlier.has(flag::POINTER_STILL) {
+            self.flags &= !flag::POINTER_STILL;
+        }
         self.pressed |= earlier.pressed;
         self.released |= earlier.released;
         self.nav |= earlier.nav;
         self.wheel = [self.wheel[0] + earlier.wheel[0], self.wheel[1] + earlier.wheel[1]];
         // (the controls held in each present, in their order: a tap between two ticks is still taken, and a press after
         //  a let-go is not one chord with the press before it; the front lost in any of them is lost)
-        let mut trail = earlier.pad_trail;
-        trail.push(earlier.pad);
-        for p in self.pad_trail.iter() {
-            trail.push(p);
-        }
-        self.pad_trail = trail;
+        self.pad_trail = self.pad_trail.after(earlier.pad_trail, earlier.pad);
+        self.inputs_trail = self.inputs_trail.after(earlier.inputs_trail, earlier.inputs);
         self.pad_lost |= earlier.pad_lost;
         self.dt += earlier.dt;
         if !earlier.keys.is_empty() {
@@ -531,6 +564,8 @@ impl Input {
             && self.buttons == last.buttons
             && self.pad == last.pad
             && self.pad_trail.is_empty()
+            && self.inputs == last.inputs
+            && self.inputs_trail.is_empty()
             && self.pad_lost == last.pad_lost
             && self.flags == last.flags
             && self.host == last.host
