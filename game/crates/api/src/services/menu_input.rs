@@ -423,6 +423,8 @@ pub struct Menu {
     /// (totk, fix/input) Why the menu last closed, said in the log as it closes ("menu: closed (...)"): each place that
     /// closes it sets it first, so a player who sees the menu close by itself can tell from the log what closed it.
     close_why: Option<&'static str>,
+    /// What the player opened it with, said the same way ("menu: opened (...)"); none when the game opened it.
+    open_why: Option<&'static str>,
     /// Whether the log last said it open.
     said_open: bool,
 }
@@ -493,9 +495,10 @@ impl Menu {
             return;
         }
         self.said_open = self.open;
+        let opened_with = self.open_why.take();
         if self.open {
             self.close_why = None;
-            host_sys::log::info("menu: opened");
+            host_sys::log::info(&opened_with.map_or_else(|| "menu: opened".into(), |w| format!("menu: opened ({w})")));
         } else {
             let why = self.close_why.take().unwrap_or("for another reason");
             host_sys::log::info(&format!("menu: closed ({why})"));
@@ -589,7 +592,8 @@ impl Menu {
             4 => Some(pad::TOUCHPAD),
             _ => None,
         };
-        let mut toggle = f1 || insert || button.is_some_and(hit) || chord_now;
+        let button_now = button.is_some_and(hit);
+        let mut toggle = f1 || insert || button_now || chord_now;
         let (_, back_button) = confirm_back(i.bound.0, i.bound.1);
         let mut back = self.open && hit(back_button);
 
@@ -650,26 +654,33 @@ impl Menu {
         if std::mem::take(&mut self.close_wanted) && self.open {
             self.shut("the game asked (its question answered, or a recording started from the menu)");
         }
+        let esc_opens = i.shortcut == SHORTCUT_ESC && esc && !self.open;
+        let by = if chord_now {
+            Some("the controller's Back and Start together")
+        } else if button_now {
+            Some(match i.menu_button {
+                1 => "the controller's Home button",
+                2 | 3 => "the controller's back button",
+                _ => "the controller's touchpad",
+            })
+        } else if insert {
+            Some("Insert")
+        } else if f1 {
+            Some("F1")
+        } else if toggle {
+            Some("the menu script's INS")
+        } else {
+            esc_opens.then_some("Esc")
+        };
         // (nothing when it is open)
         toggle |= std::mem::take(&mut self.open_wanted) && !self.open;
-        let esc_opens = i.shortcut == SHORTCUT_ESC && esc && !self.open;
         if esc_opens {
             esc = false;
         }
         if toggle && self.open && self.held {
             self.asked = true;
         } else if toggle || esc_opens {
-            if self.open {
-                self.close_why = Some(if chord_now {
-                    "the controller's Back and Start together"
-                } else if insert || button.is_some_and(hit) {
-                    "Insert, or the controller's menu button"
-                } else if f1 {
-                    "F1"
-                } else {
-                    "the menu script's INS"
-                });
-            }
+            *(if self.open { &mut self.close_why } else { &mut self.open_why }) = by;
             self.open = !self.open;
             self.esc_opened = esc_opens;
         }

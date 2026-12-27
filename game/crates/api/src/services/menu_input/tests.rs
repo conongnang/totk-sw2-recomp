@@ -132,6 +132,36 @@ fn the_controller_s_button_the_chord_and_the_touchpad() {
 }
 
 #[test]
+fn the_log_says_what_opened_and_closed_it() {
+    let said = || host_sys::fake::log_lines().pop().map(|(_, line)| line).unwrap_or_default();
+    for (row, held, by) in [
+        (1, 1u32 << pad::GUIDE, "the controller's Home button"),
+        (3, 1 << pad::RPADDLE1, "the controller's back button"),
+        (4, 1 << pad::TOUCHPAD, "the controller's touchpad"),
+        (1, 1 << pad::BACK | 1 << pad::START, "the controller's Back and Start together"),
+    ] {
+        let mut r = Rig::new();
+        r.at.menu_button = row;
+        for says in ["opened", "closed"] {
+            r.at.pad = held;
+            r.tick();
+            assert_eq!(said(), format!("menu: {says} ({by})"));
+            r.at.pad = 0;
+            r.tick();
+        }
+    }
+    let mut r = Rig::new();
+    r.press(vk::INSERT);
+    r.tick();
+    assert_eq!(said(), "menu: opened (Insert)");
+    r.m.close();
+    r.tick();
+    r.m.open();
+    r.tick();
+    assert_eq!(said(), "menu: opened", "by the game: nothing the player pressed");
+}
+
+#[test]
 fn the_touchpad_opens_it_only_as_the_controller_s_button() {
     // (#2623: a DualShock 4's or DualSense's touchpad click opened the menu at None and Home too)
     for row in [0, 1, 2, 3, 5, -1] {
