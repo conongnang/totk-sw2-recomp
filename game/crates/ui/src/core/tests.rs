@@ -5209,6 +5209,26 @@ fn a_named_page_opened_for_the_first_time_scrolls_its_autofocus_control_into_vie
     assert_wholly_shown(&u, 219, "from scrolled to third");
 }
 
+/// The menu opened by a controller before the cursor's first place is known: that place is no move of the mouse, so the
+/// focused row stays lit; the next one is.
+#[test]
+fn a_controller_open_keeps_the_row_lit_when_the_cursor_first_appears() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", {"focusRow": true}],
+        ["create", 2, "Pressable", {"onPress": true}], ["insert", 1, 2, 0], ["mount", 1, "settings", null]]));
+    u.tick(&Input { pointer: [30.0, 20.0], flags: flag::POINTER_IN, ..Input::default() });
+    let mut menu = menu_input(false, 0);
+    menu.flags |= flag::PAD;
+    u.tick(&menu);
+    menu.flags |= flag::POINTER_IN;
+    menu.pointer = [600.0, 300.0];
+    u.tick(&menu);
+    assert_eq!(u.core.lit_row(), Some((1, 1)));
+    menu.pointer[0] += 20.0;
+    u.tick(&menu);
+    assert!(u.core.pointer_mode());
+}
+
 /// The Fullscreen row pressed with Enter: the window grows under a still mouse, whose place in it changes. The focused row
 /// keeps its ring; the mouse moved by the player after hides it.
 #[test]
