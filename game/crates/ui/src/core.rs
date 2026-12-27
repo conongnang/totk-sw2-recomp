@@ -3277,7 +3277,12 @@ impl Core {
                 place.scroll = now;
                 continue;
             }
-            let to = place.scroll;
+            let mut to = place.scroll;
+            // (its autoFocus control has the focus: in view from its first frame, a search's result far down a page never
+            //  opened before. What the focus scrolled for it was the offset of the page before, reset here)
+            if self.focus.is_some_and(|f| self.page_of(f).as_ref() == Some(&id)) {
+                to += self.auto_focus_off(sc, to);
+            }
             self.page_in.insert(sc, id);
             self.widgets.easing.remove(&sc);
             if (self.scroll_now(sc) - to).abs() > f32::EPSILON {
@@ -3286,6 +3291,22 @@ impl Core {
                 self.again = true;
             }
         }
+    }
+
+    /// How far Scroll or List `sc` at offset `to` is from showing the focused control whole, virtual px: 0 when it does, or
+    /// when that control is not an `autoFocus` one of its content.
+    fn auto_focus_off(&self, sc: Key, to: f32) -> f32 {
+        let Some(f) = self.focus else { return 0.0 };
+        let (Some(h), Some(view)) = (self.hit(f), self.scroll_box(sc)) else { return 0.0 };
+        if !h.props.auto_focus || !(h.scrollers.contains(&sc) || self.slot_scrollers(f).contains(&sc)) {
+            return 0.0;
+        }
+        let s = self.scale_of(sc);
+        let (tall, high) = (h.rect[3] - h.rect[1], view[3] - view[1]);
+        let m = (crate::scroll::REVEAL_MARGIN * s).min((high - tall).max(0.0) * 0.5);
+        let top = h.rect[1] - (to - self.scroll_now(sc)) * s;
+        let d = nav::reveal_delta(top - m, tall + 2.0 * m, view[1], high) / s;
+        (to + d).clamp(0.0, self.scroll_most(sc).max(0.0)) - to
     }
 
     pub(crate) fn set_focus(&mut self, to: Option<Key>) {
