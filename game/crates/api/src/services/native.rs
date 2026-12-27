@@ -45,6 +45,8 @@ fn hid_sticks([lx, ly, rx, ry]: [f32; 4]) -> u64 {
 pub(crate) struct StartInfo {
     pub(crate) mods_dir: PathBuf,
     pub(crate) mods_on: bool,
+    /// The folders of the mods with cheats that are switched on now ([`Services::sync_cheats_on`]).
+    pub(crate) cheats_on: Vec<PathBuf>,
 }
 
 /// A handler on a game site a system mod put on ([`ModApi::site_handler`]).
@@ -73,7 +75,24 @@ impl Services {
 
     /// The loader's start: where the mods are, and whether they are on (`false` in Safe start).
     pub fn set_start(&self, mods_dir: &Path, mods_on: bool) {
-        *self.start.borrow_mut() = Some(StartInfo { mods_dir: mods_dir.to_path_buf(), mods_on });
+        *self.start.borrow_mut() = Some(StartInfo { mods_dir: mods_dir.to_path_buf(), mods_on, cheats_on: Vec::new() });
+    }
+
+    /// The folders of the mods with cheats that are switched on now, and still there.
+    pub(crate) fn sync_cheats_on<'a>(&self, on: impl Iterator<Item = &'a Path> + Clone) {
+        if let Some(start) = self.start.borrow_mut().as_mut()
+            && !start.cheats_on.iter().map(PathBuf::as_path).eq(on.clone())
+        {
+            start.cheats_on.clear();
+            start.cheats_on.extend(on.map(Path::to_path_buf));
+        }
+    }
+
+    /// Whether the mod that brings the cheat file `path` is switched on, and still there.
+    pub(crate) fn cheat_mod_on(&self, path: &Path) -> bool {
+        let Some(dir) = path.parent().and_then(Path::parent) else { return false };
+        let start = self.start.borrow();
+        start.as_ref().is_some_and(|s| s.cheats_on.iter().any(|p| crate::loader::same_path(p, dir)))
     }
 
     /// Every `cheats/*.txt` of the mods' folders (`<mods>/<name>/cheats/`, and the emulators' layout
@@ -252,6 +271,12 @@ impl ModApi<'_> {
     pub fn cheat_files(&self) -> ApiResult<Vec<CheatFile>> {
         self.system_only("other mods' cheats")?;
         Ok(self.services.cheat_files(self.id.as_str()))
+    }
+
+    /// Whether the mod that brings the cheat file `path` is switched on, and still there (a system mod's only).
+    pub fn cheat_mod_on(&self, path: &Path) -> ApiResult<bool> {
+        self.system_only("other mods' cheats")?;
+        Ok(self.services.cheat_mod_on(path))
     }
 }
 

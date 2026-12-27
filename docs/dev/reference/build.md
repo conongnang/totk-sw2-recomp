@@ -54,7 +54,7 @@ longshot-builder dev image | index | compile ...                 # one stage at 
 `dev.py builder -- build --game ... --out ...` puts the `dev` in itself.
 
 `--game` is a .nup, or a folder with `romfs/` and `exefs/` in it (an unpacked dump: a developer's; its romfs is
-hard-linked into the game folder, a copy across drives). A game folder built from a .nup reads its romfs from the .nup
+hard-linked into the game folder, a copy across drives, and the game folder then plays with the dump moved away). A game folder built from a .nup reads its romfs from the .nup
 in place: **keep the .nup where it was**, or the game stops with `nup_moved`. The same .nup moved elsewhere is
 pointed at with `longshot-builder dev index --game <its new place> --out <the game folder>`: the index is made again for
 it and the folder's record names it, once its size and table of contents are found to be the ones the folder was built
@@ -1350,6 +1350,7 @@ the build log, `build.log` in the work folder.
 | `not_built_here` | `verify` of a folder this builder did not build (no `longshot_build.json`) | `build` into it once |
 | `profile_unreadable` | A profile's `profile.json` that is not a JSON object or is of a newer format, or a profile with no copy where `--profile` needs one | Set the game up again from the launcher, update Longshot, or give `--game` |
 | `tools_incomplete`, `stage_not_ready` | The program carries no pack (a developer's build) and is not in a checkout, or a build tool is missing | `--root <checkout>`, or a release's `longshot-builder` |
+| `tools_damaged` | The compile failed, and files of the unpacked sources or tools in the cache are no longer what the builder carries (a power cut soon after they were unpacked, an antivirus, a failing drive); `build.log` names them | Build again: they are unpacked again first |
 | `tool_failed` | A tool the build ran failed | Read `build.log` |
 | `license_not_accepted`, `bad_license` | An upscaler's vendor files are needed without its license in `--accept-licenses`, or a name there is not `nvidia`, `amd` or `intel` | Accept the license, or build without that upscaler |
 | `download_failed` | A vendor's runtime could not be downloaded, or its SHA-256 did not match | Check the connection and build again |

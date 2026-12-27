@@ -2986,6 +2986,34 @@ fn a_folder_with_cheats_names_its_folder_for_its_page() {
     assert_eq!(folder("a/hud").as_deref(), Some(""));
 }
 
+/// The cheats mod is told which mods with cheats are switched on: by the profile, and as the tab switches them while the
+/// game runs. (Longshot's #4539: a mod switched off kept its cheats running.)
+#[test]
+fn a_mod_with_cheats_is_said_on_only_while_it_is_switched_on() {
+    let disk = Arc::new(MemDisk::new());
+    let file = |of: &str| format!("/p/mods/{of}/cheats/0123456789abcdef.txt");
+    for of in ["on", "off", "contents/0100F2C0115B6000/deep"] {
+        disk.put(file(of), "[Rupees]\n");
+    }
+    disk.put("/p/profile.json", "{\"mods\":[{\"id\":\"local/on\",\"on\":true},{\"id\":\"local/off\",\"on\":false}]}");
+    let main = MainThread::for_tests();
+    let mut services = Services::for_tests(Arc::clone(&disk) as Arc<dyn Disk>);
+    let mut l = Loader::new(config(&disk, &[]));
+    l.start(&main, &mut services);
+    let mut s = Scripts::default();
+    let mut frame = |l: &mut Loader, services: &mut Services| l.frame(&main, services, &mut s);
+    let on = |services: &Services, of: &str| services.cheat_mod_on(Path::new(&file(of)));
+    frame(&mut l, &mut services);
+    assert_eq!(services.cheat_files("").len(), 3, "every file is read, whether its mod is on or not");
+    assert!(on(&services, "on") && !on(&services, "off"), "as the profile has them");
+    assert!(on(&services, "contents/0100F2C0115B6000/deep"), "the emulators' layout, new to the profile: on");
+    for (id, now) in [("local/off", true), ("local/on", false)] {
+        l.tab().edit(Edit::Switch { id: id.into(), on: now });
+    }
+    frame(&mut l, &mut services);
+    assert!(!on(&services, "on") && on(&services, "off"), "as the tab switched them");
+}
+
 #[test]
 fn a_mods_code_is_named_by_what_it_has() {
     let f = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();

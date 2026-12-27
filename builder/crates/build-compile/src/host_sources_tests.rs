@@ -110,7 +110,6 @@ fn the_game_s_cpp_is_compiled_as_cpp_and_only_from_game() {
             cpu: vec!["-march=x86-64-v3".into()],
             third_party_cpu: Vec::new(),
             native_cpu: None,
-            nm: None,
         };
         let i = Inputs {
             options: &o,

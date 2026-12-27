@@ -1278,7 +1278,9 @@ impl Core {
         }
     }
 
-    /// The fillers of the slots in `k` (a root shown, or a filler), each slot's in mount order, and theirs after them.
+    /// The fillers shown in the slots of `k` (a root shown, or a filler), each slot's in mount order, and theirs after
+    /// them. A slot with no place (not painted yet, or in what is hidden) has none shown, nor has any slot inside them,
+    /// whatever place that had last.
     fn fillers_in(&self, k: Key, depth: usize, out: &mut Vec<(Key, Key)>) {
         if depth > 3 {
             return;
@@ -1287,6 +1289,7 @@ impl Core {
             .filler_of
             .iter()
             .filter(|(_, slot)| slot.0 == k.0 && self.mods.get(&k.0).is_some_and(|d| d.root_of(slot.1) == k.1))
+            .filter(|(_, slot)| self.slot_at.contains_key(slot))
             .map(|(f, s)| (*f, *s))
             .collect();
         mine.sort_unstable();
@@ -1523,7 +1526,6 @@ impl Core {
         for k in &order {
             self.fillers_in(*k, 0, &mut fillers);
         }
-        fillers.retain(|(_, slot)| self.slot_at.contains_key(slot));
         order.extend(fillers.iter().map(|f| f.0));
         (order, hud_end, fillers)
     }
@@ -2004,6 +2006,11 @@ impl Core {
         let mut cascade = self.cascade;
         let mut hud_stack: HashMap<u8, f32> = HashMap::new();
         for k in order {
+            // (a filler whose slot, or one round it, lost its place in this pass: there is no width to lay it out to, and
+            //  the next pass leaves it out)
+            if !self.placed(*k) {
+                continue;
+            }
             let Some(r) = self.roots.get(k) else { continue };
             let surface = self.mods.get(&k.0).and_then(|d| d.nodes.get(&k.1)).and_then(|n| n.mount);
             let was_dirty = r.dirty;
@@ -3058,6 +3065,11 @@ impl Core {
         w.0 == k.0 || self.mods.get(&k.0).is_some_and(|d| self.fills(w, (k.0, d.root_of(k.1))))
     }
 
+    /// Whether root `r` fills no slot, or one that has a place now, as have all round it.
+    fn placed(&self, r: Key) -> bool {
+        self.roots_out(r).iter().all(|k| self.filler_of.get(k).is_none_or(|slot| self.slot_at.contains_key(slot)))
+    }
+
     /// Whether root `r` fills a slot of root `w`, or of a filler of its, as deep as [`Core::fillers_in`] follows them.
     fn fills(&self, w: Key, r: Key) -> bool {
         let mut fillers = Vec::new();
@@ -3110,6 +3122,15 @@ impl Core {
             at = root_of(slot);
         }
         out
+    }
+
+    /// The Scroll or List the wheel over `h` scrolls: that one, or the innermost round it that has something to scroll (a
+    /// mod's page in the Mods tab is as tall as its rows: the menu's own). `h` again when none has, so what lies behind it
+    /// never gets the wheel. A pixel is nothing to scroll: the layout's rounding can leave one.
+    fn wheel_view(&self, h: &Hit) -> Key {
+        let k = (h.serial, h.id);
+        let mut views = std::iter::once(k).chain(h.scrollers.iter().copied()).chain(self.slot_scrollers(k));
+        views.find(|v| self.scroll_most(*v) > 1.0).unwrap_or(k)
     }
 
     /// The roots a control is shown in, its own first, then that of the slot it fills, and so on out (as deep as
@@ -3306,8 +3327,7 @@ impl Core {
             return None;
         }
         let h = self.hit(k)?;
-        let (view, content) =
-            self.roots.values().flat_map(|r| r.painted.extents.iter()).find(|e| e.0 == k.1).map(|e| (e.1, e.2))?;
+        let (view, content) = self.scroll_extent(k)?;
         let s = self.scale_of(k);
         let thumb = paint::scrollbar_thumb(h.visible, view[1], content[1], self.scroll_now(k), s)?;
         Some((thumb, paint::scrollbar_track(h.visible, s)))
@@ -3389,10 +3409,15 @@ impl Core {
         self.widgets.easing.get(&k).map_or(now, |e| e.rest(now))
     }
 
+    /// A Scroll's or List's view and content, as last painted: in its own root, as another mod's node can have its number.
+    fn scroll_extent(&self, k: Key) -> Option<([f32; 2], [f32; 2])> {
+        let root = (k.0, self.mods.get(&k.0)?.root_of(k.1));
+        self.roots.get(&root)?.painted.extents.iter().find(|e| e.0 == k.1).map(|e| (e.1, e.2))
+    }
+
     /// The most a Scroll or List scrolls (its content past its view; unbounded before it was painted).
     fn scroll_most(&self, k: Key) -> f32 {
-        let ext = self.roots.values().flat_map(|r| r.painted.extents.iter()).find(|e| e.0 == k.1).map(|e| (e.1, e.2));
-        ext.map_or(f32::INFINITY, |(view, content)| (content[1] - view[1]).max(0.0))
+        self.scroll_extent(k).map_or(f32::INFINITY, |(view, content)| (content[1] - view[1]).max(0.0))
     }
 
     /// A Scroll's or List's offset sprung to `to` (virtual px), keeping the velocity it has: a new target while it moves
@@ -3622,7 +3647,7 @@ impl Core {
             && let Some(w) = over_window
             && let Some(h) = self.top_hit(w, p, &|h| matches!(h.kind, Kind::Scroll | Kind::List))
         {
-            self.scroll_by((h.serial, h.id), -inp.wheel[1]);
+            self.scroll_by(self.wheel_view(&h), -inp.wheel[1]);
         }
         // (the keys and the controller: only for the window with the focus)
         let Some(w) = self.window_focus else { return };
@@ -4340,26 +4365,18 @@ impl Core {
             let k = (t.serial, t.id);
             let tab_now = self.widgets.tab_of(k, &t.props);
             let n = u32::try_from(t.props.options.len()).unwrap_or(1).max(1);
-            // (the banner's menu is the tab bar's last stop: E past the last tab lands on it, Q from it goes back to
-            //  the tab bar, E from it to the first tab)
+            // (the bar is a ring, the banner's menu between its last tab and its first: E past the last tab or Q before
+            //  the first lands on it, E from it goes on to the first tab, Q to the last)
             let banner = hits.iter().find(|h| h.kind == Kind::Choice && h.props.banner).map(|h| (h.serial, h.id));
             let on_banner = banner.is_some() && cur.as_ref().is_some_and(|c| Some((c.serial, c.id)) == banner);
-            if on_banner && inp.nav & navb::TAB_PREV != 0 {
-                self.set_focus(Some(k));
+            if on_banner {
+                self.leave_banner(t, inp.nav & navb::TAB_PREV != 0);
                 return;
             }
-            // (the bar is a ring: E past the last tab, or Q before the first, lands on the banner's menu)
-            if !on_banner
-                && banner.is_some()
+            if banner.is_some()
                 && (inp.nav & navb::TAB_NEXT != 0 && tab_now + 1 >= n || inp.nav & navb::TAB_PREV != 0 && tab_now == 0)
             {
                 self.set_focus(banner);
-                return;
-            }
-            if on_banner && inp.nav & navb::TAB_NEXT != 0 {
-                let t = t.clone();
-                self.choose_tab(k, &t, 0, true);
-                self.set_focus(Some(k));
                 return;
             }
             let cur = tab_now;
@@ -4599,12 +4616,10 @@ impl Core {
                 return true;
             }
             Kind::Choice if horiz != 0 && p.banner => {
-                // (the banner's menu: Left goes back to the tab bar it ends; Right wraps to its first tab)
+                // (the banner's menu: Left goes to the last tab of the bar it ends; Right wraps to its first. By the
+                //  bar's direction: the menu is the host's banner's, and has none of the page's)
                 if let Some(t) = self.hits_of(w).into_iter().find(|x| x.kind == Kind::Tabs) {
-                    if horiz > 0 {
-                        self.choose_tab((t.serial, t.id), &t, 0, false);
-                    }
-                    self.set_focus(Some((t.serial, t.id)));
+                    self.leave_banner(&t, (inp.nav & navb::LEFT != 0) != t.rtl);
                 }
                 return true;
             }
@@ -4695,8 +4710,8 @@ impl Core {
     /// The focus moved `dir` from `cur` among window's controls `hits` (and its Lists).
     fn move_focus(&mut self, hits: &[Hit], cur: Option<&Hit>, dir: Dir) {
         self.tab_focus = None;
-        // (not the banner's menu: the tab bar's last stop, reached from it alone. Up and Down into a search over the
-        //  rows reach its field, not the button beside it (its focus key's ":keys"): Right reaches that)
+        // (not the banner's menu: a stop of the tab bar's ring, reached from it alone. Up and Down into a search over
+        //  the rows reach its field, not the button beside it (its focus key's ":keys"): Right reaches that)
         let into_search = matches!(dir, Dir::Up | Dir::Down) && !cur.is_some_and(Hit::is_search);
         let side = |h: &Hit| h.is_search() && h.props.focus_key.as_deref().is_some_and(|k| k.ends_with(":keys"));
         let focusable: Vec<&Hit> =
@@ -4799,6 +4814,23 @@ impl Core {
     /// A tab chosen by the player; `to_panel`: its panel's first control takes the focus once it shows (the tab keys and
     /// shoulder buttons), else the focus stays on the tab bar (Left and Right on it, a click).
     fn choose_tab(&mut self, k: Key, h: &Hit, t: u32, to_panel: bool) {
+        self.apply_tab(k, h, t, to_panel);
+    }
+
+    /// From the banner's menu to the tab bar `t`, at the tab on that side of the menu: its last (`back`) or its first.
+    /// Going back, a last tab shown already is not asked for again: a page takes that as a press on its title (the
+    /// Insert menu leaves the page open in the tab).
+    fn leave_banner(&mut self, t: &Hit, back: bool) {
+        let k = (t.serial, t.id);
+        let n = u32::try_from(t.props.options.len()).unwrap_or(1).max(1);
+        let to = if back { n - 1 } else { 0 };
+        if !back || self.widgets.tab_of(k, &t.props) != to {
+            self.choose_tab(k, t, to, false);
+        }
+        self.set_focus(Some(k));
+    }
+
+    fn apply_tab(&mut self, k: Key, h: &Hit, t: u32, to_panel: bool) {
         let n = u32::try_from(h.props.options.len()).unwrap_or(0);
         if t >= n {
             return;

@@ -46,7 +46,7 @@ use api::services::{ModApi, ModStorage};
 use api::settings::{SettingKind, SettingValue};
 use api::storage::Scope;
 
-use crate::cheats::{BuildId, CheatSource, Cheats, MAX_FILE_BYTES, SwitchStore};
+use crate::cheats::{BuildId, CheatSource, Cheats, LoadReport, MAX_FILE_BYTES, SwitchStore};
 use crate::debug_tab::DebugData;
 use crate::error::CheatError;
 use crate::memory::{Memory, Region, Unmapped};
@@ -344,9 +344,13 @@ impl Changes {
     }
 }
 
+/// Each loaded cheat file and which of the list's cheats are its.
+type CheatRanges = Vec<(PathBuf, Range<usize>)>;
+
 /// The Cheats mod.
 pub struct CheatsMod {
     cheats: Option<(Cheats, Bases)>,
+    cheat_ranges: CheatRanges,
     /// The built-in cheats, the Cheats tab's rows.
     builtin: Option<(Cheats, Bases)>,
     /// Frames Blood moon's cheat still stays on.
@@ -372,6 +376,7 @@ impl CheatsMod {
     pub(crate) fn new() -> Self {
         CheatsMod {
             cheats: None,
+            cheat_ranges: Vec::new(),
             builtin: None,
             blood_moon: 0,
             ran: false,
@@ -456,7 +461,11 @@ impl CheatsMod {
     }
 
     /// The cheats of the mods that were on at the start.
-    fn load(cx: &mut ModCx<'_>, build: &BuildId, bases: Bases) -> Result<Option<(Cheats, Bases)>, ModError> {
+    fn load(
+        cx: &mut ModCx<'_>,
+        build: &BuildId,
+        bases: Bases,
+    ) -> Result<Option<(Cheats, Bases, CheatRanges)>, ModError> {
         if !cx.api.mods_on_at_start() {
             return Ok(None);
         }
@@ -470,7 +479,30 @@ impl CheatsMod {
         for line in report.log_lines(&cheats).to_string().lines() {
             host_sys::log::info(line);
         }
-        Ok(Some((cheats, bases)))
+        let ranges = Self::ranges(&files, &report);
+        Ok(Some((cheats, bases, ranges)))
+    }
+
+    /// Which cheats of the list each file of `report` brought: the list holds them file by file, in the report's order.
+    fn ranges(files: &Files, report: &LoadReport) -> CheatRanges {
+        let mut at = 0;
+        let each = report.files.iter().filter_map(|f| {
+            let own = at..at + f.cheats;
+            at = own.end;
+            files.path(&f.mod_folder, &f.file).map(|path| (path.clone(), own))
+        });
+        each.collect()
+    }
+
+    /// Each cheat told whether its mod is switched on now: a mod switched off, at the start or in the Mods tab, runs none.
+    fn sync_mods_on(&mut self, cx: &mut ModCx<'_>) {
+        let Some((cheats, _)) = self.cheats.as_mut() else { return };
+        for (path, range) in &self.cheat_ranges {
+            let on = cx.api.cheat_mod_on(path).unwrap_or(false);
+            for i in range.clone() {
+                cheats.set_mod_on(i, on);
+            }
+        }
     }
 
     /// The Cheats tab's row `key` at `value`: its cheats on or off.
@@ -657,7 +689,10 @@ impl Mod for CheatsMod {
         self.apply(cx);
         if let Some((build, bases)) = Self::game(cx) {
             self.builtin = Some(Self::load_builtin(cx, &build, bases));
-            self.cheats = Self::load(cx, &build, bases)?;
+            if let Some((cheats, bases, ranges)) = Self::load(cx, &build, bases)? {
+                self.cheat_ranges = ranges;
+                self.cheats = Some((cheats, bases));
+            }
         }
         if let Some((cheats, _)) = &self.cheats {
             tab::publish(cheats);
@@ -680,6 +715,7 @@ impl Mod for CheatsMod {
                 self.builtin_row(cx, settings::BLOOD_MOON, 0);
             }
         }
+        self.sync_mods_on(cx);
         let lists = || self.builtin.iter().chain(&self.cheats);
         let any = lists().any(|(c, _)| c.any_on());
         if !any && !self.ran {
@@ -857,5 +893,17 @@ mod tests {
         assert_eq!(files.cheat_files("A"), Some(vec!["x.txt".to_owned(), "y.txt".to_owned()]));
         assert_eq!(files.cheat_files("C"), None);
         assert_eq!(files.read("C", "x.txt").map_err(|e| e.code()), Err("cheats.read"));
+    }
+
+    /// Each file's cheats are known by their place in the list, so that a mod switched off stops its own and no other's.
+    #[test]
+    fn each_files_cheats_are_known_in_the_list() {
+        use crate::cheats::FileRead;
+        let at = |owner: &str| PathBuf::from(format!("/mods/{owner}/cheats/x.txt"));
+        let files =
+            Files { files: ["A", "B", "C"].map(|o| CheatFile { owner: o.to_owned(), path: at(o) }).into_iter().collect() };
+        let read = |folder: &str, cheats| FileRead { mod_folder: folder.into(), file: "x.txt".into(), cheats, from: None };
+        let report = LoadReport { files: vec![read("A", 3), read("B", 0), read("C", 2)], ..LoadReport::default() };
+        assert_eq!(CheatsMod::ranges(&files, &report), [(at("A"), 0..3), (at("B"), 3..3), (at("C"), 3..5)]);
     }
 }

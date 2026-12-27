@@ -28,6 +28,7 @@
 #include "hos_sdl.h"
 #include "hd_rumble.h"
 #include "vibration.h"
+#include "prompts_parts.h"   /* (hos_prompts_face_of_type) */
 #include "rumble_renhdrum.h"
 #include "../third_party/renhdrum/include/renhdrum.h"   /* (RENHDRUM_ITEM_*) */
 #include "pad_speaker.h"
@@ -1173,10 +1174,10 @@ static void pads_poll(void) {
                 static int sdl;   /* (loaded already: a pad is open; the same SDL the whole run) */
                 if (!sdl) sdl = pad_types_sdl();
                 /* (read each time, as the name: Steam Input's stand-in learns the pad behind it after it opens, and can
-                   change to another. A stand-in for a Nintendo pad says no type: Steam can swap its buttons to the letters
+                   change to another. A stand-in for a Nintendo pad (a GameCube one too) says no type: Steam can swap its buttons to the letters
                    printed on them, so its name's face, as before) */
                 const int type = hos_sdl_pad_type(pads[i].gc);
-                state_type = pads[i].steam && hd_rumble_kind(sdl, type) != HD_RUMBLE_NONE ? 0 : type;
+                state_type = pads[i].steam && hos_prompts_face_of_type(sdl, type) == HOS_PROMPT_SWITCH ? 0 : type;
                 state_sdl = sdl;
                 break;
             }

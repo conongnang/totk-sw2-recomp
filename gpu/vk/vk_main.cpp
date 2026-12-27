@@ -44,6 +44,7 @@
 #include "vk_fsr4.h"
 #include "vk_xess.h"
 #include "vk_headset.h"
+#include "dma_buf_queue.h"
 #include "vk_reflex.h"
 #include "vk_antilag.h"
 #include "vk_gpu_clock.h"
@@ -452,9 +453,9 @@ bool pick_device() {
 /// (Adrenalin 26.10.1), and with Intel's Windows driver on the GPU families it was run on: the Xe-LPG
 /// iGPUs of Meteor Lake and Arrow Lake (PCI device 0x7Dxx) from driver 101.9175 on (Intel's Windows driverVersion is
 /// 101 << 14 | 9175); the Arc B-series cards, Battlemage (PCI device 0xE2xx), from 101.9154 on; the Xe3 iGPUs of
-/// Panther Lake (PCI device 0xB0xx) from 101.9150 on; and the Xe2 iGPUs of Lunar Lake (PCI device 0x64xx) from 101.8991
-/// on (an Arc 140V, 0x64A0). There the loop loses the device, or loses adds, in the sky's light
-/// sums (499dbfd0): exposure far too high, a milky white haze. Intel's other GPUs on Windows (Iris Xe and UHD, Arc A-series), older drivers, AMD's other GPUs
+/// Panther Lake (PCI device 0xB0xx) from 101.9150 on; the Xe2 iGPUs of Lunar Lake (PCI device 0x64xx) from 101.8991
+/// on (an Arc 140V, 0x64A0); and the Arc A-series cards, Alchemist (PCI device 0x56xx), from 101.9175 on (two A770s, 0x56A0). There the loop loses the device, or loses adds, in the sky's light
+/// sums (499dbfd0): exposure far too high, a milky white haze. Intel's other GPUs on Windows (Iris Xe and UHD), older drivers, AMD's other GPUs
 /// and Mesa's Intel driver report the feature too but were not tried: they keep the loop unless the switch asks,
 /// until runs on them say otherwise
 static bool native_fadd_wanted(const char* env, VkDriverId driver, uint32_t device, uint32_t version, bool windows) {
@@ -553,7 +554,7 @@ bool create_device() {
     // (longshot) the GPU's own float add on storage buffers: the game's RED/ATOM.ADD.F32 become one OpAtomicFAddEXT instead
     // of a compare-exchange loop, which gives up after CAS_LOOP_MAX_TRIES attempts and loses that add (eden
     // spirv_emit_context.cpp DefineStorageBuffers). By default with NVIDIA's driver, AMD's Windows driver on 0x1114 from 0x8001a0, and Intel's Windows driver on the
-    // Meteor Lake, Arrow Lake, Panther Lake and Lunar Lake iGPUs and the Arc B-series (native_fadd_wanted); the native_float_add setting (RX_VK_NATIVE_FADD) On asks for it on any GPU,
+    // Meteor Lake, Arrow Lake, Panther Lake and Lunar Lake iGPUs and the Arc A- and B-series (native_fadd_wanted); the native_float_add setting (RX_VK_NATIVE_FADD) On asks for it on any GPU,
     // Off keeps the loop on every one, the extension not even enabled
     const SettingText fadd_setting = setting_choice(settings_start().native_float_add);
     const char* const fadd_env = fadd_setting.c_str();
@@ -745,11 +746,11 @@ bool create_device() {
                                                      : "compare-exchange loop (no VK_EXT_shader_atomic_float)";
         if (fadd_env) logf("vk: float atomic add on storage buffers: %s, native_float_add %s", how, fadd_env[0] == '1' ? "On" : "Off");
         else logf("vk: float atomic add on storage buffers: %s, %s", how,
-                  !fadd_wanted ? "by default only with NVIDIA's driver, Intel's Windows driver on Meteor Lake, Arrow Lake, Panther Lake, Lunar Lake and Battlemage, "
+                  !fadd_wanted ? "by default only with NVIDIA's driver, Intel's Windows driver on Meteor Lake, Arrow Lake, Panther Lake, Lunar Lake, Battlemage and Alchemist, "
                                  "and AMD's Windows driver on Radeon 860M/840M (RX_VK_NATIVE_FADD=1: native where the GPU has it)"
                   : fadd_driver.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "NVIDIA's driver"
                   : fadd_driver.driverID == VK_DRIVER_ID_AMD_PROPRIETARY    ? "AMD's Windows driver, Radeon 860M/840M (0x1114) from 0x8001a0"
-                                                                            : "Intel's Windows driver, Meteor Lake, Arrow Lake, Panther Lake, Lunar Lake or Battlemage");
+                                                                            : "Intel's Windows driver, Meteor Lake, Arrow Lake, Panther Lake, Lunar Lake, Battlemage or Alchemist");
     }
     // (bounds-checked buffer access: an out-of-range access dropped instead of faulting the device. On by default: the GPU
     // culling pass 53caac5f can fault the device while a save loads, and the scene's lighting reads garbage for single frames
@@ -1001,6 +1002,11 @@ bool create_device() {
             logf("vk: the present gate: off, the replay's queue family has one queue");
         }
     }
+    // (longshot) The queue that binds a guest pool of several dma-bufs (dma_buf_queue.h). RADV before Mesa 25.1 binds sparse
+    // memory on a family of its own only: such a pool was refused there (Longshot's #2608)
+    const uint32_t bind_family = dev.dma_buf_import && f.features.sparseBinding
+                                     ? dma_buf_sparse_family(families.data(), n, dev.queue_family, compute_family) : UINT32_MAX;
+    if (bind_family != UINT32_MAX) queues(bind_family, 1);
     // (longshot) The queues' global priority (VK_KHR_global_priority, else VK_EXT_global_priority): the replay's queue's is
     // the device policy's (device_policy.h replay_queue_priority: none by default; with the Debug tab's Game queue priority
     // row at Low, low with NVIDIA's driver on Windows and a fixed frame generation multiplier at the start; its switch over
@@ -1178,6 +1184,11 @@ bool create_device() {
     dev.present_family = dev.queue_family;
     if (compute_family != UINT32_MAX) vkGetDeviceQueue(dev.device, compute_family, 0, &dev.present_queue), dev.present_family = compute_family;
     if (gate_queue) vkGetDeviceQueue(dev.device, dev.queue_family, 1, &dev.present_queue), dev.present_family = dev.queue_family;
+    dev.dma_buf_sparse_queue = VK_NULL_HANDLE;
+    if (bind_family != UINT32_MAX) vkGetDeviceQueue(dev.device, bind_family, 0, &dev.dma_buf_sparse_queue);
+    if (bind_family != UINT32_MAX && bind_family != dev.queue_family)
+        logf("vk: pools of several dma-bufs are bound on queue family %u%s: the graphics family binds no sparse memory", bind_family,
+             bind_family == compute_family ? ", the presents'" : "");
     {
         const VkPhysicalDevicePresentIdFeaturesKHR* pid = reflex_present_id_features();
         dev.present_wait = want_present_wait && (pid ? pid->presentId : present_id.presentId) && present_wait.presentWait;

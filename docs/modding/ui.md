@@ -507,8 +507,9 @@ What each part gives, and where it lives:
   key or the pad, the keys' mode; the pointer moved, a click or the wheel, the pointer's.
 - **A banner menu** (engine): a `ChoiceBase` with `banner` and an icon (`name`) is drawn in the host's banner, at its
   right end (the Insert menu's power menu: `<ChoiceBase banner name="power" options={["Restart", "Quit"]} value={-1}
-  onChange={...} />`). It is the tab bar's last stop: E past the last tab or Right on it reaches it, Q or Left goes
-  back; Confirm or a click opens its options as a dropdown under it, right-aligned; value -1 chooses none.
+  onChange={...} />`). The tab bar is a ring, this menu between its last tab and its
+  first: E or Right from the last tab reaches it, and Q or Left from the first; from it, E or Right goes on to the first
+  tab, Q or Left to the last. Confirm or a click opens its options as a dropdown under it, right-aligned; value -1 chooses none.
 - **Headings and searches** (engine): a page's focus starts at its first row, not on what is over its rows: a
   `Section`'s title, a sub-page's Back, or a control whose `focusKey` starts `@search`. Up from the first row reaches
   them.

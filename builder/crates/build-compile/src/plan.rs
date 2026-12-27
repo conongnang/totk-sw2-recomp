@@ -1135,7 +1135,6 @@ mod tests {
             cpu: s(&["-march=native", "-DLONGSHOT_NATIVE_CPU=this_one"]),
             third_party_cpu: s(&["-march=x86-64-v3"]),
             native_cpu: None,
-            nm: None,
         };
         let l = Layout::of(&o);
         let version = "-DV".into();

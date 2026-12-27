@@ -50,8 +50,9 @@ A command line it does not take (an argument that is not valid Unicode among the
 With `--output json` (a launcher's Play and Reload), play gives the game its launcher start-up: it sets
 `LONGSHOT_LAUNCHER_STARTUP=1` for the game only when the game folder's build record has the `launcher_startup`
 feature and `HOS_HEADLESS` is not set. The builder reads no such variable from its own environment. The game runs the normal preparation without the built-in
-loading screen, then shows its window as it sends its first frame. Standalone launches and older
-builds use their usual startup.
+loading screen, then shows its window as it sends its first frame. On Linux and macOS that frame waits until the window
+is shown, however long that takes (a warning in the log every 5 s): a Wayland compositor takes no picture before that.
+Standalone launches and older builds use their usual startup.
 
 ## The events
 
@@ -64,7 +65,7 @@ builds use their usual startup.
 | `play_plan` | `rebuild` (reason, or `null`) | The fast check found whether Play or a game-requested reload needs a build. A rebuild is followed by `build_plan` if build setup succeeds. |
 | `game_starting` | — | The builder negotiated launcher-managed startup and is about to spawn the game. |
 | `startup_progress` | `stage` (`shaders` or `pipelines`), `permille` (0 to 1000), optional `seconds` | The builder forwards renderer startup progress from the game. The percentage and estimate cover the remaining game startup work reported by the renderer. |
-| `game_ready` | — | The game window thread has revealed the window as the first game frame is handed to the renderer. |
+| `game_ready` | — | The game window thread has completed the window reveal requested by the first game frame. |
 | `game_started` | — | The builder successfully spawned the game. Managed launches complete the handoff at `game_ready`. |
 | `compile_plan` | `changed`, `total` | Once the compile knows how many units it compiles of all of them (the others come from the store). |
 | `unit` | `name`, `seconds`, `result`: `compiled`, `cached`, `retried` (compiled again alone after failing among others) or `failed` | A unit of the compile done. |
@@ -125,7 +126,7 @@ code the builder can say is in this table, and only those (`build-driver/tests/c
 | Where | Codes |
 |---|---|
 | The builder's own failures | `io`, `tool_failed`, `bad_data`, `internal_error` (the builder stopped on a bug of its own: the text names the log) |
-| The command line, the tools | `usage` (exit status 2), `bad_jobs`, `bad_language`, `bad_upscaler`, `bad_compile_shaders`, `tools_incomplete`, `stage_not_ready` |
+| The command line, the tools | `usage` (exit status 2), `bad_jobs`, `bad_language`, `bad_upscaler`, `bad_compile_shaders`, `tools_incomplete`, `tools_damaged` (the compile failed, and files the builder unpacked are no longer what it carries: the next build unpacks them again), `stage_not_ready` |
 | The game files | `game_not_found`, `game_folder_incomplete`, `no_game_files`, `no_romfs`, `nup_missing`, `not_a_nup`, `nup_incomplete`, `nup_unreadable`, `nup_locked`, `nup_drive_error`, `nup_unsafe_path`, `nup_path_not_unicode`, `nup_path_too_long` (more than the 1023 bytes the game takes), `nup_damaged` (its files laid out in a way the game refuses: data past its end, or files sharing data but not its size), `no_such_title`, `nup_moved`, `not_the_same_nup` (`index` given another .nup than the folder's, to point it at), `not_a_module`, `unsupported_build`, `romfs_incomplete`, `dump_damaged`, `dump_has_links`, `dump_unreadable`, `extraction_link` |
 | The folders | `work_folder_busy`, `game_folder_busy` (another build is writing the same game folder), `game_folder_not_writable`, `game_folder_overlaps`, `game_files_overlap` (the game or work folder is the game files' or inside them, or they are inside it), `romfs_folder_theirs` (a build from a dump into a game folder with a `romfs` folder of the player's own, which it would write over), `runtime_not_of_base` (`dev runtime --give-back` of a runtime whose translator or program cache format is not its base's), `not_built_here` (`verify` of a folder this builder did not build; `dev runtime` of a base, or into a folder holding files, that is no game folder the builder made), `profile_in_use` (play: another start holds the profile, its game running or being built; exit status 123: [one copy per profile](build.md#one-copy-per-profile)), `profile_unwritable` (play: a folder of the profile the game writes in, such as `saves/save` or `mods/`, can't be made or written: the folder and why; exit status 121), `saves_busy` (play: the launcher is still changing a save of the profile after five seconds, its save lock held; the game is not started; exit status 121: [the saves held](build.md#the-saves-held-while-the-game-runs)), `save_lock_invalid` (the profile's `.longshot-save-transfer.lock` is a link or not a file; play says it as `profile_unwritable`), `profile_unreadable` (a profile's `profile.json` it can't read, of a newer format, or naming no copy where `--profile` needs one: [play](build.md#play-the-version-folder-and-the-profile)), `stage_failed`, `game_running`, `disk_full`, `drive_error` |
 | The upscalers' vendor files | `license_not_accepted` (a vendor's license not accepted for its files' pin: an update asks again after the builder moves to a new pin), `bad_license`, `download_failed` (a file that could not be downloaded stops the build only where it is not an upscaler's own: an upscaler's leaves it out, `upscaler_left_out`) |

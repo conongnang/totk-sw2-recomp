@@ -24,6 +24,10 @@ cannot give the game. Move it to a short path of plain letters and digits, or up
 hard drive. An antivirus that scans every file the compiler writes slows it a lot: `TotK-NS2E.exe doctor` says how to
 exclude the build folder alone.
 
+**"What TotK NS2E builds the game with was damaged on this PC after it was unpacked".** Files of the compiler or its
+headers lost their contents: a power cut soon after the first start, an antivirus, a failing drive. Build again: they are
+unpacked again first. If it comes back, see whether an antivirus blocks them, and check the drive for errors.
+
 **"This is a part of TotK NS2E that can't be started by itself."** You opened `longshot-game.exe` in `builds\default\`.
 Start the program you downloaded (the setup file, in the folder above) instead.
 
