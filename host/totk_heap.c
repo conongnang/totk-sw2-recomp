@@ -13,7 +13,12 @@
    hos_ultrawide_redirect) from the game folder's cache/totk-heap/<w>x<h>/, its sizes changed in place. The game's heap
    (8638 MB of the console's 9809) has the room: nothing else is made smaller.
 
-   HOS_TOTK_HEAP=0: the game's own sizes. */
+   (issue 22) The game reads its 26 RSDB tables at the start into one more fixed heap of the HeapDef, "RSDB", which its own
+   rows nearly fill: a mod that adds actors ran it out, and the game does not look at the null it gets. That heap is grown
+   too, always (hos_totk_heapdef_grow_rsdb). A mod's own HeapDef is grown in the game's place.
+
+   HOS_TOTK_HEAP=0: the game's own sizes, all of them. HOS_TOTK_RSDB_HEAP=<KiB>: what the RSDB heap gets more (4096; 0 the
+   game's own size). */
 #include "hos.h"
 #include "hos_paths.h"
 #include "../game/game.h"
@@ -32,6 +37,7 @@
 void hos_totk_picture_size(uint32_t *w, uint32_t *h);
 void hos_totk_scene_now(uint32_t *w, uint32_t *h);
 uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);
+uint8_t *hos_zs_read(const char *path, size_t *n, size_t limit);
 int hos_zs_write(const char *path, const uint8_t *data, size_t n);
 
 enum { GAME_PW = 2560, GAME_PH = 1440, GAME_SW = 1920, GAME_SH = 1080 };
@@ -135,6 +141,45 @@ int hos_totk_heapdef_grow_actors(uint8_t *d, size_t n, uint32_t more, int32_t *w
     return 1;
 }
 
+/* A HeapDef's "RSDB" heap grown by `more` KiB in place (issue 22): 1 with its size before and after in *was / *now, 0 with
+   nothing changed when it is not there.
+
+   The game parses each RSDB table of its start into this one heap: an array of records and an array of pointers, 240 + 8
+   bytes a row of ActorInfo and 160 + 8 of GameActorInfo (f_808c59a0, f_80893f80), 15,376 rows each. Its own rows take
+   about 9.8 MB of the 9728 KiB, and an array that does not fit is null, which the reader of the rows writes to without a
+   look (f_8099cf90: with 115 rows added to ActorInfo it was AttachmentActorInfo's array, a later table's). The size
+   table (ResourceSizeTable) is another matter: it covers the file, not what is parsed out of it. */
+enum { RSDB_MORE_KIB = 4096, RSDB_MORE_MOST = 262144 };   /* (room for about 10,000 more actors, in both tables) */
+int hos_totk_heapdef_grow_rsdb(uint8_t *d, size_t n, uint32_t more, int32_t *was, int32_t *now) {
+    Byml b = {d, n, 0};
+    uint32_t root, heaps;
+    size_t at;
+    if (!more || n < 16 || memcmp(d, "YB", 2) || !u32_at(&b, 4, &b.keys) || !u32_at(&b, 12, &root) ||
+        !(at = field(&b, root, "Heaps", 0xc1)) || !u32_at(&b, at, &heaps) || !(at = heap_size_field(&b, heaps, "RSDB")))
+        return 0;
+    memcpy(was, d + at, 4);
+    if (*was <= 0) return 0;
+    *now = *was + (int32_t)more;
+    memcpy(d + at, now, 4);
+    return 1;
+}
+
+/* What the RSDB heap gets more, in KiB (HOS_TOTK_RSDB_HEAP) */
+static uint32_t rsdb_more_kib(void) {
+    const char *e = getenv("HOS_TOTK_RSDB_HEAP");
+    if (!e || !*e) return RSDB_MORE_KIB;
+    const long kib = strtol(e, NULL, 10);
+    return kib <= 0 ? 0 : kib > RSDB_MORE_MOST ? RSDB_MORE_MOST : (uint32_t)kib;
+}
+
+/* The RomFS file `rel` as the game would be served it, decoded: a mod's copy where one has it (*mod 1), else the game's own.
+   NULL when that copy cannot be read. What the port rewrites must start from it, or the mod's changes are lost (issue 22) */
+uint8_t *hos_totk_read_served(const char *rel, size_t *n, size_t limit, int *mod) {
+    char path[1024];   /* (host/nn_fs.c HOS_FS_PATH) */
+    *mod = hos_mods_file(rel, path, sizeof path);
+    return *mod ? hos_zs_read(path, n, limit) : hos_zs_read_romfs(rel, n, limit);
+}
+
 /* The game folder, with its separator */
 static int game_dir(char *out, size_t cap) {
     char path[MAX_PATH];
@@ -163,17 +208,21 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
         hos_totk_picture_size(&pw, &ph);
         hos_totk_scene_now(&sw, &sh);
         size_t n = 0;
-        uint8_t *d = env_on_or("HOS_TOTK_HEAP", 1) ? hos_zs_read_romfs(rel, &n, 64u << 20) : NULL;
-        int32_t was[2] = {0}, now[2] = {0}, grass[2] = {0}, actors[2] = {0};
+        int mod = 0;
+        uint8_t *d = env_on_or("HOS_TOTK_HEAP", 1) ? hos_totk_read_served(rel, &n, 64u << 20, &mod) : NULL;
+        int32_t was[2] = {0}, now[2] = {0}, grass[2] = {0}, actors[2] = {0}, rsdb[2] = {0};
         const TotkQuality *q = hos_totk_quality();   /* (fix/shadowq: a larger sun shadow map, a longer grass range) */
         const uint32_t more = hos_totk_shadow_heap_kib(q->shadow);
         const int actors_more = d && hos_totk_heapdef_grow_actors(d, n, hos_totk_distance_heap_kib(hos_totk_distance_choice()),
                                                                   &actors[0], &actors[1]);
+        const int rsdb_more = d && hos_totk_heapdef_grow_rsdb(d, n, rsdb_more_kib(), &rsdb[0], &rsdb[1]);
+        if (d && mod) hos_log("totk: heap: the HeapDef is a mod's");
         if (!env_on_or("HOS_TOTK_HEAP", 1)) {
             hos_log("totk: heap: the game's own HeapDef (HOS_TOTK_HEAP=0)");
         } else if (!d) {
-            hos_log("totk: heap: %s could not be read: the game's own sizes", rel);
-        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, more, hos_totk_grass_blades_pct(q->grass_range), was, now, grass) && !actors_more) {
+            hos_log("totk: heap: %s could not be read: %s sizes", rel, mod ? "the mod's own" : "the game's own");
+        } else if (!hos_totk_heapdef_grow(d, n, pw, ph, sw, sh, more, hos_totk_grass_blades_pct(q->grass_range), was, now, grass) &&
+                   !actors_more && !rsdb_more) {
             hos_log("totk: heap: the game's own HeapDef for the %ux%u picture, scene %ux%u%s", pw, ph, sw, sh,
                     was[0] > 0 ? "" : " (its DynamicTextureAllocatorMem and Graphics sizes not found)");
             if (was[0] > 0) hos_log("totk: heap: DynamicTextureAllocatorMem %d KiB, Graphics %d KiB (none grown)", was[0], was[1]);
@@ -190,6 +239,7 @@ int hos_totk_heapdef_redirect(const char *rel, char *out, size_t cap) {
             hos_log("totk: heap: HeapDef for the %ux%u picture, scene %ux%u%s: DynamicTextureAllocatorMem %d -> %d KiB, "
                     "Graphics %d -> %d KiB%s", pw, ph, sw, sh, more ? " and the sun shadow map" : "", was[0], now[0], was[1],
                     now[1], result == 2 ? "" : " (the file could not be written: the game's own sizes)");
+            if (rsdb_more) hos_log("totk: heap: RSDB %d -> %d KiB (room for the rows mods add)", rsdb[0], rsdb[1]);
             if (actors_more) hos_log("totk: heap: ActorInstanceHeap %d -> %d KiB (Draw distance)", actors[0], actors[1]);
             if (grass[1]) hos_log("totk: heap: the grass heap %d -> %d KiB (Grass distance)", grass[0], grass[1]);
             else if (q->grass_range > 100) hos_log("totk: heap: no grass heap in the HeapDef: a longer grass range may run out of memory");

@@ -3,10 +3,10 @@
    The game's actor table, RSDB/ActorInfo.Product.*.rstbl.byml.zs, holds two radii for each kind of actor: DisplayRadius,
    within which it is drawn, and LoadRadius, within which it exists (100 m more). When the game opens the table it is
    served rewritten (host/nn_fs.c OpenFile, through hos_ultrawide_redirect) from the game folder's cache/totk-distance/,
-   made there at each start from the player's own game: the scenery's DisplayRadius (terrain pieces, rocks, trees, ruins,
-   caves; not creatures, people, items or effects) times the setting, 1000 m at most, and its LoadRadius at least 20 m
-   past it, 1050 m at most and never less than the game's. A radius past 1000 m stays. Every value is written in place, so
-   the file's size, and with it the resource size table, holds.
+   made there at each start from the player's own game, or from the table a mod has in its place: the scenery's
+   DisplayRadius (terrain pieces, rocks, trees, ruins, caves; not creatures, people, items or effects) times the setting,
+   1000 m at most, and its LoadRadius at least 20 m past it, 1050 m at most and never less than the game's. A radius past
+   1000 m stays. Every value is written in place, so the file's size, and with it the resource size table, holds.
 
    The method, the kinds and the limits are TotK Recomp's runtime/draw_distance.c (00f2d1d4; MIT, Copyright (c) 2026
    Valiantsin Dzerakh), the kinds there after TromptZ's TotK Draw Distance Patcher. Its other half, the LOD profiles'
@@ -31,7 +31,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit);
+uint8_t *hos_totk_read_served(const char *rel, size_t *n, size_t limit, int *mod);   /* (host/totk_heap.c) */
 int hos_zs_write(const char *path, const uint8_t *data, size_t n);
 
 #define DISPLAY_MOST 1000.0f
@@ -149,11 +149,12 @@ int hos_totk_distance_redirect(const char *rel, char *out, size_t cap) {
         LONG result = 3;
         size_t n = 0;
         uint8_t *d = NULL;
+        int mod = 0;   /* (issue 22: a mod's actor table keeps the actors it adds; the game's own took its place here) */
         const int pct = hos_totk_distance_pct(choice);
         snprintf(of, sizeof of, "%s", rel);
         if (!hos_totk_heap_actors_grown()) {
             hos_log("totk: draw distance: the actor heap was not grown (host/totk_heap.c): the game's own distances");
-        } else if (!(d = hos_zs_read_romfs(rel, &n, 64u << 20))) {
+        } else if (!(d = hos_totk_read_served(rel, &n, 64u << 20, &mod))) {
             hos_log("totk: draw distance: %s could not be read: the game's own distances", rel);
         } else {
             const int changed = hos_totk_distance_apply(d, n, pct);
@@ -164,7 +165,8 @@ int hos_totk_distance_redirect(const char *rel, char *out, size_t cap) {
                 if (snprintf(path, sizeof path, "%s/%s", sub, strrchr(rel, '/') + 1) < (int)sizeof path && hos_zs_write(path, d, n))
                     result = 2;
             }
-            if (result == 2) hos_log("totk: draw distance: %d kinds of scenery drawn %d %% as far (Draw distance)", changed, pct);
+            if (result == 2) hos_log("totk: draw distance: %d kinds of scenery drawn %d %% as far (Draw distance)%s", changed, pct,
+                                     mod ? ", in a mod's actor table" : "");
             else hos_log("totk: draw distance: %s: %s: the game's own distances", rel,
                          changed > 0 ? "the file could not be written" : "not a table this build knows");
         }
