@@ -29,24 +29,25 @@ def resource_fixture():
     """Execute the production cleanup lambdas against small resource stand-ins."""
     shaders = recoveries("gpu/vk/vk_shader.cpp")
     draw = recoveries("gpu/vk/vk_draw.cpp")
-    if len(shaders) != 2 or len(draw) != 4:
+    if len(shaders) != 2 or len(draw) != 5:
         raise SystemExit("a shader or pipeline resource recovery callback is missing")
     cases = []
     for callback in shaders:
         cases.append("{ Program p; auto job = std::make_shared<Job>(); job->p = &p; "
                      "auto recover = " + callback + "; recover(); "
                      "check(p.ready.load(std::memory_order_acquire) && p.failed); }")
-    for pipeline in (0, 123):
+    # (draw[0] link_on_worker's, a link past the frame's budget; draw[1] graphics_pipeline's own)
+    for graphics, pipeline in ((draw[0], 0), (draw[0], 123), (draw[1], 0), (draw[1], 123)):
         cases.append("{ PipeEntry e; e.pipeline = " + str(pipeline) + "; auto job = std::make_shared<Job>(); job->e = &e; "
-                     "auto recover = " + draw[0] + "; recover(); "
+                     "auto recover = " + graphics + "; recover(); "
                      "check(e.ready.load(std::memory_order_acquire) && e.pipeline == " + str(pipeline) + "); }")
     # These two callbacks capture Program* directly rather than the translation/graphics Job.
-    # (draw[1] fallback_pipelines_ready's, draw[2] fallback_pipelines_made_late's: a lit variant's, vk_rt_lit.cpp)
-    for fallback in (draw[1], draw[2]):
+    # (draw[2] fallback_pipelines_ready's, draw[3] fallback_pipelines_made_late's: a lit variant's, vk_rt_lit.cpp)
+    for fallback in (draw[2], draw[3]):
         cases.append("{ Program p; p.compute_state = 1; auto* job = &p; auto recover = " + fallback + "; recover(); "
                      "check(p.compute_state.load(std::memory_order_acquire) == 2 && p.fallback_compute.empty()); }")
     cases.append("{ Program p; p.compute_state = 1; p.compute_pipeline = 123; const auto* job = &p; "
-                 "auto recover = " + draw[3] + "; recover(); "
+                 "auto recover = " + draw[4] + "; recover(); "
                  "check(p.compute_state.load(std::memory_order_acquire) == 2 && p.failed && !p.compute_pipeline); }")
     return """#include <atomic>
 #include <cstdint>

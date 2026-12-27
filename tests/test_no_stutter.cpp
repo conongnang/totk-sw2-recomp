@@ -31,6 +31,18 @@ int main() {
     check(totk_or_unknown("6fc84352f8ff29908d3e708f11be183a9593c8e6\n"), "the id's 40 digits decide");
     check(!totk_or_unknown("6fc84352f8ff2990"), "a prefix of the id is not the id");
 
+    // (the links of a frame: past the budget the next ones are the workers', and a new frame begins with all of it)
+    LinkBudget links;
+    check(!links.spent(7, 3.0), "a frame's first link is the draw's");
+    links.spend(7, 2.9);
+    check(!links.spent(7, 3.0), "so is one begun inside the budget");
+    links.spend(7, 1.2);
+    check(links.spent(7, 3.0), "past the budget a link is a worker's");
+    check(!links.spent(7, 0.0) && !links.spent(7, -1.0), "RX_VK_LINK_BUDGET_MS=0: never");
+    check(!links.spent(8, 3.0), "the next frame has its own budget");
+    links.spend(9, 3.5);
+    check(links.spent(9, 3.0) && links.used == 3.5, "nothing is carried over from the frame before");
+
     // (a draw whose pipeline is not ready and has none to draw with)
     Draw d;
     d.persistent = true;

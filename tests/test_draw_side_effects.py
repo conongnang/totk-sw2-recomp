@@ -66,6 +66,7 @@ struct PipeEntry {
     std::atomic<bool> ready{false};
     std::atomic<VkPipeline> pipeline{0};
     std::atomic<unsigned char> how{0}, quick{0};
+    std::atomic<bool> linking{false};
 };
 // (the census's first-use report, gpu/vk/vk_programs.h: off here)
 struct { bool on = false; void skipped() {} void pipeline(bool, bool) {} void pipeline_made(unsigned char) {} } use;
@@ -117,6 +118,7 @@ bool jobs_wait(const std::atomic<bool>& ready) {
 int jobs_pending() { return 0; }
 // (the quick path: what the fake quick_pipeline gives, the brief wait's budget, whether the build finishes within it)
 bool quick_gives, fast_pipeline, last_must;
+bool by_worker;   // (RX_VK_LINK_BUDGET_MS: the entry's link is a worker's)
 double brief_ms;
 int quick_calls, hurries, brief_waits;
 bool quick_pipeline(PipeEntry& e, const Program&, const NvnState&, const Targets&, int, bool must) {
@@ -167,6 +169,7 @@ void scenario(int kind, bool translated, bool pipeline_hot, bool persistent, boo
     if (translated) publish();
     pipe_entry.ready.store(pipeline_hot, std::memory_order_release);
     pipe_entry.pipeline.store(pipeline_hot ? 1 : 0), pipe_entry.quick.store(0);
+    pipe_entry.linking.store(by_worker);
     quick_calls = hurries = brief_waits = 0;
     const bool force = std::getenv("RX_VK_PIPE_SKIP") && std::atoi(std::getenv("RX_VK_PIPE_SKIP")) == 0;
     const bool legacy = std::getenv("RX_VK_PIPE_SKIP") && std::atoi(std::getenv("RX_VK_PIPE_SKIP")) == 2;
@@ -185,6 +188,7 @@ void scenario(int kind, bool translated, bool pipeline_hot, bool persistent, boo
     decision(&p, {persistent});
     quick_gives = offered;
     if (force) check(quick_calls == 0, "RX_VK_PIPE_SKIP=0 asks for no quick pipeline");
+    if (by_worker) check(quick_calls == 0 && !brief_waits, "a pipeline a worker is linking needs no quick one, nor the brief wait");
     if (!checked) return;
     char label[120];
     std::snprintf(label, sizeof label, "kind%d translated%d hot%d persistent%d fast%d force%d", kind, translated, pipeline_hot,
@@ -208,6 +212,12 @@ int main() {
     scenario(1, true, false, false);
     scenario(1, false, false, false);
     scenario(0, false, false, false);
+    // (past the frame's link budget: left out exactly where a pending pipeline is, waited for everywhere else)
+    by_worker = true;
+    for (int kind = 0; kind <= 4; ++kind)
+        for (bool hot : {false, true})
+            for (bool persistent : {false, true}) scenario(kind, true, hot, persistent);
+    by_worker = false;
     // (a translation that does not finish within the frame's bound: left out on persistent targets by default)
     for (int kind = 0; kind <= 4; ++kind)
         for (bool hot : {false, true}) scenario(kind, false, hot, true, false);
@@ -272,7 +282,7 @@ def main():
     readiness = src[start:end]
     has_live_turf = "actor_turf" in readiness
     turf_case = "actor_turf = true; scenario(0, false, false, true, false); actor_turf = false;" if has_live_turf else ""
-    expected_cases = 33 + int(has_live_turf)
+    expected_cases = 33 + 20 + int(has_live_turf)   # (20: a link given to a worker)
     fixture = (FIXTURE.replace("@WRITES_MEMORY@", src[helper_start:helper_end]).replace("@BLOCK@", readiness)
                .replace("@TURF_CASE@", turf_case)
                .replace("@TRANSLATE_WAIT_H@", header).replace("@QUICK_PIPE_H@", quick)
