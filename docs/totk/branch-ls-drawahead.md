@@ -1,0 +1,102 @@
+# fix/ls-drawahead: a helper thread prepares the next draws for the render thread (2026-12-27)
+
+Longshot `d44ed8e69` (#4220, 34 files) ported. **Off by default.** `RX_VK_DRAW_AHEAD=1` turns it on, `=2` checks it. Nothing here
+was run in the game and the whole game was not built: the four changed renderer files compile, and the tests below pass.
+
+## What it does
+
+The render thread sets the frame rate on this project's PC. A second thread walks the same command stream up to 510 draws ahead,
+with the state alone, and writes a packet for each plain draw: its program, pipeline, descriptors (what changed since the draw
+before), vertex and index buffers. `draw()` takes a packet only while everything it was read against still holds, and makes the draw
+itself otherwise, as without the helper. The helper makes no Vulkan call and no pipeline, texture or buffer. What it does not know
+yet it names, and the render thread tells it.
+
+With the switch unset no thread starts and nothing is prepared: each draw asks a few plain values more.
+
+## What can be gained
+
+From the last play log of 2026-12 (3,670 to 3,694 draws a frame at 88 to 90 fps, GPU 7.9 ms): the render thread works 11.4 ms a
+frame. 4.2 ms of it is making draws, 1.36 ms of that descriptors, 0.53 programs, 0.23 pipelines, 1.26 commands. The helper can
+only take a part of those 4.2 ms, and nothing of the presents (5.3 ms) or the commands themselves.
+
+Longshot's own numbers: +5.3 % fps and +10 % for the 1 % low in its densest place, its render thread's draws from 4.45 to 3.07 ms
+(Ryzen 9 9900X, RTX 4070 SUPER). Not all are better: at 4K with DLAA the 1 % low lost 4.5 %, and an RTX 3060 laptop had no more fps
+and a lower 1 % low (45 to 41, 47 to 45). The process took 12 to 21 % more CPU time.
+
+## Which of TotK's draws have a packet
+
+Longshot leaves mesh draws out. That costs TotK nothing: none of its draws is one (the 5,745 graphics pipelines recorded from it
+have none, branch-precache.md; "mesh shaders used" in the log is the device's feature). What is left out here:
+
+- draws whose counts the GPU writes (`NOP_DRAW_INDIRECT`): the helper does not walk them;
+- programs that write storage buffers, use storage images, texel buffers or handle tables, take a storage buffer's address from
+  another bank than the driver's, have constants a mod scales, or compare a colour texture as depth (this fork's depth twins).
+
+**The share is not known.** The log names no program kinds a frame, so no number was made up: the helper's own line in a run has
+it ("prepared", "a program left alone").
+
+## What a draw depends on here, and where it is asked
+
+| Input | How |
+|---|---|
+| Textures and samplers registered, textures gone, the submission's part, buffers given back or remade, mods' hooks, bindings | in every packet, compared at the draw (`usable`), as Longshot |
+| A texture pack's images (on, off, a file gone) | packed with the samplers' generation (`samp_pack_gen`); Longshot does not ask it |
+| Which variant of a program is drawn | the packet's program is taken only while registrations, bindings and hooks are as they were (`program_stands`); Longshot looks at the packet's kind alone |
+| A storage buffer ends with its pool (`RX_VK_SSBO_POOL_END`, the Depths' terrain) | the helper ends it by the same rule (`ahead_pool_end`); a change of the pools refuses the packets |
+| The camera's jitter for the upscalers (`totk_taa`) | the scene's camera is bound from the frame's own copy at each draw (`bind_desc`) |
+| Depth twins | the program is refused |
+| A first use whose upload is put off | the packet is refused, and the draw goes the usual way |
+| Attachments missing, quality rows (render scale, shadow size, anisotropy), dynamic resolution | the targets and their formats are read by `draw()` itself, before a packet is looked at; samplers by the samplers' generation |
+| An engine's or a preset's passes in the middle of a draw (upscalers, ReShade, filters) | `draw()` binds all of the packet's own again after them |
+| Grass and shadow changes | they change the stream or a uniform buffer's bytes: read by the walk, or bound by address |
+| Diagnostics that watch each draw's own binds (`RX_VK_WATCH_PROG`, `RX_VK_VERIFY_MIRRORS`, the texture memo's off and check) | the helper is off with them (`ahead_allowed`) |
+
+## The core it runs on
+
+A core of the fastest kind, next below the render thread's, never a hyperthread of it, never a pinned recorder's, wholly inside the
+process's affinity (`gpu/vk/ahead_core.h`). On the i7-13700 the render thread has 0xc000 and the helper 0x3000. Longshot shifts the
+kept mask down by its width, which is an E-core where a CPU numbers its kinds in turns. Where no such core is left the helper may
+run anywhere but on the render thread's core, and where the host keeps no core it is not pinned, as Longshot.
+
+- The game's threads are not kept off the helper's core, as in Longshot. On `main` since `fix/tr-host` the main thread, the
+  Presentation Thread and the recorder share the seven other P-cores (0x3fff), the helper's among them: four threads on seven
+  cores. If a run with the helper shows a worse 1 % low, `frame_cpus` leaving 0x3000 out is the first thing to try.
+- `RX_VK_RT_HOME=1` may let the render thread leave its core for a while when another program holds it, then onto the helper's too.
+
+## Switches
+
+- `RX_VK_DRAW_AHEAD`: unset or 0 off; 1 on; 2 the check: nothing taken, every packet compared with the draw as made. `HOS_AB` may
+  flip it.
+
+## Left out of Longshot's commit
+
+- On by default from 6 cores (`draw_ahead` in the device policy, and its tests): off here until it is measured.
+- The parts for macOS, headsets, `RX_VK_ADMISSION`'s handover, segment binding, glass inputs: this fork has none of them.
+- Its doctest layout: the packet test is `tests/draw_ahead_test.cpp` with `tests/test_draw_ahead.py`, in this fork's way.
+
+## Checked
+
+- `tests/test_draw_ahead.py`: Longshot's cases and this fork's (a pack's images, a put-off upload, the program, the camera's jitter,
+  the storage buffer's end, the core). 12 broken variants are each caught, five of them Longshot's own.
+- The tests that cut or quote the changed code, by name (about 90): they pass. 19 of them were changed for it, most with a stand-in
+  for the helper, as Longshot's were.
+- 9 tests ask for `g++`, which this PC lacks, and were run by hand with clang++. `test_gfx_world` was run with main's generated
+  shader headers copied into the worktree for the moment.
+
+## Not checked
+
+The game: neither that packets are right with TotK's draws, nor any time. The Linux side is compiled by nobody here.
+
+## What to look for in a run
+
+1. **`RX_VK_DRAW_AHEAD=2` first**, some minutes in several places (Lookout Landing, the Depths, a menu, a cutscene), then again with
+   an upscaler on (the camera's jitter), a ReShade preset, and a texture pack if there is one:
+   `vk: draw ahead check: N packets compared: program wrong 0, pipeline wrong 0, descriptors wrong 0, vertex buffers wrong 0`.
+   Anything but 0 is a fault; the first 30 are named in the log (`vk: draw ahead check: ...`). Leave it off then.
+2. `vk: draw ahead: the helper thread runs on 0x3000 (the render thread's core 0xc000)`.
+3. The share: `vk: draw ahead, the helper, a frame: ... prepared ..., a program left alone ...`, and
+   `vk: draw ahead, a frame: N draws, M with a packet (K ahead), ... taken: pipelines, descriptors, vertex, index; refused: ...`.
+   Many "before it came" or K near 0: the helper is not ahead, and gains nothing.
+4. Then `1` against `0` for time, with `totk_run.ps1 -Exclusive` or `HOS_AB=RX_VK_DRAW_AHEAD`: the render thread's draw time, the fps
+   and the 1 % low. `vk: draw ahead, the helper's time, ms a frame: ...` is what it costs.
+5. With `1`: a missing or wrong texture, or a flicker, on models that just came into view.

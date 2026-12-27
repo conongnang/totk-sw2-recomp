@@ -54,3 +54,8 @@ The HDR tone mapper's PsychoV35 is the hdr system mod's now (`game/mods/hdr/src/
 tone map, MIT, `game/mods/hdr/LICENSE-renodx.md`). `ir_opt/curve_pass.h`, which finds a tone map fit's shape in the IR
 and emits a mod's curve there (the mods' CURVE program hooks), is Hookshot's: it was `scene_tonemap_pass.h`, the fit
 and the curve now the mod's.
+
+`vk/ahead.h` and `vk/ahead_draw.h` (RX_VK_DRAW_AHEAD) are Longshot's at `d44ed8e69` (its #4220, 2026-12-26,
+GPL-3.0-or-later), with this fork's own draw inputs added, as are the helper thread in `vk/vk_replay.cpp`, the hooks in
+`vk/vk_draw.cpp`, `vk/vk_memory.cpp`, `vk/vk_texture.cpp` and `vk/tex_desc_memo.h`, and `tests/draw_ahead_test.cpp`.
+`vk/ahead_core.h` is this project's.
