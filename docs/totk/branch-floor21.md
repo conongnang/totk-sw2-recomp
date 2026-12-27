@@ -4,8 +4,8 @@ The report (v0.6.1, RX 7900 XTX, driver 26.12.1 (LLPC), 3840x2160): "pixilated" 
 and darker places. The pictures show squares of 8x8 pixels in purple and other colours no ground layer has, and dotted lines along
 the terrain's triangle edges.
 
-**State: a cause that fits everything seen is found and shown on this PC's card. It is not shown on the reporter's, so issue 21 is
-not known to be fixed.**
+**State: a cause that fits the pictures is shown by a probe on this PC's card, but the game does not show the fault here even when
+the driver may compress (below). Issue 21 is not known to be fixed.**
 
 ## Cause (very likely): AMD's colour compression, read by the draw that writes it
 
@@ -75,13 +75,17 @@ question**: `as before` must show wrong pixels and `as before, the fix` none.
   `draw_begin_recording`: two lines added at the same place, both stay.
 - Not known: what uncompressed targets cost on RDNA 3; what the extra passes and the second draws cost anywhere; RADV.
 
-## What to look for in a run
+## In the game (2026-12-27, RX 6800, 26.10.1, main `e811ebe`): the fault was not reproduced
 
-1. `RX_VK_TARGET_COMPRESS=1` and `RX_VK_SELF_READ_TARGETS=0`, on the RX 6800, in a shrine with a pebble floor, on a dirt path and in a
-   cave: the report's squares and lines should appear. If they do not, the cause above is wrong or incomplete.
-2. `RX_VK_TARGET_COMPRESS=1` alone: they should be gone.
-3. No switch: the picture as before. The log has `vk: colour targets a draw may sample while it writes them are made uncompressed (the
-   feedback loop usage bit; AMD's drivers; ...)`, and `vk: a frame: N draws sample a target they write, N passes ended before one as they
-   had written it, N recorded depth first`.
-4. GPU and frame time with `HOS_AB=RX_VK_SELF_READ_PASS=0`, then `HOS_AB=RX_VK_SELF_READ_DEPTH_FIRST=0`, outdoors and in a shrine.
-5. Depth first: no holes or flicker in ground, rock and shrine floors.
+`RX_VK_TARGET_COMPRESS=1` with `RX_VK_SELF_READ_TARGETS`, `_PASS` and `_DEPTH_FIRST` at 0, so as before the change and with a list of
+formats, 66 to 78 s each: Rasitakiwak Shrine with its pebble floor (`cp-bad-5`, `cq5-bad`), the gravel path in Hyrule Field
+(`cp-bad-2`), Hyrule Field and Akkala (`cp-bad-1`, `cp-bad-3`). The pictures were looked at, the shrine's also at
+3840x2160: no squares and no dotted lines. About 100 to 230 draws a frame sample a target they write.
+
+So the probe's fault does not appear in the game on this card. Either the driver leaves the game's own targets uncompressed all the
+same, or the cause above is incomplete. Which of the two was not looked into. **Only an RX 7000 card can settle it**: the probe there
+first (above), then the game with and without `RX_VK_SELF_READ_TARGETS=0`.
+
+With no switch the picture is right (run `m4-view`), and the log has the line on uncompressed targets; a frame has 1 to 3 passes
+ended before such a draw and 18 to 38 draws recorded depth first. The changes stay: a real missing barrier is closed, and the
+uncompressed targets are asked for on AMD alone. Their cost was not measured on its own.
