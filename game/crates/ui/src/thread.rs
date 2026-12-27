@@ -237,8 +237,7 @@ impl UiThread {
         let (fresh, out) = {
             let (mx, _) = &*self.shared;
             let mut g = lock(mx);
-            let mut out = g.out.clone();
-            out.copy = g.out.copy.take(); // (a copy asked for once)
+            let out = take_out(&mut g);
             self.waits.late += u32::from(h.in_use && g.ticked < h.number);
             (g.done.take(), out)
         };
@@ -297,6 +296,28 @@ fn take_work(g: &mut Shared) -> (Vec<Msg>, Option<Work>) {
     (std::mem::take(&mut g.msgs), g.input.take())
 }
 
+/// What an output asks its host once: the hosted page's Back and close.
+const ASKS: u32 = crate::input::out::BACK | crate::input::out::CLOSE;
+
+/// A tick's output made the newest. What the one before asks once (its Back or close, a copy) and no present took yet is
+/// kept in it: a present whose wait ran out takes the output before its own tick's, and the next, its wait met, the one
+/// after it, so Esc's Back between the two was lost (the Insert menu stayed open).
+fn publish(g: &mut Shared, mut out: Output) {
+    out.flags |= g.out.flags & ASKS;
+    if out.copy.is_none() {
+        out.copy = g.out.copy.take();
+    }
+    g.out = out;
+}
+
+/// The newest output, for a present: what it asks once is told to this one alone.
+fn take_out(g: &mut Shared) -> Output {
+    let mut out = g.out.clone();
+    out.copy = g.out.copy.take();
+    g.out.flags &= !ASKS;
+    out
+}
+
 fn run(shared: &Arc<(Mutex<Shared>, Condvar)>) {
     let mut core = Core::new();
     let (mx, cv) = &**shared;
@@ -341,11 +362,7 @@ fn run(shared: &Arc<(Mutex<Shared>, Condvar)>) {
             g.events.extend(events);
         }
         g.dropped += std::mem::take(&mut core.dropped);
-        let mut out = core.output();
-        if out.copy.is_none() {
-            out.copy = g.out.copy.take(); // (one not taken yet by a present is kept)
-        }
-        g.out = out;
+        publish(&mut g, core.output());
         let spent = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         g.tick_ns = smooth(g.tick_ns, spent);
         if acted {
@@ -475,7 +492,7 @@ mod tests {
         assert!(super::smooth(100_000, 50_000_000) < 700_000, "one slow tick does not stop the waits after it");
     }
 
-    use super::{Shared, carry, hand_in, hand_over, merge, take_work};
+    use super::{Shared, carry, hand_in, hand_over, merge, publish, take_out, take_work};
     use crate::draw::{Frame, ImageInfo, PageInfo};
 
     fn page(id: u32, fresh: bool, dirty: [u32; 4], fill: u8) -> PageInfo {
@@ -597,6 +614,26 @@ mod tests {
         assert_eq!(later.pressed, 1);
         assert_eq!((later.keys.as_slice(), later.text.as_str()), (&[1u16, 2][..], "ab"), "in their order");
         assert_eq!((later.wheel, later.dt, later.pointer), ([0.0, 1.0], 0.75, [5.0, 6.0]), "the pointer the newest");
+    }
+
+    /// Esc in the Insert menu, the present's wait for its tick run out: the tick's Back came after that present took its
+    /// output, and the next tick's took its place before the next present read it, so the menu stayed open. Kept until a
+    /// present has it, and told once; what holds every present (the focus) is the newest tick's alone.
+    #[test]
+    fn a_back_no_present_took_is_kept_and_told_once() {
+        use crate::input::{Output, out};
+        let mut g = Shared::default();
+        publish(&mut g, Output { flags: out::FOCUS | out::TEXT, ..Output::default() });
+        assert_eq!(take_out(&mut g).flags, out::FOCUS | out::TEXT, "the present whose wait ran out");
+        publish(&mut g, Output { flags: out::FOCUS | out::BACK, copy: Some("a".into()), ..Output::default() });
+        publish(&mut g, Output { flags: out::FOCUS, ..Output::default() });
+        let o = take_out(&mut g);
+        assert_eq!((o.flags, o.copy.as_deref()), (out::FOCUS | out::BACK, Some("a")), "the next one's");
+        let o = take_out(&mut g);
+        assert_eq!((o.flags, o.copy), (out::FOCUS, None), "once, with no tick between");
+        publish(&mut g, Output { flags: out::FOCUS | out::CLOSE, ..Output::default() });
+        publish(&mut g, Output::default());
+        assert_eq!(take_out(&mut g).flags, out::CLOSE);
     }
 
     /// The mouse moved in one present and still in the next, both before the thread takes them: moved, so the focus ring
