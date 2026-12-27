@@ -1,4 +1,4 @@
-/* (totk) Two random crashes TotK Recomp guards on Switch 1, guarded where the Switch 2 build has the same code.
+/* (totk) Crashes TotK Recomp guards on Switch 1, guarded where the Switch 2 build has the same code.
 
    Ported from TotK Recomp (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026 Valiantsin Dzerakh): its
    patch sets optref, ability (runtime/ov_ability.c, after UltraTears' ability target guard) and report (after
@@ -39,8 +39,17 @@
    read; with the count 0 it jumps to the game's count check (`ldrsw x8, [sp]; cbz w8`), which leaves the hit pass as
    for no hits. A list with hits goes on unchanged.
 
-   HOS_TOTK_GUARDS=0: the three sites as shipped. A dropped target, a reset handle or a skipped empty hit list is
-   logged (the first 20, then powers of two), and each site's first reach. HOS_TOTK_GUARDS_POISON=<n> (a diagnostic):
+   A destructible actor with every piece broken (site totk.brokenVariant, f_809a6bbc+0x94, a `jump`; Switch 1 1.4.3
+   main+0x96b4c4, TotK Recomp's set destruct, 958defb9, its #2056, #1586, #705, #1187 and #589: five players whose game
+   crashed reading address 0 while a save loaded or near New Serenne Stable, Ren-iz Shrine, Lookout Landing and Hateno;
+   #589's save crashes on a console too; the same code here). The setup asks the actor's model group for its first enabled
+   variant (`blr` of vtable+0x20) and reads its type (`ldr w8, [x0]`) with no test. The breaking turned each broken
+   piece's variant off, so with none left the answer is null. The site is before that read; with x0 null it jumps to
+   where the four null tests before it in the same function go (+0xd4). What is skipped is the store of the type into the
+   table at [[x19+0x48]+0x118], which keeps the value it had; the group's lock is let go before the call.
+
+   HOS_TOTK_GUARDS=0: the four sites as shipped. A dropped target, a reset handle, a skipped empty hit list or a missing
+   variant is logged (the first 20, then powers of two), and each site's first reach. HOS_TOTK_GUARDS_POISON=<n> (a diagnostic):
    once, from the ability and report sites' n-th reach, the value of the crash each guards is planted (below), to show
    the guard catch it in a run. */
 #include "hos.h"
@@ -183,5 +192,16 @@ int hos_site_totk_hit_list_empty(Ctx *c) {
     static uint64_t skipped;
     guard_note(&skipped, "empty charged-attack hit list skipped", "its first item is stale stack data", sp,
                hos_mem_region(sp + 8, 8) ? guard_u64(sp + 8) : 0);
+    return 1;
+}
+
+/* (the site totk.brokenVariant, f_809a6bbc+0x94, a jump before `ldr w8, [x0]`: x0 the model group's first enabled variant)
+   Non-zero (the jump to +0xd4, as the function's own null tests) for none. A worker's site. */
+int hos_site_totk_broken_variant(Ctx *c) {
+    static GuardReach reach;
+    if (guard_reach(&reach, "broken variant", 0) || !guards_on() || c->x[0]) return 0;
+    static uint64_t skipped;
+    guard_note(&skipped, "destructible actor with no model variant on, its type not read", "every piece is broken", c->x[19],
+               c->x[20]);
     return 1;
 }

@@ -568,6 +568,9 @@ unsafe extern "C" {
     /// `totk.hitListEmpty`, a weapon's empty hit list sent to the game's count check, not its stale first item to the hit
     /// handler (host/totk_guards.c).
     pub fn hos_site_totk_hit_list_empty(c: *mut Ctx) -> c_int;
+    /// `totk.brokenVariant`, a destructible actor with every piece broken sent past the read of its first model variant
+    /// (host/totk_guards.c).
+    pub fn hos_site_totk_broken_variant(c: *mut Ctx) -> c_int;
 
     // ---- fix/shadowq: TotK's sun shadow map size ----
     /// `totk.shadowSize`, TotK's sun shadow controller sized this frame's cascades: the fixed Shadow resolution in its place
