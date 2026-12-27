@@ -5474,11 +5474,12 @@ void log_frame_stats() {
                  (made - l_made) / 120.0, (left - l_left) / 120.0, (relaxed - l_relaxed) / 120.0, (game_frag - l_game_frag) / 120.0);
             l_made = made, l_left = left, l_relaxed = relaxed, l_game_frag = game_frag;
             {   // (TotK NS2E, issue 21: self_read.h)
-                static int64_t l_self[2];
-                int64_t self[2]{};
-                self_read_stats(&self[0], &self[1]);
-                logf("vk: a frame: %.1f draws sample a target they write, %.1f passes ended before one as they had written it",
-                     (self[0] - l_self[0]) / 120.0, (self[1] - l_self[1]) / 120.0);
+                static int64_t l_self[3];
+                int64_t self[3]{};
+                self_read_stats(&self[0], &self[1], &self[2]);
+                logf("vk: a frame: %.1f draws sample a target they write, %.1f passes ended before one as they had written it, %.1f recorded "
+                     "depth first",
+                     (self[0] - l_self[0]) / 120.0, (self[1] - l_self[1]) / 120.0, (self[2] - l_self[2]) / 120.0);
                 std::memcpy(l_self, self, sizeof self);
             }
             std::string fl;   // (NVN's barrier bits: ORDER_PRIMITIVES 1, ORDER_FRAGMENTS 2, ORDER_FRAGMENTS_TILED 4, ORDER_INDIRECT_DATA 8, INVALIDATE_TEXTURE 0x10, _SHADER 0x20, _TEXTURE_DESCRIPTOR 0x40, _ZCULL 0x80)

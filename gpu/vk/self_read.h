@@ -1,5 +1,5 @@
-// (TotK NS2E, issue 21) Draws that sample a target they write: how the images they do it with are made. The rules,
-// kept apart so that game-free tests can run them (tests/test_self_read.py) and the probe can
+// (TotK NS2E, issue 21) Draws that sample a target they write: how the images they do it with are made, and which of them are
+// recorded depth first. The rules, kept apart so that game-free tests can run them (tests/test_self_read.py) and the probe can
 // make its images by them on a real GPU (gpu/vk/tests/self_read_probe.cpp).
 //
 // TotK's ground and floor materials sample the G-buffer they are drawn into, each fragment at its own pixel. The renderer
@@ -21,6 +21,9 @@
 //     alone does it, in GENERAL too: no layout to track and nothing to decompress (the probe, RX 6800, 26.10.1).
 //   - VK_IMAGE_COMPRESSION_DISABLED_EXT (VK_EXT_image_compression_control), which says just that. Mesa's RADV has it, and
 //     there the bit alone would not do: by its source it decides by the layout. Not run here.
+//
+// depth_first: TotK Recomp's (runtime/vk_exec_draw.c depth_first, runtime/vk_pipeline.c vk_pipeline_depth_first, 07058f9e by
+// La2o): Copyright (c) 2026 Valiantsin Dzerakh (MIT, LICENSE-MIT)
 #pragma once
 #include <cstdint>
 
@@ -63,6 +66,30 @@ inline void chain(const Ways& w, VkImageCreateInfo& ci, Chain& c) {
         c.list.viewFormatCount = c.formats[1] ? 2 : 1, c.list.pViewFormats = c.formats;
         c.list.pNext = ci.pNext, ci.pNext = &c.list;
     }
+}
+
+/// What depth_first asks of a draw. Colour target i is bit i, the depth buffer bit 8
+struct Draw {
+    uint16_t samples = 0, writes = 0;   // (the pass's targets it samples, and writes)
+    uint16_t r32f = 0;                  // (those of R32_SFLOAT: the linear depth)
+    bool blends = false, logic_op = false, stencil = false;
+    bool depth_test = false, depth_write = false;
+    VkCompareOp depth_op = VK_COMPARE_OP_NEVER;
+    bool counted = false;   // (an occlusion query counts its samples)
+    bool stores = false;    // (it writes memory)
+};
+/// Whether the draw is recorded twice, its depth alone and then all of it where the depth is equal. TotK's soft materials
+/// (shrine floors, ground and rock detail) fade into the colours already there by the distance between their depth and the linear
+/// depth at their pixel, and write both. Where two triangles of the draw overlap, the front one may find the depth the back one
+/// has just written, a distance near 0, and leaves a dark block. Recorded twice, only the visible fragment writes a pixel, after
+/// it read what the draws before left. Terrain samples and writes the linear depth but samples no colour it writes: once.
+/// Whatever could come out different when drawn twice is drawn once: blending, stencil, counted samples, stores, another test
+constexpr bool depth_first(const Draw& d) {
+    const uint16_t own = d.samples & d.writes & 0xFF;
+    if (!(own & d.r32f) || !(own & ~d.r32f)) return false;
+    if (d.blends || d.logic_op || d.stencil || d.counted || d.stores || (d.samples & 0x100)) return false;
+    return d.depth_test && d.depth_write &&
+           (d.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL || d.depth_op == VK_COMPARE_OP_GREATER_OR_EQUAL);
 }
 
 }   // namespace self_read

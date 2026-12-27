@@ -101,9 +101,9 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
 void draw_stats(int64_t* draws, int64_t* skipped, int64_t* dispatches, int64_t* pipelines);
 int turf_stats(MkwVkTurfStats* out);
 void draw_stats2(int64_t* passes, int64_t* mesh, double* pipeline_ms);
-/// (TotK NS2E, issue 21) The draws that sampled a target they write, and the passes ended for one because the pass had written the
-/// target before it
-void self_read_stats(int64_t* draws, int64_t* passes);
+/// (TotK NS2E, issue 21) The draws that sampled a target they write, the passes ended for one because the pass had written the target
+/// before it, and the draws recorded depth first (self_read.h)
+void self_read_stats(int64_t* draws, int64_t* passes, int64_t* twice);
 std::string left_out_summary();   // (issue 18: work left out for its pipeline this session, "" for none: left_out.h)
 void draw_stats3(int64_t* pending_skips, int64_t* waits, double* wait_ms);
 /// (longshot) pipelines linked from stage libraries in the draw, and the libraries asked of the driver for them: had, and cold;

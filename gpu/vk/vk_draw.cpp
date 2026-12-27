@@ -143,6 +143,7 @@ extern std::atomic<uint32_t> g_table_check_unchecked;
 #include "vk_dlssg.h"        // (dlssg_loaded for temporal scene gating)
 #include "xess_rules.h"      // (xess_rules::env_mode for temporal scene gating)
 #include "null_attach.h"          // (an empty colour slot's dummy attachment: AMD's LLPC compiler)
+#include "self_read.h"            // (draws that sample a target they write: which are recorded depth first)
 #include "draw_overhead_lean.h"   // (RX_VK_DRAW_OVERHEAD_LEAN: inline draw/descriptor/pass lean guards)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
@@ -1828,7 +1829,7 @@ std::mutex kept_ready_mu;
 std::unordered_map<uint64_t, VkPipeline> kept_ready;
 std::atomic<size_t> kept_ready_n{0};
 int64_t st_draws, st_skipped, st_dispatches, st_passes, st_mesh, st_pending_skips, st_waits;
-int64_t st_self_read, st_self_read_passes;   // (TotK NS2E, self_read_stats)
+int64_t st_self_read, st_self_read_passes, st_depth_first;   // (TotK NS2E, self_read_stats)
 // (longshot) skips by the line that made them, reported with the frame statistics (draw_skip_report)
 namespace {
 struct SkipSite { std::atomic<int> line{0}; std::atomic<int64_t> n{0}; int64_t last = 0; };
@@ -8797,12 +8798,16 @@ bool depth_writes_enabled(const NvnState& s, const Targets& at) {
     return depth_w || stencil_w;
 }
 
-// (TotK NS2E, issue 21) RX_VK_SELF_READ_PASS, for the whole recording (HOS_AB=RX_VK_SELF_READ_PASS=<v> flips it between recordings)
-thread_local bool g_self_read_pass = true;
+// (TotK NS2E, issue 21) RX_VK_SELF_READ_PASS and RX_VK_SELF_READ_DEPTH_FIRST, for the whole recording (HOS_AB=<name>=<v> flips them
+// between recordings)
+thread_local bool g_self_read_pass = true, g_self_read_depth_first = true;
 void self_read_begin_recording() {
     static const int pass_env = env_on_or("RX_VK_SELF_READ_PASS", 1) ? 1 : 0;
+    // (not where two programs' positions differ so much that EQUAL needs a margin, Intel's Windows driver: not tried there)
+    static const int first_env = env_on_or("RX_VK_SELF_READ_DEPTH_FIRST", dev.policy.equal_depth_bias > 0 ? 0 : 1) ? 1 : 0;
     const auto ab = [](const char* name, int env) { return (host && host->ab_value ? host->ab_value(name, env) : env) != 0; };
     g_self_read_pass = ab("RX_VK_SELF_READ_PASS", pass_env);
+    g_self_read_depth_first = ab("RX_VK_SELF_READ_DEPTH_FIRST", first_env) && dev.eds3_blend;
 }
 bool self_read_pass_on() { return g_self_read_pass; }
 /// A draw that samples a target it writes: counted, and one line for each program and size, up to 64
@@ -9031,7 +9036,7 @@ static void sim_turf_prepare_readback(RecordingRes& r) {
 void draw_begin_recording(int slot, VkCommandBuffer cmd, uint64_t value) {
     rec_cmd = cmd;
     cmd_fast_begin_recording();      // (RX_VK_CMD_FAST read for the recording; HOS_AB flips between recordings)
-    self_read_begin_recording();     // (RX_VK_SELF_READ_PASS, the same way)
+    self_read_begin_recording();     // (RX_VK_SELF_READ_PASS and _DEPTH_FIRST, the same way)
     mesh_conv_begin_recording();   // (RX_VK_MESH_CONV read for the recording; the last batch let go)
     desc_span_fast_begin_recording();  // (RX_VK_DESC_SPAN_FAST read for the recording; HOS_AB flips between recordings)
     tex_desc_memo_begin_recording();   // (RX_VK_TEX_DESC_MEMO read for the recording; HOS_AB flips between recordings)
@@ -11889,6 +11894,42 @@ static bool fallback_list_held(uint64_t list) {
 static bool scene_takers_no_engine() {
     return world_layer_any() || world_depth_wanted() || fx_depth_wanted() || sharpen_depth_wanted();
 }
+/// (TotK NS2E, issue 21) Whether the draw is recorded depth first (self_read.h depth_first), its dynamic state set
+static bool draw_depth_first(const Program& p, const NvnState& s, const Targets& at, const DrawArgs& d, uint16_t samples, uint16_t writes) {
+    if (!(samples & writes & 0xFF) || !g_self_read_depth_first) return false;
+    const DynState& dyn = bound().dyn;
+    self_read::Draw q;
+    q.samples = samples, q.writes = writes;
+    for (int i = 0; i < at.n; i++) {
+        if (at.color_format[i] == VK_FORMAT_R32_SFLOAT) q.r32f |= (uint16_t)(1u << i);
+        q.blends |= (writes >> i & 1) && dyn.en[i];
+    }
+    q.logic_op = s.color.logic_op != NVN_LOGIC_OP_COPY, q.stencil = dyn.st;
+    q.depth_test = dyn.dt, q.depth_write = dyn.dw, q.depth_op = dyn.dop;
+    q.counted = d.occ_pool != VK_NULL_HANDLE;
+    if (!self_read::depth_first(q)) return false;
+    if (writes_memory(p)) return false;
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true))
+        logf("vk: draws that sample the linear depth and a colour they write are recorded depth first (program %016llx, %ux%u, the first; "
+             "RX_VK_SELF_READ_DEPTH_FIRST=0: once)", (unsigned long long)p.key, at.width, at.height);
+    st_depth_first++;
+    return true;
+}
+/// The states around its two draws: 0 before the first, no colour writes; 1 between them, its colours where the depth is equal
+/// and no depth writes; 2 after them, its own again, as cb.dyn says they are
+static void depth_first_state(VkCommandBuffer cmd, int step) {
+    const DynState& dyn = bound().dyn;
+    if (step < 2) {
+        static constexpr VkColorComponentFlags none[8]{};
+        vkCmdSetColorWriteMaskEXT(cmd, 0, (uint32_t)dyn.n, step ? dyn.wm : none);
+    }
+    if (step) {
+        vkCmdSetDepthWriteEnable(cmd, step == 2 ? dyn.dw : VK_FALSE);
+        vkCmdSetDepthCompareOp(cmd, step == 2 ? dyn.dop : VK_COMPARE_OP_EQUAL);
+    }
+}
+
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
 #ifdef TRACY_ENABLE
     HT_SCOPE_DRAW("draw");
@@ -13119,9 +13160,17 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             }
         }
         FINE_SCOPE(FT_DRAWCALL);
+        const bool twice = draw_depth_first(p, s, at, d, samples, writes);   // (TotK NS2E, self_read.h: never a counted draw)
         occ.issue();
+        if (twice) {
+            depth_first_state(cmd, 0);
+            vkCmdDrawIndexed(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), first_index, d.base_vertex,
+                             (uint32_t)d.base_instance);
+            depth_first_state(cmd, 1);
+        }
         vkCmdDrawIndexed(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), first_index, d.base_vertex,
                          (uint32_t)d.base_instance);
+        if (twice) depth_first_state(cmd, 2);
         if (rt::on() && rt::scene_xfb_wanted(p)) {
             // (the capture ends the pass: a query begun in it for the game's draw ends first, never across vkCmdEndRendering.
             // RX_VK_DRAW_STATS's own query would straddle it the same way: no capture while it runs)
@@ -16701,8 +16750,8 @@ int turf_stats(MkwVkTurfStats* out) {
 void draw_stats(int64_t* draws, int64_t* skipped, int64_t* dispatches, int64_t* pipes) {
     *draws = st_draws, *skipped = st_skipped, *dispatches = st_dispatches, *pipes = st_pipelines.load();
 }
-void self_read_stats(int64_t* draws, int64_t* passes) {
-    *draws = st_self_read, *passes = st_self_read_passes;
+void self_read_stats(int64_t* draws, int64_t* passes, int64_t* twice) {
+    *draws = st_self_read, *passes = st_self_read_passes, *twice = st_depth_first;
 }
 void draw_stats2(int64_t* passes, int64_t* mesh, double* pipeline_ms) {
     *passes = st_passes, *mesh = st_mesh, *pipeline_ms = st_pipeline_us.load() / 1000.0;
