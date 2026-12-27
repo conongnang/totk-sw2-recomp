@@ -17,6 +17,22 @@ finding a later agent needs.
 
 ## Now
 
+- **Issue 25, movies black with their sound on AMD's RX 6000 and older: fixed and seen** (2026-12-28; [branch-movie25.md](branch-movie25.md)).
+  TotK's movie library cleans and enlarges each frame with networks this port leaves out on those cards, and the two of them that write
+  a picture had no stand-in. They have one now, a copy and a linear upscale. On the RX 6800 the memory "The Awakening" plays with its picture and
+  its colours at a 1920x1080 and a 3840x2160 output (runs `i25-fix1080`, `i25-fix4k`), black before (`i25-1080b`, `i25-4kb`). The earlier runs with a
+  picture were on an RX 9070 XT, which runs the networks. Not seen: a movie on an Intel card, which takes the same path.
+- **Issue 26, the Unlimited amiibo cheat refused every amiibo: fixed and seen** (2026-12-28; pull request 27, by DB1277). Its place was a check
+  of the clock; the one of "used today?" is `0x2019154`, a branch to the scan here where the Switch 1 game branches to the refusal, so it is
+  made a branch always taken, not a NOP. The table for Switch 1 cheat files has the place too, and a file with the older place is refused
+  (`game/crates/cheat-code`). With a made-up tag, in the game: the old cheat
+  refuses the first scan of the day, the new one drops its items at every scan; with the cheat off the second is refused, as it should be.
+  **After a change to the cheats or the lift, build with `scripts\totk_build.ps1 -Builder`**: without it an older builder program keeps the old
+  places without a word (it did here once).
+- **Pull request 28, a chosen NFC tag stays at the reader: ready on `fix/nfc28`, not merged.** The pull request works in the game (items at every
+  use of the rune, no Tap tag between). The branch adds what was missing: the rows' help in 13 languages, another tag taken while the game
+  holds one, and no tag at the reader at a start (the saved choice is a place in the list, which a new file shifts). Not run in the game yet.
+- **Issue 24, Linux**: the build script was there; the README's part for players names it now.
 - **Frame drops while walking: two causes found, fixed and measured** (2026-12-27; [branch-atlas.md](branch-atlas.md); the user's
   report: heavy drops on this PC that Longshot and TotK Recomp do not have). RX 6800, i7-13700, 4K 144 Hz, the user's graphics
   settings, main `e811ebe`; a scripted run through Hyrule Field at night (the load list's second entry), 40 to 100 s of it, three

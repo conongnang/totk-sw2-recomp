@@ -1,7 +1,7 @@
 # fix/movie25: movies with a picture where their networks are left out (issue 25)
 
 Branch `fix/movie25` (worktree `D:\git\totk-sw2-wt\movie25`, from `b1ad4b5`), 2026-12-28. On AMD's RX 6000 and older the movies
-played sound and subtitles over black. The fix is checked without the game only: no picture of it has been seen yet.
+played sound and subtitles over black. Merged; seen in the game on an RX 6800, at a 1920x1080 and a 3840x2160 output.
 
 ## Why they were black
 
@@ -37,8 +37,8 @@ All of it is RGBA16F until the last pass:
 
 ## Left
 
-- To see in a run on the RX 6800, at 1080p and 4K: the picture, its colours against an RX 9070 XT's or the video itself, and two lines
-  `vk: the movie network ... is left out on this card`. In a frame dump, `movie stand-in result` at 3840x2160 has the mean of
-  `32649ae795e930f9`'s image (about 0.15).
+- Seen (runs `i25-fix1080`, `i25-fix4k`, the memory "The Awakening", 1,700 presents of it): the picture at both outputs, the subtitles over
+  it, and the two lines `vk: the movie network ... is left out on this card`. Its colours look right; they were not measured against an RX 9070 XT's.
+- Not seen: a card of Intel's or an NVIDIA or RDNA 4 card with this change (there the networks run and this code is not reached).
 - The library holds six more chains whose last pass has no texture (`a95fc35c66fe5e48` is one of them, a network). No run has
   dispatched one; if a movie did, it would need its own stand-in.
