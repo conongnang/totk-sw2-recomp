@@ -767,6 +767,7 @@ All switches are in [`switches.def`](../../../gpu/vk/switches.def) and [switches
 | `RX_VK_FSR3_CHAIN=0` | FSR 3.1 on its own inputs instead of the chain |
 | `RX_VK_FSR3_DIRECT_OUT=0` | Before the bloom, FSR 3.1's picture goes through an image of the chain's and a copy pass (`dlss_out.comp`), not straight into the scene |
 | `RX_VK_FSR3_SEC_FAST=0` | Stock FSR 3.1 `prepare_inputs`, `prepare_reactivity`, and per-frame `spd_mips` clear |
+| `RX_VK_SCENE_EXACT_STALE=0` | A frame has no upscaler, reactive mask or made frame when any texture was destroyed since the scene's draws, not only the scene's own |
 | `RX_VK_DLSS_PRESET` | A DLSS preset letter (or `0`) over the DLSS model row ([models](#dlss-models)) |
 | `RX_VK_DLSS_LOG=1` | NGX's own lines in the game's log ([which are harmless](#dlsss-log-and-memory)) |
 | `RX_VK_DLSS_DIR`, `RX_VK_FSR_DIR`, `RX_VK_XESS_DIR` | A folder looked in first for the vendor's runtime ([vendor files](#vendor-files)) |

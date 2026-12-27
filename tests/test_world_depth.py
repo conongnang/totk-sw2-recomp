@@ -68,7 +68,8 @@ def check_sources():
     check("!world_depth_wanted()" in note, "temporal_note_scene_draw takes no scene camera for the World roots with no engine")
     twd = block(temporal, "void temporal_world_depth(")
     check(twd[twd.index("{") + 1:].lstrip().startswith("if (!world_depth_wanted() || !in || !out) return;") and
-          "note_output(out, out_level);" in twd and "c.depth_gen != texture_destroy_generation()" in twd and
+          "note_output(out, out_level);" in twd and
+          "!texture_saved_stands(c.depth_id, c.depth_gen)" in twd and
           "world_depth_record(" in twd,
           "temporal_world_depth: not one load with no root, or the output not noted, or a destroyed depth copied")
     check("s.cam.valid = false" not in twd, "temporal_world_depth takes the frame's camera from the upscalers after it")

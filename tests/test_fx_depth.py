@@ -41,7 +41,7 @@ def check_sources():
     temporal = read("gpu/vk/vk_temporal.cpp")
     check("!fx_depth_wanted()" in temporal, "temporal_note_scene_draw keeps no scene camera for the effects' depth")
     check("bool temporal_scene_depth(const Texture* in, TemporalScene& out) {" in temporal and
-          "c.depth_gen != texture_destroy_generation()" in temporal.split("bool temporal_scene_depth(")[1][:900],
+          "!texture_saved_stands(c.depth_id, c.depth_gen)" in temporal.split("bool temporal_scene_depth(")[1][:900],
           "temporal_scene_depth hands out a depth destroyed since")
     gfx = read("docs/modding/gfx.md")
     check("float linearDepth(vec2 uv)" in gfx and "inputs: [\"depth\"]" in gfx, "gfx.md has no depth template")

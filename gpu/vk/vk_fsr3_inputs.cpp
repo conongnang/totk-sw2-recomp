@@ -54,6 +54,7 @@ struct Camera {
     float jitter[2]{};        // (the projection's offset of the picture's centre, in clip space: the hook sites jitter.view*)
     uint32_t width = 0, height = 0;
     Texture* depth = nullptr;
+    uint32_t depth_id = 0;    // (depth->id when taken: checked with texture_saved_stands)
     uint64_t depth_gen = 0;   // (texture_destroy_generation when taken: a depth texture destroyed since is not used)
     uint64_t frame = 0;       // (texture_frame_no when taken)
     bool valid = false;
@@ -256,19 +257,19 @@ void note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Tex
     std::memcpy(k.projection, c + 0x70 / 4, sizeof k.projection);
     // (the offset sead's projection gave the frustum, in its third column: 2 * offset, which moves the picture by -that)
     k.jitter[0] = -c[0x78 / 4], k.jitter[1] = -c[0x88 / 4];
-    k.width = width, k.height = height, k.depth = depth, k.depth_gen = texture_destroy_generation(), k.frame = now;
+    k.width = width, k.height = height, k.depth = depth, k.depth_id = depth ? depth->id : 0, k.depth_gen = texture_destroy_generation(), k.frame = now;
     k.valid = true;
 }
 
 void give_camera(const float current[16], const float projection[16], const float jitter[2], uint32_t width, uint32_t height,
-                 Texture* depth, uint64_t depth_gen) {
+                 Texture* depth, uint32_t depth_id, uint64_t depth_gen) {
     State& s = st();
     std::lock_guard lk(s.mu);
     Camera& k = s.cam;
     std::memcpy(k.current, current, sizeof k.current);
     std::memcpy(k.projection, projection, sizeof k.projection);
     k.jitter[0] = jitter[0], k.jitter[1] = jitter[1];
-    k.width = width, k.height = height, k.depth = depth, k.depth_gen = depth_gen, k.frame = texture_frame_no();
+    k.width = width, k.height = height, k.depth = depth, k.depth_id = depth_id, k.depth_gen = depth_gen, k.frame = texture_frame_no();
     k.valid = depth != nullptr;
 }
 
@@ -289,7 +290,7 @@ bool prepare(VkCommandBuffer cmd, Texture* in, VkImageView in_view, Frame& out) 
     if (!scene_format(in->format)) return fail("unexpected scene colour format");
     const uint64_t now = texture_frame_no();
     if (!cam.valid || now - cam.frame > 1) return fail("no scene camera this frame");
-    if (cam.depth_gen != texture_destroy_generation()) return fail("the scene depth may be gone");
+    if (!texture_saved_stands(cam.depth_id, cam.depth_gen)) return fail("the scene depth may be gone");
     const uint32_t rw = in->width, rh = in->height;
     if (rw != cam.width || rh != cam.height) return fail("the input is not the scene's size");
     if (cam.depth->width != rw || cam.depth->height != rh || !(cam.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||

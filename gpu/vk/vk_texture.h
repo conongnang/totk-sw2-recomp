@@ -171,6 +171,10 @@ uint64_t texture_pack_generation();
 /// still stands at generation `now` (texture_destroy_generation()): no generation between the two is that texture's going
 /// or one that makes every resolved view stale. False for id 0 (nothing was resolved) and past what the log holds.
 bool texture_still_resolved(uint32_t id, uint64_t since, uint64_t now);
+/// For a texture a pass keeps from one draw to a later one of the frame (the scene's depth and colour, for the upscalers and
+/// frame generation), saved with its id and the generation then: whether it is still there. (after Longshot 320a5fa25)
+/// RX_VK_SCENE_EXACT_STALE=0: only while no texture at all went since, as before
+bool texture_saved_stands(uint32_t id, uint64_t since);
 /// (longshot) Whether t, listed at gpu, is still that texture with that image: not destroyed since (t is only compared until
 /// it is found, so a freed one is never read). Replay thread
 bool texture_alive(uint64_t gpu, const Texture* t, VkImage image);
