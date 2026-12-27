@@ -64,8 +64,6 @@ pub struct Toolchain {
     pub third_party_cpu: Vec<String>,
     /// What `-march=native` is on this PC (`<cpu>_<tune>_<features' hash>`), when the game is built for it.
     pub native_cpu: Option<String>,
-    /// `llvm-nm` (or `nm`), for the renderer's symbol check.
-    pub nm: Option<PathBuf>,
 }
 
 /// A program on the PATH (with Windows' `.exe`).
@@ -316,7 +314,6 @@ impl Toolchain {
             vec![]
         };
         let (cpu, third_party_cpu, native_cpu) = cpu_flags(&cc, &target, s, build, log)?;
-        let nm = which("llvm-nm").or_else(|| which("nm"));
         Ok(Toolchain {
             windows: s.windows,
             mingw,
@@ -329,7 +326,6 @@ impl Toolchain {
             cpu,
             third_party_cpu,
             native_cpu,
-            nm,
         })
     }
 

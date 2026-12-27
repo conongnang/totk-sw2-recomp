@@ -480,7 +480,6 @@ mod tests {
             cpu: Vec::new(),
             third_party_cpu: Vec::new(),
             native_cpu: None,
-            nm: None,
         }
     }
 
