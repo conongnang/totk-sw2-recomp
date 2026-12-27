@@ -2250,6 +2250,9 @@ struct JournalEntry {
     }
     VkResult end(VkResult r) {
         close((int)r);
+        // (longshot, #3440) The driver answered: the watchdog's clock starts again, whatever step made the call. One compute program's
+        // 64 variants, or the pipelines of one program's notes, are one step of their part's count and can take minutes
+        if (journal_wanted()) prepare_compiled();
         return r;
     }
     ~JournalEntry() { close((int)VK_ERROR_UNKNOWN); }
@@ -3418,7 +3421,10 @@ void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_s
     // The texture variants that need translation are only known after loading the base programs.
     size_t done = 0, total = want.size() + recs.size();
     std::mutex progress_mu;
+    // (longshot, #3440) The --prepare-shaders run's watchdog is told of each too: prepare_run calls this with no progress, its count
+    // being the shader programs', and a list that took longer than 300 s was stopped as "the GPU driver stopped responding"
     const auto report_done = [&] {
+        prepare_compiled();
         if (progress) {
             std::lock_guard<std::mutex> lock(progress_mu);
             progress(++done, total);
@@ -3509,6 +3515,7 @@ void state_list_prepare(void (*progress)(size_t done, size_t total), bool open_s
     size_t noted_n = 0, no_variant = 0, noted_mesh = 0, noted_fallback = 0, noted_plain = 0, added = 0;
     auto s = std::make_unique<NvnState>();
     for (size_t i = 0; i < recs.size(); i++) {
+        prepare_compiled();   // (as report_done: a record can translate a variant of its own here, specialized)
         const StateRec& r = recs[i];
         const uint64_t key = want[rec_program[i]].key;
         if (!key) continue;
@@ -15249,6 +15256,7 @@ void precompile_warm(void (*progress)(size_t done, size_t total)) {
         const auto s0 = std::chrono::steady_clock::now();
         prepare_saving_now.store(true, std::memory_order_relaxed);
         pipeline_cache_save(true);   // (in the file before the marker says they are there)
+        prepare_compiled();   // (before the flag goes: the watchdog must not take the save's minutes for this step's, vk_main.cpp)
         prepare_saving_now.store(false, std::memory_order_relaxed);
         logf("vk: precompile: the pipeline cache %s, in %.0f ms", precompile_save::said(pcache_save_outcome).c_str(),
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count());

@@ -528,6 +528,7 @@ static void dlssg_hold(int64_t game_at, int64_t game_wait) {
 struct QueueLock { void lock() {} void unlock() {} };
 int64_t present_game_at = 0;
 int64_t present_game_wait = 0;
+int64_t present_signal_wait = 0;   /* (the present pacer's part of it) */
 /* DECLS */
 static long long recorded = 0;   // (stands in for framegen_record's reads)
 void present_image_with_trial([[maybe_unused]] VkImage src) {
@@ -582,7 +583,7 @@ def line_at(text, marker):
 
 def hold_fixture(replay):
     """HOLD_FIXTURE with vk_replay.cpp's lines in it, cut by markers the merge of #2184 and #2456 has too"""
-    after = replay.index("\n", replay.index("\nint64_t present_game_wait = 0;") + 1) + 1
+    after = replay.index("\n", replay.index("\nint64_t present_signal_wait = 0;") + 1) + 1
     decls = replay[after:replay.index("struct PendingShot {", after)]
     do = block(replay, "void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation = 0) {")
     after = do.index("\n", do.index("trial.generation = output_trial_generation.load(std::memory_order_acquire);")) + 1

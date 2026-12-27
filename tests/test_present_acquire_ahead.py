@@ -61,6 +61,7 @@ RUN_ALL_ARGS = ["--cxx", "{cxx}"]
 ROOT = Path(__file__).resolve().parents[1]
 
 FIXTURE_HEAD = r'''
+#include "present_pace.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -125,7 +126,14 @@ void framelog_collect(int) {}
 int64_t now_ns = 0;   // (the model's clock: only the waits move it, and the frames' work)
 int64_t fps_clock() { return now_ns; }
 thread_local int64_t present_shown_at = 0, present_shown_wait = 0;   // (do_present's: the game's present, for the pacer)
-int64_t pace_cap_period() { return 0; }   // (the pacer's period at the hand-over: none in this model)
+thread_local int64_t present_shown_signal = 0;   // (the part of present_shown_wait for the main thread's signal)
+int64_t cap_period = 0;   // (the frame rate cap's period: none in this model but in 6c)
+int64_t pace_cap_period() { return cap_period; }   // (the pacer's period at the hand-over)
+bool env_on_or(const char*, bool otherwise) { return otherwise; }   // (RX_VK_PACE_MAIN_WAIT: unset)
+mkwvk::present_pace::Line pace_line;   // (the presenter's pacer, on what the hand-over gave it: 6c reads whether it lets go)
+template<class... Rest> void pace_present(int64_t game_at, int64_t game_wait, int64_t period, Rest... rest) {
+    mkwvk::present_pace::due(pace_line, now_ns, game_at, game_wait, period, rest...);
+}
 std::vector<std::string> logs;
 template<class... T> void logf(const char* f, T... a) {
     char b[1024];
@@ -293,6 +301,7 @@ VkResult model_present(uint32_t index, VkSwapchainKHR sc) {   // (vkQueuePresent
 }
 // (the presenter: 0 runs right after each hand-over; 1 late, when the render thread waits for it; 2 stuck, never)
 int presenter_mode = 0;
+int64_t presenter_takes_ns = 0;   // (a present's own time on the presenter: none but in 6c)
 void presenter_run();
 template<class Idle> bool model_wait(std::unique_lock<std::mutex>& lk, Idle idle) {
     if (!idle() && presenter_mode == 1) {
@@ -314,7 +323,9 @@ void presenter_run() {   // (the presenter thread's turn: the present handed ove
     (void)trial;
     presenter_presented = false;
     const bool copied = true;
+@@LOOP_PACE@@
     VkResult res = model_present(index, sc);
+    now_ns += presenter_takes_ns;
     if (!gate_signalled) gate_signal();   // (presenter_loop's, right after its present: the present gate, #3298)
     presenter_lk = &lk;
     struct Off { ~Off() { presenter_lk = nullptr; } } off;
@@ -539,6 +550,36 @@ int main() {
         if (presents != p + 20 || submits != s + 20) problem("the presenter late: a present not made");
         step(10 * kMs);
     }
+    // 6c. the pacer with the render thread, from the job's wait at the hand-over to its line (Longshot #4283): a game that holds
+    //   its 60 cap while its main thread writes each frame's data 6 ms after the present (the job's wait is that signal's) is
+    //   paced. It is let go where the renderer holds it: below its cap, waiting for room in the render thread's queue (a movie
+    //   held at the cap, #73), or with its frames ready over a period after its present, the presenter's time for the one before in it
+    {
+        presenter_takes_ns = 7 * kMs, cap_period = 16666666;
+        struct Case { int mode; int64_t apart, signal, room; bool held; const char* what; };
+        const Case cases[] = {
+            {0, cap_period, 6 * kMs, 0, false, "a game at its cap whose main thread finishes 6 ms after its present is let go, not paced"},
+            {0, 20 * kMs, 6 * kMs, 0, true, "a game below its cap, waiting for its main thread, is paced"},
+            {0, cap_period, 0, 6 * kMs, true, "a game at its cap held by the render thread's queue is paced"},
+            {1, cap_period, 6 * kMs, 0, true, "a game at its cap is paced though its frames are ready over a period after its present"},
+        };
+        for (const Case& c : cases) {
+            presenter_mode = c.mode, pace_line = {};
+            for (int i = 0; i < 40; i++) {
+                const int64_t start = now_ns;
+                present_shown_at = now_ns, present_shown_signal = c.signal, present_shown_wait = c.signal + c.room;
+                now_ns += present_shown_wait;
+                present(fr);
+                if (presenter_mode == 0) presenter_run();
+                now_ns = start + c.apart;
+            }
+            if (pace_line.held != c.held) problem(c.what);
+            presenter_mode = 0;
+            presenter_run();
+        }
+        present_shown_at = present_shown_wait = present_shown_signal = 0, presenter_takes_ns = 0, cap_period = 0, pace_line = {};
+        step(10 * kMs);
+    }
     // 7. the presenter stuck past a drain's limit: the drain gives up, and no image is asked for ahead after it
     {
         presenter_mode = 2;
@@ -699,6 +740,15 @@ BROKEN = [
      '"vk: acquire ahead: on by default: the next image asked for right after each present "',
      '"vk: acquire ahead: on: the next image asked for right after each present "',
      ((True, None),)),
+    ("the main thread's signal counted as the renderer's hold at a held cap (Longshot #4283; RX_VK_PACE_MAIN_WAIT=0)",
+     "presenter.main_wait = main_apart ? present_shown_signal : 0;",
+     "presenter.main_wait = main_apart ? 0 : 0;"),
+    ("the wait for the render thread's queue left out with the main thread's signal (#73)",
+     "presenter.main_wait = main_apart ? present_shown_signal : 0;",
+     "presenter.main_wait = main_apart ? present_shown_wait : 0;"),
+    ("the main thread's part of the wait not handed to the pacer",
+     "if (copied) pace_present(game_at, game_wait, pace_period, main_wait);",
+     "if (copied) pace_present(game_at, game_wait, pace_period), (void)main_wait;"),
 ]
 
 
@@ -735,8 +785,9 @@ def fixture(replay, windows, mode):
     drain = block(replay, "bool present_thread_drain() {")
     loop = block(replay, "void presenter_loop() {")
     head = cut(loop, "        const uint32_t index = presenter.index;", "        lk.unlock();", "presenter_loop's take of a hand-over")
+    pace = cut(loop, "        if (copied) pace_present(", "\n", "presenter_loop's wait for the slot")
     end = cut(loop, "        if (copied) present_finish(res, true);", "    }\n}", "presenter_loop's end of a present")
-    body = (FIXTURE_TAIL.replace("@@LOOP_HEAD@@", head + "        lk.unlock();\n").replace("@@LOOP_TAIL@@", end)
+    body = (FIXTURE_TAIL.replace("@@LOOP_HEAD@@", head + "        lk.unlock();\n").replace("@@LOOP_TAIL@@", end).replace("@@LOOP_PACE@@", pace)
             .replace("@@ACQUIRE@@", platform_side(acquire, windows)).replace("@@SUBMIT@@", platform_side(submit, windows))
             .replace("@@TAIL@@", platform_side(tail, windows)))
     presenter = "\n".join(no_tracy(t) for t in (state, idle, hand, drain))
@@ -760,7 +811,8 @@ def build_and_run(cxx, replay, windows, temp, name, modes, quiet=False, nvidia=F
                                                                             value if value is not None else "unset"))
         cpp.write_text(src, encoding="utf-8")
         c = subprocess.run([cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable",
-                            "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-missing-field-initializers", str(cpp), "-o",
+                            "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-missing-field-initializers", "-I" + str(ROOT / "gpu/vk"),
+                            str(cpp), "-o",
                             str(exe)], capture_output=quiet, text=True)
         if c.returncode:
             print("FAIL (%s): the fixture does not compile" % name)

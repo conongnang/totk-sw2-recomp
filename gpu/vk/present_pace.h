@@ -28,7 +28,10 @@
 //    is smoothed over 16 frames: over 1 ms the frames go out as they come, until it is under 0.5 ms (vk_framegen.cpp
 //    fixed_clock's rule for frame generation's timeline). So do they while the game's presents come under 0.9 period
 //    apart (smoothed over 8): a movie's 60 a second under a lower cap, which the line would hold (host/nn_vi.c
-//    present_period);
+//    present_period). With the render thread, the wait for the main thread's signal counts only below the cap, or with the
+//    frames ready over a period after the game's present: a main thread that finishes each frame some ms after that present,
+//    as on a slower CPU, holds the cap all the same, and the renderer holds neither (Longshot #4283: 0 of 600 paced at a
+//    held 60; TotK's main thread signals 2 to 4 ms after nearly every present);
 //  - where the frames' work after the game's present grows past the period the line costs frames (a frame faster than
 //    the period waits, a slower one moves the line): once kLateMost of the last 32 frames came late it stops, the frames
 //    going out as they come, and it paces again once kCalm frames in a row came at the cap's rate on average.
@@ -56,6 +59,7 @@ struct Line {
     bool off = false;         // (stopped: the frames go out as they come)
     int64_t game_wait = 0;    // (the smoothed wait in the game's present)
     int64_t game_last = 0, game_gap = 0;   // (the game's last present, and the smoothed time between its presents)
+    int64_t lag = 0;          // (the smoothed time from the game's present to its frame ready)
     bool held = false;        // (the game's thread is held by the renderer, not its cap: the frames go out as they come)
     int calm = 0;             // (while off: frames counted since calm_from)
     int64_t calm_from = 0;
@@ -67,10 +71,17 @@ struct Line {
     int64_t wait_ns = 0;
 };
 
+/// Whether the game misses a cap of `period`: its presents, `gap` apart, over 5 % later than that
+inline bool below_cap(int64_t gap, int64_t period) { return gap > period + period / 20; }
+
 /// When the frame ready at `now` goes out (now or later), at a cap of `period` ns (0: uncapped or not paced, at once).
 /// `game_at`: when the game's thread presented it, on the same clock (0 not known: `now`); `game_wait`: how long that
-/// thread then waited in its present
-inline int64_t due(Line& l, int64_t now, int64_t game_at, int64_t game_wait, int64_t period) {
+/// thread then waited in its present; `main_wait`: the part of it that waited for the game's main thread alone, which does
+/// not count while the game holds its cap (its presents `period` apart, smoothed: ones by turns 14 and 19 ms apart hold 60)
+/// and its frames are ready within a period of its present. Later, they are a whole one behind and the main thread waits
+/// for the GPU to end the frame before: a held present, which the present gate has the next frame's GPU work wait for,
+/// would keep them there (Longshot #4284: ready after 26 ms instead of 15, 59 fps instead of 60)
+inline int64_t due(Line& l, int64_t now, int64_t game_at, int64_t game_wait, int64_t period, int64_t main_wait = 0) {
     if (period != l.period) {   // (a new cap, or pacing turned on or off: the line starts again)
         Line fresh;
         fresh.paced = l.paced, fresh.waited = l.waited, fresh.came_late = l.came_late, fresh.restarts = l.restarts;
@@ -79,10 +90,13 @@ inline int64_t due(Line& l, int64_t now, int64_t game_at, int64_t game_wait, int
     }
     if (period <= 0) return now;
     if (!game_at || game_at > now) game_at = now;
-    l.game_wait += (std::clamp<int64_t>(game_wait, 0, 2 * kHeldNs) - l.game_wait) / 16;
-    if (l.game_last && game_at > l.game_last && game_at - l.game_last < 100000000)
+    const bool stall = l.game_last && game_at - l.game_last >= 100000000;   // (not in game_gap: one hitch would hide a held cap)
+    if (l.game_last && game_at > l.game_last && !stall)
         l.game_gap = l.game_gap ? l.game_gap + (game_at - l.game_last - l.game_gap) / 8 : game_at - l.game_last;
     l.game_last = game_at;
+    l.lag += (std::min(now - game_at, 2 * period) - l.lag) / 8;
+    if (!stall && !below_cap(l.game_gap, period) && l.lag <= period) game_wait -= main_wait;
+    l.game_wait += (std::clamp<int64_t>(game_wait, 0, 2 * kHeldNs) - l.game_wait) / 16;
     const bool fast = l.game_gap && l.game_gap * 10 < period * 9;   // (a movie's 60 under a lower cap)
     if (l.game_wait > kHeldNs || fast) l.held = true;
     else if (l.game_wait < kHeldNs / 2) l.held = false;
