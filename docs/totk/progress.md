@@ -33,6 +33,21 @@ finding a later agent needs.
   use of the rune, no Tap tag between). The branch adds what was missing: the rows' help in 13 languages, another tag taken while the game
   holds one, and no tag at the reader at a start (the saved choice is a place in the list, which a new file shifts). Not run in the game yet.
 - **Issue 24, Linux**: the build script was there; the README's part for players names it now.
+- **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): not reproduced,
+  partly measured** (2026-12-28). No log was given, nor the version. Here too the CPU sets the frame rate: the GPU works 6 of a frame's 9 ms.
+  What the settings that give the CPU more work cost, Hyrule Field at night, RX 6800, i7-13700, 4K output, 40 to 70 s of the route, one run each,
+  alone on the PC (`i29-*`; the mean repeats within some 2 %, the 1% low does not):
+
+  | Setting | Mean | Against the first |
+  |---|---|---|
+  | as the test profile has them | 110.8 fps | |
+  | Draw distance at its most (`totk_draw_distance=3`) | 99.2 | -10 % |
+  | Shadow distance (`totk_shadow_range=400`) | 105.4 | -5 % |
+  | Grass distance (`totk_grass_range=200`) | 106.5 | -4 % |
+  | the three and Shadow resolution (`totk_shadow_resolution=4`) | 95.2 | -14 % |
+
+  They do not explain 50 fps on a faster CPU. 0.6.1 lacks the terrain atlas fix, the link budget and the draw-ahead thread, all for the CPU. Next: the
+  reporter's log and the next release's numbers; TotK Recomp holds 180 fps for them at the same resolution.
 - **Frame drops while walking: two causes found, fixed and measured** (2026-12-27; [branch-atlas.md](branch-atlas.md); the user's
   report: heavy drops on this PC that Longshot and TotK Recomp do not have). RX 6800, i7-13700, 4K 144 Hz, the user's graphics
   settings, main `e811ebe`; a scripted run through Hyrule Field at night (the load list's second entry), 40 to 100 s of it, three
