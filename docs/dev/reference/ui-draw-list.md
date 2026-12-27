@@ -268,6 +268,8 @@ bytes: the Vulkan renderer's from `MkwVkHost.text_compose`, version 66, which th
 editing events or Windows' `WM_IME_COMPOSITION`), `taken` (with `MKW_UI_IN_TAKEN`: the `serial` of the last frame whose
 texture changes the renderer took), `now_ns` and the pop-out windows.
 
+- `MKW_UI_IN_POINTER_STILL`: the mouse did not move since the last present (`MkwVkPointer.moves`). A new `pointer` is then
+  the window's doing (moved, resized, made fullscreen), and the keys' focus ring stays.
 - **The renderer says nothing of the Insert menu.** Whether it is open, what it hosts and its size are the game's: it
   adds `MKW_UI_IN_MENU_OPEN` and `MKW_UI_IN_HOSTED` to the input itself (`longshot-game` `menu_input.rs`). The renderer
   calls `MkwVkHost.ui_begin` before it takes keys, whose answer says whether the game's screen has every input

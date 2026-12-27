@@ -631,6 +631,21 @@ static void drop_untaken_keys() {
         if (!reserved(vk)) host->take_key_press(vk);
 }
 
+/// Whether the mouse stayed still since the last read (MkwVkPointer.moves): the pointer's place can still be new, as the
+/// window moved, was resized or went fullscreen under it.
+static bool pointer_still(uint32_t moves) {
+    static uint32_t last;
+    const bool still = moves != 0 && moves == last;
+    last = moves;
+    return still;
+}
+
+/// What a present says of the mouse: over the window (`inside`) or not, and still or not. Still outside too: a window that
+/// leaves fullscreen can leave the mouse out of it.
+static uint32_t pointer_flags(bool inside, uint32_t moves) {
+    return (inside ? MKW_UI_IN_POINTER_IN : 0u) | (pointer_still(moves) ? MKW_UI_IN_POINTER_STILL : 0u);
+}
+
 bool ui_modal() { return modal_now.load(std::memory_order_relaxed); }
 
 /// The present's start with the game (MkwVkHost.ui_begin): MKW_UI_SHELL_*, and the keys that are its own
@@ -733,6 +748,7 @@ void ui_tick() {
         // the mouse, read once a present (its read clears its presses)
         MkwVkPointer ptr{};
         const bool in_game = host->pointer && host->pointer(&ptr);   // (read all the same: its presses cleared)
+        if (!pop_ptr) in.flags |= pointer_flags(in_game, ptr.moves);
         if (pop_ptr) {   // (over a popped-out window: its pixels, its buttons; the game picture's pointer is nowhere)
             in.flags |= MKW_UI_IN_POINTER_IN;
             in.pointer_in = pop_ptr->key;
@@ -748,9 +764,8 @@ void ui_tick() {
             //  over a page as it opens leaves the look alone)
             static int last_x = -1, last_y = -1;
             static bool read_before = false;
-            if (modal && read_before && (mx != last_x || my != last_y)) pad_last = false;
+            if (modal && read_before && (mx != last_x || my != last_y) && !(in.flags & MKW_UI_IN_POINTER_STILL)) pad_last = false;
             last_x = mx, last_y = my, read_before = modal;
-            in.flags |= MKW_UI_IN_POINTER_IN;
             in.pointer[0] = (float)mx, in.pointer[1] = (float)my;
             in.buttons = ptr.held & MKW_UI_BUTTONS;   // (HOS_MOUSE_* are MKW_UI_BUTTON_*)
             in.pressed = ptr.pressed & MKW_UI_BUTTONS;

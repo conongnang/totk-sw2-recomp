@@ -48,6 +48,9 @@ pub mod flag {
     /// The host can pop a window out of the game's picture into a window of the system's own ([`super::Input::popouts`]):
     /// each window's title bar has a pop-out box.
     pub const POPOUTS: u32 = 256;
+    /// The mouse did not move (over the window or not, [`POINTER_IN`]): a new [`super::Input::pointer`] is the window's
+    /// doing (moved, resized, made fullscreen).
+    pub const POINTER_STILL: u32 = 1024;
 }
 
 /// A window the host shows popped out, in a window of the system's own, this present.
@@ -491,8 +494,12 @@ pub struct Input {
 impl Input {
     /// This present's input over `earlier`, a present the UI did not take yet: what happened in that one (its presses,
     /// its moves, its keys and text, its wheel, its time) is kept in this one, never lost because the UI's thread was
-    /// behind; the state (the pointer, the buttons held, the flags, the host) is this one's.
+    /// behind; the state (the pointer, the buttons held, the flags, the host) is this one's, the mouse still
+    /// ([`flag::POINTER_STILL`]) only when it was in both.
     pub fn absorb(&mut self, earlier: Input) {
+        if !earlier.has(flag::POINTER_STILL) {
+            self.flags &= !flag::POINTER_STILL;
+        }
         self.pressed |= earlier.pressed;
         self.released |= earlier.released;
         self.nav |= earlier.nav;
