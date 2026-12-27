@@ -368,6 +368,8 @@ WIRED = {
     # (read at each present: the frame's step from its place in the display queue or from the call's time; the 5-frame mean
     # takes either, and the display queue is kept the same way both)
     "HOS_STEP_SHOWN": "host/nn_vi.c",
+    # (read once at each replay's start, the helper idle; a packet is taken only in the replay it was made for)
+    "RX_VK_DRAW_AHEAD": "gpu/vk/vk_replay.cpp",
     # (the renderer's, through MkwVkHost.ab_value: read at each present on the presenter thread; off, the line is let go
     # (present_pace::due with no period) and starts again from the next present when back on)
     "RX_VK_PRESENT_PACE": "gpu/vk/vk_replay.cpp",

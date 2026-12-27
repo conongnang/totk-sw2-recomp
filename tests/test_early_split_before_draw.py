@@ -102,6 +102,7 @@ bool part_end_wanted = false;
 bool early_split_pending = false;
 void split_part(VkCommandBuffer& cmd);
 void early_split(VkCommandBuffer& cmd);
+struct AheadHold { AheadHold() {} };   // (RX_VK_DRAW_AHEAD: no helper here)
 /* COUNTERS */
 /* BEFORE_DRAW */
 /* MAYBE_SPLIT */

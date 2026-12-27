@@ -301,6 +301,7 @@ FakeHost* host = &fake_host;
 
 std::vector<GuestPool> guest_pools;
 std::atomic<uint64_t> guest_pools_gen{1};
+std::atomic<uint64_t> ahead_ident{1};   // (RX_VK_DRAW_AHEAD: a packet's storage ranges end with their pools)
 Pool* last_pool = nullptr;
 Pool* pool_cache[4096];
 SrwMutex pools_mu;

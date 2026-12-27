@@ -588,7 +588,7 @@ def check_source_wiring():
         "void sparse_release() {",
         "void memory_end_submission(VkCommandBuffer cmd, uint64_t part) {",
     ):
-        if "update_bind_stamp_fast();" not in block(mem, fn_sig):
+        if "update_bind_stamp_fast(" not in block(mem, fn_sig):   # (true at a part's own change: RX_VK_DRAW_AHEAD keeps its packets)
             raise SystemExit(f"FAIL: {fn_sig} missing update_bind_stamp_fast()")
 
     # vk_replay.cpp wiring: g_ub_active updated on push, prune, and bench_frame

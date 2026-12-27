@@ -40,7 +40,7 @@ def main():
         if needle not in stamp:
             raise SystemExit(f"a remembered bind ignores {needle}")
     made = block(source, "bool mirror_make(Pool& pool) {")
-    on = made.index("p->mstate = Pool::MIRROR_ON;")
+    on = made.index("__atomic_store_n(&p->mstate, Pool::MIRROR_ON, __ATOMIC_RELEASE);")
     nxt = made.index("p->synced_gen", on)
     if "pools_gen" not in made[on:nxt]:
         raise SystemExit("a new mirror does not drop remembered bindings")

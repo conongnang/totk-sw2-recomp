@@ -111,7 +111,8 @@ def wiring():
          "a texture joins rendered_targets when it is first rendered into, once")
     need(tex.count("rendered_targets.push_back(") == 1, "rendered_targets is added to in one place")
     erases = tex.count("textures.erase(")
-    guarded = tex.count("    rendered_forget(gone);\n    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {\n"
+    guarded = tex.count("    rendered_forget(gone);\n    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)\n"
+                        "    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {\n"
                         "        if (gone.erase(it->second.get())) it = textures.erase(it);")
     release = block(tex, "void texture_released(const nvn_tex* t)")
     if "if (t->output_preview)" in release:
@@ -120,6 +121,7 @@ def wiring():
         destroy = branch.find("destroy_later(texture, completed_value);")
         forget = branch.find("forget_gpu(&texture);")
         erase = branch.find("textures.erase(it)")
+        need(0 <= branch.find("const AheadHold ahead_hold;") < destroy, "the draw-ahead helper is not held while the preview's texture goes")
         need(branch.count("textures.erase(") == 1 and 0 <= remove_target < destroy < forget < erase,
              "preview release removes tracking and defers destruction before erasing the texture")
         guarded += 1

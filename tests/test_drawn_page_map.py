@@ -75,6 +75,7 @@ FIXTURE = r'''#include <algorithm>
 namespace mkwvk {
 using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
 struct PackImage;   // (a texture pack's image, vk_texture.cpp: none here)
+struct AheadHold { AheadHold() {} };   // (RX_VK_DRAW_AHEAD: no helper here)
 struct Texture {   // (the fields the code cut out uses, as gpu/vk/vk_texture.h has them)
     uint32_t width = 64, height = 64, layers = 1;
     bool sparse = false;

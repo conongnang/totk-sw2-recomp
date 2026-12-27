@@ -66,7 +66,7 @@ def check_sources():
             raise SystemExit(f"FAIL: bind_descriptors() is missing {needle}")
 
     draw_fn = block(draw, "void draw(")
-    if "if (!same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();" not in draw_fn:
+    if "if (!ahd && !same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();" not in draw_fn:
         raise SystemExit("FAIL: draw() does not skip gfx_sampled() = draw_sampled() on ubo_delta when cmd_fast_on()")
     if "std::memcpy(cb.vb.b + vb_first, vbufs + vb_first, vb_count * sizeof vbufs[0]);" not in draw_fn:
         raise SystemExit("FAIL: draw() does not slice cb.vb memcpy to [vb_first, vb_first + vb_count)")

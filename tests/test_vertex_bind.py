@@ -35,7 +35,7 @@ def main():
     if ask > look:
         raise SystemExit("vertex streams look the pool up before checking the stream already bound")
     made = block(mem, "bool mirror_make(Pool& pool) {")
-    on = made.index("p->mstate = Pool::MIRROR_ON;")
+    on = made.index("__atomic_store_n(&p->mstate, Pool::MIRROR_ON, __ATOMIC_RELEASE);")
     if "pools_gen.fetch_add" not in made[on:on + 240]:
         raise SystemExit("a new mirror leaves a remembered vertex buffer pointing at guest memory")
     fixture = f'''#include <cstdint>
