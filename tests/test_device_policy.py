@@ -44,7 +44,7 @@ VK = ROOT / "gpu" / "vk"
 
 # The yes/no fields, in DevicePolicy's order
 BOOLS = """fetch_bounds nan_bits mesh_fallback_strict_fmul bc_copy_per_layer a2c_in_pipeline sparse_keep mirror_small bc_array_no_cube gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer
-amd_retry_no_optimizer amd_cloth_no_optimizer null_attach fault_gate_serial task_mesh_fallback intel_compile_gate compute_gate_amd compute_builds_serial
+amd_retry_no_optimizer amd_cloth_no_optimizer null_attach self_read_targets fault_gate_serial task_mesh_fallback intel_compile_gate compute_gate_amd compute_builds_serial
 pcache_fetch_lock split_before_draw astc_on_cpu inline_deku_web_loads networks_left_out dma_buf_imports nv_checkpoints
 maxwell_bc4_pass_split
 allowance_at_count_rule
@@ -125,7 +125,7 @@ PCS = [
     dict(name="RX 6700 XT, AMD's Windows driver (RDNA 2 compiler)",
          facts=(0x1002, 0x73DF, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "26.10.1 " + AMD_OLD, "AMD Radeon RX 6700 XT", 1, 0,
                 12272, 11500, 32600, 12, 12, 6, 1, 1, 0, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
+         on="self_read_targets compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "amd_retry_no_optimizer amd_cloth_no_optimizer fault_gate_serial task_mesh_fallback allowance_at_count_rule "
             "mirrors split_ub_flush warp64 fsr4_tune fsr4_arrays_to_buffer fsr4_compact_builds room_in_blocks_rule threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 4, 7158, 2048, 768, 128, 1437, -1, 256, 24, 64, 32, 97, 4, 4, 4, 6, 6, 3, 0)),
@@ -135,7 +135,7 @@ PCS = [
     dict(name="RX 9070 XT, AMD's Windows driver (LLPC)",
          facts=(0x1002, 0x7550, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "26.10.1 (LLPC)", "AMD Radeon RX 9070 XT", 1, 0,
                 16304, 15300, 32600, 16, 16, 8, 1, 1, 1, 1, 0, 1, 1, 64, 64, 0xFF),
-         on="null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer amd_cloth_no_optimizer "
+         on="self_read_targets null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer amd_cloth_no_optimizer "
             "fault_gate_serial allowance_at_count_rule mirrors split_ub_flush warp64 mma_unroll_try fsr4_tune fsr4_postpass_wave64 fsr4_compact_builds room_in_blocks_rule rdna4 "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 4, 11000, 3072, 768, 128, 1912, -1, 256, 24, 64, 32, 97, 5, 6, 4, 8, 6, 4, 0)),
@@ -143,7 +143,7 @@ PCS = [
     dict(name="Radeon AI PRO R9700, AMD's Windows driver (LLPC)",
          facts=(0x1002, 0x7551, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "26.10.1 (LLPC)", "AMD Radeon AI PRO R9700", 1, 0,
                 16304, 15300, 32600, 16, 16, 8, 1, 1, 1, 1, 0, 1, 1, 64, 64, 0xFF),
-         on="null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer amd_cloth_no_optimizer "
+         on="self_read_targets null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer amd_cloth_no_optimizer "
             "fault_gate_serial allowance_at_count_rule mirrors split_ub_flush warp64 mma_unroll_try fsr4_tune fsr4_postpass_wave64 fsr4_compact_builds room_in_blocks_rule rdna4 "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 4, 11000, 3072, 768, 128, 1912, -1, 256, 24, 64, 32, 97, 5, 6, 4, 8, 6, 4, 0)),
@@ -151,7 +151,7 @@ PCS = [
     dict(name="Radeon AI PRO R9700, AMD's proprietary driver on Linux (AMDGPU-PRO)",
          facts=(0x1002, 0x7551, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "26.10.1 (LLPC)", "AMD Radeon AI PRO R9700", 0, 0,
                 16304, 15300, 32600, 16, 16, 8, 1, 1, 1, 1, 0, 1, 1, 64, 64, 0xFF),
-         on="null_attach compute_gate_amd acquire_ahead fetch_bounds networks_left_out gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
+         on="self_read_targets null_attach compute_gate_amd acquire_ahead fetch_bounds networks_left_out gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "fault_gate_serial dma_buf_imports allowance_at_count_rule mirrors split_ub_flush warp64 mma_unroll_try fsr4_tune room_in_blocks_rule rdna4 "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 1, 85, 4, 11000, 3072, 768, 128, 1912, -1, 256, 24, 64, 32, 97, 5, 6, 4, 8, 6, 4, 0)),
@@ -160,7 +160,7 @@ PCS = [
     dict(name="RX 6800 XT, RADV",
          facts=(0x1002, 0x73BF, "MESA_RADV", 0, "DISCRETE_GPU", "Mesa 26.2.5", "AMD Radeon RX 6800 XT (RADV NAVI21)", 0, 0,
                 16368, 16000, 32000, 16, 16, 8, 1, 1, 1, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
+         on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
             "split_ub_flush warp64 batch_submits mma_unroll_try mma_stage_b_try fsr4_tune room_in_blocks_rule "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 2, 0, 1, 85, 4, 11000, 3072, 768, 128, 2000, -1, 256, 24, 64, 32, 97, 5, 6, 4, 8, 6, 4, 0)),
@@ -168,7 +168,7 @@ PCS = [
     dict(name="RX 9070 XT, RADV",
          facts=(0x1002, 0x7550, "MESA_RADV", 0, "DISCRETE_GPU", "Mesa 26.2.6", "AMD Radeon RX 9070 XT (RADV GFX1201)", 0, 0,
                 16304, 15300, 32600, 16, 16, 8, 1, 1, 1, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="acquire_ahead bc_small_runs fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
+         on="self_read_targets acquire_ahead bc_small_runs fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
             "split_ub_flush warp64 mma_unroll_try mma_stage_b_try fsr4_tune room_in_blocks_rule rdna4 "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 2, 0, 1, 85, 4, 11000, 3072, 768, 128, 1912, -1, 256, 24, 64, 32, 97, 5, 6, 4, 8, 6, 4, 0)),
@@ -179,7 +179,7 @@ PCS = [
     dict(name="RX 580 (8 GB), RADV on GCN",
          facts=(0x1002, 0x67DF, "MESA_RADV", 0, "DISCRETE_GPU", "Mesa 26.2.5", "AMD Radeon RX 580 Series (RADV POLARIS10)", 0, 0,
                 8192, 8000, 16000, 8, 8, 4, 0, 1, 1, 0, 0, 0, 1, 64, 64, 0),
-         on="bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
+         on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
             "split_ub_flush warp64 mma_unroll_try fsr4_tune astc_bc_all room_in_blocks_rule squeeze_damped "
             "threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
          num=(0, 2, 50000, 1, 85, 4, 4778, 2048, 666, 125, 1000, -1, 256, 24, 32, 16, 97, 1, 2, 2, 4, 4, 2, 0)),
@@ -190,7 +190,7 @@ PCS = [
     dict(name="RX Vega 64 (8 GB), RADV on GFX9",
          facts=(0x1002, 0x687F, "MESA_RADV", 0, "DISCRETE_GPU", "Mesa 26.2.5", "AMD Radeon RX Vega (RADV VEGA10)", 0, 0,
                 8176, 7900, 16000, 8, 8, 8, 0, 1, 1, 0, 0, 1, 1, 64, 64, 0),
-         on="bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors split_ub_flush "
+         on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors split_ub_flush "
             "warp64 batch_submits mma_unroll_try fsr4_tune astc_bc_all room_in_blocks_rule squeeze_damped "
             "threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
          num=(0, 2, 0, 1, 85, 4, 4769, 2044, 658, 123, 987, -1, 256, 12, 32, 16, 97, 1, 2, 2, 4, 4, 2, 0)),
@@ -201,7 +201,7 @@ PCS = [
     dict(name="Steam Deck (LCD), RADV",
          facts=(0x1002, 0x163F, "MESA_RADV", 0, "INTEGRATED_GPU", "Mesa 25.1.0", "AMD Custom GPU 0405 (RADV VANGOGH)", 0, 1,
                 7168, 6800, 14800, 8, 8, 4, 1, 1, 1, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule "
+         on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule "
             "split_ub_flush warp64 batch_submits mma_unroll_try mma_stage_b_try fsr4_tune gpu_clock_peak readback_late_newest small_vram_textures astc_bc_all "
             "squeeze_damped linux_hold_caps_budget threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
          num=(0, 2, 0, 1, 85, 16, 2560, 1792, 566, 106, 512, -1, 256, 0, 32, 16, 90, 1, 2, 2, 4, 4, 2, 0)),
@@ -211,7 +211,7 @@ PCS = [
     dict(name="RX 6800, AMDVLK",
          facts=(0x1002, 0x73BF, "AMD_OPEN_SOURCE", 0, "DISCRETE_GPU", "2025.Q2.1 (LLPC)", "AMD Radeon RX 6800", 0, 0,
                 16368, 16000, 32000, 12, 12, 6, 1, 1, 0, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="null_attach acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant mesh_no_optimizer dma_buf_imports "
+         on="self_read_targets null_attach acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant mesh_no_optimizer dma_buf_imports "
             "allowance_at_count_rule mirrors split_ub_flush warp64 fsr4_tune room_in_blocks_rule "
             "threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 1, 85, 4, 11000, 3072, 768, 128, 2000, -1, 256, 24, 64, 32, 97, 5, 4, 4, 6, 6, 3, 0)),
@@ -300,7 +300,7 @@ PCS = [
     dict(name="RX 580 2048SP (8 GB), AMD's Windows driver (GCN)",
          facts=(0x1002, 0x6FDF, "AMD_PROPRIETARY", 0x800117, "DISCRETE_GPU", "26.5.2 " + AMD_OLD, "AMD Radeon RX 580 2048SP", 1, 0,
                 8176, 7378, 16300, 12, 12, 6, 0, 1, 0, 0, 0, 1, 1, 64, 64, 0),
-         on="compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer a2c_in_pipeline "
+         on="self_read_targets compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer a2c_in_pipeline "
             "mirror_small bc_array_no_cube gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer mesh_shared_warp amd_cloth_no_optimizer "
             "fault_gate_serial allowance_at_count_rule mirrors split_ub_flush warp64 fsr4_tune fsr4_arrays_to_buffer fsr4_compact_builds astc_bc_all "
             "room_in_blocks_rule squeeze_damped threaded_auto_render threaded_auto_recorder",
@@ -309,7 +309,7 @@ PCS = [
     dict(name="RX 5700 (8 GB), AMD's Windows driver (RDNA 1 compiler)",
          facts=(0x1002, 0x731F, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "25.9.1 " + AMD_OLD, "AMD Radeon RX 5700", 1, 0,
                 8176, 7378, 16300, 12, 12, 6, 0, 1, 0, 0, 0, 1, 1, 64, 64, 0x20),
-         on="compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
+         on="self_read_targets compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "amd_cloth_no_optimizer fault_gate_serial allowance_at_count_rule mirrors split_ub_flush warp64 fsr4_tune fsr4_arrays_to_buffer fsr4_compact_builds "
             "astc_bc_all room_in_blocks_rule squeeze_damped threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 4, 4769, 2044, 614, 115, 922, -1, 256, 12, 32, 16, 97, 1, 4, 4, 6, 6, 3, 0)),
@@ -319,7 +319,7 @@ PCS = [
     dict(name="Ryzen 9 7900X's graphics (32 GB), AMD's Windows driver, on 8 of 24 threads",
          facts=(0x1002, 0x164E, "AMD_PROPRIETARY", 0x800161, "INTEGRATED_GPU", "26.10.1 " + AMD_OLD, "AMD Radeon(TM) Graphics", 1, 0,
                 16300, 10232, 32600, 24, 8, 4, 1, 1, 0, 0, 0, 1, 1, 64, 64, 0xFF),
-         on="compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
+         on="self_read_targets compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "amd_cloth_no_optimizer fault_gate_serial allowance_at_count_rule split_ub_flush warp64 fsr4_tune fsr4_arrays_to_buffer fsr4_compact_builds "
             "astc_bc_all threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 16, 4096, 3072, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 6, 4, 8, 6, 4, 0)),
@@ -327,7 +327,7 @@ PCS = [
     dict(name="Radeon 860M (0x1002:0x1114), AMD's Windows driver 26.10.1 (LLPC)",
          facts=(0x1002, 0x1114, "AMD_PROPRIETARY", 0x8001a0, "INTEGRATED_GPU", "26.10.1 (LLPC)", "AMD Radeon(TM) 860M Graphics", 1, 0,
                 6144, 12288, 26283, 16, 16, 8, 1, 1, 1, 1, 0, 1, 1, 64, 64, 0xF0),
-         on="null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
+         on="self_read_targets null_attach compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "amd_cloth_no_optimizer fault_gate_serial allowance_at_count_rule split_ub_flush native_float_add warp64 fsr4_tune fsr4_postpass_wave64 fsr4_compact_builds "
             "astc_bc_all dlss_cnn threaded_auto_render threaded_auto_recorder",
          num=(0, 0, 0, 2, 0, 16, 4096, 1700, 768, 128, 512, -1, 256, 0, 32, 16, 90, 1, 6, 4, 8, 6, 4, 0)),
@@ -339,7 +339,7 @@ SW = ["astc_on_cpu", "batch_submits", "compute_builds_serial", "pcache_fetch_loc
       "split_ub_flush", "occ_copy", "mirrors", "fsr4_tune", "position_invariant", "equal_depth_bias", "cap_spare_max",
       "staging_keep", "workers", "acquire_ahead", "mesh_fallback_strict_fmul", "bc_copy_per_layer",
       "a2c_in_pipeline", "replay_queue_priority", "fetch_bounds", "nan_bits", "gather_offset", "sparse_keep", "mirror_small",
-      "present_gate", "null_attach"]
+      "present_gate", "null_attach", "self_read_targets"]
 # (the settings device_policy_settings reads, by key: its choices (0 Auto, 1 Off, 2 On; the two that only turn their rule
 # off: 0 Auto, 1 Off) and its numbers (0 Auto). A case's lower-case keys are these, its upper-case ones switches)
 SETTINGS = ["buffer_mirrors", "split_ub_flush", "ub_snapshot", "batch_submits", "compute_builds_serial", "pcache_fetch_lock",
@@ -453,6 +453,11 @@ ENV = [
     (AMD_LLPC, {"RX_VK_NULL_ATTACH": "1"}, {}, ["null_attach"], []),
     (AMD_WIN, {"RX_VK_NULL_ATTACH": "1"}, {"null_attach": 1}, ["null_attach"], []),
     (NVIDIA, {"RX_VK_NULL_ATTACH": "1"}, {"null_attach": 1}, ["null_attach"], []),
+    # the targets a draw also samples, made uncompressed (RX_VK_SELF_READ_TARGETS, issue 21): on by default with AMD's drivers alone
+    (AMD_WIN, {"RX_VK_SELF_READ_TARGETS": "0"}, {"self_read_targets": 0}, ["self_read_targets"], []),
+    (AMD_LLPC, {"RX_VK_SELF_READ_TARGETS": "0"}, {"self_read_targets": 0}, ["self_read_targets"], []),
+    (RADV, {"RX_VK_SELF_READ_TARGETS": ""}, {}, [], []),
+    (NVIDIA, {"RX_VK_SELF_READ_TARGETS": "1"}, {"self_read_targets": 1}, ["self_read_targets"], []),
     # the translation's three fixes, either way on any GPU
     (NVIDIA, {"fetch_bounds": 2, "nan_bits": 2, "gather_offset": 2}, {"fetch_bounds": 1, "nan_bits": 1, "gather_offset": 1},
      ["fetch_bounds", "nan_bits", "gather_offset"], []),
@@ -820,13 +825,13 @@ static void env_case(int i, const D& d) {
     std::printf("ENV %d astc_on_cpu=%d batch_submits=%d compute_builds_serial=%d pcache_fetch_lock=%d split_before_draw=%d "
                 "ub_snapshot=%d split_ub_flush=%d occ_copy=%d mirrors=%d fsr4_tune=%d position_invariant=%d equal_depth_bias=%g "
                 "cap_spare_max=%lld staging_keep=%lld workers=%u acquire_ahead=%d mesh_fallback_strict_fmul=%d bc_copy_per_layer=%d a2c_in_pipeline=%d "
-                "replay_queue_priority=%lld fetch_bounds=%d nan_bits=%d gather_offset=%d sparse_keep=%d mirror_small=%d present_gate=%d null_attach=%d import_chunk_mb=%u texture_budget=%lld set=%u "
+                "replay_queue_priority=%lld fetch_bounds=%d nan_bits=%d gather_offset=%d sparse_keep=%d mirror_small=%d present_gate=%d null_attach=%d self_read_targets=%d import_chunk_mb=%u texture_budget=%lld set=%u "
                 "notes=%s\n",
                 i, (int)p.astc_on_cpu, (int)p.batch_submits, (int)p.compute_builds_serial, (int)p.pcache_fetch_lock,
                 (int)p.split_before_draw, (int)p.ub_snapshot, (int)p.split_ub_flush, (int)p.occ_copy, (int)p.mirrors, (int)p.fsr4_tune,
                 (int)p.position_invariant, (double)p.equal_depth_bias, mbs(p.cap_spare_max), mbs(p.staging_keep), p.workers, (int)p.acquire_ahead,
                 (int)p.mesh_fallback_strict_fmul, (int)p.bc_copy_per_layer, (int)p.a2c_in_pipeline, queue_priority_of(p),
-                (int)p.fetch_bounds, (int)p.nan_bits, (int)p.gather_offset, (int)p.sparse_keep, (int)p.mirror_small, (int)p.present_gate, (int)p.null_attach, (unsigned)p.import_chunk_mb, mbs(p.texture_budget), (unsigned)p.set_by_switch, p.switch_notes);
+                (int)p.fetch_bounds, (int)p.nan_bits, (int)p.gather_offset, (int)p.sparse_keep, (int)p.mirror_small, (int)p.present_gate, (int)p.null_attach, (int)p.self_read_targets, (unsigned)p.import_chunk_mb, mbs(p.texture_budget), (unsigned)p.set_by_switch, p.switch_notes);
     if (i == 0 || p.set_by_switch) log_block(1000 + i, p, f);   // (the block with switches set: still six lines under their length)
 }
 template <class P>

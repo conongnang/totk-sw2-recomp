@@ -557,7 +557,9 @@ read the rule before you simplify that code.
 5. **Clears after draws, and draws that sample a target their pass already wrote (or write a target an earlier draw of
    the pass sampled), get passes of their own** (`clear_after_draws`, `draw_hazards` in `vk_draw.cpp`). Within one pass
    the GPU orders attachment writes only with each other, not with texture reads. A draw that samples a target it
-   writes itself stays in the pass.
+   writes itself is no exception once its pass has written that target (`RX_VK_SELF_READ_PASS`); what its own
+   triangles write while it runs is `self_read.h`'s: the target uncompressed on AMD's drivers, and the soft ground
+   materials drawn depth first.
 6. **2D views of 3D textures need `VK_EXT_image_2d_view_of_3d`.** Without the extension, such a sample gets no view.
 7. **The CPU saturates first.** The game's threads, the replay, captures and pipeline compiles share the cores, and
    extra helper threads have lowered fps before. Measure thread counts (`HOS_THREAD_TIMES`, `HOS_SAMPLE`); never raise

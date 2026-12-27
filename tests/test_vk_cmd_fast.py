@@ -255,6 +255,11 @@ static bool writes_sampled_target(uint16_t writes, uint16_t sampled_targets) { r
 /* PACK_TEMPLATE_DATA */
 /* PUSH_CONSTANTS */
 /* BEGIN_PASS */
+static bool g_self_read_pass = true;   // (RX_VK_SELF_READ_PASS)
+static bool self_read_pass_on() { return g_self_read_pass; }
+static int64_t st_self_read_passes = 0;
+static int g_self_read_notes = 0;
+static void note_self_read(const Program&, const Targets&, uint16_t) { g_self_read_notes++; }
 /* DRAW_HAZARDS */
 
 template <class T> static T H(uint64_t v) { return (T)(uintptr_t)v; }
@@ -467,6 +472,49 @@ static void test_rt_serial_and_hazards() {
     CHECK(writes == 0x1 && samples == 0 && !g_pass.open && g_end_calls == ends_before + 1);
 }
 
+// (TotK NS2E, issue 21) A draw that samples a target it writes, when its pass has written that target before it: a pass of its own,
+// behind the barrier begin_pass makes. Alone, or with RX_VK_SELF_READ_PASS=0, it stays
+static void test_self_read_pass() {
+    VkCommandBuffer cmd = H<VkCommandBuffer>(1);
+    static Texture colour{}, other{};
+    Targets at{};
+    at.n = 2;
+    at.color[0] = &colour, at.color[1] = &other;
+    at.color_view[0] = H<VkImageView>(0x11), at.color_view[1] = H<VkImageView>(0x12);
+    at.rt_serial = 300;
+    Program p{};
+    NvnState s{};
+    g_fake_color_mask = 0x3, g_fake_depth_write = false;
+    // (the pass wrote, the draw samples: whether its pass goes on)
+    const auto stays = [&](uint16_t written, const Texture* samples, uint16_t sampled_before = 0) {
+        g_pass = Pass{};
+        begin_pass(cmd, at);
+        g_pass.written = written, g_pass.sampled_targets = sampled_before;
+        g_gfx_sampled.clear(), g_gfx_depth_sampled.clear();
+        if (samples) g_gfx_sampled.push_back(samples);
+        uint16_t sampled = 0;
+        CHECK(draw_hazards(cmd, p, s, at, sampled) == 0x3 && sampled == (samples ? 0x1 : 0x0));
+        return g_pass.open;
+    };
+    for (const bool fast : {true, false}) {
+        g_cmd_fast = fast, g_self_read_pass = true;
+        const int notes = g_self_read_notes;
+        const int64_t passes = st_self_read_passes;
+        CHECK(stays(0, &colour));          // the pass's first draw: nothing before it to wait for
+        CHECK(stays(0x2, &colour));        // the pass wrote the other target only
+        CHECK(stays(0x3, nullptr));        // a draw that samples none
+        CHECK(!stays(0x1, &colour));       // the hole: written, then read and written
+        CHECK(st_self_read_passes == passes + 1 && g_self_read_notes == notes + 3);
+        CHECK(!stays(0x1, &colour, 0x1));  // (a chain of them: the older rule's)
+        CHECK(st_self_read_passes == passes + 1);
+        g_self_read_pass = false;
+        CHECK(stays(0x1, &colour));
+        CHECK(!stays(0x1, &colour, 0x1));
+    }
+    g_cmd_fast = g_self_read_pass = true;
+    g_gfx_sampled.clear();
+}
+
 static void test_ab_switch() {
     g_fake_host.ab_value = fake_ab;
     g_ab_ret = 0;
@@ -482,6 +530,7 @@ int main() {
     test_template_layout_parity();
     test_push_constant_dedup_and_fallback();
     test_rt_serial_and_hazards();
+    test_self_read_pass();
     test_ab_switch();
     (void)st_passes;
     (void)work_since_barrier;

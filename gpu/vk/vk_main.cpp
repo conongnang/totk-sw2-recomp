@@ -684,6 +684,9 @@ bool create_device() {
 #endif
     VkPhysicalDeviceMaintenance5FeaturesKHR m5{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
     if (dev.maintenance5) *tail = &m5, tail = &m5.pNext;
+    // (TotK NS2E: these two are chained below, where the policy asks for them: self_read.h)
+    VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT loopf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};
+    VkPhysicalDeviceImageCompressionControlFeaturesEXT controlf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};
     VkPhysicalDeviceShaderAtomicFloatFeaturesEXT afloat{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT};
     if (atomic_float) *tail = &afloat, tail = &afloat.pNext;
     VkPhysicalDeviceDescriptorBufferFeaturesEXT descriptor_buffer{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT};
@@ -951,6 +954,32 @@ bool create_device() {
             logf("vk: an empty colour slot gets a dummy attachment (%s; RX_VK_NULL_ATTACH=0: left empty)",
                  dev.policy.set(Sw::null_attach) ? "asked for by its switch"
                                                  : "AMD's LLPC compiler, whose driver 26.12.1 drops the outputs after it");
+        // (TotK NS2E, issue 21) the two ways to have a colour target uncompressed (self_read.h), each asked for where the policy
+        // wants it and the driver has it
+        if (dev.policy.self_read_targets) {
+            const auto ask = [&](const char* ext, auto& has, const VkBool32& feature) {
+                if (!has_extension(exts, ext)) return false;
+                VkPhysicalDeviceFeatures2 card{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &has};
+                vkGetPhysicalDeviceFeatures2(dev.physical, &card);
+                if (!feature) return false;
+                want.push_back(ext);
+                *tail = &has, tail = &has.pNext;
+                return true;
+            };
+            dev.self_read.usage = ask(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME, loopf, loopf.attachmentFeedbackLoopLayout);
+            dev.self_read.control = ask(VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME, controlf, controlf.imageCompressionControl);
+        }
+        dev.self_read.compress = env_on("RX_VK_TARGET_COMPRESS");
+        if (dev.policy.self_read_targets)
+            logf("vk: colour targets a draw may sample while it writes them are made uncompressed (%s%s%s; %s; RX_VK_SELF_READ_TARGETS=0: as "
+                 "the driver likes)",
+                 dev.self_read.usage ? "the feedback loop usage bit" : "", dev.self_read.usage && dev.self_read.control ? ", " : "",
+                 dev.self_read.control ? "compression control"
+                 : dev.self_read.usage ? ""
+                                       : "NOT: this driver has no way to say it",
+                 dev.policy.set(Sw::self_read_targets) ? "asked for by its switch" : "AMD's drivers");
+        if (dev.self_read.compress)
+            logf("vk: RX_VK_TARGET_COMPRESS=1: colour targets are made with a list of their formats, which lets AMD's driver compress them (a test)");
         native_zstd_default.store(dev.policy.native_zstd_keep_core ? 2 : 1, std::memory_order_release);
         logf("vk: vendor fixes for %s (%s): out-of-bounds texel fetches 0 %d, NaN tests by bits %d, gather offset %d",
              dev.driver.driverName, dev.driver.driverInfo, (int)dev.policy.fetch_bounds, (int)dev.policy.nan_bits,
