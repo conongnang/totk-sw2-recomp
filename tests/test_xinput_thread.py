@@ -10,6 +10,10 @@ thread for 1.5 s as the game calls it. The fake has a controller in slot 0 holdi
 records which thread asks it. Checked: the game's thread never asks XInput, and the controller's A still reaches
 pads_read's reading. No device is read.
 
+The guide button (Xbox's, Home in the Controller menu button row) too: XInputGetState never tells of it, only the
+library's export 100, which writes a word more than XINPUT_STATE has. The fake library has both, as Windows' has, and
+its controller holds the guide button with A: it must reach pads_read's reading, where the Insert menu looks for it.
+
 python -I -B tests/test_xinput_thread.py [--cc gcc]
 """
 import argparse
@@ -68,12 +72,28 @@ static DWORD WINAPI fake_xinput(DWORD user, XINPUT_STATE *s) {
     if (fake_buttons) s->Gamepad.wButtons = XINPUT_GAMEPAD_A;
     return ERROR_SUCCESS;
 }
-static XInputGetStateFn xinput_get = fake_xinput;
+/* the library's export 100: the guide button too, and a word past XINPUT_STATE */
+static volatile int asked_with_guide;
+static DWORD WINAPI fake_xinput_ex(DWORD user, XINPUT_STATE *s) {
+    const DWORD r = fake_xinput(user, s);
+    if (r == ERROR_SUCCESS) {
+        const DWORD reserved = 0xFFFFFFFFu;
+        memcpy(s + 1, &reserved, sizeof reserved);
+        if (fake_buttons) s->Gamepad.wButtons |= 0x400;
+        __atomic_add_fetch(&asked_with_guide, 1, __ATOMIC_RELAXED);
+    }
+    return r;
+}
+static XInputGetStateFn xinput_get;   /* (loaded from the fake library below, as the game loads Windows') */
 
 #define LOAD_LIBRARY_SEARCH_SYSTEM32 0x800
-static HMODULE LoadLibraryExA(const char *name, void *file, unsigned flags) { (void)name; (void)file; (void)flags; return NULL; }
-static HMODULE LoadLibraryA(const char *name) { (void)name; return NULL; }
-static void *GetProcAddress(HMODULE m, const char *name) { (void)m; (void)name; return NULL; }
+static HMODULE LoadLibraryA(const char *name) { return strcmp(name, "xinput1_4.dll") ? NULL : (HMODULE)1; }
+static HMODULE LoadLibraryExA(const char *name, void *file, unsigned flags) { (void)file; (void)flags; return LoadLibraryA(name); }
+static void *GetProcAddress(HMODULE m, const char *name) {
+    (void)m;
+    if ((uintptr_t)name == 100) return (void *)fake_xinput_ex;
+    return (uintptr_t)name > 0xFFFF && !strcmp(name, "XInputGetState") ? (void *)fake_xinput : NULL;
+}
 static LONG InterlockedExchange(volatile LONG *p, LONG v) { return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST); }
 typedef pthread_rwlock_t SRWLOCK;
 #define SRWLOCK_INIT PTHREAD_RWLOCK_INITIALIZER
@@ -123,12 +143,13 @@ int main(void) {
     for (int i = 0; i < HOS_SW_N; i++) pad_bind[i][0] = pad_default[i], pad_bind[i][1] = -1;
     game_thread = pthread_self();
     const int64_t start = hos_now_ns();
-    int a_seen = 0;
+    int a_seen = 0, guide_seen = 0;
     while (hos_now_ns() - start < 1500000000LL) {   /* (past the empty slots' one-second retry) */
         uint64_t buttons = 0;
         int32_t stick[4] = {0};
         pads_read(&buttons, stick, NULL);
         a_seen |= (__atomic_load_n(&pad_raw_now, __ATOMIC_RELAXED) >> HOS_PAD_SOUTH) & 1;
+        guide_seen |= (__atomic_load_n(&pad_raw_now, __ATOMIC_RELAXED) >> HOS_PAD_GUIDE) & 1;
         Sleep(3);   /* (past pads_read's 2 ms cache) */
     }
     if (asked_on_game)
@@ -137,6 +158,8 @@ int main(void) {
     CHECK(asked_elsewhere > 0);
     CHECK(empty_asked_elsewhere >= 6);   /* (the three empty slots, asked again after a second, by the thread) */
     CHECK(a_seen);
+    CHECK(guide_seen);   /* (what opens the Insert menu: api services/menu_input.rs, the row's Home) */
+    CHECK(asked_with_guide > 0);
     /* (the keyboard policy's count: an idle XInput-only controller is a controller, and an unplugged one is not) */
     fake_buttons = 0;
     Sleep(120);
@@ -146,8 +169,8 @@ int main(void) {
     Sleep(1200);   /* (the disconnected slot is asked again after one second) */
     { uint64_t b = 0; int32_t st[4] = {0}; pads_read(&b, st, NULL); }
     CHECK(__atomic_load_n(&pad_count_now, __ATOMIC_RELAXED) == 0);
-    puts("PASS: XInput is read on a thread of its own, never the game's, and its pad still reaches pads_read; an idle "
-         "XInput-only controller counts as one, and its unplug counts as none");
+    puts("PASS: XInput is read on a thread of its own, never the game's, and its pad still reaches pads_read, its guide "
+         "button too; an idle XInput-only controller counts as one, and its unplug counts as none");
     return 0;
 }
 """

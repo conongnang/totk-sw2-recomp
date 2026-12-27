@@ -850,8 +850,13 @@ int hos_xinput_pads(void) { return (int)__atomic_load_n(&xinput_pads_now, __ATOM
    a slot with no controller in it is slow (it looks for the device again, a millisecond or more, longer with Bluetooth
    or a virtual pad's driver installed), and with no controller SDL reads, the game's input read asked all four empty
    slots each second, in one read. Players on a keyboard and mouse got that hitch every second, and a controller
-   plugged in "raised the frame rate". pads_read now takes the thread's last reading. */
+   plugged in "raised the frame rate". pads_read now takes the thread's last reading.
+
+   The guide button (Home in the Controller menu button row, its default) is only told of by xinput1_4.dll's export 100,
+   which has no name: XInputGetState leaves it out, so with SDL reading no pad, or in Windows' Xbox mode, it opened no
+   menu. SDL asks the same export. It writes a word past XINPUT_STATE. tests/test_xinput_thread.py */
 static int xinput_poll(int64_t now, uint64_t *out_raw, int32_t s[4]) {
+    enum { XINPUT_EXPORT_WITH_GUIDE = 100, XINPUT_GUIDE = 0x400 };
     static int64_t retry[XUSER_MAX_COUNT];
     static int was_connected[XUSER_MAX_COUNT];
     uint64_t raw = 0;
@@ -869,7 +874,10 @@ static int xinput_poll(int64_t now, uint64_t *out_raw, int32_t s[4]) {
             HMODULE x = LoadLibraryA("xinput1_4.dll");
             if (!x) x = LoadLibraryA("xinput9_1_0.dll");
 #endif
-            if (x) xinput_get = (XInputGetStateFn)GetProcAddress(x, "XInputGetState");
+#ifdef _WIN32   /* (by number: a name's place holds it. xinput9_1_0.dll has none, and gives the one by name) */
+            if (x) xinput_get = (XInputGetStateFn)GetProcAddress(x, (const char *)(uintptr_t)XINPUT_EXPORT_WITH_GUIDE);
+#endif
+            if (x && !xinput_get) xinput_get = (XInputGetStateFn)GetProcAddress(x, "XInputGetState");
         }
     }
     static const struct { WORD x; int b; } map[] = {
@@ -877,13 +885,13 @@ static int xinput_poll(int64_t now, uint64_t *out_raw, int32_t s[4]) {
         {XINPUT_GAMEPAD_Y, HOS_PAD_NORTH}, {XINPUT_GAMEPAD_LEFT_THUMB, HOS_PAD_LSTICK},
         {XINPUT_GAMEPAD_RIGHT_THUMB, HOS_PAD_RSTICK}, {XINPUT_GAMEPAD_LEFT_SHOULDER, HOS_PAD_LSHOULDER},
         {XINPUT_GAMEPAD_RIGHT_SHOULDER, HOS_PAD_RSHOULDER}, {XINPUT_GAMEPAD_START, HOS_PAD_START},
-        {XINPUT_GAMEPAD_BACK, HOS_PAD_BACK}, {XINPUT_GAMEPAD_DPAD_LEFT, HOS_PAD_LEFT},
+        {XINPUT_GAMEPAD_BACK, HOS_PAD_BACK}, {XINPUT_GUIDE, HOS_PAD_GUIDE}, {XINPUT_GAMEPAD_DPAD_LEFT, HOS_PAD_LEFT},
         {XINPUT_GAMEPAD_DPAD_UP, HOS_PAD_UP}, {XINPUT_GAMEPAD_DPAD_RIGHT, HOS_PAD_RIGHT},
         {XINPUT_GAMEPAD_DPAD_DOWN, HOS_PAD_DOWN}};
     for (int p = 0; p < XUSER_MAX_COUNT && xinput_get; p++) {
         if (now < retry[p]) continue;
-        XINPUT_STATE xs;
-        if (xinput_get((DWORD)p, &xs) != ERROR_SUCCESS) {
+        struct { XINPUT_STATE state; DWORD reserved; } got;   /* (export 100's: a word more) */
+        if (xinput_get((DWORD)p, &got.state) != ERROR_SUCCESS) {
             if (was_connected[p]) hos_log("hid: controller %d disconnected", p);
             was_connected[p] = 0;
             retry[p] = now + 1000000000LL;
@@ -891,6 +899,7 @@ static int xinput_poll(int64_t now, uint64_t *out_raw, int32_t s[4]) {
         }
         if (!was_connected[p]) hos_log("hid: controller %d connected", p);
         was_connected[p] = 1;
+        const XINPUT_STATE xs = got.state;
         const WORD w = xs.Gamepad.wButtons;
         for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
             if (w & map[i].x) raw |= 1ULL << map[i].b;
