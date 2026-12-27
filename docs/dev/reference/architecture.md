@@ -311,6 +311,12 @@ timestamps. It splits them into the time before the frame's first recording with
 line, `vk: frame overlap, by place`, gives a pair for each of the 2nd to 12th recordings, so you can see where in the
 frame the GPU waited (`gpu/vk/frame_overlap.h`). The `vk: frame ahead` lines count what arrived with the signal.
 
+With the render thread, `vk: catch-ups by cause (600 presents)` follows its line (`gpu/vk/catchup_causes.h`). A catch-up is one
+of the game's threads waiting until everything handed over before is replayed. The line names which of the game's calls it
+was (`nvnQueueFinish`, `ReadTexels`, `WriteTexels`, a remap of a virtual pool, a readback), how many of them were held, and
+for how long: for the render thread and then, for the first three, for the GPU. The first call of each kind held for 2 ms
+or more since the last line has a line of its own on the held thread, `vk: this thread was held ...`, with the address.
+
 ## Memory budget
 
 [`gpu/vk/mem_account.h`](../../../gpu/vk/mem_account.h) is the one place where the renderer's roughly twenty memory pools

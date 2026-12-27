@@ -362,6 +362,7 @@ static int64_t fps_rt_waited(int k) {
 struct {
     std::atomic<int64_t> lag_ns{0}, lag_max{0}, depth{0}, room_ns{0}, room_n{0}, catchup_ns{0}, catchup_n{0};
 } bh_st;
+namespace catchup { static void queue_waited(int64_t, int64_t, int64_t) {} }   // (the catch-ups by cause: tests/test_catchup_causes.py)
 // (what the queue's cut needs: vk_replay.cpp's declarations, faked)
 enum JobKind { JOB_SUBMIT, JOB_PRESENT, JOB_OTHER };
 struct Job {

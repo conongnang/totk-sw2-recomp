@@ -208,6 +208,45 @@ void memory_returns() {
     gate.leave(kPinnedMB);
     gate.leave(kPinnedMB);
 }
+void own_past_the_line() {
+    // (Longshot #3313: about 3 GB past the reserve, one mesh fallback compile of 8 GB by its weight in the driver)
+    using compute_gate::kHeavyMB;
+    const auto avail = [] { return kReserveMB + 3000; };
+    const auto now = [] { return true; };   // (enter: false where it would wait)
+    compute_gate::Gate gate;
+    gate.set(0, true, 0, true);
+    expect(gate.enter(kHeavyMB, avail, now), "the large compile starts: none runs");
+    expect(!gate.enter(kFreeMB, avail, now), "a game program's compile waits behind it");
+    unsigned most = 0;
+    uint64_t waits = 0, waits_before = 0;
+    gate.seen(&most, &waits_before);
+    gate.enter_now(kFreeMB, avail);
+    gate.seen(&most, &waits);
+    expect(most == 2 && waits == waits_before, "the renderer's own starts beside it, with no wait");
+    gate.leave(kHeavyMB);
+    expect(!gate.enter(kHeavyMB, avail, now), "it counts: the next large compile waits while it runs");
+    expect(gate.enter(kFreeMB, avail, now), "a small one fits beside it");
+    gate.leave(kFreeMB);
+    gate.leave(kFreeMB);
+    expect(gate.enter(kHeavyMB, avail, now), "and the large one starts once both left: the counts are back to none");
+    gate.leave(kHeavyMB);
+    // (the first of a batch: the budget worked out for it, as enter does)
+    std::atomic<uint64_t> room{0};
+    compute_gate::Gate first;
+    first.set(0, true, 0, true);
+    room = kReserveMB + 2 * kFreeMB;
+    first.enter_now(kFreeMB, [&] { return room.load(); });
+    expect(first.enter(kFreeMB, [&] { return room.load(); }, now), "one more fits beside the renderer's own, by the memory it found");
+    // (an asked limit: past it by one, and it still holds for the others until the running are under it again)
+    compute_gate::Gate asked;
+    asked.set(2, false);
+    expect(asked.enter(kFreeMB, avail, now) && asked.enter(kFreeMB, avail, now), "the two asked for");
+    asked.enter_now(kFreeMB, avail);
+    asked.leave(kFreeMB);
+    expect(!asked.enter(kFreeMB, avail, now), "one of the two left: the renderer's own has its place");
+    asked.leave(kFreeMB);
+    expect(asked.enter(kFreeMB, avail, now), "under the limit again");
+}
 }   // namespace
 
 int main() {
@@ -215,6 +254,7 @@ int main() {
     gate();
     stopped();
     memory_returns();
+    own_past_the_line();
     if (failures) return std::printf("%d checks failed\n", failures), 1;
     std::printf("compute_gate: ok\n");
     return 0;

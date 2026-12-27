@@ -9,7 +9,7 @@ lanes weighs more) fit in what was available, and its weight is available now.
 
 Compile and run the rule and the gate (tests/compute_gate_test.cpp): the budget the available memory gives, one compile always
 let through, one more only while its weight fits and the memory is there, never more than an asked limit, every compile given
-its turn, a stop that ends a wait.
+its turn, a stop that ends a wait, the renderer's own small pipelines past the line.
 And the source: every compile of a game compute program goes through the gate (cached_compute, and prepare_run's own call),
 a create call that only asks the caches takes no turn, and the gate is on by default on Mesa's Intel driver and on RADV
 with an integrated GPU on a PC with under 13 GB of RAM alone (#1398: a Radeon 760M PC with 12 GB killed for memory at a first
@@ -38,8 +38,8 @@ def function(source, head):
 
 def check_source():
     draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
-    cached = function(draw, "VkResult cached_compute(const VkComputePipelineCreateInfo* ci, VkPipeline* pl) {")
-    if cached.index("const ComputeTurn turn(*ci);") > cached.index("create_cached(guarded_compute_held, ci, pl)"):
+    cached = function(draw, "VkResult cached_compute(const VkComputePipelineCreateInfo* ci, VkPipeline* pl, bool own = false) {")
+    if cached.index("const ComputeTurn turn(*ci, own);") > cached.index("create_cached(guarded_compute_held, ci, pl)"):
         raise SystemExit("cached_compute compiles before it has its turn at the gate")
     if "if (!turn.ok()) return" not in cached:
         raise SystemExit("cached_compute compiles after a wait that was stopped")
@@ -109,8 +109,11 @@ def check_source():
     if own.find("compute_described = {};") < 0 or own.index("compute_described = {};") > own.index("const ComputeTurn turn(*ci);"):
         raise SystemExit("own_cache_compute_pipeline reaches the gate with the description of the game program this thread made last")
     shared = function(draw, "VkResult shared_compute_pipeline(const VkComputePipelineCreateInfo* ci, VkPipeline* out) {")
-    if shared.find("compute_described = {};") < 0 or shared.index("compute_described = {};") > shared.index("cached_compute(ci, out)"):
+    if shared.find("compute_described = {};") < 0 or shared.index("compute_described = {};") > shared.index("cached_compute(ci, out, now)"):
         raise SystemExit("shared_compute_pipeline reaches the gate with the description of the game program this thread made last")
+    # (Longshot #3313: that one alone passes the line, tests/test_compute_own_turn.py; every compile of a game program's waits in it)
+    if draw.count("cached_compute(ci, out, now)") != 1 or draw.count("gate->enter_now(") != 1:
+        raise SystemExit("another caller of cached_compute passes the gate's line")
     if turn.index("prepare_compiled();") > turn.index("compiling.erase(mine);"):
         raise SystemExit("a compile leaves the active list before the watchdog hears it ended: the short timeout can race the completion")
     if turn.index("gate->leave(weight);") > turn.index("malloc_trim(0);"):
