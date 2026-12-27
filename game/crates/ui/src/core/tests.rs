@@ -4626,6 +4626,45 @@ fn a_pad_keybind_of_one_input_takes_the_controllers_own_input_by_its_place() {
     assert_eq!(changes(&mut u), [Payload::Text("east".into())], "by its place, not by the A it is");
 }
 
+/// A pad Keybind with nothing pressed for five seconds stops by itself, with no change: a controller's way out, every
+/// button of its own being one to take. A button held is no quiet, the A that started it neither.
+#[test]
+fn a_pad_keybind_left_alone_for_five_seconds_stops_with_no_change() {
+    const EAST: u32 = 1 << 1;
+    const GL: u32 = 1 << 18;
+    const S: i64 = 1_000_000_000;
+    for pad in [json!("one"), json!(true)] {
+        let mut u = Ui::new();
+        u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+            ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": pad}], ["insert", 1, 2, 0],
+            ["mount", 1, "window", {"focus": true}]]));
+        u.tick(&Input::default());
+        let changes = |u: &mut Ui| u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).count();
+        let listens = |u: &mut Ui| u.core.output().flags & out::LISTENS_PAD != 0;
+        let at = |inputs: u32, now_ns: i64| Input {
+            inputs, pad: u32::from(inputs != 0), now_ns, flags: flag::PAD, ..Input::default()
+        };
+        u.tick(&Input { nav: navb::CONFIRM, ..at(EAST, S) });
+        u.tick(&at(EAST, 8 * S));
+        assert!(listens(&mut u), "{pad}: the A that started it held seven seconds");
+        u.tick(&at(0, 9 * S));
+        u.tick(&at(0, 13 * S));
+        assert!(listens(&mut u), "{pad}: four seconds of nothing");
+        u.tick(&at(0, 14 * S));
+        assert!(!listens(&mut u), "{pad}: five: it stopped");
+        assert_eq!(changes(&mut u), 0, "{pad}: with no change");
+        // (begun again, the time counts anew, and a button held is no quiet)
+        u.tick(&Input { nav: navb::CONFIRM, ..at(EAST, 20 * S) });
+        u.tick(&at(0, 21 * S));
+        u.tick(&at(0, 25 * S));
+        u.tick(&at(GL, 25 * S + 1));
+        u.tick(&at(GL, 40 * S));
+        assert!(listens(&mut u), "{pad}: held");
+        u.tick(&at(0, 41 * S));
+        assert_eq!(changes(&mut u), 1, "{pad}: and taken once let go");
+    }
+}
+
 /// A pad Keybind (`pad`: a keybind setting's second field in the Mods tab) takes the controller's buttons, never a key
 /// (the setting's check refuses a key's name as a `pad`: "\"pad\" is a button's name"). The controls pressed while it
 /// listens are its chord, named in `PadButton`'s order once all are let go; the button held as it began (the A that

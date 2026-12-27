@@ -203,6 +203,9 @@ const PARKED_ROOTS: usize = 16;
 const WAY_BACK_KEY: u16 = 0x79;
 const WAY_BACK_PRESSES: usize = 5;
 const WAY_BACK_SECONDS: f64 = 3.0;
+/// How long a pad Keybind listens with nothing pressed before it stops, ns: a controller's way out, since every one of
+/// its buttons is one to take.
+const PAD_LISTEN_NS: i64 = 5_000_000_000;
 /// The Switch's sixteen controls in [`Input::pad`]: what a pad Keybind takes.
 const PAD_BUTTONS: u32 = 0xFFFF;
 /// The gamepad inputs a one-input pad Keybind takes, a bit each (`binds::PAD_INPUTS`).
@@ -437,6 +440,9 @@ pub struct Core {
     /// A pad Keybind listening: the controls pressed since it began (its chord so far), and those held as it began,
     /// each left out until let go ([`Core::listen_pad`]).
     chord: [u32; 2],
+    /// Since when (the host's clock, ns) a pad Keybind has listened with nothing pressed: [`PAD_LISTEN_NS`] of it
+    /// stops it.
+    chord_quiet_since: Option<i64>,
     /// The themes there are and the player's place in them.
     themes: Arc<[Theme]>,
     chosen: i32,
@@ -713,6 +719,7 @@ impl Core {
             pad_held: 0,
             inputs_held: 0,
             chord: [0; 2],
+            chord_quiet_since: None,
             themes: Theme::built_in().into(),
             chosen: 0,
             language: String::new(),
@@ -840,6 +847,7 @@ impl Core {
         self.widgets.listening = k;
         // (a pad Keybind's chord starts empty; the controls held now, the A that started it, wait to be let go)
         self.chord = [0, if self.listens_one() { self.inputs_held } else { self.pad_held }];
+        self.chord_quiet_since = None;
     }
 
     fn dirty_root_of(&mut self, k: Key) {
@@ -4699,6 +4707,7 @@ impl Core {
     /// and pressed again. The controller's moves are no moves meanwhile (B, the D-pad and the shoulders are buttons to
     /// take); the keyboard's Esc stops it, Delete clears it (`""`), and no other key is a button. The game's window no
     /// longer in front ([`Input::pad_lost`]) stops it too, with no change: the buttons not seen held were not let go.
+    /// So do [`PAD_LISTEN_NS`] with no button down (the A that started it held counts as down): a controller's way out.
     /// One of one input (`pad: "one"`) takes the controller's own inputs ([`Input::inputs`]): the first pressed.
     fn listen_pad(&mut self, k: Key, inp: &Input) {
         let esc = inp.keys.contains(&vk::ESCAPE) || inp.pad_lost;
@@ -4715,8 +4724,11 @@ impl Core {
         let one = self.listens_one();
         let (trail, now, most) =
             if one { (inp.inputs_trail, inp.inputs, PAD_INPUTS_ALL) } else { (inp.pad_trail, inp.pad, PAD_BUTTONS) };
+        let mut quiet = true;
         for pad in trail.iter().chain([now]) {
             let pad = pad & most;
+            // (no button down at all, the one that started it too)
+            quiet &= pad == 0;
             let [was, held_before] = self.chord;
             let held_before = held_before & pad;
             let held = pad & !held_before;
@@ -4737,6 +4749,15 @@ impl Core {
                 self.dirty_root_of(k);
                 return;
             }
+        }
+        if !quiet || inp.now_ns == 0 {
+            self.chord_quiet_since = None;
+            return;
+        }
+        let since = *self.chord_quiet_since.get_or_insert(inp.now_ns);
+        if inp.now_ns - since >= PAD_LISTEN_NS {
+            self.set_listening(None);
+            self.dirty_root_of(k);
         }
     }
 

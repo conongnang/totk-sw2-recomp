@@ -678,7 +678,8 @@ declare module "longshot/ui/kit" {
   export function Slider(props: InputProps & { value: number; min: number; max: number; step?: number; unit?: string;
     displayScale?: number; options?: readonly string[]; commitOnRelease?: boolean; onChange?: (value: number) => void }):
     UiNode;
-  /** A key (or with pad, a controller's button) the player binds: its name; "Press a key" while it waits. */
+  /** A key (or with pad, a controller's button) the player binds: its name; "Press a key" while it waits. A pad's stops
+   *  by itself after five seconds with nothing pressed. */
   export function Keybind(props: InputProps & { value: string; pad?: boolean | "one"; onChange?: (key: string) => void }): UiNode;
   /** A text field (typed in the engine, input methods included): onChange as it is typed, onSubmit on Enter. */
   export function TextInput(props: InputProps & { value: string; placeholder?: string; maxLength?: number;
