@@ -24,7 +24,7 @@ finding a later agent needs.
 
   | Run | 1% low | Frames over 16.7 ms | Worst |
   |---|---|---|---|
-  | both fixes (`at-on1`, `at-on2`) | 59.2, 54.1 fps | 26, 38 | 28.6, 29.4 ms |
+  | both fixes (`at-on2`) | 54.1 fps | 38 | 29.4 ms |
   | without the atlas fix (`at-off1`, `at-off2`) | 43.5, 47.0 | 74, 73 | 35.2, 33.9 |
   | the build before it, link budget on (`lb-on1`, `lb-on2`) | 43.1, 37.7 | 70, 128 | 38.4, 60.0 |
   | the build before it, link budget off (`lb-off1`, `lb-off2`) | 38.8, 41.1 | 109, 100 | 96.8, 95.3 |
@@ -38,8 +38,11 @@ finding a later agent needs.
      before). And ReadTexels of a texture the GPU never wrote does not wait for the render thread and the GPU
      (`RX_VK_READ_TEXELS_NO_WAIT=0`: as before; 733 ms of waits in 600 presents without it, none with it).
 
+  A run of the walk counts only where its draws a frame stay with the others': enemies shoot at Link, and a hit can leave him
+  looking at the sky for the rest of it. `at-on1` (59.2 fps) did that from 50 s on (900 draws a frame, not 3,000) and is left out.
+
   Before both, WriteTexels' own wait for all GPU work (3,385 catch-ups, 23 s, in the user's play log) went with fix/ls-stalls
-  (`RX_VK_TEXELS_NO_WAIT`). **What is left** of the slow frames: pipelines and programs in 11 of 26 and 17 of 38 of them; the others
+  (`RX_VK_TEXELS_NO_WAIT`). **What is left** of the slow frames: pipelines and programs in 17 of 38 of them; the others
   are the main thread's own lateness, not looked into.
 - **Models drawn from old memory: found and fixed** (2026-12-25; released in 0.6.1, 0.6.0 does not have it). The user's
   report: after some play a body is not drawn at all (a bokoblin, only its horn there), at random, with "0 skipped" in the log.

@@ -24,7 +24,7 @@ and writes them, a cell at a time, into the atlas with WriteTexels.
 
 ## Measured
 
-The same walk, two runs each way, on one build (progress.md has the table): with both switches as they are, 1% low 59.2 and 54.1 fps, 26
-and 38 frames over 16.7 ms; with both at 0, 43.5 and 47.0 fps, 74 and 73 frames. Frames with over 2 ms of uploads: 1 and 1 against 36
-and 16. The log names the atlas uploaded with 96 to 224 KB, once 5,706 KB, where it was 17,386 KB each time. No "ReadTexels" is left in
+The same walk on one build (progress.md has the table): with both switches as they are, 1% low 54.1 fps, 38 frames over 16.7 ms (one run;
+a second left the route and is left out); with both at 0, 43.5 and 47.0 fps, 74 and 73 frames. Frames with over 2 ms of uploads: 1
+against 36 and 16. The log names the atlas uploaded with 96 to 224 KB, once 5,706 KB, where it was 17,386 KB each time. No "ReadTexels" is left in
 the catch-up lines.
