@@ -4340,26 +4340,18 @@ impl Core {
             let k = (t.serial, t.id);
             let tab_now = self.widgets.tab_of(k, &t.props);
             let n = u32::try_from(t.props.options.len()).unwrap_or(1).max(1);
-            // (the banner's menu is the tab bar's last stop: E past the last tab lands on it, Q from it goes back to
-            //  the tab bar, E from it to the first tab)
+            // (the bar is a ring, the banner's menu between its last tab and its first: E past the last tab or Q before
+            //  the first lands on it, E from it goes on to the first tab, Q to the last)
             let banner = hits.iter().find(|h| h.kind == Kind::Choice && h.props.banner).map(|h| (h.serial, h.id));
             let on_banner = banner.is_some() && cur.as_ref().is_some_and(|c| Some((c.serial, c.id)) == banner);
-            if on_banner && inp.nav & navb::TAB_PREV != 0 {
-                self.set_focus(Some(k));
+            if on_banner {
+                self.leave_banner(t, inp.nav & navb::TAB_PREV != 0);
                 return;
             }
-            // (the bar is a ring: E past the last tab, or Q before the first, lands on the banner's menu)
-            if !on_banner
-                && banner.is_some()
+            if banner.is_some()
                 && (inp.nav & navb::TAB_NEXT != 0 && tab_now + 1 >= n || inp.nav & navb::TAB_PREV != 0 && tab_now == 0)
             {
                 self.set_focus(banner);
-                return;
-            }
-            if on_banner && inp.nav & navb::TAB_NEXT != 0 {
-                let t = t.clone();
-                self.choose_tab(k, &t, 0, true);
-                self.set_focus(Some(k));
                 return;
             }
             let cur = tab_now;
@@ -4599,12 +4591,10 @@ impl Core {
                 return true;
             }
             Kind::Choice if horiz != 0 && p.banner => {
-                // (the banner's menu: Left goes back to the tab bar it ends; Right wraps to its first tab)
+                // (the banner's menu: Left goes to the last tab of the bar it ends; Right wraps to its first. By the
+                //  bar's direction: the menu is the host's banner's, and has none of the page's)
                 if let Some(t) = self.hits_of(w).into_iter().find(|x| x.kind == Kind::Tabs) {
-                    if horiz > 0 {
-                        self.choose_tab((t.serial, t.id), &t, 0, false);
-                    }
-                    self.set_focus(Some((t.serial, t.id)));
+                    self.leave_banner(&t, (inp.nav & navb::LEFT != 0) != t.rtl);
                 }
                 return true;
             }
@@ -4695,8 +4685,8 @@ impl Core {
     /// The focus moved `dir` from `cur` among window's controls `hits` (and its Lists).
     fn move_focus(&mut self, hits: &[Hit], cur: Option<&Hit>, dir: Dir) {
         self.tab_focus = None;
-        // (not the banner's menu: the tab bar's last stop, reached from it alone. Up and Down into a search over the
-        //  rows reach its field, not the button beside it (its focus key's ":keys"): Right reaches that)
+        // (not the banner's menu: a stop of the tab bar's ring, reached from it alone. Up and Down into a search over
+        //  the rows reach its field, not the button beside it (its focus key's ":keys"): Right reaches that)
         let into_search = matches!(dir, Dir::Up | Dir::Down) && !cur.is_some_and(Hit::is_search);
         let side = |h: &Hit| h.is_search() && h.props.focus_key.as_deref().is_some_and(|k| k.ends_with(":keys"));
         let focusable: Vec<&Hit> =
@@ -4799,6 +4789,23 @@ impl Core {
     /// A tab chosen by the player; `to_panel`: its panel's first control takes the focus once it shows (the tab keys and
     /// shoulder buttons), else the focus stays on the tab bar (Left and Right on it, a click).
     fn choose_tab(&mut self, k: Key, h: &Hit, t: u32, to_panel: bool) {
+        self.apply_tab(k, h, t, to_panel);
+    }
+
+    /// From the banner's menu to the tab bar `t`, at the tab on that side of the menu: its last (`back`) or its first.
+    /// Going back, a last tab shown already is not asked for again: a page takes that as a press on its title (the
+    /// Insert menu leaves the page open in the tab).
+    fn leave_banner(&mut self, t: &Hit, back: bool) {
+        let k = (t.serial, t.id);
+        let n = u32::try_from(t.props.options.len()).unwrap_or(1).max(1);
+        let to = if back { n - 1 } else { 0 };
+        if !back || self.widgets.tab_of(k, &t.props) != to {
+            self.choose_tab(k, t, to, false);
+        }
+        self.set_focus(Some(k));
+    }
+
+    fn apply_tab(&mut self, k: Key, h: &Hit, t: u32, to_panel: bool) {
         let n = u32::try_from(h.props.options.len()).unwrap_or(0);
         if t >= n {
             return;

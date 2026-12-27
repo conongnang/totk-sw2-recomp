@@ -767,6 +767,144 @@ fn the_hosted_pages_banner_tabs_move_by_the_tab_keys() {
     );
 }
 
+/// A page as the Insert menu's: Tabs whose page chooses the one shown, a row in each, and the banner's Exit after them.
+struct TabRing {
+    u: Ui,
+    shown: u32,
+}
+
+impl TabRing {
+    const TABS: Key = (1, 2);
+    const EXIT: Key = (1, 3);
+
+    fn new(tabs: u32, shown: u32, exit: bool) -> Self {
+        let titles: Vec<String> = (0..tabs).map(|t| format!("Tab {t}")).collect();
+        let mut ops = vec![
+            json!(["style", 1, {"size": {"width": 300, "height": 50}}]),
+            json!(["create", 1, "Box", null]),
+            json!(["create", 2, "Tabs", {"titles": titles, "selected": shown, "onChange": true}]),
+            json!(["insert", 1, 2, 0]),
+        ];
+        for t in 0..tabs {
+            ops.push(json!(["create", 10 + t, "Box", null]));
+            ops.push(json!(["create", 20 + t, "Pressable", {"style": 1, "onPress": true}]));
+            ops.push(json!(["insert", 10 + t, 20 + t, 0]));
+            ops.push(json!(["insert", 2, 10 + t, 0]));
+        }
+        if exit {
+            ops.push(json!(["create", 3, "Choice", {"options": ["Save", "Quit"], "value": -1, "banner": true,
+                "name": "power", "label": "Exit", "onChange": true}]));
+            ops.push(json!(["insert", 1, 3, 0]));
+        }
+        ops.push(json!(["mount", 1, "settings", null]));
+        let mut u = Ui::new();
+        u.commit(Value::Array(ops));
+        let mut ring = Self { u, shown };
+        ring.press(&menu_input(false, 0));
+        ring.press(&menu_input(false, 0));
+        ring
+    }
+
+    /// The tabs `input` asks for, each shown as it is asked.
+    fn press(&mut self, input: &Input) -> Vec<u32> {
+        let asked = self.ask(input);
+        for t in &asked {
+            self.show(*t);
+        }
+        asked
+    }
+
+    /// The tabs `input` asks for, none shown yet.
+    fn ask(&mut self, input: &Input) -> Vec<u32> {
+        self.u.tick(input);
+        let asked = changes(&mut self.u)
+            .into_iter()
+            .map(|p| {
+                let Payload::Number(n) = p else { panic!("a tab's number: {p:?}") };
+                (0..10).find(|t| f64::from(*t) == n).expect("a tab")
+            })
+            .collect();
+        self.u.tick(&menu_input(false, 0));
+        asked
+    }
+
+    /// The page shows tab `t`.
+    fn show(&mut self, t: u32) {
+        self.shown = t;
+        self.u.commit(json!([["set", 2, {"selected": t}]]));
+        self.u.tick(&menu_input(false, 0));
+    }
+
+    /// Where `count` presses of `input` stop: a tab's number, or None for Exit.
+    fn walk(&mut self, input: &Input, count: usize) -> Vec<Option<u32>> {
+        (0..count)
+            .map(|_| {
+                self.press(input);
+                (self.focus() != Some(Self::EXIT)).then_some(self.shown)
+            })
+            .collect()
+    }
+
+    fn focus(&self) -> Option<Key> {
+        self.u.core.focused().1
+    }
+}
+
+/// The tab keys go all the way round, Exit between the last tab and the first, both ways: Q (the pad's LB) on Exit
+/// went back to the first tab it came from, and on to Exit again. Left and Right on the tab bar go the same way round.
+#[test]
+fn the_tab_keys_and_the_tab_bars_arrows_go_all_the_way_round_both_ways() {
+    let nav = |nav| menu_input(false, nav);
+    let key = |k| Input { keys: vec![k], ..menu_input(false, 0) };
+    let on = [Some(1), Some(2), Some(3), None, Some(0)].repeat(2);
+    let back = [None, Some(3), Some(2), Some(1), Some(0)].repeat(2);
+    for (what, next, prev, bar) in [
+        ("RB and LB", nav(navb::TAB_NEXT), nav(navb::TAB_PREV), false),
+        ("E and Q", key(0x45), key(0x51), false),
+        ("End and Home", key(vk::END), key(vk::HOME), false),
+        ("Right and Left on the tab bar", nav(navb::RIGHT), nav(navb::LEFT), true),
+    ] {
+        let mut ring = TabRing::new(4, 0, true);
+        if bar {
+            ring.u.core.set_focus(Some(TabRing::TABS));
+        }
+        assert_eq!(ring.walk(&next, 10), on, "{what}: on");
+        assert_eq!(ring.walk(&prev, 10), back, "{what}: back");
+    }
+    let mut bare = TabRing::new(4, 0, false);
+    assert_eq!(bare.walk(&nav(navb::TAB_PREV), 5), [3, 2, 1, 0, 3].map(Some), "no Exit: from tab to tab");
+    assert_eq!(bare.walk(&nav(navb::TAB_NEXT), 5), [0, 1, 2, 3, 0].map(Some));
+}
+
+/// From Exit the tab keys and the arrows go to the tab on that side of it, whichever is shown (a click can leave the
+/// focus on Exit from any), and the focus to the tab bar. Going back to the last tab, shown already, does not ask for
+/// it again: the menu would take it as a press on its title, and leave the page open in it.
+#[test]
+fn exit_leads_to_the_last_tab_and_the_first_whichever_is_shown() {
+    for tabs in [4, 1] {
+        for shown in 0..tabs {
+            for (nav, to) in [(navb::TAB_PREV, tabs - 1), (navb::LEFT, tabs - 1), (navb::TAB_NEXT, 0), (navb::RIGHT, 0)]
+            {
+                let mut ring = TabRing::new(tabs, shown, true);
+                ring.u.core.set_focus(Some(TabRing::EXIT));
+                let asked = ring.press(&menu_input(false, nav));
+                let case = format!("{nav} on Exit, tab {shown} of {tabs} shown");
+                let back = nav == navb::TAB_PREV || nav == navb::LEFT;
+                assert_eq!(asked, if back && to == shown { vec![] } else { vec![to] }, "{case}");
+                assert_eq!((ring.shown, ring.focus()), (to, Some(TabRing::TABS)), "{case}");
+            }
+        }
+    }
+    // (a right-to-left page's tabs run from the right: its Left is the way on, its Right the way back)
+    for (nav, to) in [(navb::LEFT, 0), (navb::RIGHT, 3)] {
+        let mut ring = TabRing::new(4, 1, true);
+        ring.u.commit(json!([["style", 2, {"direction": "rtl"}], ["set", 1, {"style": 2}]]));
+        ring.press(&menu_input(false, 0));
+        ring.u.core.set_focus(Some(TabRing::EXIT));
+        assert_eq!(ring.press(&menu_input(false, nav)), [to], "{nav} on Exit, right to left");
+    }
+}
+
 #[test]
 fn a_slider_shows_its_value_and_a_compare_moves_by_the_arrows() {
     let mut p = crate::ops::NodeProps { min: 0.0, max: 2.0, step: 1.0, ..Default::default() };

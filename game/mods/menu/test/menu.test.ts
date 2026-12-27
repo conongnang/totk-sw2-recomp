@@ -1849,7 +1849,7 @@ export default {
     await showTabOf(game, "gameplay");
     assert.ok(!game.ui.query({ focusKey: "restart" }) && !game.ui.query({ focusKey: "quit" }), "not rows of Gameplay");
     const power = game.ui.find({ focusKey: "@power" });
-    // (the tab bar's last stop: E from the last tab, Q back)
+    // (a stop of the tab bar's ring: E from the last tab, Q back)
     const tabs = game.ui.find({ kind: "Tabs" });
     game.ui.change(tabs, (tabs.props?.options as string[]).length - 1);
     await drawn(game);
@@ -1868,6 +1868,13 @@ export default {
     game.ui.nav("tabPrev");
     await game.frames(2);
     assert.equal(game.ui.focused().control, power.id, "Q on the first tab: the power menu");
+    game.ui.nav("tabPrev");
+    await game.frames(2);
+    assert.equal(game.ui.find({ kind: "Tabs" }).props.selected, TABS.length - 1, "Q from it: on round to the last tab");
+    assert.equal(game.ui.focused().control, tabs.id, "on the tab bar");
+    game.ui.nav("tabNext");
+    await game.frames(2);
+    assert.equal(game.ui.focused().control, power.id, "and E back to it");
     game.ui.nav("confirm");
     await game.frames(2);
     assert.equal(game.ui.dropdown()?.control, power.id, "Enter opens its menu");

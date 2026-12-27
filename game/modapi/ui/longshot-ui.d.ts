@@ -390,7 +390,7 @@ declare module "longshot/ui" {
   /** The behaviour of the kit's Choice, with no look of its own: its children are its look (they take its states, as a
    *  Pressable's do). Left and Right step through the options (round at the ends), A opens them as a list over
    *  everything, the pointer opens that list; the value shown is its children's to draw. banner: a menu in the host's banner (the Insert menu's power menu): drawn as its icon (`name`) at the banner's
-   *  action place, reached from the page's top Tabs as their last stop (E past the last tab, Right on the last), its
+   *  action place, reached from the page's top Tabs, between their last tab and their first (E or Right past the last, Q or Left before the first), its
    *  options a dropdown under it; value -1 chooses none, and onChange(index) is the option picked. */
   export function ChoiceBase(props: InputProps & { options: readonly string[]; value: number;
     onChange?: (index: number) => void; banner?: boolean; name?: IconName }): UiNode;

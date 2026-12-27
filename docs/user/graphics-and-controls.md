@@ -381,8 +381,8 @@ Below it, **Controller** changes a controller only, such as its sticks, vibratio
 changes those alone.
 
 **Restart or quit** from the power button at the banner's right end, beside the version: click it, or press
-<kbd>E</kbd> past the last tab (Right on the tab bar's last tab), then <kbd>Enter</kbd>; choose Restart or Quit, each
-asked first.
+<kbd>E</kbd> past the last tab or <kbd>Q</kbd> before the first (Right or Left on the tab bar), then <kbd>Enter</kbd>;
+choose Restart or Quit, each asked first.
 
 **Change a binding** on the Controls tab's **Controls** page, then **Keyboard** or **Controller**: each control is a
 row, its name, then its two keys and **Reset** (or its two gamepad inputs). On the Keyboard page choose a key's box,
