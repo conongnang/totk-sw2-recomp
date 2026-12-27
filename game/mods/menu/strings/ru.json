@@ -731,8 +731,6 @@
  "your home folder": "домашней папке",
  "Controller": "Контроллер",
  "Cheats": "Читы",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Какие две клавиши нажимают каждую кнопку Switch, и переключение каждого управления.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Какие две кнопки геймпада нажимают каждую кнопку Switch, и переключение каждого управления.",
  " FPS": " FPS",
  " ms": " мс",
  " nits": " нит",
@@ -1154,5 +1152,9 @@
  "Combat": "Бой",
  "Shown on the map": "Показывать на карте",
  "Stopped": "Остановлено",
- "Start": "Запустить"
+ "Start": "Запустить",
+ "More": "Ещё",
+ "Clear": "Очистить",
+ "Keys": "Клавиши",
+ "Buttons": "Кнопки"
 }

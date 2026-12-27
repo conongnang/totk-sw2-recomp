@@ -731,8 +731,6 @@
  "your home folder": "홈 폴더",
  "Controller": "컨트롤러",
  "Cheats": "치트",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Switch의 각 버튼을 누르는 두 키와 각 조작의 토글.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Switch의 각 버튼을 누르는 두 게임패드 버튼과 각 조작의 토글.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " 니트",
@@ -1153,5 +1151,9 @@
  "Combat": "전투",
  "Shown on the map": "지도에 표시",
  "Stopped": "정지",
- "Start": "시작"
+ "Start": "시작",
+ "More": "더 보기",
+ "Clear": "지우기",
+ "Keys": "키",
+ "Buttons": "버튼"
 }

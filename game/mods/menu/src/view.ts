@@ -350,14 +350,18 @@ export function pickOf(id: string): { readonly page: string; readonly button: st
   return kind === "pick" && page && button ? { page, button } : null;
 }
 
-/** The Keyboard and Controller pages: the Controls page's bindings, each page its inputs. */
-export const BIND_PAGES: Readonly<Record<string, "keys" | "pad">> = { controls_keys: "keys", controls_pad: "pad" };
+/** The Controls page: every one of the game's controls, a line each. */
+export const CONTROLS_PAGE = "controls_page";
+/** The id of a binding's own page, which its … opens over the Controls page. */
+export const bindingPage = (key: string) => `binding:${key}`;
+/** That id's binding; null for another page. */
+export const bindingOf = (id: string): string | null => (id.startsWith("binding:") ? id.slice("binding:".length) : null);
 
-/** The tabs' and pages' declarations a search reads: each tab's and page's own, once (the Keyboard and Controller
- *  pages' are the Controls page's; a page of a tab's section is its tab's). Not the Mods tab's, which has none: what
+/** The tabs' and pages' declarations a search reads: each tab's and page's own, once (a page of a tab's section is its
+ *  tab's). Not the Mods tab's, which has none: what
  *  the search finds there is mods.ts's. */
 export const SEARCHED: readonly string[] = [...new Set([...TABS, ...PAGES]
-  .filter((p) => p.key !== "mods" && !BIND_PAGES[p.key]).map((p) => p.from?.tab ?? p.key))];
+  .filter((p) => p.key !== "mods").map((p) => p.from?.tab ?? p.key))];
 
 /** A setting a search can find, and the tab's or page's it is on (searchIndex says where that is), or a thing of the
  *  Mods tab's (`mods`; its panel, heading and focus ""). */
@@ -445,13 +449,10 @@ export function searchPart(source: string, decls: readonly SettingsHostDecl[],
         links.push({ opens: row.opens, panel: panel.key, label: row.label });
       if (row.kind === "line" || skip.includes(row.key))
         continue;
-      // (a binding is on the Keyboard page, listed from the Controls page's)
-      const binds = row.kind === "binding" || row.key === "bindings_reset";
       const options = optionTexts(row, stateOf(row.key));
       entries.push({ id: row.key, label: row.label, help: `${row.help} ${options.hints}`, tip: row.help,
         keywords: `${`${row.key} ${row.opens}`.replace(/[_:-]+/g, " ")} ${options.names}`,
-        panel: binds ? "controls_keys" : panel.key,
-        heading: binds ? "" : heading, focus: row.kind === "binding" ? `${row.key}:key${BIND.keys[0]}` : row.key });
+        panel: panel.key, heading, focus: row.kind === "binding" ? `${row.key}:key${BIND.keys[0]}` : row.key });
     }
   }
   return { entries, links,

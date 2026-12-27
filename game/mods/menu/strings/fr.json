@@ -722,8 +722,6 @@
  "your home folder": "votre dossier personnel",
  "Controller": "Manette",
  "Cheats": "Codes",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Les deux touches qui appuient sur chaque bouton de la Switch, et la bascule de chaque commande.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Les deux boutons de manette qui appuient sur chaque bouton de la Switch, et la bascule de chaque commande.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nits",
@@ -1141,5 +1139,9 @@
  "Zonai device dispensers": "Distributeurs d'artéfacts soneau",
  "Shown on the map": "Affichés sur la carte",
  "Stopped": "Arrêté",
- "Start": "Déclencher"
+ "Start": "Déclencher",
+ "More": "Plus",
+ "Clear": "Effacer",
+ "Keys": "Touches",
+ "Buttons": "Boutons"
 }

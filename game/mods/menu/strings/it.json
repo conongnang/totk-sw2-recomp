@@ -719,8 +719,6 @@
  "your home folder": "home",
  "Controller": "Controller",
  "Cheats": "Trucchi",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Quali due tasti premono ciascun pulsante della Switch, e l'alternanza di ogni comando.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Quali due pulsanti del controller premono ciascun pulsante della Switch, e l'alternanza di ogni comando.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nit",
@@ -1141,5 +1139,9 @@
  "Combat": "Combattimento",
  "Shown on the map": "Mostrati sulla mappa",
  "Stopped": "Fermo",
- "Start": "Avvia"
+ "Start": "Avvia",
+ "More": "Altro",
+ "Clear": "Cancella",
+ "Keys": "Tasti",
+ "Buttons": "Pulsanti"
 }

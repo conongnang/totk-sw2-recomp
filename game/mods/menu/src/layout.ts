@@ -149,13 +149,10 @@ export const PAGES: readonly Panel[] = [
   ] },
   { key: "ray_tracing_settings", label: "Ray tracing settings", entries: [] },
   { key: "discord_settings", label: "Discord status", entries: [] },
-  // (the bindings on two pages of their own, the keyboard's and the controller's (the grid of every input on one line
-  //  did not fit); the Controls page keeps the general rows, and Reset to defaults and the toggles at its end)
+  // (the general rows, then every binding on a line: its key and its gamepad input side by side, its … the rest of it
+  //  (the second key and input, its Toggle, Clear, Reset: the binding's own page, rows.tsx BindingPage); Reset to
+  //  defaults and the mods' keybinds' link at the end)
   { key: "controls_page", label: "Controls", entries: [
-    { link: "controls_keys", opens: "controls_keys", label: "Keyboard", after: "button_prompts",
-      help: "Which two keys press each of the Switch's buttons, and each control's Toggle." },
-    { link: "controls_pad", opens: "controls_pad", label: "Controller", after: "controls_keys",
-      help: "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle." },
     { heading: "bindings", label: "Controls" },
   ] },
   // (the cheats grouped by what they act on, the inventory on pages of its own, one a category)
@@ -190,8 +187,6 @@ export const PAGES: readonly Panel[] = [
     { heading: "songs", label: "Songs" },
     { heading: "other", label: "Other" },
   ] },
-  { key: "controls_keys", label: "Keyboard", entries: [] },
-  { key: "controls_pad", label: "Controller", entries: [] },
 ];
 
 /** The picking buttons whose row shows the value of the choice they pick from, by the button's key: its page checks

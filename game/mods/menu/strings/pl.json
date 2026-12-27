@@ -719,8 +719,6 @@
  "your home folder": "folderze domowym",
  "Controller": "Kontroler",
  "Cheats": "Kody",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Które dwa klawisze naciskają każdy przycisk Switcha, oraz przełączanie każdego sterowania.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Które dwa przyciski pada naciskają każdy przycisk Switcha, oraz przełączanie każdego sterowania.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nit",
@@ -1140,5 +1138,9 @@
  "Combat": "Walka",
  "Shown on the map": "Pokazane na mapie",
  "Stopped": "Zatrzymany",
- "Start": "Uruchom"
+ "Start": "Uruchom",
+ "More": "Więcej",
+ "Clear": "Wyczyść",
+ "Keys": "Klawisze",
+ "Buttons": "Przyciski"
 }

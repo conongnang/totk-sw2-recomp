@@ -719,8 +719,6 @@
  "your home folder": "pessoal",
  "Controller": "Controle",
  "Cheats": "Trapaças",
- "Which two keys press each of the Switch's buttons, and each control's Toggle.": "Quais duas teclas apertam cada botão do Switch, e a alternância de cada controle.",
- "Which two gamepad buttons press each of the Switch's buttons, and each control's Toggle.": "Quais dois botões do controle apertam cada botão do Switch, e a alternância de cada controle.",
  " FPS": " FPS",
  " ms": " ms",
  " nits": " nits",
@@ -1140,5 +1138,9 @@
  "Combat": "Combate",
  "Shown on the map": "Mostrados no mapa",
  "Stopped": "Parado",
- "Start": "Iniciar"
+ "Start": "Iniciar",
+ "More": "Mais",
+ "Clear": "Limpar",
+ "Keys": "Teclas",
+ "Buttons": "Botões"
 }
