@@ -72,6 +72,7 @@
 #include "longshot_env.h"
 #endif
 #include "vk_programs.h"
+#include "catchup_causes.h"   // (TotK NS2E: which of the game's calls waited for the render thread, for the log)
 #include "pick_watch.h"   // (TotK NS2E: what the CPU reads of Ultrahand's candidate list, for the log)
 #include "readback_late.h"
 #include "cxx_escape.h"   // (the replay's threads: their exceptions said, a start that fails at the commit limit stops as out of memory)
@@ -3906,7 +3907,9 @@ void finish() {
     gf_waited_ns = gf_now();
     FpsWait fw(fps_stats::kGpuWait);   // (the FPS counter's Breakdown)
     wait_queue_empty();
+    const int64_t t0 = catchup::now();
     wait_value(pushed.load());
+    catchup::gpu_waited(t0, catchup::now() - t0);
 }
 void wait_writebacks_reading(const void*, uint64_t) {}   // (nothing to write back: the GPU writes guest memory)
 /// (host: the CPU is about to read [gpu, gpu + size), nvnMemoryPoolInvalidateMappedRange / nvnBufferInvalidateMappedRange)
@@ -4579,6 +4582,7 @@ void invalidate(uint64_t gpu, uint64_t size) {
         uint64_t gpu, size;
         ~PickRead() { pick_watch_read(gpu, size); }
     } pick_read{gpu, size};
+    catchup::Held held(catchup::kReadback, gpu, size);   // (counted by its cause if it waits for the render thread)
     static const bool log_inv = env_on("RX_VK_LOG_INVALIDATE");
     static std::atomic<int> logged{0};
     if (log_inv && logged++ < 400) {
@@ -4832,6 +4836,7 @@ void invalidate(uint64_t gpu, uint64_t size) {
     // (RX_VK_ASYNC=1, the render thread: wait_queue_empty there waits for what was handed over before this call, nothing
     // forced)
     const bool unforced = !async_on() && sync_waits_on() && !per_queue_fences_off();
+    held.cause(catchup::kReadbackTexture);
     if (!texture_gpu_written_in(gpu, size)) {
         if (!replay_behind()) return;
         if (!tex_pages_any(gpu, size)) return;   // (no texture's storage there: buffers only)
@@ -8419,6 +8424,7 @@ namespace {
 void set_texture_pool_size(int) {}
 void read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* dst, uint64_t row,
                  uint64_t img) {
+    catchup::Held held(catchup::kReadTexels, t ? t->gpu : 0, t ? t->L.size : 0);
     finish();   // (what the submits before it wrote)
     std::lock_guard lk(replay_mu);
     {   // (RX_VK_LOG_READ_TEXELS=1: the CPU reading textures back, 200 lines: are they ones the GPU wrote?)
@@ -8441,6 +8447,7 @@ void read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcop
 bool replay_behind();
 void vmap_changing(uint64_t gpu, uint64_t size) {
     if (!size) return;
+    catchup::Held held(catchup::kRemap, gpu, size);
     static const bool log_calls = env_on("RX_VK_LOG_VMAP_CHANGING");   // (each call, 300 lines)
     static std::atomic<int> logged{0};
     // (the list of GPU-written textures is complete only once the replay has caught up: MK World unmaps a tile's pool
@@ -8465,6 +8472,7 @@ void vmap_changing(uint64_t gpu, uint64_t size) {
 }
 void write_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, const uint8_t* src,
                   uint64_t row, uint64_t img) {
+    catchup::Held held(catchup::kWriteTexels, t ? t->gpu : 0, t ? t->L.size : 0);
     finish();   // (after the submits before it read the texture)
     std::lock_guard lk(replay_mu);
     texture_read_texels(t, level, layer0, r, const_cast<uint8_t*>(src), row, img, true);
@@ -8735,6 +8743,9 @@ void bh_log() {
          (long long)bh_st.tex_exact.exchange(0), (long long)bh_st.rb_exact.exchange(0), bh_st.lag_ns.exchange(0) / 1e6 / frames,
          bh_st.lag_max.exchange(0) / 1e6);
     bh_st.held = 0;
+    char causes[1024];
+    catchup::line(causes, sizeof causes);
+    logf("vk: catch-ups by cause (600 presents): %s", causes);
     memory_capture_buffers_log();   // (RX_VK_CAP_READY: the capture buffers made, taken and let go)
     fo_log(frames);
 }
@@ -9694,6 +9705,7 @@ void wait_queue_empty() {
     std::unique_lock lk(q_mu);
     const uint64_t upto = q_handed;
     if (q_done >= upto) return;
+    const int64_t jobs = (int64_t)(upto - q_done);
     if (gate_on() && upto > gate_upto) {   // (on without their present)
         gate_upto = upto, gate_st.demands++;
         q_cv.notify_all();
@@ -9701,7 +9713,9 @@ void wait_queue_empty() {
     }
     const int64_t t0 = bh_now();
     rt_held_wait(lk, q_idle, [upto] { return q_done >= upto; });   // (the render thread held off: rescued)
-    bh_st.catchup_ns += bh_now() - t0, bh_st.catchup_n++;
+    const int64_t ns = bh_now() - t0;
+    bh_st.catchup_ns += ns, bh_st.catchup_n++;
+    catchup::queue_waited(t0, ns, jobs);   // (which of the game's calls it was)
 }
 /// (work handed to the replay thread and not yet recorded)
 bool replay_behind() {
@@ -10252,7 +10266,10 @@ void fill_replay_table(MkwVkRenderer& t) {
     t.nvn_wait = wait;
     t.nvn_skip_tail_wait = skip_tail_wait;
     t.wait_writebacks_reading = wait_writebacks_reading;
-    t.nvn_finish = finish;
+    t.nvn_finish = [] {
+        catchup::Held held(catchup::kQueueFinish);
+        finish();
+    };
     t.nvn_present = [](const nvn_tex* tex, const int crop[4]) { present_tagged(tex, crop, 0); };
     t.nvn_present_trial = present_tagged;
     t.turf_stats = turf_stats;
