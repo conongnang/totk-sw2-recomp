@@ -12,6 +12,20 @@ pub const SWITCH_N: usize = 16;
 /// The gamepad's inputs a control can take (`HOS_PAD_N`): 0 to `PAD_N - 1`.
 pub const PAD_N: i32 = 21;
 
+/// Each of those inputs' names by its place on the controller, in its code's order: what a one-input pad Keybind
+/// (`pad: "one"`) writes and the settings host's `bind` takes. (Longshot's names, `binds::chord`; `south` is the bottom
+/// face button, whatever letter is on it.)
+pub const PAD_INPUTS: [&str; 21] = [
+    "south", "east", "west", "north", "minus", "home", "plus", "ls", "rs", "l", "r", "dpadUp", "dpadDown", "dpadLeft",
+    "dpadRight", "zl", "zr", "gr", "gl", "gr2", "gl2",
+];
+
+/// The code of the gamepad input named `name` (any case); `None` for no such input.
+#[must_use]
+pub fn pad_input(name: &str) -> Option<u16> {
+    PAD_INPUTS.iter().position(|n| n.eq_ignore_ascii_case(name)).and_then(|i| u16::try_from(i).ok())
+}
+
 /// The controls by their number, each its setting's name after `bind_` and its lines' after `pad_` and `key_`.
 pub const NAMES: [&str; N] = [
     "a",

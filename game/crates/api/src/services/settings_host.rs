@@ -828,6 +828,10 @@ fn input_code(slot: i64, input: &Json) -> ApiResult<(u16, Option<u16>)> {
                 .ok_or_else(|| ApiError::argument(format!("{name:?} is no key's name (a Keybind's: \"F6\", \"A\")")))?;
             Some(vk)
         }
+        // (a gamepad's input by its place's name, as a one-input pad Keybind writes it: "south", "l", "gl")
+        J::String(name) if bind::PAD.contains(&slot) => Some(binds::pad_input(&name).ok_or_else(|| {
+            ApiError::argument(format!("{name:?} is no gamepad input a control takes (\"south\", \"l\")"))
+        })?),
         J::Bool(on) if slot == bind::TOGGLE => Some(u16::from(on)),
         J::Number(n) if !bind::KEY.contains(&slot) => Some(
             n.as_u64()
@@ -837,7 +841,7 @@ fn input_code(slot: i64, input: &Json) -> ApiResult<(u16, Option<u16>)> {
         ),
         _ => {
             return Err(ApiError::argument(
-                "input: a gamepad's code (slots 0 and 1), a key's name (2 and 3), 0 or 1 (4), or null",
+                "input: a gamepad's code or input's name (slots 0 and 1), a key's name (2 and 3), 0 or 1 (4), or null",
             ));
         }
     };
@@ -2351,7 +2355,9 @@ mod tests {
         assert_eq!(input_code(2, &j("null")).expect("clear"), (2, None));
         assert_eq!(input_code(4, &j("true")).expect("toggle"), (4, Some(1)));
         assert!(input_code(2, &j("5")).is_err(), "a key by its name");
-        assert!(input_code(0, &j("\"F7\"")).is_err(), "a pad's input by its code");
+        assert!(input_code(0, &j("\"F7\"")).is_err(), "a pad's input by its code, or its place's name");
+        assert_eq!(input_code(1, &j("\"south\"")).expect("pad"), (1, Some(0)));
+        assert_eq!(input_code(0, &j("\"gl2\"")).expect("pad"), (0, Some(20)), "the last");
         assert!(input_code(5, &j("1")).is_err(), "no slot 5");
         assert!(input_code(0, &j("65535")).is_err(), "the clear code is null's");
     }

@@ -120,6 +120,7 @@ pub(crate) fn input(inp: &mut Input, width: u32, height: u32) -> (f32, f32, f32)
     let p: Present = menu::with(|m| m.present(&read, &host::key_held, &host::keyboard_counts));
     if p.pad_held {
         inp.pad = controls;
+        inp.inputs = raw & ((1 << binds::PAD_N) - 1);
     }
     inp.pad_lost = p.pad_lost;
     apply(inp, &p, width, height, settings.as_ref().map_or(0, |s| s.menu_size))

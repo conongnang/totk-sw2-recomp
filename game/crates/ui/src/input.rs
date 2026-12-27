@@ -419,6 +419,16 @@ impl PadTrail {
         }
     }
 
+    /// This trail after an earlier present's: that one's changes, the `pad` it ended on, then these.
+    #[must_use]
+    pub fn after(&self, mut earlier: PadTrail, pad: u32) -> PadTrail {
+        earlier.push(pad);
+        for p in self.iter() {
+            earlier.push(p);
+        }
+        earlier
+    }
+
     /// The changes kept.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -467,6 +477,11 @@ pub struct Input {
     /// The controls held in the earlier presents the UI did not take yet ([`Input::absorb`]), oldest first: so presses
     /// and let-gos between two ticks keep their order ([`Input::pad`] is the last present's).
     pub pad_trail: PadTrail,
+    /// The controller's own inputs held now, whatever is bound to them, a bit each in `binds::PAD_INPUTS`' order: what a
+    /// pad Keybind of one input takes. The game fills it, as `pad`.
+    pub inputs: u32,
+    /// Those of the earlier presents the UI did not take yet, as `pad_trail`.
+    pub inputs_trail: PadTrail,
     /// The game's window is not in front: the controller is not the player's here (not that every control was let go).
     /// The game says it (`longshot-game` `menu_input.rs`).
     pub pad_lost: bool,
@@ -518,12 +533,8 @@ impl Input {
         self.wheel = [self.wheel[0] + earlier.wheel[0], self.wheel[1] + earlier.wheel[1]];
         // (the controls held in each present, in their order: a tap between two ticks is still taken, and a press after
         //  a let-go is not one chord with the press before it; the front lost in any of them is lost)
-        let mut trail = earlier.pad_trail;
-        trail.push(earlier.pad);
-        for p in self.pad_trail.iter() {
-            trail.push(p);
-        }
-        self.pad_trail = trail;
+        self.pad_trail = self.pad_trail.after(earlier.pad_trail, earlier.pad);
+        self.inputs_trail = self.inputs_trail.after(earlier.inputs_trail, earlier.inputs);
         self.pad_lost |= earlier.pad_lost;
         self.dt += earlier.dt;
         if !earlier.keys.is_empty() {
@@ -553,6 +564,8 @@ impl Input {
             && self.buttons == last.buttons
             && self.pad == last.pad
             && self.pad_trail.is_empty()
+            && self.inputs == last.inputs
+            && self.inputs_trail.is_empty()
             && self.pad_lost == last.pad_lost
             && self.flags == last.flags
             && self.host == last.host

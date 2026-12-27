@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::anim::{Group, Look, Motion, NodeAnim, prop};
 use crate::atlas::{Atlas, Miss};
-use crate::doc::{ImageRef, ModDoc};
+use crate::doc::{ImageRef, ModDoc, Node};
 use crate::draw::{DrawList, Frame, ImageInfo, RootGroup, Texture, Transform, root};
 use crate::events::{Event, Kind as Ev, Payload};
 use crate::input::{Input, Output, PopoutAsk, button, flag, nav as navb, out, vk};
@@ -205,6 +205,8 @@ const WAY_BACK_PRESSES: usize = 5;
 const WAY_BACK_SECONDS: f64 = 3.0;
 /// The Switch's sixteen controls in [`Input::pad`]: what a pad Keybind takes.
 const PAD_BUTTONS: u32 = 0xFFFF;
+/// The gamepad inputs a one-input pad Keybind takes, a bit each (`binds::PAD_INPUTS`).
+const PAD_INPUTS_ALL: u32 = (1 << binds::PAD_N) - 1;
 
 /// How long the hosted page's density eases, seconds (the menu's frame's transitions are the same).
 pub const DENSITY_EASE: f32 = 0.18;
@@ -430,6 +432,8 @@ pub struct Core {
     pad: bool,
     /// The Switch's controls held in the last present ([`Input::pad`]): those held as a pad Keybind starts listening.
     pad_held: u32,
+    /// The controller's own inputs held then ([`Input::inputs`]): those held as a one-input pad Keybind starts.
+    inputs_held: u32,
     /// A pad Keybind listening: the controls pressed since it began (its chord so far), and those held as it began,
     /// each left out until let go ([`Core::listen_pad`]).
     chord: [u32; 2],
@@ -707,6 +711,7 @@ impl Core {
             compacts: 0,
             pad: false,
             pad_held: 0,
+            inputs_held: 0,
             chord: [0; 2],
             themes: Theme::built_in().into(),
             chosen: 0,
@@ -834,7 +839,7 @@ impl Core {
         }
         self.widgets.listening = k;
         // (a pad Keybind's chord starts empty; the controls held now, the A that started it, wait to be let go)
-        self.chord = [0, self.pad_held];
+        self.chord = [0, if self.listens_one() { self.inputs_held } else { self.pad_held }];
     }
 
     fn dirty_root_of(&mut self, k: Key) {
@@ -1681,6 +1686,7 @@ impl Core {
         }
         self.pad = input.has(flag::PAD);
         self.pad_held = input.pad;
+        self.inputs_held = input.inputs;
         let bar_moved = self.ease_hint_bar(input);
         let was_hosted = self.hosted;
         let hosted = self.host_page(input);
@@ -4693,6 +4699,7 @@ impl Core {
     /// and pressed again. The controller's moves are no moves meanwhile (B, the D-pad and the shoulders are buttons to
     /// take); the keyboard's Esc stops it, Delete clears it (`""`), and no other key is a button. The game's window no
     /// longer in front ([`Input::pad_lost`]) stops it too, with no change: the buttons not seen held were not let go.
+    /// One of one input (`pad: "one"`) takes the controller's own inputs ([`Input::inputs`]): the first pressed.
     fn listen_pad(&mut self, k: Key, inp: &Input) {
         let esc = inp.keys.contains(&vk::ESCAPE) || inp.pad_lost;
         if esc || inp.keys.contains(&vk::DELETE) {
@@ -4705,28 +4712,47 @@ impl Core {
         }
         // (each present merged since the last tick in its order, then this one's: the chord ends at the first that let
         // every control it took go)
-        for pad in inp.pad_trail.iter().chain([inp.pad]) {
-            let pad = pad & PAD_BUTTONS;
-            let [got, held_before] = self.chord;
+        let one = self.listens_one();
+        let (trail, now, most) =
+            if one { (inp.inputs_trail, inp.inputs, PAD_INPUTS_ALL) } else { (inp.pad_trail, inp.pad, PAD_BUTTONS) };
+        for pad in trail.iter().chain([now]) {
+            let pad = pad & most;
+            let [was, held_before] = self.chord;
             let held_before = held_before & pad;
             let held = pad & !held_before;
-            let got = got | held;
+            let mut got = was | held;
+            // (one input: the first pressed, the lowest when several come together; the others only wait to be let go)
+            if one && got != 0 {
+                got = if was != 0 { was } else { 1 << got.trailing_zeros() };
+            }
             self.chord = [got, held_before];
             if got != 0 && held == 0 {
                 self.set_listening(None);
-                self.post_if(k, want::CHANGE, Ev::Change, Payload::Text(pad_name(got)));
+                let name = if one {
+                    usize::try_from(got.trailing_zeros()).ok().and_then(|i| binds::PAD_INPUTS.get(i)).map(|n| (*n).to_owned())
+                } else {
+                    None
+                };
+                self.post_if(k, want::CHANGE, Ev::Change, Payload::Text(name.unwrap_or_else(|| pad_name(got))));
                 self.dirty_root_of(k);
                 return;
             }
         }
     }
 
+    /// The Keybind listening's node, if one listens.
+    fn listening_node(&self) -> Option<&Node> {
+        self.widgets.listening.and_then(|k| self.mods.get(&k.0).and_then(|d| d.nodes.get(&k.1)))
+    }
+
     /// The Keybind listening is a pad's (`pad`): it takes the controller's buttons, not keys.
     fn listens_pad(&self) -> bool {
-        self.widgets
-            .listening
-            .and_then(|k| self.mods.get(&k.0).and_then(|d| d.nodes.get(&k.1)))
-            .is_some_and(|n| n.props.pad)
+        self.listening_node().is_some_and(|n| n.props.pad)
+    }
+
+    /// The Keybind listening takes one of the controller's own inputs (`pad: "one"`).
+    fn listens_one(&self) -> bool {
+        self.listening_node().is_some_and(|n| n.props.pad_one)
     }
 
     /// A text being typed (`k`) takes the keys and the text.
@@ -5442,6 +5468,10 @@ impl Core {
             }
             if !p.options.is_empty() {
                 props.insert("options".into(), p.options.iter().map(|t| serde_json::Value::from(&**t)).collect());
+            }
+            // (a Keybind that takes a controller's button or chord: "one" for one input, a game control's)
+            if p.pad {
+                props.insert("pad".into(), if p.pad_one { "one".into() } else { true.into() });
             }
             if let Some(i) = p.selected_index {
                 props.insert("selected".into(), i.into());

@@ -396,7 +396,7 @@ declare module "longshot/ui" {
     onChange?: (index: number) => void; banner?: boolean; name?: IconName }): UiNode;
   /** The behaviour of the kit's Keybind, with no look of its own: A or a click waits for the next key (or with pad, a
    *  controller's button), Delete clears it (""). Its children are its look; they are `selected` while it waits. */
-  export function KeybindBase(props: InputProps & ChildrenProps & { value: string; pad?: boolean;
+  export function KeybindBase(props: InputProps & ChildrenProps & { value: string; pad?: boolean | "one";
     onChange?: (key: string) => void }): UiNode;
   /** The behaviour of the kit's TextInput: its text, caret and selection drawn by the engine, its box its style's. A text field: typed in Rust (IME included); onChange as it is typed, onSubmit on Enter. */
   export function TextInputBase(props: InputProps & { value: string; placeholder?: string; maxLength?: number;
@@ -679,7 +679,7 @@ declare module "longshot/ui/kit" {
     displayScale?: number; options?: readonly string[]; commitOnRelease?: boolean; onChange?: (value: number) => void }):
     UiNode;
   /** A key (or with pad, a controller's button) the player binds: its name; "Press a key" while it waits. */
-  export function Keybind(props: InputProps & { value: string; pad?: boolean; onChange?: (key: string) => void }): UiNode;
+  export function Keybind(props: InputProps & { value: string; pad?: boolean | "one"; onChange?: (key: string) => void }): UiNode;
   /** A text field (typed in the engine, input methods included): onChange as it is typed, onSubmit on Enter. */
   export function TextInput(props: InputProps & { value: string; placeholder?: string; maxLength?: number;
     multiline?: boolean; onChange?: (text: string) => void; onSubmit?: (text: string) => void }): UiNode;

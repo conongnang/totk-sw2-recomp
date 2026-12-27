@@ -4640,7 +4640,7 @@ The question to ask before an input is bound (`F7 is used by Jump.`), or `""` wh
 | Feature | `settingsHost.bindQuestion` |
 | `key` | `string`: The binding's key. |
 | `slot` | `int`: The slot, 0 to 4. |
-| `input` | [`value`](#values): A gamepad's input by its code, a key by its name (`F7`), the toggle 0 or 1, null for none. |
+| `input` | [`value`](#values): A gamepad's input by its code or its place's name (`south`), a key by its name (`F7`), the toggle 0 or 1, null for none. |
 | Returns | `string`: The question (`""`: none). |
 | Throws | `ArgumentError`, `ContextError`, `PermissionError`, `NotAvailableError`, `SettingsHostError` |
 
