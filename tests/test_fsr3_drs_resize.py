@@ -13,7 +13,9 @@ gpu/vk/vk_fsr3.cpp against lightweight Vulkan spies:
 4. Partial allocation failure and release() clean up all images and zero cached dimensions (max_render_size too).
 5. A fixed render scale (opts.resolution != 0) allocates at the render size alone (1280x720) and reuses only that exact
    size; switching Auto -> fixed reclaims the larger images at once, and fixed -> Auto grows them once.
-6. The accumulate pass at half precision (RX_VK_FSR3_ACCUM_FP16) needs the switch, shaderFloat16 and shaderInt16, and the
+6. The faster secondary passes (RX_VK_FSR3_SEC_FAST): the reactivity pass that reads no mask only when none is bound, the
+   pyramid's mips cleared only on a step down, and with =0 the stock passes and a clear a frame.
+7. The accumulate pass at half precision (RX_VK_FSR3_ACCUM_FP16) needs the switch, shaderFloat16 and shaderInt16, and the
    full-precision pass runs when its pipeline is not made.
 
     python -I -B tests/test_fsr3_drs_resize.py --cxx <compiler> --headers <Vulkan-Headers/include>
@@ -121,18 +123,20 @@ static void flush_mapped_range(VmaAllocation, VkDeviceSize, VkDeviceSize) {}
 namespace {
 enum PassId : size_t {
     P_PREPARE_INPUTS,
+    P_PREPARE_INPUTS_LDS,
     P_LUMA_PYRAMID,
     P_LUMA_PYRAMID_NOWAVE,
     P_SHADING_CHANGE_PYRAMID,
     P_SHADING_CHANGE_PYRAMID_NOWAVE,
     P_SHADING_CHANGE,
     P_PREPARE_REACTIVITY,
+    P_PREPARE_REACTIVITY_NO_REACTIVE,
     P_LUMA_INSTABILITY,
     P_ACCUMULATE,
     P_ACCUMULATE_FP16,
     kPassCount
 };
-static constexpr int PASSES[kPassCount]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+static constexpr int PASSES[kPassCount]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 static bool g_want_accum_fp16 = false;
 static bool g_fail_accum_fp16 = false;
 static size_t g_last_accum_pass = 0;
@@ -147,9 +151,13 @@ struct AllocEvent { Image* slot; uint32_t w, h, levels; VkFormat fmt; };
 static std::vector<AllocEvent> allocs;
 static std::vector<Image*> drops;
 static std::vector<VkImage> barrier_images;
+static std::vector<VkImage> cleared_images;
 static int clear_calls = 0;
 static int lut_copies = 0;
 static int dispatch_passes = 0;
+static std::vector<size_t> dispatched;
+static bool test_sec_fast = true;
+static bool sec_fast() { return test_sec_fast; }
 static int fail_alloc_at = -1;
 static int alloc_counter = 0;
 
@@ -157,9 +165,11 @@ static void reset_spies() {
     allocs.clear();
     drops.clear();
     barrier_images.clear();
+    cleared_images.clear();
     clear_calls = 0;
     lut_copies = 0;
     dispatch_passes = 0;
+    dispatched.clear();
     fail_alloc_at = -1;
     alloc_counter = 0;
 }
@@ -200,15 +210,18 @@ static bool make_image(Image& t, VkFormat fmt, uint32_t w, uint32_t h, uint32_t 
 
 static void memory_barrier(VkCommandBuffer, VkPipelineStageFlags2, VkAccessFlags2, VkPipelineStageFlags2, VkAccessFlags2) {}
 static void record_pass(VkCommandBuffer, size_t pass, const Resource*, size_t, uint32_t, uint32_t) {
+    CHECK(g.passes[pass].pipeline != VK_NULL_HANDLE);
     dispatch_passes++;
+    dispatched.push_back(pass);
     if (pass == P_ACCUMULATE || pass == P_ACCUMULATE_FP16) g_last_accum_pass = pass;
 }
 static void vkCmdPipelineBarrier2(VkCommandBuffer, const VkDependencyInfo* di) {
     for (uint32_t i = 0; i < di->imageMemoryBarrierCount; i++)
         barrier_images.push_back(di->pImageMemoryBarriers[i].image);
 }
-static void vkCmdClearColorImage(VkCommandBuffer, VkImage, VkImageLayout, const VkClearColorValue*, uint32_t,
+static void vkCmdClearColorImage(VkCommandBuffer, VkImage image, VkImageLayout, const VkClearColorValue*, uint32_t,
                                  const VkImageSubresourceRange*) {
+    cleared_images.push_back(image);
     clear_calls++;
 }
 static void vkCmdCopyBufferToImage(VkCommandBuffer, VkBuffer, VkImage, VkImageLayout, uint32_t, const VkBufferImageCopy*) {
@@ -234,6 +247,9 @@ static Inputs make_inputs(uint32_t rw, uint32_t rh, uint32_t uw, uint32_t uh, bo
     return in;
 }
 
+static bool ran(size_t pass) { return std::find(dispatched.begin(), dispatched.end(), pass) != dispatched.end(); }
+static int mips_cleared() { return (int)std::count(cleared_images.begin(), cleared_images.end(), g.spd_mips.image); }
+
 int main() {
     const VkCommandBuffer cmd = (VkCommandBuffer)(uintptr_t)1;
 
@@ -253,7 +269,8 @@ int main() {
     CHECK(barrier_images.size() == 22);
     CHECK(lut_copies == 1);
     CHECK(dispatch_passes == 7);
-    CHECK(clear_calls > 22);
+    CHECK(clear_calls == 27);   // (22 for the first frame, the nearest depth, the SPD counter twice, 2 for the reset)
+    CHECK(mips_cleared() == 1);
     CHECK(!g.first_evaluation && g.lut_uploaded);
     {
         Constants k{};
@@ -276,7 +293,9 @@ int main() {
     CHECK(upscale(cmd, make_inputs(1440, 810, 1920, 1080)));
     CHECK(allocs.size() == 0 && drops.size() == 0);
     CHECK(barrier_images.size() == 0 && lut_copies == 0);
-    CHECK(dispatch_passes == 7 && clear_calls == 4);
+    CHECK(dispatch_passes == 7 && clear_calls == 3);   // (a step up leaves the pyramid's mips as they are)
+    CHECK(mips_cleared() == 0);
+    CHECK(ran(P_PREPARE_INPUTS_LDS) && ran(P_PREPARE_REACTIVITY_NO_REACTIVE));
     {
         Constants k{};
         std::memcpy(&k, g_uniform_mem, sizeof k);
@@ -287,11 +306,16 @@ int main() {
     }
 
     // 3. DRS step UP to 100% (1920x1080) and step DOWN to 58% (1114x626): still 0 allocs, 0 drops, history intact.
+    // The step down clears the pyramid's mips once (the luma pyramid's tail reads mip 5 past what a smaller frame writes);
+    // the next frame of that size does not.
     reset_spies();
     CHECK(prepare_sizes(1920, 1080, 1920, 1080) == 1);
     CHECK(upscale(cmd, make_inputs(1920, 1080, 1920, 1080)));
+    CHECK(clear_calls == 3);
+    reset_spies();
     CHECK(prepare_sizes(1114, 626, 1920, 1080) == 1);
     CHECK(upscale(cmd, make_inputs(1114, 626, 1920, 1080)));
+    CHECK(clear_calls == 4 && mips_cleared() == 1);
     CHECK(allocs.size() == 0 && drops.size() == 0);
     CHECK(barrier_images.size() == 0 && lut_copies == 0);
     {
@@ -302,6 +326,39 @@ int main() {
         CHECK(k.max_render_size[0] == 1920 && k.max_render_size[1] == 1080);
         CHECK(k.frame_index == 3.0f);
     }
+
+    reset_spies();
+    CHECK(upscale(cmd, make_inputs(1114, 626, 1920, 1080)));
+    CHECK(clear_calls == 3 && mips_cleared() == 0);
+    // (narrower but taller: still a shrink)
+    reset_spies();
+    CHECK(prepare_sizes(1024, 768, 1920, 1080) == 1);
+    CHECK(upscale(cmd, make_inputs(1024, 768, 1920, 1080)));
+    CHECK(clear_calls == 4 && mips_cleared() == 1);
+    // 3b. With a reactive mask the stock prepare_reactivity runs, which reads it.
+    reset_spies();
+    Inputs with_reactive = make_inputs(1024, 768, 1920, 1080);
+    with_reactive.reactive = (VkImageView)(uintptr_t)0xA004;
+    CHECK(upscale(cmd, with_reactive));
+    CHECK(ran(P_PREPARE_INPUTS_LDS) && ran(P_PREPARE_REACTIVITY) && !ran(P_PREPARE_REACTIVITY_NO_REACTIVE));
+    // 3c. RX_VK_FSR3_SEC_FAST=0: only the stock passes are made and run, and the mips are cleared every frame.
+    const auto passes_again = [](bool fast) {
+        test_sec_fast = fast;
+        g.tried = g.ok = false;
+        for (Pipeline& p : g.passes) p = Pipeline{};
+    };
+    passes_again(false);
+    reset_spies();
+    CHECK(prepare_sizes(1024, 768, 1920, 1080) == 1);
+    CHECK(g.passes[P_PREPARE_INPUTS].pipeline != VK_NULL_HANDLE);
+    CHECK(g.passes[P_PREPARE_REACTIVITY].pipeline != VK_NULL_HANDLE);
+    CHECK(g.passes[P_PREPARE_INPUTS_LDS].pipeline == VK_NULL_HANDLE);
+    CHECK(g.passes[P_PREPARE_REACTIVITY_NO_REACTIVE].pipeline == VK_NULL_HANDLE);
+    CHECK(upscale(cmd, make_inputs(1024, 768, 1920, 1080)));
+    CHECK(clear_calls == 4 && mips_cleared() == 1);
+    CHECK(ran(P_PREPARE_INPUTS) && ran(P_PREPARE_REACTIVITY));
+    CHECK(!ran(P_PREPARE_INPUTS_LDS) && !ran(P_PREPARE_REACTIVITY_NO_REACTIVE));
+    passes_again(true);
 
     // 4. Upscale size change (1920x1080 -> 2560x1440) MUST rebuild all 22 images and reset history.
     reset_spies();
