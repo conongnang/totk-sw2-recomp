@@ -1035,7 +1035,8 @@ bool chain_hdr() { return scene_rgba16f() || temporal_hdr_input(); }
 // tries again. Named, so a field added to TemporalEngine cannot shift these into another)
 const TemporalEngine kChainEngine{.name = "AMD FSR 3.1", .short_name = "FSR 3.1", .start = chain_start,
                                   .prepare = chain_prepare, .evaluate = chain_evaluate, .release = chain_release,
-                                  .memory = chain_memory, .hdr = chain_hdr, .fsr_depth = true, .retry = true};
+                                  .memory = chain_memory, .hdr = chain_hdr, .fsr_depth = true, .retry = true,
+                                  .fuses_output = true};
 } // namespace
 
 const TemporalEngine* fsr3_engine() { return &kChainEngine; }

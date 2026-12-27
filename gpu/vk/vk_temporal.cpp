@@ -1918,6 +1918,15 @@ void place_told(const char* name, bool pre, uint64_t now, bool made, uint64_t mo
          !fsr_wanted ? "not on" : fsr_took ? "took it" : motion ? "did not take it" : "keeps its own");
 }
 
+/// (TotK NS2E, after Longshot d4d698d78, which does it at the network, where the picture is squared) Whether the engine may
+/// store its picture into the target itself, in place of an image of the chain's that dlss_out.comp then copies. Before the
+/// bloom that pass changes nothing: the picture is linear already (out_hdr, out_rgba: kSquare off), at the target's size (not
+/// native, which is scaled), and the engine's last pass leaves nothing below 0 (fuses_output)
+bool output_into_target(bool pre, bool hdr, bool native, bool fuses_output, VkFormat format, VkImageUsageFlags usage) {
+    return pre && hdr && !native && fuses_output && (usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0 &&
+           (format == VK_FORMAT_R16G16B16A16_SFLOAT || format == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+}
+
 /// The engine's evaluation of this frame, with the chain's lock held: at the gameplay upscale (pre false: in, the network's input
 /// as it samples it, square-root encoded; out, its output), or before the game's bloom (pre true, temporal_pre_bloom: in and
 /// out the scene's colour, linear light, the picture written back into it). key: the program it runs at, for the log. false:
@@ -2178,6 +2187,15 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
         logf("vk: upscaler: the scene's camera: near %.3f, far %.1f, vertical field of view %.1f degrees", cam.near_z,
              cam.far_z, cam.fov_y * 57.29578f);
     }
+    // (TotK NS2E, fix/taa: RX_VK_TOTK_TAA_DEBUG=alternate, a test's reference: on odd frames the engine still draws and keeps
+    // its history, but its picture is not written back, so neighbouring shots compare the game's scene with the engine's)
+    static const bool totk_alternate = getenv("RX_VK_TOTK_TAA_DEBUG") && !strcmp(getenv("RX_VK_TOTK_TAA_DEBUG"), "alternate");
+    // (the engine reads the prep's copy of the scene, never the scene, so its last pass can write it; the caller's barrier
+    // after this covers the store. Not with DLSS 5, which takes the picture from the chain's image)
+    static const bool direct_out = env_on_or("RX_VK_FSR3_DIRECT_OUT", 1);
+    const bool fuse_out = direct_out && !totk_alternate && !dlss_nr_running() &&
+                          output_into_target(pre, hdr, native, engine.e->fuses_output, out->format, out->usage);
+    if (fuse_out) f.output = {out->image, out_view, out->format, ow, oh, out->usage};
     checkpoint_mark(cmd, key, 'e');
     if (!engine.e->evaluate(cmd, f)) {
         if (engine.e->retry || (engine.e->retry_evaluation && engine.e->retry_evaluation())) {
@@ -2193,12 +2211,9 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     f.nr_scale = dlss_nr_scale();
     TemporalImage final_picture = f.output, nr_picture;
     checkpoint_mark(cmd, key, 'n');
-    if (dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
+    if (!fuse_out && dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
     checkpoint_mark(cmd, key, 'o');
-    // (TotK NS2E, fix/taa: RX_VK_TOTK_TAA_DEBUG=alternate, a test's reference: on odd frames the engine still draws and keeps
-    // its history, but its picture is not written back, so neighbouring shots compare the game's scene with the engine's)
-    static const bool totk_alternate = getenv("RX_VK_TOTK_TAA_DEBUG") && !strcmp(getenv("RX_VK_TOTK_TAA_DEBUG"), "alternate");
-    if (!(pre && totk_alternate && (now & 1))) {
+    if (!fuse_out && !(pre && totk_alternate && (now & 1))) {
         const int32_t opc[2] = {(int32_t)ow, (int32_t)oh};
         const VkDescriptorImageInfo info[2] = {{native ? s.linear : s.point, final_picture.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, out_view, VK_IMAGE_LAYOUT_GENERAL}};

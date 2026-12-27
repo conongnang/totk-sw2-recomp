@@ -237,7 +237,7 @@ struct TemporalImage {
 /// depth: R32F in [0, 1], not reversed (reversed, 1 - d, for an engine with fsr_depth where the projection puts the near
 /// plane at 0: FSR 3.1; depth_reversed says so); motion: RG16F in render pixels, towards the frame before, the jitter taken off. They
 /// are as large as the engine asked (in_w x in_h), the frame's part at the top left. output: RGBA16F, at the output's size
-/// (DLAA, FSR's native AA: the render size)
+/// (DLAA, FSR's native AA: the render size); or the target itself, in its own format, for an engine with fuses_output
 struct TemporalFrame {
     TemporalImage color, depth, motion, output;
     int nr_scale = 100;         // (longshot) DLSS 5's working size this frame, a percent of the picture (vk_dlss.cpp dlss_nr_chain)
@@ -282,6 +282,10 @@ struct TemporalEngine {
     bool retry = false;
     /// Whether the most recent failed evaluation can be retried on the next frame.
     bool (*retry_evaluation)() = nullptr;
+    /// (after Longshot d4d698d78) Its last pass stores the finished picture, not below 0, into f.output, whichever RGBA16F or
+    /// B10G11R11 storage image that is: the chain may hand it the target itself and leave its own output pass out
+    /// (vk_temporal.cpp output_into_target)
+    bool fuses_output = false;
 };
 /// Runs f a few frames on, to free what work in flight may still use. Called by the engines with the chain's lock held
 void temporal_later(std::function<void()> f);

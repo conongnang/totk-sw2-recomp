@@ -44,7 +44,7 @@ using VkFormat=int;
 constexpr int VK_FORMAT_B10G11R11_UFLOAT_PACK32=122,VK_FORMAT_R16G16B16A16_SFLOAT=97;
 struct TemporalEngine {
  const char* name;const char* short_name;bool(*start)();int(*prepare)();bool(*evaluate)();
- void(*release)();uint64_t(*memory)();bool(*hdr)()=nullptr;bool fsr_depth=false,retry=false;
+ void(*release)();uint64_t(*memory)();bool(*hdr)()=nullptr;bool fsr_depth=false,retry=false,fuses_output=false;
 };
 bool chain_start(){return true;}int chain_prepare(){return 1;}bool chain_evaluate(){return true;}
 void chain_release(){}uint64_t chain_memory(){return 0;}
@@ -55,7 +55,7 @@ void chain_release(){}uint64_t chain_memory(){return 0;}
 int main(int argc,char**){
  enabled=argc>1;
  assert(kChainEngine.hdr); // Main has no HDR callback, so never takes the RGBA16F scene.
- assert(kChainEngine.fsr_depth && kChainEngine.retry);
+ assert(kChainEngine.fsr_depth && kChainEngine.retry && kChainEngine.fuses_output);
  for(int d=0;d<2;++d)for(hdr=0;hdr<3;++hdr)for(tone=0;tone<2;++tone){
   display_hdr=d;const bool psycho=display_hdr && hdr==2 && tone==1;
   assert(kChainEngine.hdr()==psycho); // The game's scene and SDR retain their original preparation.

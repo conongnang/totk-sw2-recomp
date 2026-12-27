@@ -29,6 +29,7 @@ bool dlss_nr_pending();   // (a check asked for (dlss_nr_retry) waits for the re
 void dlss_nr_close();
 /// dlss_nr_close was asked: each present lets DLSS 5's memory go (vk_temporal.cpp temporal_idle)
 bool dlss_nr_closing();
+bool dlss_nr_running();   // (asked for, or something of it still made)
 /// The model over the upscaler's picture (vk_temporal.cpp draw_engine): true with result the picture to show instead of
 /// f.output; false, nothing done (off, not available, or failed: the upscaler's picture is shown)
 bool dlss_nr_chain(VkCommandBuffer cmd, TemporalFrame& f, bool native_hdr, TemporalImage& result);
