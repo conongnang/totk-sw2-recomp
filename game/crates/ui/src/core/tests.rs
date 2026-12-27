@@ -1025,6 +1025,86 @@ fn the_hosted_pages_banner_tabs_move_by_the_tab_keys() {
     );
 }
 
+/// The wheel over the hosted page's titles: a tab a notch from the one last asked for, halves of a notch added up, no
+/// further than either end, and nothing of it scrolls the page under them. Below the titles it scrolls the page, and a
+/// Keybind that listens keeps the page it is on.
+#[test]
+fn the_wheel_over_the_hosted_pages_titles_switches_its_tabs() {
+    let mut u = Ui::new();
+    u.commit(json!([["create", 1, "Box", null],
+        ["create", 2, "Tabs", {"titles": ["A", "B", "C", "D"], "selected": 0, "onChange": true}],
+        ["style", 1, {"size": {"width": 400, "height": 300}}], ["style", 2, {"size": {"height": 60}, "flexShrink": 0}],
+        ["create", 3, "Scroll", {"style": 1}], ["insert", 1, 2, 0], ["insert", 2, 3, 0], ["mount", 1, "settings", null]]));
+    for i in 0..12 {
+        u.commit(json!([["create", 10 + i, "Keybind", {"style": 2, "onChange": true}], ["insert", 3, 10 + i, 0]]));
+    }
+    let host = Some(Host {
+        rect: [100.0, 100.0, 900.0, 700.0],
+        mod_id: "test".into(),
+        surface: 1,
+        bar: Some([0.0, 0.0, 1920.0, 80.0]),
+        fallback: None,
+        unhosted: None,
+        hint_bar: 0.0,
+        lift: false,
+        action: None,
+        density: 1.0,
+    });
+    let menu = |pointer: [f32; 2], wheel: f32| Input {
+        flags: flag::MENU_OPEN | flag::HOSTED | flag::POINTER_IN,
+        dt: 1.0 / 60.0,
+        pointer,
+        wheel: [0.0, wheel],
+        host: host.clone(),
+        ..Input::default()
+    };
+    let asked = |u: &mut Ui| -> Vec<f64> {
+        let evs = u.core.take_events();
+        evs.iter()
+            .filter(|e| e.node == 2 && e.kind == Ev::Change)
+            .filter_map(|e| if let Payload::Number(v) = e.payload { Some(v) } else { None })
+            .collect()
+    };
+    let title = [960.0, 40.0]; // (among the titles, centred in the banner)
+    u.tick(&menu(title, 0.0));
+    u.tick(&menu(title, 0.0));
+    asked(&mut u);
+    u.tick(&menu(title, -0.5));
+    assert!(asked(&mut u).is_empty(), "half a notch");
+    u.tick(&menu(title, -0.5));
+    assert_eq!(asked(&mut u), [1.0], "and the other half");
+    u.tick(&menu(title, -1.0));
+    assert_eq!(asked(&mut u), [2.0], "from the tab asked for, not shown yet");
+    u.commit(json!([["set", 2, {"selected": 1}]]));
+    u.tick(&menu(title, -1.0));
+    assert_eq!(asked(&mut u), [3.0], "one of the two shown by now");
+    u.commit(json!([["set", 2, {"selected": 3}]]));
+    u.tick(&menu(title, -3.0));
+    assert!(asked(&mut u).is_empty(), "the last");
+    u.tick(&menu(title, 2.0));
+    assert_eq!(asked(&mut u), [1.0], "two notches back");
+    u.commit(json!([["set", 2, {"selected": 0}]])); // (another input's tab since: the one with the page)
+    for _ in 0..60 {
+        u.tick(&menu(title, 0.0));
+    }
+    assert!(u.core.scroll_of((1, 3)).0.abs() < 0.01, "the page under them is not scrolled");
+    u.tick(&menu([1800.0, 40.0], -1.0));
+    assert!(asked(&mut u).is_empty(), "beside the titles");
+    let page = u.core.layout_of(1, 10).map(|r| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]).unwrap();
+    u.tick(&menu(page, -1.0));
+    for _ in 0..60 {
+        u.tick(&menu(page, 0.0));
+    }
+    assert!(asked(&mut u).is_empty(), "over the page");
+    assert!(u.core.scroll_of((1, 3)).0 > 1.0, "the page scrolls");
+    let press = |pressed, released| Input { pressed, released, ..menu(page, 0.0) };
+    u.tick(&press(button::LEFT, 0));
+    u.tick(&press(0, button::LEFT));
+    assert!(u.core.widgets.listening.is_some(), "a Keybind listens");
+    u.tick(&menu(title, -1.0));
+    assert!(asked(&mut u).is_empty(), "while it does, no other page");
+}
+
 #[test]
 fn a_slider_shows_its_value_and_a_compare_moves_by_the_arrows() {
     let mut p = crate::ops::NodeProps { min: 0.0, max: 2.0, step: 1.0, ..Default::default() };

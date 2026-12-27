@@ -478,6 +478,9 @@ pub struct Core {
     parked_order: Vec<Key>,
     /// The roots a node moved out of since the last tick ([`Self::note_change`]): none of them is parked at it.
     left: Vec<Key>,
+    /// The wheel over the hosted page's tab titles: what is left of a notch, the tabs asked of the page and not shown yet
+    /// (it can take a tick to answer), and when it last turned, on the clock.
+    tab_wheel: (f32, Vec<u32>, f64),
     /// The animations' clock: the presents' seconds added up.
     clock: f64,
     /// The present clock, ms (`Input::now_ns`): what a style's drift moves by.
@@ -728,6 +731,7 @@ impl Core {
             parked: HashMap::new(),
             parked_order: Vec::new(),
             left: Vec::new(),
+            tab_wheel: (0.0, Vec::new(), 0.0),
             clock: 0.0,
             clock_ms: 0.0,
             anims: HashMap::new(),
@@ -4060,6 +4064,7 @@ impl Core {
         if inp.wheel[1] != 0.0
             && !took_wheel
             && let Some(w) = over_window
+            && !self.wheel_tabs(w, p, -inp.wheel[1])
             && let Some(h) = self.top_hit(w, p, &|h| matches!(h.kind, Kind::Scroll | Kind::List))
         {
             self.scroll_by((h.serial, h.id), -inp.wheel[1]);
@@ -4313,6 +4318,56 @@ impl Core {
             self.theme.text_scale(),
         );
         cells.iter().position(|c| p[0] >= c[0].max(span[0]) && p[0] < c[1].min(span[1]))
+    }
+
+    /// The wheel over a title of the hosted page's tabs: a tab a notch, stopping at either end. True when it was there, so
+    /// that no part of the gesture scrolls the page. (A Keybind that listens keeps the page it is on.)
+    fn wheel_tabs(&mut self, w: Key, p: [f32; 2], delta: f32) -> bool {
+        let Some((id, _)) = self.bar_of(w) else { return false };
+        let k = (w.0, id);
+        let Some(h) = self.top_hit(w, p, &|h| h.kind.focusable() && !h.props.disabled).filter(|h| (h.serial, h.id) == k)
+        else {
+            return false;
+        };
+        if self.tab_at(&h, p).is_none() {
+            return false;
+        }
+        let Some(last) = u32::try_from(h.props.options.len()).ok().and_then(|n| n.checked_sub(1)) else { return false };
+        if self.widgets.popup.is_some() || self.widgets.listening.is_some() || !delta.is_finite() {
+            return true;
+        }
+        let shown = self.widgets.tab_of(k, &h.props);
+        let (rest, asked, at) = &mut self.tab_wheel;
+        if let Some(i) = asked.iter().position(|t| *t == shown) {
+            asked.drain(..=i);
+        }
+        // (a page that did not follow, or one changed by another input since: from the tab it shows)
+        if self.clock - *at > 0.5 {
+            asked.clear();
+        }
+        if rest.signum() != delta.signum() || self.clock - *at > 0.5 {
+            *rest = 0.0;
+        }
+        *at = self.clock;
+        *rest += delta;
+        let from = asked.last().copied().unwrap_or(shown).min(last);
+        let mut next = from;
+        while rest.abs() >= 1.0 - 1e-3 {
+            let step = if delta > 0.0 { (next + 1).min(last) } else { next.saturating_sub(1) };
+            if step == next {
+                *rest = 0.0;
+                break;
+            }
+            next = step;
+            *rest -= delta.signum();
+        }
+        if next != from {
+            asked.push(next);
+            self.end_edit(true);
+            self.set_focus(Some(k));
+            self.choose_tab(k, &h, next, false);
+        }
+        true
     }
 
     /// A drag goes on: a window moved, a Compare's or a Slider's value followed.
