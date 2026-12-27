@@ -509,6 +509,8 @@ def main():
     body = block(draw, 'bool upscale_stub(')
     if 'bool fixed_share_network(uint64_t key)' in draw:   # (which keys fixed_share_upscale takes, as the source says)
         body = block(draw, 'bool fixed_share_network(uint64_t key)') + '\n' + body
+    if 'bool totk_movie_network(uint64_t key)' in draw:   # (and which are TotK's movies': test_totk_movie_stand_in.py)
+        body = block(draw, 'static bool totk_movie_network(uint64_t key)') + '\n' + body
     finish = block(draw, 'static void finish_upscale_picture(')
     stub_if = block(draw, 'if ((!cp || cp->failed || slow_network) && upscale_stub(')
     # (the key the stub branch uses, made just before it: #3343 notes the scene by it for frame generation)

@@ -123,6 +123,7 @@
 #include "shaders/history_blend_comp_spv.h"
 #include "shaders/fixed_share_upscale_comp_spv.h"
 #include "shaders/movie_upscale_comp_spv.h"
+#include "shaders/movie_upscale_rgba_comp_spv.h"
 #include "shader_recompiler/backend/spirv/mma_layout.h"
 namespace Shader::Optimization {   // (collect_shader_info_pass.cpp: RX_VK_GP_TABLE=2's programs left unchecked)
 extern std::atomic<uint32_t> g_table_check_unchecked;
@@ -1563,6 +1564,7 @@ bool pcache_drop_stale() {
 static bool movie_upscale_prewarm();
 
 static VkPipeline movie_upscale_pipe = VK_NULL_HANDLE;
+static VkPipeline movie_upscale_rgba_pipe = VK_NULL_HANDLE;   // (the same into an RGBA16F image: TotK's movies)
 static VkPipelineLayout movie_upscale_layout = VK_NULL_HANDLE;
 static VkSampler movie_upscale_linear = VK_NULL_HANDLE;
 static bool movie_upscale_tried = false;
@@ -1582,21 +1584,24 @@ static bool movie_upscale_init() {
     VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pi.setLayoutCount = 1, pi.pSetLayouts = &set, pi.pushConstantRangeCount = 1, pi.pPushConstantRanges = &pr;
     vkCreatePipelineLayout(dev.device, &pi, nullptr, &movie_upscale_layout);
-    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    const auto spv = BUILTIN_SPV(MOVIE_UPSCALE_COMP_SPV);
-    mi.codeSize = spv.size, mi.pCode = spv.code;
-    VkShaderModule m{};
-    {
-        IntelDriverGate gate;   // (the module's only: texture_compute_pipeline takes the same lock)
-        if (extern_guarded_shader_module(&mi, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
-    }
-    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", nullptr};
-    ci.layout = movie_upscale_layout;
-    // (vk_texture.cpp: through the pipeline cache, and without the optimizer where the driver refuses it. Asked once,
-    // optimized, here: an Arc A580 on 101.9175 refused the typed upscale helper's, a network's output a blit, #1874)
-    if (!m || texture_compute_pipeline(ci, movie_upscale_pipe) != VK_SUCCESS) movie_upscale_pipe = VK_NULL_HANDLE;
-    vkDestroyShaderModule(dev.device, m, nullptr);
+    const auto make = [](const auto& spv, VkPipeline& pipe) {
+        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        mi.codeSize = spv.size, mi.pCode = spv.code;
+        VkShaderModule m{};
+        {
+            IntelDriverGate gate;   // (the module's only: texture_compute_pipeline takes the same lock)
+            if (extern_guarded_shader_module(&mi, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
+        }
+        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", nullptr};
+        ci.layout = movie_upscale_layout;
+        // (vk_texture.cpp: through the pipeline cache, and without the optimizer where the driver refuses it. Asked once,
+        // optimized, here: an Arc A580 on 101.9175 refused the typed upscale helper's, a network's output a blit, #1874)
+        if (!m || texture_compute_pipeline(ci, pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
+        vkDestroyShaderModule(dev.device, m, nullptr);
+    };
+    make(BUILTIN_SPV(MOVIE_UPSCALE_COMP_SPV), movie_upscale_pipe);
+    make(BUILTIN_SPV(MOVIE_UPSCALE_RGBA_COMP_SPV), movie_upscale_rgba_pipe);
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -13385,17 +13390,20 @@ struct DispatchClock {   // (a dispatch over 2 ms: logged, with where its time w
 /// texture's size: the full-size pass at 100% Render resolution, an anti-aliasing of the 3D at the output's size.
 /// The first replacement of each program is logged.
 /// (shaders/movie_upscale.comp) The upscale in a shader: it reads and writes the two images as the network's own passes do, where a blit came
-/// out black on an RX 9070 XT. False: no way to, the blit is tried
+/// out black on an RX 9070 XT. Into an RGBA8 image, or an RGBA16F one (TotK's movies). False: no way to, the blit is tried
 bool movie_upscale(VkCommandBuffer cmd, uint32_t in_handle, uint32_t out_handle, const Texture* out) {
     if (!dev.push_descriptor || !vkCmdPushDescriptorSetKHR) return false;
     Texture* a = nullptr;
     Texture* b = nullptr;
     uint32_t la = 0, lb = 0;
     const VkImageView in = texture_view_of(in_handle, VK_IMAGE_VIEW_TYPE_2D, ViewUse::Sample, VK_FORMAT_UNDEFINED, &a, &la);
-    const VkImageView to = texture_view_of(out_handle, VK_IMAGE_VIEW_TYPE_2D, ViewUse::Storage, VK_FORMAT_R8G8B8A8_UNORM, &b, &lb);
+    const bool rgba16f = out->format == VK_FORMAT_R16G16B16A16_SFLOAT;
+    const VkImageView to = texture_view_of(out_handle, VK_IMAGE_VIEW_TYPE_2D, ViewUse::Storage,
+                                           rgba16f ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, &b, &lb);
     if (!in || !to || !b) return false;
     if (!movie_upscale_init()) return false;
-    const VkPipeline pipe = movie_upscale_pipe;
+    const VkPipeline pipe = rgba16f ? movie_upscale_rgba_pipe : movie_upscale_pipe;
+    if (!pipe) return false;
     const VkPipelineLayout layout = movie_upscale_layout;
     const VkSampler linear = movie_upscale_linear;
     const VkDescriptorImageInfo in_info{linear, in, VK_IMAGE_LAYOUT_GENERAL};
@@ -13418,6 +13426,15 @@ bool movie_upscale(VkCommandBuffer cmd, uint32_t in_handle, uint32_t out_handle,
 // softer. The gameplay networks are never left out. RX_VK_NETWORK_KEEP=all: never
 std::atomic<bool> movie_networks_slow{false};
 bool gameplay_network(uint64_t key) { return key == 0xfd029a317a9a4b94ull || key == 0x9dc98871eb7fc101ull; }
+/// (TotK) The networks of its movies that write an image. The movie library's chain for a frame, all in RGBA16F: 32649ae795e930f9,
+/// no network, makes the 1920x1080 picture; ten networks, of which 716ebbb2bb599f67 writes it cleaned at the same size and
+/// 6ed1fc014dc947c5 writes that at 3840x2160 (bf441a181af6af68 is the library's other program of that shape); 1afdbe0f53c0184f,
+/// no network, dithers the 3840x2160 image into the one drawn. The same sizes at a 1080p and a 4K output. Left
+/// out (AMD's RX 6000 and older), each needs its stand-in: with either missing, the dither reads an image nothing wrote, and
+/// the movie is black under its subtitles (issue 25)
+static bool totk_movie_network(uint64_t key) {
+    return key == 0x716ebbb2bb599f67ull || key == 0x6ed1fc014dc947c5ull || key == 0xbf441a181af6af68ull;
+}
 /// (longshot) The Render resolution row's fixed shares' upscale networks, 67%, 58%, 50% and 33% (the last at 2048x1152). Where
 /// vk_shader.cpp leaves the cooperative-matrix networks out (a GPU not NVIDIA's, software multiplies, no f16) or the movie
 /// networks' linear rule takes them (movie_upscale_policy.h), upscale_stub draws their output: fixed_share_upscale
@@ -13470,6 +13487,7 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     uint64_t out_area = 0, in_area = 0, in_h = 0, out_h = 0;
     uint64_t img_gpu[32]{}, tex_gpu[128]{};
     int nimg = 0, ntex = 0;
+    const bool totk_movie = totk_movie_network(key);
     uint32_t ntex_slots = 0, nimg_slots = 0;   // (the program's own slots: later ones hold other passes' bindings)
     cs_slot_counts(s, &ntex_slots, &nimg_slots);
     ntex_slots = std::min(ntex_slots, 128u), nimg_slots = std::min(nimg_slots, 32u);
@@ -13496,23 +13514,26 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
         bool hv = false;
         if (!s.tex[5][i] || !texture_of((int)(s.tex[5][i] & 0xFFFFF), &t, &v, &hv)) continue;
         if (t.d.depth > 1 || t.d.target != out.d.target) continue;
-        if (std::find(img_gpu, img_gpu + nimg, t.gpu) != img_gpu + nimg) continue;   // (the network's own buffers)
+        // (the network's own buffers. Not for TotK's movies: 6ed1fc014dc947c5 has two image slots and stores to the second alone;
+        // the first still holds what the pass before it wrote, the very picture it samples)
+        if (!totk_movie && std::find(img_gpu, img_gpu + nimg, t.gpu) != img_gpu + nimg) continue;
         const uint64_t a = (uint64_t)t.d.width * t.d.height;
         if (a > in_area) in = t, in_area = a, in_h = s.tex[5][i];
     }
     // (an output no larger than the input is no upscale, except for the gameplay networks: at 100% Render resolution the
     // full-size pass, 9dc98871eb7fc101, reads the 3D at the output's own size and writes the picture. Left out on a GPU
     // without f16 shaders (vk_shader.cpp: GTX 10, Polaris on RADV) and turned away here, it wrote nothing: the 3D was black
-    // under the HUD at 100%, and only there)
-    if (!in_area || out_area < in_area || (out_area == in_area && !gameplay_network(key))) return false;
+    // under the HUD at 100%, and only there. And TotK's movies: 716ebbb2bb599f67 cleans the picture at its own size)
+    if (!in_area || out_area < in_area || (out_area == in_area && !gameplay_network(key) && !totk_movie)) return false;
     Texture* src = texture_get(&in, true);
     Texture* dst = texture_get(&out, false);
     if (!src || !dst || !src->image || !dst->image || (src->aspect | dst->aspect) != VK_IMAGE_ASPECT_COLOR_BIT || src->bc ||
         dst->bc || src->samples != VK_SAMPLE_COUNT_1_BIT || dst->samples != VK_SAMPLE_COUNT_1_BIT)
         return false;
     // (the gameplay upscale's picture, for frame generation's HUD mark once this returns: the scene's format into the same,
-    // larger. framegen_hud_before takes only the picture's formats; the movies' RGBA8 is not one)
-    if (src->format == dst->format) stub_picture = dst, stub_input = src;
+    // larger. framegen_hud_before takes only the picture's formats; the movies' RGBA8 is not one. TotK's movies are RGBA16F, as
+    // the scene is while a mod asks for it: told by their programs, they are never taken for the scene, here and below)
+    if (src->format == dst->format && !totk_movie) stub_picture = dst, stub_input = src;
     // (the Sharpness row's depth: the scene sizes kept follow from the picture's, as at the networks that translated)
     // (and every other taker's that keeps a scene with no engine: scene_takers_no_engine)
     if (stub_picture && scene_takers_no_engine() && temporal_sharpen_pair(src->format, dst->format)) temporal_note_picture(dst, 0);
@@ -13520,11 +13541,11 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     // GPU without cooperative matrices they are left out): the temporal upscaler is offered it first, as temporal_stand_in
     // offers the networks that did translate, and so is FSR 3.1, as fsr3_stand_in. It takes only the scene into the picture;
     // anything else goes on below
-    if (world_depth_wanted()) {   // (longshot: the mods' World roots' depth test, as world_depth_at at the networks that translated)
+    if (!totk_movie && world_depth_wanted()) {   // (longshot: the mods' World roots' depth test, as world_depth_at at the networks that translated)
         end_pass(cmd);
         temporal_world_depth(cmd, false, src, dst, 0);
     }
-    if ((temporal_wanted() || temporal_spatial() || fsr3_inputs::wanted()) && temporal_rejected_network(cmd, key, src, &in, dst, &out)) {
+    if (!totk_movie && (temporal_wanted() || temporal_spatial() || fsr3_inputs::wanted()) && temporal_rejected_network(cmd, key, src, &in, dst, &out)) {
         // (HOS_FRAME_SKIP_TAIL: this is the gameplay upscale, drawn here because its network did not translate (a GPU without
         // cooperative matrices: AMD's RX 6000 and older). The frame limiter's part ends before it as before the networks that
         // translated (dispatch: upscale_program), which this path returned ahead of: Skip Upscaler Wait never applied there,
@@ -13552,6 +13573,21 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
         static std::atomic<bool> logged_movie_upscale{false};
         if (!logged_movie_upscale.exchange(true, std::memory_order_relaxed))
             logf("vk: movie upscaling uses the linear compute path");
+        return true;
+    }
+    if (totk_movie && dst->format == VK_FORMAT_R16G16B16A16_SFLOAT && movie_upscale(cmd, in_h, out_h, dst)) {
+        full_barrier(cmd);
+        texture_written(dst);
+        if (dump_on()) {   // (in a frame dump, as for the blit below)
+            dump_image(cmd, src, 0, 0, "movie stand-in source");
+            dump_image(cmd, dst, 0, 0, "movie stand-in result");
+        }
+        static std::atomic<uint32_t> said{0};   // (a bit a program: once each)
+        const uint32_t bit = key == 0x716ebbb2bb599f67ull ? 1 : key == 0x6ed1fc014dc947c5ull ? 2 : 4;
+        if (!(said.fetch_or(bit, std::memory_order_relaxed) & bit))
+            logf("vk: the movie network %016llx is left out on this card: its picture is drawn from %#llx %ux%u into %#llx %ux%u",
+                 (unsigned long long)key, (unsigned long long)in.gpu, in.d.width, in.d.height, (unsigned long long)out.gpu,
+                 out.d.width, out.d.height);
         return true;
     }
     // Failed upscales can receive RGB9E5 bits in a shared R11 image, including the gameplay networks (the 75% TAAU and the
@@ -13646,7 +13682,7 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     vkCmdBlitImage(cmd, src->image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_LINEAR);
     full_barrier(cmd);
     texture_written(dst);
-    route_publish(upscale_route::Route::Blit, gameplay_network(key), src, dst, 0);
+    if (!totk_movie) route_publish(upscale_route::Route::Blit, gameplay_network(key), src, dst, 0);
     if (dump_on()) {   // (in a frame dump: what it read and what it made)
         dump_image(cmd, src, 0, 0, "upscale stub source");
         dump_image(cmd, dst, 0, 0, "upscale stub result");
