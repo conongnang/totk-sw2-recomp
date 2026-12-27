@@ -163,7 +163,7 @@ impl Core {
     }
 
     /// An item is held (by the pointer or the keys).
-    fn reorder_held(&self) -> Option<&Reorder> {
+    pub(super) fn reorder_held(&self) -> Option<&Reorder> {
         self.widgets.reorder.as_ref().filter(|r| r.released.is_none())
     }
 
@@ -184,6 +184,7 @@ impl Core {
             || (inp.has(flag::PAD)
                 && self.widgets.popup.is_none()
                 && self.window_focus.is_some()
+                && !self.unseen()
                 && self
                     .focus
                     .is_some_and(|f| self.reorder_of(f).is_some() || waiting && self.reorder_item(f).is_some()))
@@ -207,7 +208,12 @@ impl Core {
         if !(y || inp.has(flag::CTRL) && inp.keys.contains(&SPACE)) {
             return false;
         }
-        let Some(r) = self.focus.and_then(|f| self.reorder_of(f)) else { return false };
+        let Some(key) = self.focus.filter(|_| !self.unseen()) else { return false };
+        // (an item that Page Up or Page Down still scrolls to isn't taken before it shows)
+        if self.coming() {
+            return self.reorder_of(key).is_some();
+        }
+        let Some(r) = self.reorder_of(key) else { return false };
         let (list, from) = (r.list, r.place(r.from));
         self.widgets.reorder = Some(r);
         self.reorder_tell(list, Some(from));

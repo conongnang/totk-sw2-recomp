@@ -514,7 +514,10 @@ What each part gives, and where it lives:
   them.
 - **Page Up and Page Down** (engine): the previous and the next `Section`: its title comes to the top of the view (as far
   as the page scrolls) and has the focus, so the arrows go on from it. A shut section counts, and stays shut; the rows
-  before the first title are one too. A page with no sections scrolls by a view. **Home and End** are the previous and
+  before the first title are one too. A page with no sections scrolls by a view. A page with sections does too where a
+  part with no control in it is taller than the view (a long text, pictures), so all of it can be read. Where no control
+  shows, none is lit: Confirm, Left and Right do nothing, and Up and Down go to the nearest control over or under what
+  shows. (The control that had the focus keeps it meanwhile: it hears no `onBlur`.) **Home and End** are the previous and
   the next tab, as Q and E. Not while a text field is typed into, a `Keybind` listens or a dropdown is open.
 - **Keys on a hosted page** (engine): W, A, S and D are the arrows, Q and E the tab keys, Space is Enter, by the
   keys' places (AZERTY's Z, Q, S, D and A, E), except while a text field is typed into or a Keybind listens.
