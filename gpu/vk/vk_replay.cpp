@@ -2540,12 +2540,12 @@ void ahead_main() {
         ahead.done.store(seen, std::memory_order_release);
     }
 }
-/// RX_VK_DRAW_AHEAD's level now (HOS_AB may flip it): 0, the default, until it has been measured with TotK
-/// (docs/totk/branch-ls-drawahead.md); nothing is started, and draw() asks one int
+/// RX_VK_DRAW_AHEAD's level now (HOS_AB may flip it); not set, by the PC's cores (ahead_core.h by_default). At 0 nothing is started, and
+/// draw() asks one int
 int ahead_level() {
     static const int env = [] {
         const char* const e = getenv("RX_VK_DRAW_AHEAD");
-        return e && *e ? atoi(e) : 0;
+        return e && *e ? atoi(e) : ahead_core::by_default(usable_cores());
     }();
     static const bool asked = env > 0 || (getenv("HOS_AB") && strstr(getenv("HOS_AB"), "RX_VK_DRAW_AHEAD"));
     if (!asked || !ahead_allowed()) return 0;

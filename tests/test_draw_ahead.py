@@ -55,6 +55,8 @@ MUST_FAIL = (
     ("the helper is given an efficiency core", "ahead_core", (("cores[i].cls != fast || ", ""),), "an E-core lies below the kept one"),
     ("the helper is given the render thread's other hyperthread", "ahead_core", (("(m & (kept | taken))", "m == kept || m == taken"),),
      "never a hyperthread of the render thread's core"),
+    ("a PC of 4 cores has it on by itself", "ahead_core", (("cores >= 6 ? 1 : 0", "cores >= 4 ? 1 : 0"),), "off by itself on 4 cores"),
+    ("no PC has it on by itself", "ahead_core", (("cores >= 6 ? 1 : 0", "cores > 99 ? 1 : 0"),), "on by itself from 6 cores"),
 )
 
 
@@ -107,8 +109,8 @@ def source_checks():
     if "ah::Pkt* ahk = d.mesh || d.indirect ? nullptr : ah::now;" not in draw:
         raise SystemExit("FAIL: draw() does not leave a mesh or an indirect draw to itself")
     replay = (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8")
-    if 'const char* const e = getenv("RX_VK_DRAW_AHEAD");\n        return e && *e ? atoi(e) : 0;' not in replay:
-        raise SystemExit("FAIL: RX_VK_DRAW_AHEAD is not off when it is unset")
+    if 'const char* const e = getenv("RX_VK_DRAW_AHEAD");\n        return e && *e ? atoi(e) : ahead_core::by_default(usable_cores());' not in replay:
+        raise SystemExit("FAIL: RX_VK_DRAW_AHEAD is not by the PC's cores when it is unset")
     if "const AheadHold ahead_hold;" not in block(replay, "void split_part(VkCommandBuffer& cmd) {"):
         raise SystemExit("FAIL: a part ends with the helper inside a draw")
 

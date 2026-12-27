@@ -1,9 +1,15 @@
-// (TotK NS2E) RX_VK_DRAW_AHEAD: the core its helper thread is kept to (ahead.h, vk_replay.cpp ahead_main), from the CPU's cores
-// alone, with no Windows here: tests/draw_ahead_test.cpp.
+// (TotK NS2E) RX_VK_DRAW_AHEAD: whether it is on by itself, and the core its helper thread is kept to (ahead.h, vk_replay.cpp
+// ahead_level, ahead_main), from the CPU's cores alone, with no Windows here: tests/draw_ahead_test.cpp.
 #pragma once
 #include <cstdint>
 
 namespace mkwvk::ahead_core {
+
+/// The switch's value when it is not set, from the physical cores the process may run on (usable_cores; 0 unknown): on from 6, as in
+/// Longshot, whose measurements these are: on 4 cores without SMT the helper takes the time of the game's own threads (10.21 to
+/// 11.55 ms a frame), on the Steam Deck it gave no more fps for 12 to 14 % more CPU time. With TotK, on an i7-13700 and an RX 6800
+/// in Hyrule Field: 9.14 to 8.58 ms a frame (docs/totk/branch-ls-drawahead.md)
+constexpr int by_default(unsigned cores) { return cores >= 6 ? 1 : 0; }
 
 /// A physical core: its logical processors, and its kind (Windows' EfficiencyClass: a hybrid CPU's performance cores have the highest)
 struct Core {

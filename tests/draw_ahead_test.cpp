@@ -526,6 +526,8 @@ void core() {
     c.clear();
     for (int i = 0; i < 6; i++) c.push_back({3ull << 2 * i, 0});
     check(pick(c.data(), 6, 0xc00, 0, 0xfff) == 0x300, "a CPU of one kind: the core below");
+    check(by_default(16) == 1 && by_default(6) == 1, "on by itself from 6 cores");
+    check(by_default(4) == 0 && by_default(0) == 0, "off by itself on 4 cores, and where they are not known");
 }
 }   // namespace
 
