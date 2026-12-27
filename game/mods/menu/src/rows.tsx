@@ -168,7 +168,7 @@ function BindingRow({ d, s, go, focus }: RowProps) {
   const disabled = s.fixed || s.locked !== "";
   const more = `${d.label}: ${t("More")}`;
   return (
-    <Field label={d.label}>
+    <Field label={d.label} wide>
       <Row gap="$space.2">
         <BindInput d={d} b={b} k={0} pad={false} name={d.label} go={go} disabled={disabled} focus={focus} />
         {/* (a control of the keys alone: an empty cell, so the keys stay one under the other) */}
@@ -197,7 +197,7 @@ export function BindingPage({ decls, binding, go }: { decls: readonly SettingsHo
       settle(d.key, host.bind(d.key, slot, null, false));
   };
   const inputs = (pad: boolean, label: string) => (
-    <Field label={label}>
+    <Field label={label} wide>
       <Row gap="$space.2">
         {[0, 1].map((k) => (
           <BindInput key={`${k}`} d={d} b={b} k={k} pad={pad} name={`${d.label}: ${label}`} go={go} disabled={disabled}

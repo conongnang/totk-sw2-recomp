@@ -196,9 +196,13 @@ const s = styles({
   wellTall: { ...WELL, minSize: { width: 0, height: 180 } },
   // (a Keybind: its key's name bold in the middle; while it waits for a key (selected), "Press a key" in the accent)
   keybind: { ...WELL, justifyContent: "center" },
-  keyName: { fontWeight: "bold", textWrapMode: "noWrap", selected: { display: "none" } },
+  // (both cut with an ellipsis in a box too narrow for them, never past its edges)
+  keyName: {
+    fontWeight: "bold", textWrapMode: "noWrap", flexShrink: 1, minSize: { width: 0 }, selected: { display: "none" },
+  },
   keyWait: {
-    display: "none", fontWeight: "bold", color: "$accent", textWrapMode: "noWrap", selected: { display: "flex" },
+    display: "none", fontWeight: "bold", color: "$accent", textWrapMode: "noWrap", flexShrink: 1, minSize: { width: 0 },
+    selected: { display: "flex" },
   },
   // (a row: its label and its control; in the keys' and the pad's mode the focus lights it whole (focusRow))
   field: {
@@ -215,6 +219,10 @@ const s = styles({
   //  ends where its neighbours' do, whatever its label; the label takes the rest, cut with an ellipsis)
   fieldControl: {
     flexDirection: "column", flexShrink: 0, size: { width: "55%" }, minSize: { width: 280 }, margin: { left: "auto" },
+  },
+  // (a wide control's: several inputs side by side, whose short label needs less of the row)
+  fieldWide: {
+    flexDirection: "column", flexShrink: 0, size: { width: "72%" }, minSize: { width: 280 }, margin: { left: "auto" },
   },
   // (a compact control's (a checkbox's, a small button's): as wide as it is, at the row's end, the label taking all
   //  the rest)
@@ -729,9 +737,10 @@ export function HelpLine(p: { placeholder?: string; style?: StyleRef }): UiNode 
 }
 
 /** A labelled row: the label at the start, the control at the end, the menu's row height. With no label, its control
- *  spans the row: from where the other rows' labels start to where their controls end */
-export function Field(p: { label?: string; style?: StyleRef; compact?: boolean; enter?: boolean; children?: UiNode }):
-  UiNode {
+ *  spans the row: from where the other rows' labels start to where their controls end. `wide`: more of the row its
+ *  control's, for several inputs side by side */
+export function Field(p: { label?: string; style?: StyleRef; compact?: boolean; wide?: boolean; enter?: boolean;
+  children?: UiNode }): UiNode {
   if (p.label === undefined)
     return (
       <Box style={withStyle(s.field, p.style)} focusRow={p.enter} focusEnter={p.enter}>
@@ -741,7 +750,7 @@ export function Field(p: { label?: string; style?: StyleRef; compact?: boolean; 
   return (
     <Box style={withStyle(s.field, p.style)} focusRow focusEnter={p.enter}>
       <Text style={s.fieldLabel} maxLines={1}>{p.label}</Text>
-      <Box style={p.compact ? s.fieldCompact : s.fieldControl}>{p.children}</Box>
+      <Box style={p.compact ? s.fieldCompact : p.wide ? s.fieldWide : s.fieldControl}>{p.children}</Box>
     </Box>
   );
 }
