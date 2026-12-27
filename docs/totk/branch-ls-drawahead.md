@@ -83,6 +83,16 @@ run anywhere but on the render thread's core, and where the host keeps no core i
 - 9 tests ask for `g++`, which this PC lacks, and were run by hand with clang++. `test_gfx_world` was run with main's generated
   shader headers copied into the worktree for the moment.
 
+## Merging with main (`30c0832`)
+
+Tried in a scratch folder: two conflicts, both "keep both". In `vk_draw.cpp` this branch's `#include "ahead_draw.h"` and main's
+`draw_depth_first` / `depth_first_state` come to the same place before `draw()`; in `switches.md` two rows. The merged renderer files
+compile, and the tests either side changed pass on them (`test_gfx_world` had no shader headers there), but for one that needs a
+line: `tests/test_upscaler_saved_textures.py` cuts `uint64_t destroy_gen = 1;` from `vk_texture.cpp`, which is
+`std::atomic<uint64_t> destroy_gen{1};` here. With that text in the test's cut it passes. Main's new parts of `draw()` go with a packet: the draws that sample a target they write are found from the textures the
+packet names, a pipeline still being linked by a worker is asked for its state after the packet gave it, and a pass whose begin waits
+for its clears is begun by `draw()` itself.
+
 ## Not checked
 
 The game: neither that packets are right with TotK's draws, nor any time. The Linux side is compiled by nobody here.
