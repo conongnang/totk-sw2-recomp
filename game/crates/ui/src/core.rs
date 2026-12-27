@@ -1240,8 +1240,8 @@ impl Core {
                 && let Some(si) = r.layout.index.get(id).copied()
                 && let Some(child) = r.layout.nodes.iter().filter(|c| c.parent == si).nth(sel as usize)
             {
-                let me = r.layout.nodes[si].rect;
-                let top = child.rect[1] - me[1];
+                let me = &r.layout.nodes[si];
+                let top = child.rect[1] - me.rect[1] - me.border[2];
                 let to = (off + nav::reveal_delta(top, child.rect[3], off, view[1])).clamp(0.0, most);
                 moves.push((sk, to));
                 self.revealed.insert(sk, sel);
@@ -3309,8 +3309,9 @@ impl Core {
         let (view, content) =
             self.roots.values().flat_map(|r| r.painted.extents.iter()).find(|e| e.0 == k.1).map(|e| (e.1, e.2))?;
         let s = self.scale_of(k);
-        let thumb = paint::scrollbar_thumb(h.visible, view[1], content[1], self.scroll_now(k), s)?;
-        Some((thumb, paint::scrollbar_track(h.visible, s)))
+        // (as it is painted: whole, though what is round it cuts it. scrollbar_at takes only what shows)
+        let thumb = paint::scrollbar_thumb(h.inside, view[1], content[1], self.scroll_now(k), s)?;
+        Some((thumb, paint::scrollbar_track(h.inside, s)))
     }
 
     /// The scrollbar under `p` in window `w`: its Scroll, thumb and track.
@@ -3321,7 +3322,7 @@ impl Core {
             .filter_map(|h| {
                 let k = (h.serial, h.id);
                 let (thumb, track) = self.scrollbar_of(k)?;
-                inside(track, p).then_some((k, thumb, track))
+                (inside(track, p) && inside(h.visible, p)).then_some((k, thumb, track))
             })
             .last()
     }
@@ -3363,7 +3364,7 @@ impl Core {
         h.rect[3] += by * s;
         for sc in &h.scrollers {
             let sk = *sc;
-            let Some(view) = self.hit(sk).map(|x| x.visible) else { continue };
+            let Some(view) = self.scroll_box(sk) else { continue };
             let (now, to) = (self.scroll_now(sk), self.scroll_target(sk));
             let top = h.rect[1] - (to - now) * s;
             // (a row's room more each way, so the row past the focused one shows too: the next going down, the one
@@ -3376,6 +3377,12 @@ impl Core {
                 self.ease_scroll(sk, (to + d).clamp(0.0, most.max(0.0)));
             }
         }
+    }
+
+    /// The box Scroll or List `k` shows its content in, target px: whole when it is in another Scroll, though that cuts
+    /// what shows of it now.
+    fn scroll_box(&self, k: Key) -> Option<[f32; 4]> {
+        self.hit(k).map(|h| if h.scrollers.is_empty() { h.visible } else { h.inside })
     }
 
     /// A Scroll's or List's offset now (virtual px).
@@ -4076,7 +4083,7 @@ impl Core {
             Kind::List => {
                 // (the row under the pointer selected; pressed when let go over the list)
                 let off = self.widgets.scroll.get(&k).map_or(0.0, |o| o[1]);
-                let y = (p[1] - h.rect[1]) / s + off;
+                let y = (p[1] - h.inside[1]) / s + off;
                 if h.props.item_size > 0.0 && y >= 0.0 {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let row = (y / h.props.item_size).floor() as u32;
@@ -4412,7 +4419,7 @@ impl Core {
                 h.scrollers.iter().filter(|sk| **sk != sc).all(|sk| {
                     hits.iter().find(|x| (x.serial, x.id) == *sk).is_none_or(|l| {
                         let y = (h.rect[1] + h.rect[3]) * 0.5;
-                        l.kind != Kind::List || (l.rect[1]..=l.rect[3]).contains(&y)
+                        l.kind != Kind::List || (l.inside[1]..=l.inside[3]).contains(&y)
                     })
                 })
             })
@@ -4640,7 +4647,7 @@ impl Core {
                     self.widgets.list.insert(k, (n, p.selected_index));
                     self.post_if(k, want::CHANGE, Ev::Change, Payload::Number(f64::from(n)));
                     // (the item reached scrolled into view, whether it is rendered yet or not)
-                    let view = h.rect[3] - h.rect[1];
+                    let view = h.inside[3] - h.inside[1];
                     #[allow(clippy::cast_precision_loss)]
                     let top = n as f32 * p.item_size * s;
                     let off = self.scroll_target(k) * s;
