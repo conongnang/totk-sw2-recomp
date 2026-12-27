@@ -84,7 +84,7 @@ struct ComputeGate { bool on() const { return false; } };   // (off here: AMD's,
 ComputeGate compute_compiles() { return {}; }
 void vkDestroyPipeline(void*, VkPipeline, void*) {}
 struct ComputeTurn {
-    explicit ComputeTurn(const VkComputePipelineCreateInfo&) {}
+    explicit ComputeTurn(const VkComputePipelineCreateInfo&, bool = false) {}
     bool ok() const { return true; }
 };
 // (the driver: how many builds are inside it at once. A build waits up to 150 ms for a second to come in beside it, so
@@ -186,7 +186,7 @@ def draw_source():
     draw = (VK / "vk_draw.cpp").read_text(encoding="utf-8")
     return "\n".join([block(draw, "bool compiles_nothing(VkPipelineCreateFlags flags) {"),
                       block(draw, "VkResult cached_graphics(const VkGraphicsPipelineCreateInfo* ci, VkPipeline* pl) {"),
-                      block(draw, "VkResult cached_compute(const VkComputePipelineCreateInfo* ci, VkPipeline* pl) {")]) + "\n"
+                      block(draw, "VkResult cached_compute(const VkComputePipelineCreateInfo* ci, VkPipeline* pl, bool own = false) {")]) + "\n"
 
 
 def main():
