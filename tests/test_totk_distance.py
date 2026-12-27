@@ -76,7 +76,7 @@ FIXTURE = r'''
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #define hos_game_path_a fake_game_path
-static int totk = 1, grown = 1, setting_totk_draw_distance, written;
+static int totk = 1, grown = 1, mod_has, setting_totk_draw_distance, written;
 static const char *table_path;
 static uint8_t *served;
 static size_t served_n;
@@ -93,6 +93,11 @@ uint8_t *hos_zs_read_romfs(const char *rel, size_t *n, size_t limit) {
     (void)rel, (void)limit;
     char p[MAX_PATH]; snprintf(p, sizeof p, "%s/actors.byml", table_path);
     return load(p, n);
+}
+uint8_t *hos_zs_read(const char *path, size_t *n, size_t limit) { (void)limit; return load(path, n); }
+int hos_mods_file(const char *rel, char *out, size_t cap) {
+    (void)rel;
+    return mod_has && snprintf(out, cap, "%s/mod.byml", table_path) < (int)cap;
 }
 int hos_zs_write(const char *path, const uint8_t *data, size_t n) {
     (void)path; written++; served = malloc(n); memcpy(served, data, n); served_n = n; return 1;
@@ -152,12 +157,16 @@ int main(int argc, char **argv) {
     setting_totk_draw_distance = strcmp(mode, "default") ? 2 : 0;
     if (!strcmp(mode, "nogrow")) grown = 0;
     if (!strcmp(mode, "oot")) totk = 0;
-    const int on = !strcmp(mode, "set");
+    mod_has = !strcmp(mode, "mod");
+    const int on = !strcmp(mode, "set") || mod_has;
     assert(hos_totk_distance_redirect("RSDB/GameActorInfo.Product.143.rstbl.byml.zs", out, sizeof out) == 0);
     assert(hos_totk_distance_redirect("RSDB/ActorInfo.Product.", out, sizeof out) == 0);
     assert(hos_totk_distance_redirect(rel, out, sizeof out) == on && written == on);
     assert(hos_totk_distance_redirect(rel, out, sizeof out) == on && written == on);   /* (made once) */
     if (on) assert(strstr(out, "cache/totk-distance/ActorInfo.Product.143.rstbl.byml.zs") && at(served, rec[0]) == 135.0f && served_n > 0);
+    size_t own, theirs;
+    if (mod_has) assert(load(strcat(strcpy(p, table_path), "/mod.byml"), &theirs) &&
+                        load(strcat(strcpy(p, table_path), "/actors.byml"), &own) && theirs > own && served_n == theirs);
     return 0;
 }
 '''
@@ -183,6 +192,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="totk-distance-") as tmp:
         t = Path(tmp)
         (t / "actors.byml").write_bytes(table)
+        (t / "mod.byml").write_bytes(table + b"the rows a mod adds")
         (t / "heapdef.byml").write_bytes(byml({"ActorInstanceHeap": 487424, "Actor": 573440, "Sound": 4096}))
         (t / "noactor.byml").write_bytes(byml({"ActorInstanceHeap": 487424, "Sound": 4096}))
         (t / "fixture.c").write_text(fixture, encoding="utf-8")
