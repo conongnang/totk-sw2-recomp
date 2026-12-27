@@ -1430,6 +1430,7 @@ size_t program_cache_load_some(const std::unordered_set<uint64_t>& wanted, const
             if (i >= work.size()) break;
             if (in) program_cache_read(in, nullptr, work[i].first, work[i].second, made[i]);
             else program_cache_read(disk_in, &disk_mu, work[i].first, work[i].second, made[i]);
+            prepare_compiled();   // (longshot, #3440: the state list's programs from a slow disk take minutes, with no count)
         }
         if (in) fclose(in);
     };
@@ -1825,6 +1826,7 @@ void program_cache_each(const std::function<void(const KeptProgram&)>& fn) {
             const size_t first = next.fetch_add(kRun);
             if (first >= all.size()) break;
             for (size_t i = first; i < std::min(first + kRun, all.size()); i++) {
+                prepare_compiled();   // (as program_cache_load_some: the prediction decides from every record, with no count)
                 const auto& [key, d] = all[i];
                 data.resize(d.size);
                 if (in) {

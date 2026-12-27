@@ -19,7 +19,9 @@ showing the last line written ("vertex format NVN 0xe -> vk 17"). In one log the
   compile at work to the watchdog in the preparation's own process only; a game start goes on to play after 30 s as before.
   The pipeline cache's save is stopped only when workers were left in the driver or it faulted, and after twice that limit (a
   fault AMD's retry recovered from counts, so a slow save there is not stopped as early); otherwise it is reported, and its lines
-  end so that a builder's silence limit still applies.
+  end so that a builder's silence limit still applies. A step with no count of its own (the state list, the programs read back
+  from the cache), and a count that stands while one program's variants end, are not taken for a stuck driver (Longshot's
+  5c4a74c53, its #4637); nor is the save the noted pipelines' step makes itself.
 (That the builder says "the GPU driver stopped responding" for exit status 4 is build-driver's own test,
 src/shaders_outcome_tests.rs.)
 
@@ -236,10 +238,30 @@ bool prepare_compiling() {
     return compiling;
 }
 bool prepare_long_compiles() { return long_compiles; }
+static std::atomic<bool> saving{false};
+bool prepare_saving() { return saving; }
 std::string skipped_path() { return std::getenv("FIXTURE_SKIPPED"); }
 '''
 
 WATCH_MAIN = r'''
+void prepare_compiled() { prepare_compiled_seen(); }
+
+// The state list as prepare_run runs it, state_list_prepare(nullptr): no progress to count on, and its programs still end
+static void state_list_programs(int n) {
+    void (*progress)(size_t done, size_t total) = nullptr;
+    size_t done = 0, total = (size_t)n;
+    std::mutex progress_mu;
+@REPORT_DONE@;
+    for (int i = 0; i < n; i++) report_done(), Sleep(300);
+}
+
+// A driver call of the preparation (vk_draw.cpp JournalEntry), its end the renderer's
+using VkResult = int;
+static bool journal_wanted() { return true; }
+struct DriverCall {
+    static void close(int) {}
+@JOURNAL_END@
+};
 int main(int argc, char** argv) {
     if (argc != 2) return 9;
     const std::string c = argv[1];
@@ -261,6 +283,23 @@ int main(int argc, char** argv) {
     if (c == "compiling") {   // (the count stands, but the driver's compiles end: a compute program's variants, one worker each)
         prepare_moved(0, 5, 100);
         for (int i = 0; i < 25; i++) prepare_compiled_seen(), Sleep(300);
+        return 0;
+    }
+    // (Longshot #3440: steps with no count of their own, or one that stands for long. 25 of them take 7.5 s, past the 4 s limit)
+    if (c == "reads-quietly") {   // (the prediction reads every kept program before its first count and first line)
+        prepare_moved(1, 0, 0);
+        for (int i = 0; i < 25; i++) prepare_compiled(), Sleep(300);
+        return 0;
+    }
+    if (c == "driver-calls") {   // (a compute program's variants translated again after a stop: a shader module each, the count standing)
+        prepare_moved(0, 38808, 38809);
+        for (int i = 0; i < 25; i++) DriverCall{}.end(0), Sleep(300);
+        return 0;
+    }
+    if (c == "state-list") return prepare_moved(0, 38801, 38809), state_list_programs(25), 0;
+    if (c == "state-list-stuck") return prepare_moved(0, 38801, 38809), state_list_programs(4), Sleep(20000), 8;   // (ended first)
+    if (c == "save-in-step") {   // (the noted pipelines' step writes the pipeline cache itself, its count standing at its end)
+        prepare_moved(2, 10, 10), saving = true, Sleep(7000), prepare_compiled(), saving = false;
         return 0;
     }
     if (c == "ends-between-reads") {
@@ -364,13 +403,26 @@ def check_watchdog(cxx, tmp):
     pieces = [block(main, "int64_t steady_ms() {"), "std::atomic<int64_t> last_log_ms{0};\n",
               internal[internal.index("enum LogLevel"):internal.index(";", internal.index("enum LogLevel")) + 1],
               block(main, "static void vlogf("), block(main, "void logf(const char* fmt, ...) {"), watch]
-    exe = compile_run(cxx, "watchdog", WATCH_HEAD + "\n".join(pieces) + WATCH_MAIN, tmp)
+    draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
+    told = {"REPORT_DONE": block(draw, "const auto report_done = [&] {"), "JOURNAL_END": block(draw, "VkResult end(VkResult r) {"),
+            "WATCH": "\n".join(pieces)}
+
+    def build(name, parts):
+        return compile_run(cxx, name, WATCH_HEAD + parts["WATCH"] + WATCH_MAIN.replace("@REPORT_DONE@", parts["REPORT_DONE"])
+                           .replace("@JOURNAL_END@", parts["JOURNAL_END"]), tmp)
+
+    exe = build("watchdog", told)
     for case, code, need, never in (
             ("stuck", 4, ["waiting on the GPU driver or the disk", "the predicted pipelines (5 of 10)", "STOPPED"], ["faulted"]),
             ("fault", 4, ["faulted 1 time so far", "waiting on the GPU driver, which faulted (above)", "after it faulted (above)", "STOPPED"],
              []),
             ("moving", 0, ["still working on the shader programs"], ["STOPPED", "waiting:"]),
             ("compiling", 0, [], ["STOPPED", "waiting:"]),
+            ("reads-quietly", 0, ["still working on the predicted pipelines"], ["STOPPED", "waiting:"]),
+            ("driver-calls", 0, [], ["STOPPED", "waiting:"]),
+            ("state-list", 0, [], ["STOPPED", "waiting:"]),
+            ("state-list-stuck", 4, ["STOPPED: nothing moved for 4 s in the shader programs (38801 of 38809)"], []),
+            ("save-in-step", 0, ["still writing the pipeline cache's save", "this is the disk"], ["STOPPED", "waiting:"]),
             # (a compile under way that uses no CPU: stuck, stopped at the ordinary limit, as before, on every driver)
             ("stuck-compile", 4, ["Stopped at 4 s", "STOPPED: nothing moved for 4 s"], ["a CPU busy", "Stopped at 12 s"]),
             ("busy-compile", 4, ["Stopped at 12 s", "which is compiling (a CPU busy)", "STOPPED: nothing moved for 12 s"],
@@ -404,6 +456,20 @@ def check_watchdog(cxx, tmp):
         if case == "busy-compile" and took < 11:
             raise SystemExit("watchdog busy-compile: stopped after %.0f s, not three times the limit" % took)
         print("PASS watchdog:", case, flush=True)
+    # (each way to have it as before is stopped, or says nothing)
+    for i, (case, key, old, new) in enumerate((
+            ("driver-calls", "JOURNAL_END", "if (journal_wanted()) prepare_compiled();", ""),
+            ("state-list", "REPORT_DONE", "prepare_compiled();", ""),
+            ("save-in-step", "WATCH", "at.part == 3 || saving_now", "at.part == 3 || (saving_now && false)"),
+            ("reads-quietly", "WATCH", "} else if (quiet) {", "} else if (at.part == 0 && quiet) {"))):
+        if told[key].count(old) != 1:
+            raise SystemExit("watchdog %s: %r is not in the source once" % (case, old))
+        exe = build("mutant%d" % i, {**told, key: told[key].replace(old, new)})
+        env = dict(os.environ, RX_VK_PREPARE_STALL_S="4", RX_VK_PREPARE_STATUS_S="1", FIXTURE_SKIPPED=str(Path(tmp) / "skipped-mutant"))
+        r = subprocess.run([str(exe), case], env=env, capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and "waiting:" not in r.stdout and (case != "reads-quietly" or "still working" in r.stdout):
+            raise SystemExit("watchdog %s: passes without the fix\n%s" % (case, r.stdout))
+        print("PASS watchdog: %s fails without the fix" % case, flush=True)
 
 
 def check_sources():
@@ -429,6 +495,21 @@ def check_sources():
     draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
     if draw.count("note_driver_fault();") < 4:
         raise SystemExit("a fault guard does not count its faults for the watchdog")
+    # (Longshot #3440: the steps with no count of their own, or one that stands for long, tell the watchdog of each item that ends)
+    states = block(draw, "void state_list_prepare(")
+    if states.find("for (size_t i = 0; i < recs.size(); i++) {\n        prepare_compiled();") < states.index("threads.emplace_back(variant_worker);"):
+        raise SystemExit("the state list's records are noted without a word to the watchdog")
+    for call in ("VkResult guarded_graphics_held(", "VkResult guarded_compute_held("):
+        if "return entry.end(" not in block(draw, call):
+            raise SystemExit(call + ": a driver call that ends without the watchdog hearing it")
+    warm = block(draw, "void precompile_warm(")
+    if not warm.index("pipeline_cache_save(true);") < warm.index("prepare_compiled();") < warm.index("prepare_saving_now.store(false"):
+        raise SystemExit("the watchdog can take the save's minutes for the step's")
+    cache = (ROOT / "gpu/vk/vk_progcache.cpp").read_text(encoding="utf-8")
+    for reads in ("size_t program_cache_load_some(", "void program_cache_each("):
+        body = block(cache, reads)
+        if not 0 <= body.find("prepare_compiled();") < body.index("if (in) fclose(in);"):
+            raise SystemExit(reads + ": programs read back without a word to the watchdog")
     precompile = block(draw, "void precompile_run(")
     if precompile.count("prepare_left_workers_note();") != 1:
         raise SystemExit("precompile_run goes on from stuck workers without saying so to the save")

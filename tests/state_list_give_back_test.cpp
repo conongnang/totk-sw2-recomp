@@ -108,6 +108,8 @@ void vkDestroyDescriptorSetLayout(uintptr_t, VkDescriptorSetLayout l, const void
     CHECK(l != 0);
     ++set_layouts_destroyed;
 }
+static std::atomic<size_t> told{0};
+void prepare_compiled() { ++told; }   // (the preparation's watchdog told that something ended: vk_main.cpp)
 unsigned usable_cpus() { return 1; }   // (program_cache_load_some reads on this thread alone)
 
 void vkDestroyShaderModule(uintptr_t, VkShaderModule m, const void*) {
@@ -266,6 +268,8 @@ void test_give_back(const std::string& dir) {
     const std::unordered_set<uint64_t> keys{kTwo, kOne, kFallback, kLetGo, 0x9999};
     size_t layouts = 0;
     CHECK(program_cache_load_some(keys, [&](Program& p) { p.layout = 7, p.set_layout = 9, layouts++; }, false, false) == 5);
+    // (Longshot #3440: read back from a slow disk they took longer than the watchdog's 300 s, and nothing said that any had been read)
+    CHECK(told == 4);   // (each program's records: two, one, the fallback, the one let go)
     CHECK(layouts == 5 && active_modules == 11);   // (four graphics variants' two modules each, the fallback's three)
     CHECK(disk_records.count(kTwo) == 0 && disk_records.count(kOne) == 0 && places(disk_taken, kTwo) == two_before);
     CHECK(disk_records.count(kCompute) == 1 && disk_records.count(kNotAsked) == 1);
