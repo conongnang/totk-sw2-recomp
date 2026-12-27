@@ -1,7 +1,8 @@
 """RX_VK_DRAW_AHEAD (gpu/vk/ahead_draw.h, ahead_core.h): the draw-ahead helper's packets, with no GPU or game data.
 
 Cuts the packet logic from gpu/vk/ahead_draw.h and runs tests/draw_ahead_test.cpp over it: what is taught, what refuses a
-packet, what the draw after a skipped one gets, the camera's jitter, a storage buffer's end, the ring and the helper's core.
+packet, what the draw after a skipped one gets, the camera's jitter, what the check (RX_VK_DRAW_AHEAD=2) calls wrong, a storage
+buffer's end, the ring and the helper's core.
 Each broken variant below must be caught. From Longshot d44ed8e69's draw_ahead check.
 
 Run with python -I -B tests/test_draw_ahead.py [--cxx clang++].
@@ -43,6 +44,12 @@ MUST_FAIL = (
      "a program picked by a slot registered anew since"),
     ("the camera is bound without its jitter", "ah_bind_desc", (("u.cam && temporal_totk_camera_jitter(u.addr, clip)", "false"),),
      "the camera has the frame's jitter"),
+    ("the check knows only the stream in use", "ah_check", (("size_t i = 0; b && i <= cur->si", "size_t i = cur->si; b && i <= cur->si"),),
+     "a copy made before the recording's stream moved is right"),
+    ("the check takes any stream its slot keeps", "ah_check", (("i <= cur->si && ", ""),), "a stream the recording did not reach was let through"),
+    ("the check takes a copy with nothing to copy for", "ah_check", (("(in && updated(w))", "in"),), "a copy with no update under it was let through"),
+    ("the check leaves a bank in the stream before out", "ah_check", (("kind == kBank && in)", "kind == kBank && in && b.buffer == cur->stream)"),),
+     "a wrong bank in the stream before was let through"),
     ("a storage buffer goes past its pool", "ah_storage", (("size = storage_range::in_pool(size, end - addr)", "(void)0"),),
      "a storage buffer ends with its pool"),
     ("the helper is given an efficiency core", "ahead_core", (("cores[i].cls != fast || ", ""),), "an E-core lies below the kept one"),
@@ -53,6 +60,7 @@ MUST_FAIL = (
 
 def pieces():
     ahead = (ROOT / "gpu/vk/ahead_draw.h").read_text(encoding="utf-8")
+    draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
     return {
         "ah_types": between(ahead, "constexpr uint32_t kRing = 512", "static std::unique_ptr<Recipe> recipe_make("),
         "ah_learn": between(ahead, "static uint64_t hash_words(", "static bool bank_info("),
@@ -60,6 +68,8 @@ def pieces():
         "ah_program_stands": block(ahead, "static bool program_stands("),
         "ah_usable": block(ahead, "static bool usable("),
         "ah_bind_desc": block(ahead, "static void bind_desc("),
+        "ah_check": between(ahead, "static void check(const Pkt& k,", "static void check_vb("),
+        "stream": "\n".join(block(draw, m) for m in ("bool stream_insert(", "bool stream_next(", "bool stream_reserve(", "uint64_t stream_alloc(")),
         "ah_storage": block(ahead, "for (uint32_t i = 0; i < o.count; i++) {\n                uint64_t addr, size;"),
         "ah_ring": "\n".join(block(ahead, m) for m in ("bool ahead_room() {", "void ahead_reset(int level) {",
                                                        "void ahead_finish() {", "void ahead_take(const uint8_t* op) {")),
