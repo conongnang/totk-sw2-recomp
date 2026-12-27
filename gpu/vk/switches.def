@@ -172,6 +172,7 @@ SW(HOS_PAD_SPEAKER_TEST, diag, bool, "off", "=1 plays a short tone on the contro
 SW(HOS_PAD_SPEAKER_TV_DELAY, kill, bool, "on: a Controller sync below 0 holds the TV's copy of the Controller + TV sounds back", "=0 never holds the TV back.")
 SW(HOS_PAD_VOLUME_PIN, attempt, bool, "off: Windows' volume of a DualSense's own audio device is left as the player set it", "=1: on Windows, while a DualSense's voice coils play over its cable, its audio device is held at full volume and unmuted, then put back (a low volume there weakens the haptics; a game that ends without closing leaves it at full).")
 SW(HOS_PAGES_LIMIT, attempt, bool, "off: mapped pages are only counted and logged", "=1 makes AllocateMemoryPages fail past the console's total memory, as on the console.")
+SW(HOS_PCORE, kill, bool, "on: on a hybrid CPU under Windows the game's main thread, its Presentation Thread and the recorder thread keep to the fast cores (P-cores)", "=0 lets Windows run them on the efficiency cores too, as before.")
 SW(HOS_PGO, diag, string, "unset: no counter dumps", "In an RX_PGO=gen build, <file>.reset clears and <file>.dump writes the profile counters; also turns the crash window off.")
 SW(HOS_PIN, attempt, string, "off: no affinity by thread name", "Sets host CPU affinity by thread name: <name part>=<hex mask>,... with * for the rest.")
 SW(HOS_PIN_BY_CORE, attempt, bool, "off: game threads are not pinned by core number", "=1 runs each game thread on the host's logical core 2 x its guest core number.")

@@ -16,6 +16,11 @@ Win32 calls whose SetThreadAffinityMask refuses a processor outside the process'
 Three broken variants of the source must fail it: pick_reserved_core without the mask, Windows' last_fastest_core not
 passing it, and the replay thread's pin not checked.
 
+And where the game's threads go (hos_thread.c game_cpus with gpu/vk/frame_cpus.h, TotK NS2E): on a hybrid CPU the main thread
+and the Presentation Thread on its fast cores without the reserved one, the other threads on every core but that one; with
+HOS_PCORE=0, on a CPU of one kind, with too few fast cores or with the process kept to one kind, as before. Two broken
+variants must fail it: every thread taken as one of the frame's, and none.
+
 python -I -B tests/test_reserved_core_mask.py [--cxx clang++] [--root <checkout>]
 (--root: the sources of another checkout, e.g. the commit before the fix, where it must fail)
 """
@@ -69,6 +74,7 @@ struct Machine {
     bool ex_fails = false;       // (GetLogicalProcessorInformationEx fails: the legacy path)
     const char* cpu_core = nullptr;   // (Linux: /sys/devices/cpu_core/cpus; null: no such file)
     const char* reserve = nullptr;    // (HOS_RESERVE_CORE)
+    const char* pcore = nullptr;      // (HOS_PCORE)
     uint64_t thread = 0;         // (the calling thread's affinity, as SetThreadAffinityMask left it)
 } M;
 static DWORD last_error;
@@ -123,6 +129,7 @@ DWORD_PTR SetThreadAffinityMask(HANDLE, DWORD_PTR mask) {
 DWORD SetThreadIdealProcessor(HANDLE, DWORD) { return 0; }
 static const char* fake_getenv(const char* name) {
     if (!std::strcmp(name, "HOS_RESERVE_CORE")) return M.reserve;
+    if (!std::strcmp(name, "HOS_PCORE")) return M.pcore;
     // (the cases below check #838's placement of the render thread, which RX_VK_RT_HOME=0 gives on Windows since its default
     // became 1; the default's placement is tests/test_rt_pin.py's)
     if (!std::strcmp(name, "RX_VK_RT_HOME")) return "0";
@@ -145,6 +152,8 @@ static void hos_log(const char* fmt, ...) {
     log_lines.push_back(b);
 }
 
+@FRAMECPUS@
+@SERIAL@
 // ---- host/hos_thread.c, the Windows branches ----
 #undef _WIN32
 #define _WIN32 1
@@ -211,6 +220,20 @@ static void i7_12700k() {
     for (int k = 0; k < 4; k++) M.core[8 + k] = 1ull << (16 + k), M.cls[8 + k] = 0;
     M.ncores = 12;
 }
+// an i7-13700: 8 performance cores with SMT (0-15, class 1), 8 efficiency cores (16-23, class 0)
+static void i7_13700() {
+    M = Machine{};
+    for (int k = 0; k < 8; k++) M.core[k] = 3ull << (2 * k), M.cls[k] = 1;
+    for (int k = 0; k < 8; k++) M.core[8 + k] = 1ull << (16 + k), M.cls[8 + k] = 0;
+    M.ncores = 16;
+}
+// an i5-1235U: 2 performance cores with SMT (0-3), 8 efficiency cores (4-11)
+static void i5_1235u() {
+    M = Machine{};
+    for (int k = 0; k < 2; k++) M.core[k] = 3ull << (2 * k), M.cls[k] = 1;
+    for (int k = 0; k < 8; k++) M.core[2 + k] = 1ull << (4 + k), M.cls[2 + k] = 0;
+    M.ncores = 10;
+}
 // a 7950X3D with SMT: the 96 MB L3 on cores 0-7 (0-15), 32 MB on 8-15 (16-31)
 static void r9_7950x3d() {
     M = Machine{};
@@ -235,7 +258,51 @@ static int cases;
     CHECK(got_ == (uint64_t)(want)); \
     CHECK(!(proc) || !(got_ & ~(uint64_t)(proc))); } while (0)
 
+// (the mask a thread of that name has once hos_thread_pin placed it)
+static uint64_t placed(uint64_t proc, const char* name) {
+    M.proc = proc; M.thread = proc;
+    win::game_cpus(GetCurrentThread(), name);
+    return M.thread;
+}
+#define PLACED(proc, name, want) do { \
+    const uint64_t got_ = placed(proc, name); cases++; \
+    if (got_ != (uint64_t)(want)) std::fprintf(stderr, "process mask %#llx: %s on %#llx, want %#llx\n", (unsigned long long)(proc), \
+                                               name, (unsigned long long)got_, (unsigned long long)(want)); \
+    CHECK(got_ == (uint64_t)(want)); } while (0)
+static void placements() {
+    i7_13700();
+    PLACED(0xFFFFFF, "sead::MainThread", 0x003FFF);      // (P-cores 0-6; the render thread has the last, 0xC000)
+    PLACED(0xFFFFFF, "MainThread", 0x003FFF);
+    PLACED(0xFFFFFF, "Presentation Thread", 0x003FFF);
+    PLACED(0xFFFFFF, "JobWorker0", 0xFF3FFF);            // (the others: every core but the reserved one, as before)
+    PLACED(0xFF0FFF, "sead::MainThread", 0x0003FF);      // (the process kept to 6 P-cores and the E-cores)
+    PLACED(0x00FFFF, "sead::MainThread", 0x003FFF);      // (to the P-cores: nothing to choose)
+    PLACED(0xFF003F, "sead::MainThread", 0xFF003F);      // (3 P-cores: none reserved, none preferred)
+    M.proc = 0xFFFFFF; M.thread = 0xFFFFFF;              // (named again: the mask of the new name)
+    win::game_cpus(GetCurrentThread(), "MainThread"); CHECK(M.thread == 0x003FFF);
+    win::game_cpus(GetCurrentThread(), "Loader"); CHECK(M.thread == 0xFF3FFF);
+    M.pcore = "0";
+    PLACED(0xFFFFFF, "sead::MainThread", 0xFF3FFF);      // (the kill switch)
+    M.pcore = nullptr; M.reserve = "0";
+    PLACED(0xFFFFFF, "sead::MainThread", 0xFFFFFF);      // (no core reserved: nothing placed, as before)
+    i7_13700(); M.ex_fails = true;
+    PLACED(0xFFFFFF, "sead::MainThread", 0xFF3FFF);      // (the kinds not readable: as before)
+    i5_1235u();
+    PLACED(0xFFF, "sead::MainThread", 0xFFF);            // (2 P-cores)
+    eight_smt();
+    PLACED(0xFFFF, "sead::MainThread", 0x3FFF);          // (one kind of core: as before)
+    PLACED(0xFFFF, "JobWorker0", 0x3FFF);
+    r9_7950x3d();
+    PLACED(0xFFFFFFFF, "sead::MainThread", 0xFFFF);      // (the cache cores, as before)
+    // the recorder thread's own use of the rule (vk_replay.cpp): the process's mask, and a reserved core given by hand
+    CHECK(frame_cpus(0xFFFFFF, 0xFFFF, 0xC000) == 0x3FFF);
+    CHECK(frame_cpus(0, 0xFFFF, 0xC000) == 0);           // (the process's mask not known)
+    CHECK(frame_cpus(0xFFFFFF, 0, 0xC000) == 0);         // (the kinds not known)
+    CHECK(frame_cpus(0xFFFFFF, 0xFFFF, 0x800000) == 0);  // (an E-core reserved by HOS_RESERVE_CORE_MASK)
+}
+
 int main() {
+    placements();
     // Windows, the enhanced path (GetLogicalProcessorInformationEx)
     eight_smt();
     RESERVED(won, 0xFFFF, 0xC000);   // (no mask: the last core, as before)
@@ -347,6 +414,9 @@ def sources(root):
     hos = (root / 'host/hos_thread.c').read_text(encoding='utf-8')
     replay = (root / 'gpu/vk/vk_replay.cpp').read_text(encoding='utf-8')
     rt_pin_h = (root / 'gpu/vk/rt_pin.h').read_text(encoding='utf-8')
+    recorder = between(replay, 'const bool rec_thread_hook = ', '}, true);')
+    if 'env_on_or("HOS_PCORE", 1)' not in recorder or 'frame_cpus((uint64_t)proc, fastest_kind_cpus(), reserved)' not in recorder:
+        raise SystemExit("test_reserved_core_mask: the recorder thread's start no longer asks frame_cpus where it may run")
     return hos, replay, rt_pin_h
 
 
@@ -366,7 +436,9 @@ def fixture(hos, replay, rt_pin_h):
     # HOS_RESERVE_CORE)
     rt_place = between(replay, "/// (longshot) RX_VK_RT_HOME=1's guard (rt_pin::Guard)", 'void replay_thread_main() {')
     rt_pin = rt_pin_h.replace('#pragma once\n', '')
-    return (FIXTURE.replace('@HOS@', region).replace('@PLACE@', place).replace('@PIN@', pin).replace('@RTPIN@', rt_pin)
+    frame = (ROOT / 'gpu/vk/frame_cpus.h').read_text(encoding='utf-8').replace('#pragma once\n', '')
+    serial = block(hos, 'static int serial_name(')
+    return (FIXTURE.replace('@FRAMECPUS@', frame).replace('@SERIAL@', serial).replace('@HOS@', region).replace('@PLACE@', place).replace('@PIN@', pin).replace('@RTPIN@', rt_pin)
             .replace('@RTPLACE@', rt_place))
 
 
@@ -402,6 +474,12 @@ def main():
             print('FAIL: test_reserved_core_mask', file=sys.stderr)
             return 1
         broken = {
+            "every game thread taken as one of the frame's":
+                fixture(mutate(hos, 'if (serial_name(name) && env_on_or("HOS_PCORE", 1))', 'if (env_on_or("HOS_PCORE", 1))',
+                               'every thread'), replay, rt_pin_h),
+            "no thread kept to the fast cores":
+                fixture(mutate(hos, 'if (serial_name(name) && env_on_or("HOS_PCORE", 1))', 'if (0)', 'no thread'), replay,
+                        rt_pin_h),
             "pick_reserved_core without the process's mask":
                 fixture(mutate(hos, 'if (!masks[i] || (masks[i] & ~allowed)) continue;', 'if (!masks[i]) continue;',
                                'no mask in pick_reserved_core'), replay, rt_pin_h),

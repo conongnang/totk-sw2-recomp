@@ -154,6 +154,12 @@ The barrier bookkeeping is the recording thread's own (`vk_work.h`: `work_epoch`
 
 ## Where the threads run
 
+- **The threads a frame waits on, on a hybrid CPU under Windows** (P-cores and E-cores): the game's main thread, its
+  Presentation Thread and the recorder thread are kept to the cores of the fastest kind, without the render thread's
+  (`gpu/vk/frame_cpus.h`; `game_cpus` in `host/hos_thread.c`, the recorder's start hook in `gpu/vk/vk_replay.cpp`). An
+  E-core runs a thread at about 60 % of a P-core's speed. The game's other threads run on every core but the render
+  thread's. Nothing is kept on a CPU of one kind, with fewer than 4 fast cores, with no core reserved, or when the
+  process's affinity leaves one kind. `HOS_PCORE=0`: Windows chooses, as before. After TotK Recomp (its `TOTK_PCORE`).
 - **The render thread** is pinned to the core the host keeps from the game's threads (`host/hos_thread.c`, on machines
   with 8 or more logical processors; on a hybrid CPU the last core of the fastest kind; `HOS_RESERVE_CORE=0`: none).
   On Windows it is kept to that core with a guard (`RX_VK_RT_HOME` unset or `1`, the default since 2026-11-27;
