@@ -125,9 +125,14 @@ def check_source(draw):
         raise SystemExit("a cold library is not handed to a worker, or its job carries a flag a waiting draw would run")
     # (after the pipeline is ready, not before: the draw that waits for it runs this job itself, jobs_wait, and would be held
     # for as long as anything put before that takes)
-    job = between(draw, "    auto build = [job] {\n        // (over a linked one", "    auto failed = [job]() noexcept {")
-    if job.index("job->e->ready.store(true") > job.index("gpl_build_cold("):
+    # (the last of its ready.store: the first is of a program whose modules cannot be made again, which returns)
+    job = between(draw, "void pipe_build(const std::shared_ptr<PipeJob>& job) {", "\n}\n")
+    if job.rindex("job->e->ready.store(true") > job.index("gpl_build_cold("):
         raise SystemExit("the cold libraries are handed to the workers before the pipeline the draw waits for is ready")
+    # (and a link past the frame's budget, a worker's: ready once linked, the optimised build behind it)
+    link = between(draw, "PipeEntry* link_on_worker(", "\n}\n")
+    if link.index("job->e->ready.store(true") > link.index("jobs_push([job] { pipe_build(job); });"):
+        raise SystemExit("a pipeline a worker linked is not ready until its optimised build is queued")
     replay = (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8")
     if "if (draw_stats4(&links, &link_ms, &lib_hits, &lib_cold, &lib_built, &lib_build_ms))" not in replay:
         raise SystemExit("the links, the libraries had and cold and the workers' builds of them are not in the frame statistics, "

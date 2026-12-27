@@ -19,7 +19,9 @@ def main():
     a=parser.parse_args()
     source=(a.source/'gpu/vk/vk_texture.cpp').read_text(encoding='utf-8')
     start=source.index('    if (x.type == VK_IMAGE_TYPE_3D) flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;') if '    if (x.type == VK_IMAGE_TYPE_3D) flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;' in source else source.index('    if (x.type == VK_IMAGE_TYPE_3D) {', source.index('VkImageCreateFlags flags = 0;'))
-    fragment=source[start:source.index('    VkImageCreateInfo ci',start)]
+    # (the block of a 3D image's flags alone: what follows it is about other images)
+    end=source.index('\n    }\n',start)+7 if source.startswith('    if (x.type == VK_IMAGE_TYPE_3D) {',start) else source.index('    VkImageCreateInfo ci',start)
+    fragment=source[start:end]
     fixture=r"""
 #include <cstdint>
 #include <cstdio>

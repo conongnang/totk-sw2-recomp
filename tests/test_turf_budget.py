@@ -204,6 +204,7 @@ struct nvn_tex {};
 struct nvn_view {};
 struct nvn_samp_par {};
 struct nvn_prog {};
+@TEXEL_RUNS@
 @JOB@;
 
 float live_x = 0;
@@ -343,7 +344,10 @@ def cut_replay_snapshot():
             raise SystemExit(f"FAIL: actor turf snapshot is missing from {name}")
     header = (RENDERER / "vk_draw.h").read_text(encoding="utf-8")
     capture = block(replay, "TurfActorSnapshot capture_turf_actor(")
+    texture = (RENDERER / "vk_texture.h").read_text(encoding="utf-8")
+    texel_runs = next(line for line in texture.splitlines() if line.startswith("using TexelRuns = "))   # (a Job's)
     return (SNAPSHOT_DRIVER.replace("@ACTOR@", block(header, "struct TurfActorSnapshot {"))
+            .replace("@TEXEL_RUNS@", texel_runs)
             .replace("@JOB@", block(replay, "struct Job {"))
             .replace("@SUBMIT@", capture + "\n" + submit)
             .replace("@WRITER@", "\n".join(block(draw, sig) for sig in

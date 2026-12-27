@@ -50,6 +50,7 @@ FIXTURE = r"""
 #include <vector>
 
 #include "compat/longshot_env.h"
+#include "no_stutter.h"   // (LinkBudget: the frame's links in the draw)
 #include "pipe_fast.h"
 #include "quick_pipe.h"
 #include "setting_text.h"   // (setting_number, setting_choice: the settings as the old switches' text)
@@ -75,6 +76,7 @@ struct {
 } dev;
 
 struct PipeEntry {
+    std::atomic<bool> linking{false};
     std::atomic<bool> ready{false};
     std::atomic<VkPipeline> pipeline{nullptr};
     std::atomic<uint8_t> how{0}, quick{0};
@@ -216,6 +218,9 @@ int stub_build_calls = 0;
 static int stub_build_probe_calls = 0;
 [[maybe_unused]] static int stub_build_probe_ask_start_first = 0;
 static int stub_jobs_pushed = 0;
+static std::vector<std::function<void()>> stub_jobs;   // (what was pushed, for a check that plays the worker)
+static int stub_links = 0;
+static bool stub_link_hits = false;
 [[maybe_unused]] static int stub_predicted_use_calls = 0;
 [[maybe_unused]] static int stub_predicted_use_how = 0;
 int64_t st_link_us = 0, st_links = 0;
@@ -294,7 +299,10 @@ inline void predicted_use(int how) { ++stub_predicted_use_calls; stub_predicted_
 inline bool gpl_wanted() { return stub_gpl; }
 inline bool program_modules_dropped(const Program& p) { return p.modules_dropped; }
 inline bool program_cache_complete_graphics(const Program&) { return true; }
-inline VkPipeline gpl_link(const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, uint64_t[2]) { return nullptr; }
+inline VkPipeline gpl_link(const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, uint64_t[2]) {
+    ++stub_links;
+    return stub_link_hits ? reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(++fake_pipe_token)) : nullptr;
+}
 inline void gpl_build_cold(const Program&, const NvnState&, const Targets&, VkPrimitiveTopology, int, uint64_t) {}
 inline uint64_t texture_frame_no() { return stub_frame_no; }
 inline bool env_on_or(const char*, bool) { return true; }
@@ -321,8 +329,9 @@ inline VkPipeline build_graphics(const Program& p, const NvnState& s, const Targ
     use_counters.made_how = 3;
     return reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(++fake_pipe_token));
 }
-inline void jobs_push(std::function<void()>, bool = false, std::atomic<bool>* = nullptr, std::function<void()> = {}) {
+inline void jobs_push(std::function<void()> job, bool = false, std::atomic<bool>* = nullptr, std::function<void()> = {}) {
     ++stub_jobs_pushed;
+    stub_jobs.push_back(std::move(job));
 }
 inline void jobs_push_late(std::function<void()>, std::atomic<bool>* = nullptr, std::function<void()> = {}) { std::abort(); }
 
@@ -408,6 +417,11 @@ static inline double ms_between(Clock::time_point a, Clock::time_point b) {
 #include "programs_retry_deferred.inc"
 } // namespace prod_index
 using prod_index::programs_retry_deferred;
+static thread_local no_stutter::LinkBudget link_budget;
+static double stub_link_budget_ms = no_stutter::kLinkBudgetMs;
+static double link_budget_ms() { return stub_link_budget_ms; }
+static std::atomic<int64_t> st_links_worker{0}, st_links_worker_us{0};
+#include "pipe_job.inc"
 #include "graphics_pipeline.inc"
 
 static int fails = 0;
@@ -619,6 +633,34 @@ int main() {
     PipeEntry* e3a = graphics_pipeline(p3, s, at, 3, types);
     PipeEntry* e3b = graphics_pipeline(p3, s, at, 3, types);
     CHECK(e3a && e3a == e3b && stub_jobs_pushed == 1);
+    pipe_fast_mode = 0;
+
+    // 8. The stage libraries, and the frame's link budget: within it the draw links and is drawn; past it nothing is linked in the
+    //    draw, the entry waits, and the worker's link makes it ready before the optimised build. A budget of 0: linked in the draw.
+    stub_gpl = true, stub_link_hits = true;
+    for (const bool limited : {true, false}) {
+        reset_pipe_counters();
+        stub_jobs.clear();
+        stub_links = 0;
+        stub_link_budget_ms = limited ? no_stutter::kLinkBudgetMs : 0;
+        link_budget = {};
+        Program within{0x30u + limited, 1, false, false}, past{0x40u + limited, 1, false, false};
+        PipeEntry* ea = graphics_pipeline(within, s, at, 3, types);
+        CHECK(ea->ready.load() && ea->pipeline.load() && stub_links == 1 && stub_jobs_pushed == 1);
+        link_budget.spend(texture_frame_no(), 100.0);
+        PipeEntry* eb = graphics_pipeline(past, s, at, 3, types);
+        CHECK(eb->ready.load() == !limited && stub_links == (limited ? 1 : 2) && stub_jobs_pushed == 2);
+        if (!limited) continue;
+        CHECK(!eb->pipeline.load() && stub_build_calls == 0);
+        auto link = std::move(stub_jobs.back());
+        link();
+        const VkPipeline linked = eb->pipeline.load();
+        CHECK(eb->ready.load() && linked && stub_links == 2 && stub_build_calls == 0 && stub_jobs_pushed == 3);
+        auto full = std::move(stub_jobs.back());
+        full();
+        CHECK(eb->ready.load() && stub_build_calls == 1 && eb->pipeline.load() && eb->pipeline.load() != linked);
+    }
+    stub_gpl = false, stub_link_hits = false;
 
     if (fails) {
         std::fprintf(stderr, "FAIL: %d checks failed\n", fails);
@@ -646,6 +688,8 @@ def main():
         raise SystemExit("FAIL: quick_pipeline() required-only budget guard was altered")
 
     gp_inc = block(draw, "PipeEntry* graphics_pipeline(")
+    job_inc = "\n".join([block(draw, "struct PipeJob {") + ";", block(draw, "void pipe_build(const std::shared_ptr<PipeJob>& job) {"),
+                         block(draw, "PipeEntry* link_on_worker(")])
     pcp_inc = block(draw, "void pipeline_cache_play() {")
     lwn_inc = block(progs, "void load_wait_note(int64_t ns) {")
     pfn_inc = block(progs, "void programs_frames_note() {")
@@ -655,6 +699,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="saveload-warm-cache-") as tmp:
         tmp = Path(tmp)
         (tmp / "graphics_pipeline.inc").write_text(gp_inc + "\n", encoding="utf-8")
+        (tmp / "pipe_job.inc").write_text(job_inc + "\n", encoding="utf-8")
         (tmp / "pipeline_cache_play.inc").write_text(pcp_inc + "\n", encoding="utf-8")
         (tmp / "load_wait_note.inc").write_text(lwn_inc + "\n", encoding="utf-8")
         (tmp / "programs_frames_note.inc").write_text(pfn_inc + "\n", encoding="utf-8")
