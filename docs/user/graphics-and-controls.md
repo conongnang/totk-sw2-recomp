@@ -131,7 +131,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | Game language | The game's 16 languages, each by its own name (after a restart) | The language your version was built in, else English (US) |
 | | Menu language | Auto (the game's language), or English, Português (Brasil), Español (Latinoamérica), Español (España), Français, Deutsch, Italiano, Nederlands, Polski, Русский, 日本語, 한국어, 简体中文, 繁體中文 | Auto |
 | Controls | Controls | Opens the Controls page | |
-| | Layout preset | Auto follows the first controller. Confirm is on the right on Switch controllers and on the bottom on Xbox, PlayStation, Steam and other PC controllers. Nintendo, Xbox / PC, Swap A/B and Switch 2 Pro select a fixed layout. A face-button rebind also selects a fixed layout. | Auto |
+| | Layout preset | Auto follows the first controller. Confirm is on the right on Switch controllers, A on GameCube controllers, and on the bottom on Xbox, PlayStation, Steam and other PC controllers. Nintendo, Xbox / PC, Swap A/B and Switch 2 Pro select a fixed layout. A face-button rebind also selects a fixed layout. | Auto |
 | | A and B | Keep (as on the Switch: A on the right, B at the bottom), Swap (A at the bottom, B on the right); on the Controls page. Shows what the layout preset gives, and changing it selects a fixed layout. X and Y stay as they are. The buttons change at once, the game's button icons with them | As the layout preset |
 | | X and Y | Keep (as on the Switch: X at the top, Y on the left), Swap (X on the left, Y at the top); on the Controls page, as A and B | As the layout preset |
 | | Keyboard layout | On the Controls page (Windows only; Linux reads the keys by their place): Auto (the keyboard Windows uses for the game's window, read once that is in front), QWERTY, AZERTY, QWERTZ, Dvorak, Colemak. The default keys go to their places on it (Z Q S D to move on AZERTY). A key that is not its control's default is yours and stays; a default whose new key one of yours has is left empty, and comes back with a layout where it is free. The game's one picture of all the movement keys exists for W A S D alone: on another layout it shows the stick | Auto |
@@ -425,6 +425,10 @@ four ports is a pad of its own; A, B, X and Y are the game's A, B, X and Y, Star
 triggers are ZL and ZR. The controller has no L or Minus button: bind those to another input on the Controls page. A
 wired controller rumbles when the adapter's second (grey) plug is in too. Close Dolphin or any program that reads the
 adapter first: only one program can have it.
+
+A third-party adapter with a **PC** mode also works in that mode, with no driver to change: A, B, X and Y are the game's
+A, B, X and Y there too. If you had rebound them to work around a version where they weren't, use **Reset to defaults** on
+the Controller page.
 
 **NFC tags:** where the game asks for an amiibo, the menu's **NFC** tab gives it one. The tags are dumps of figures you own
 (`.bin`, or a Flipper Zero's `.nfc`): put the files in `%LOCALAPPDATA%\TotK NS2E\nfc`. Choose one in **NFC tag** and

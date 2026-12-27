@@ -29,6 +29,7 @@ int hos_prompts_face_of_type(int sdl, int type) {
         if (type == 2 || type == 3) return HOS_PROMPT_XBOX;
         if (type == 4 || type == 5) return HOS_PROMPT_PS4;
         if (type == 6) return HOS_PROMPT_PS5;
+        if (type == 11) return HOS_PROMPT_SWITCH;   /* (GAMECUBE: the builder gives its buttons by name, build_core::pads) */
     } else if (sdl == 2) {   /* (SDL_CONTROLLER_TYPE_XBOX360 1, XBOXONE 2, PS3 3, PS4 4, PS5 7) */
         if (type == 1 || type == 2) return HOS_PROMPT_XBOX;
         if (type == 3 || type == 4) return HOS_PROMPT_PS4;

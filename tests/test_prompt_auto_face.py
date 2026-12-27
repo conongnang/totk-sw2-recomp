@@ -42,6 +42,7 @@ NAMES = [
     ("Pro Controller", 3, 7, "HOS_PROMPT_SWITCH"),
     ("Joy-Con (L)", 3, 8, "HOS_PROMPT_SWITCH"),
     ("Joy-Con Pair", 3, 10, "HOS_PROMPT_SWITCH"),
+    ("Controller", 3, 11, "HOS_PROMPT_SWITCH"),   # (a GameCube controller: its A, B, X and Y come by name)
     ("Generic USB Joystick", 3, 1, "HOS_PROMPT_XBOX"),   # (standard: by name)
     ("Wireless Controller", 3, 0, "HOS_PROMPT_XBOX"),   # (no type: by name, as before)
     # (by type: SDL2's)
