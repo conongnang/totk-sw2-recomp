@@ -1232,6 +1232,35 @@ static int save_own(Save *s) {
     return 1;
 }
 
+/* The last run's work copy that cannot be removed (a file another program keeps open, or one Windows gives nobody leave to
+   delete, as after a run as administrator) does not cost the game its save: this run's copy goes to <uid>-2, -3 ... beside
+   it, and a later start removes what it can (TotK Recomp's 8adbbbfe, after mkw-recomp's work_clear; both MIT). Nothing
+   refers to a work copy by name after its run: the journal and the staged files are the committed folder's. */
+enum { SAVE_WORKS = 9 };
+static int save_work_named(char *out, const char *parent, const char *uid, int n) {
+    char name[HOS_FS_PATH];
+    return snprintf(name, sizeof name, "%s-%d", uid, n) < (int)sizeof name && save_join(out, parent, name);
+}
+static void save_work_leftovers(const char *parent, const char *uid) {
+    char path[HOS_FS_PATH];
+    for (int n = 2; n <= SAVE_WORKS; n++)
+        if (save_work_named(path, parent, uid, n)) save_remove(path);
+}
+static int save_work_beside(Save *s, char *work, size_t cap, const char *parent, const char *uid) {
+    const DWORD error = GetLastError();
+    char path[HOS_FS_PATH];
+    for (int n = 2; n <= SAVE_WORKS; n++) {
+        if (!save_work_named(path, parent, uid, n) || !save_remove(path)) continue;
+        hos_log("fs: save: the last run's work copy could not be removed (error %lu): %s; this run's is %s", error, work, path);
+        AcquireSRWLockExclusive(&mount_lock);   /* (save_under reads it) */
+        snprintf(s->work, sizeof s->work, "%s", path);
+        ReleaseSRWLockExclusive(&mount_lock);
+        snprintf(work, cap, "%s", path);
+        return 1;
+    }
+    return 0;
+}
+
 static int save_mount(const char *name, const char *uid) {
     char committed[HOS_FS_PATH], work[HOS_FS_PATH], parent[HOS_FS_PATH];
     if (snprintf(committed, sizeof committed, "%s\\save\\%s", hos_saves_root(), uid) >= (int)sizeof committed ||
@@ -1239,7 +1268,8 @@ static int save_mount(const char *name, const char *uid) {
         !save_join(work, parent, uid)) return 0;
     AcquireSRWLockExclusive(&save_lock);
     Save *s;
-    for (s = saves; s && strcmp(s->work, work); s = s->next) {}
+    for (s = saves; s && strcmp(s->committed, committed); s = s->next) {}
+    if (s) snprintf(work, sizeof work, "%s", s->work);   /* (save_work_beside's, where the first could not go) */
     int live = 0, direct = s && s->direct;
     AcquireSRWLockShared(&mount_lock);
     for (int i = 0; i < nmounts; i++) {
@@ -1300,6 +1330,8 @@ static int save_mount(const char *name, const char *uid) {
             /* (a virus scanner or a backup program may have one of its files open for a moment: tried for a second, as the
                Commit's moves are, before the game is told that it has no save) */
             for (int tries = 0; !(ok = save_remove(work)) && tries < 20; tries++) Sleep(50);
+            if (ok) save_work_leftovers(parent, uid);
+            else ok = save_work_beside(s, work, sizeof work, parent, uid);
             if (!ok) {
                 hos_log("fs: save: could not remove old work copy; refusing mount");
                 pending = 1;

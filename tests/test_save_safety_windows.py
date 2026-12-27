@@ -30,7 +30,8 @@ commit: one that fails (a full disk, a file another program holds) is said in th
 game's tries, and so is the one that goes through; a slot whose Commit was ended by the next one counts as written, as
 quick save must find it.
 
-mount: a file of the last run's work copy that another program has open for a moment does not cost the game its save.
+mount: a file of the last run's work copy that another program has open for a moment does not cost the game its save, nor
+does one held for good: this run's copy goes beside it, and the next run removes both.
 
 close: the window closed between two of a save's files, none of them open: the close waits for the rest and the Commit.
 
@@ -533,6 +534,32 @@ def case_mount_work_held(lib, root):
     f.save(3)
 
 
+def case_mount_work_stuck(lib, root):
+    first = root / "save-work" / UID
+    second = first.with_name(UID + "-2")
+    if second.exists():   # (the run after: nothing is held, so the usual folder again, and nothing left beside it)
+        f = Backups(lib, root)
+        assert first.is_dir() and not second.exists(), "a work copy of the run before was left"
+        f.save(6)
+        assert f.of(f.c) == 6 and f.of(first) == 6
+        return
+    f = Backups(lib, root)
+    f.save(1)
+    f.wait()
+    f.unmount()
+    alone(first / "slot_01/progress.sav")   # (held to the end of this run, longer than the mount tries)
+    f.mount()
+    assert "refusing mount" not in f.text() and second.is_dir(), "a held work copy cost the game its save"
+    f.w = second
+    f.save(3)
+    assert f.of(f.c) == 3 and f.of(second) == 3
+    f.unmount()
+    f.mount()   # (mounted again: in the folder this run has)
+    f.save(5)
+    assert f.of(f.c) == 5 and f.of(second) == 5 and "refusing mount" not in f.text()
+    os._exit(86)
+
+
 def case_commit_failed_then_through(lib, root):
     f = Backups(lib, root)
     f.save(1)
@@ -579,7 +606,7 @@ def case_close_between_files(lib, root):
 
 
 CASES = {n[5:].replace("_", "-"): v for n, v in list(globals().items()) if n.startswith("case_")}
-ENDS = {"in-place-stopped", "backup-stopped"}   # (a case whose first run is ended, exit 86, and whose second looks at what is left)
+ENDS = {"in-place-stopped", "backup-stopped", "mount-work-stuck"}   # (a case whose first run is ended, exit 86, and whose second looks at what is left)
 
 
 def build(cc, source, tmp):
