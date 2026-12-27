@@ -1476,7 +1476,16 @@ T payload(const uint8_t* a, uint32_t bytes) {
     return v;
 }
 
-int64_t st_barriers, st_ub_updates, st_ub_overlays, st_submits;
+int64_t st_barriers, st_ub_updates, st_ub_overlays, st_submits, st_dispatches_render_off;
+/// Render enable (nvnCommandBufferSetRenderEnable and its conditional form) is the 3D class's state: it holds back draws and
+/// clears, never a compute dispatch, and TotK sets a condition around nearly every clear. RX_VK_DISPATCH_RENDER_OFF=0: a
+/// dispatch recorded while rendering is off is left out, as before
+bool dispatch_wanted(bool render_enabled) {
+    static const bool always = env_on_or("RX_VK_DISPATCH_RENDER_OFF", 1);
+    if (render_enabled) return true;
+    st_dispatches_render_off++;
+    return always;
+}
 std::map<int32_t, int64_t> st_barrier_flags;   // (the game's nvnCommandBufferBarrier bits: how many of each combination, the frame log)
 std::mutex st_barrier_flags_mu;
 // ---- events in replay order: the values the stream's signals and the CPU's set, for the GPU's waits on them. The
@@ -2627,7 +2636,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
         }
         case NOP_DISPATCH: {
             const auto d = payload<nvn_p_dispatch>(a, avail);
-            if (s.render_enabled) {
+            if (dispatch_wanted(s.render_enabled)) {
                 skip_tail_before_dispatch(cmd, s);
                 dispatch(cmd, s, (uint32_t)d.x, (uint32_t)d.y, (uint32_t)d.z, 0, turf_actor);
             }
@@ -2635,7 +2644,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
         }
         case NOP_DISPATCH_INDIRECT: {
             const auto d = payload<nvn_p_dispatch_indirect>(a, avail);
-            if (s.render_enabled) {
+            if (dispatch_wanted(s.render_enabled)) {
                 skip_tail_before_dispatch(cmd, s);
                 dispatch(cmd, s, 1, 1, 1, d.addr, turf_actor);
             }
@@ -5557,6 +5566,13 @@ void log_frame_stats() {
             logf("vk: a frame: %.2f MB unswizzled on the CPU in %.2f ms", (ub - l_ub) / 120.0 / 1048576.0,
                  (un - l_un) / 120.0 / 1e6);
             l_ub = ub, l_un = un;
+        }
+        {   // (dispatch_wanted: does the game take this path at all)
+            static int64_t l_off;
+            if (st_dispatches_render_off != l_off)
+                logf("vk: %lld compute dispatches recorded with render enable off in 120 presents",
+                     (long long)(st_dispatches_render_off - l_off));
+            l_off = st_dispatches_render_off;
         }
         l_gpu = st_gpu_ns, st_gpu_max_ns = 0;
         gprof_report(120);
