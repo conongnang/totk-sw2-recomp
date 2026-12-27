@@ -22,7 +22,9 @@ and writes them, a cell at a time, into the atlas with WriteTexels.
 
 `tests/test_write_texels_no_wait.py` checks both, with nine new ways to get them wrong.
 
-## Not shown yet
+## Measured
 
-Neither has run in the game. To see: `re-uploaded` lines for the atlas with far fewer KB, "ReadTexels" held less in the catch-up
-lines, and the slow run of frames gone in the same walk; the terrain's roughness (wet rock, paths) looks as with both at 0.
+The same walk, two runs each way, on one build (progress.md has the table): with both switches as they are, 1% low 59.2 and 54.1 fps, 26
+and 38 frames over 16.7 ms; with both at 0, 43.5 and 47.0 fps, 74 and 73 frames. Frames with over 2 ms of uploads: 1 and 1 against 36
+and 16. The log names the atlas uploaded with 96 to 224 KB, once 5,706 KB, where it was 17,386 KB each time. No "ReadTexels" is left in
+the catch-up lines.

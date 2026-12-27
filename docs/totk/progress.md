@@ -17,6 +17,30 @@ finding a later agent needs.
 
 ## Now
 
+- **Frame drops while walking: two causes found, fixed and measured** (2026-12-27; [branch-atlas.md](branch-atlas.md); the user's
+  report: heavy drops on this PC that Longshot and TotK Recomp do not have). RX 6800, i7-13700, 4K 144 Hz, the user's graphics
+  settings; a scripted walk through Akkala Highlands by day (Link runs, enemies shoot at him), 40 to 100 s of the run, each run from the
+  same pipeline cache, `-Exclusive`; agents' compiles and tests ran on the CPU beside them:
+
+  | Run | 1% low | Frames over 16.7 ms | Worst |
+  |---|---|---|---|
+  | both fixes (`at-on1`, `at-on2`) | 59.2, 54.1 fps | 26, 38 | 28.6, 29.4 ms |
+  | without the atlas fix (`at-off1`, `at-off2`) | 43.5, 47.0 | 74, 73 | 35.2, 33.9 |
+  | the build before it, link budget on (`lb-on1`, `lb-on2`) | 43.1, 37.7 | 70, 128 | 38.4, 60.0 |
+  | the build before it, link budget off (`lb-off1`, `lb-off2`) | 38.8, 41.1 | 109, 100 | 96.8, 95.3 |
+
+  1. **Pipelines linked on the render thread.** New ground brings dozens of new pipelines at once, each linked inside its draw: one
+     frame of 95 ms a walk, 74 to 76 ms of it links. Now 3 ms a frame at most, the rest by a worker (`RX_VK_LINK_BUDGET_MS`, 0: as
+     before; draws a later frame repeats are left out until then, any other waits). The long frame is gone (12 ms of pipelines at
+     most); the 1% low is the same within the runs' spread.
+  2. **The terrain's roughness atlas (5120x5120 BC4, 17 MB) uploaded whole**, about 30 frames in a row as new ground came: the game
+     writes a cell with WriteTexels and the port marked all of the texture. It marks what was written now (`RX_VK_TEXELS_PART=0`: as
+     before). And ReadTexels of a texture the GPU never wrote does not wait for the render thread and the GPU
+     (`RX_VK_READ_TEXELS_NO_WAIT=0`: as before; 733 ms of waits in 600 presents without it, none with it).
+
+  Before both, WriteTexels' own wait for all GPU work (3,385 catch-ups, 23 s, in the user's play log) went with fix/ls-stalls
+  (`RX_VK_TEXELS_NO_WAIT`). **What is left** of the slow frames: pipelines and programs in 11 of 26 and 17 of 38 of them; the others
+  are the main thread's own lateness, not looked into.
 - **Models drawn from old memory: found and fixed** (2026-12-25; released in 0.6.1, 0.6.0 does not have it). The user's
   report: after some play a body is not drawn at all (a bokoblin, only its horn there), at random, with "0 skipped" in the log.
   **Cause**: the game decodes a model's meshes with its own code and makes the GPU pool over them afterwards. The lifted code
