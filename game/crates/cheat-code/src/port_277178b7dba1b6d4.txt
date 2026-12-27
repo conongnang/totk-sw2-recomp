@@ -13,7 +13,7 @@ code	1b78cd0	12800001	1bf0a34	12800001	-	# Inf. Arrow(s)
 code	1b7a460	1e201c20	1bf21cc	1e201c20	-	# Faster Weapon Charge
 code	1c0ba70	b9401268	1c84694	b9401268	-	# Remove 21 Zonai Device Spawn Limit
 code	1ccc718	1e201c42	e708f4	1e201c42	-	# Inf. Zonai Device Duration (No Blink + Despawn)
-code	1f87e08	370001e0	201910c	37000200	-	# Inf. Amiibo Usage
+code	1f87e4c	3707fe00	2019154	36000140	-	# Inf. Amiibo Usage
 code	1fd39cc	1e2e1001	206642c	1e2e1001	-	# Instant Bloodmoon
 code	20b2a1c	12800001	214e8b0	12800001	-	# Inf. Zonai Devices
 code	20b3abc	12800001	214f95c	12800001	-	# Inf. Food Items
