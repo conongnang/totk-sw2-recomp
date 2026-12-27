@@ -86,7 +86,8 @@ def check_wiring(c):
     c.true("vk_ui.cpp: no pipeline of its own (the painter's lists, vk_paint.cpp)",
            "vkCmd" not in ui and "VkPipeline" not in ui)
     c.true("vk_ui.cpp: UI's frame draws the game's page last, over the rest",
-           draw.rstrip().rstrip("}").rstrip().endswith("if (ui_modal() && ui_hosted()) draw_hosted(dl, f);"), draw[-300:])
+           draw.rstrip().rstrip("}").rstrip().endswith("if (ui_modal() && ui_hosted()) draw_hosted(dl, f);\n    runs.end();"),
+           draw[-300:])   # (then the runs it did not draw let go)
     menu = renderer_text()
     record = block(menu, "void record_overlays(")
     c.true("tick.cpp: a frame of UI's begins a painter's frame (its textures are taken each present)",
