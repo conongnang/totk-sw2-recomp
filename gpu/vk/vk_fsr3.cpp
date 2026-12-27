@@ -31,11 +31,14 @@
 #include "vk_builtin_spv.h"   // (RX_VK_SHADER_DIR)
 #include "shaders/dlss_out_comp_spv.h"   // (the network's output from a picture: its encoding squared back, as for DLSS)
 #include "shaders/fsr3_accumulate_comp_spv.h"
+#include "shaders/fsr3_accumulate_fp16_comp_spv.h"
 #include "shaders/fsr3_luma_instability_comp_spv.h"
 #include "shaders/fsr3_luma_pyramid_comp_spv.h"
 #include "shaders/fsr3_luma_pyramid_nowave_comp_spv.h"
 #include "shaders/fsr3_prepare_inputs_comp_spv.h"
+#include "shaders/fsr3_prepare_inputs_lds_comp_spv.h"
 #include "shaders/fsr3_prepare_reactivity_comp_spv.h"
+#include "shaders/fsr3_prepare_reactivity_no_reactive_comp_spv.h"
 #include "shaders/fsr3_shading_change_comp_spv.h"
 #include "shaders/fsr3_shading_change_pyramid_comp_spv.h"
 #include "shaders/fsr3_shading_change_pyramid_nowave_comp_spv.h"
@@ -76,6 +79,7 @@ constexpr Kind ACCUMULATE[]{T, T, T, T, T, T, T, T, T, I, I, I, U};
 /// RCAS, compiled with the rest) is not used: the Sharpness row is RCAS after every upscaler (vk_sharpen.cpp)
 const PassInfo PASSES[]{
     PASS("prepare_inputs", FSR3_PREPARE_INPUTS_COMP_SPV, PREPARE_INPUTS),
+    PASS("prepare_inputs_lds", FSR3_PREPARE_INPUTS_LDS_COMP_SPV, PREPARE_INPUTS),
     PASS("luma_pyramid", FSR3_LUMA_PYRAMID_COMP_SPV, LUMA_PYRAMID),
     PASS("luma_pyramid_nowave", FSR3_LUMA_PYRAMID_NOWAVE_COMP_SPV, LUMA_PYRAMID),
     PASS("shading_change_pyramid", FSR3_SHADING_CHANGE_PYRAMID_COMP_SPV, SHADING_CHANGE_PYRAMID),
@@ -83,21 +87,26 @@ const PassInfo PASSES[]{
          SHADING_CHANGE_PYRAMID),
     PASS("shading_change", FSR3_SHADING_CHANGE_COMP_SPV, SHADING_CHANGE),
     PASS("prepare_reactivity", FSR3_PREPARE_REACTIVITY_COMP_SPV, PREPARE_REACTIVITY),
+    PASS("prepare_reactivity_no_reactive", FSR3_PREPARE_REACTIVITY_NO_REACTIVE_COMP_SPV, PREPARE_REACTIVITY),
     PASS("luma_instability", FSR3_LUMA_INSTABILITY_COMP_SPV, LUMA_INSTABILITY),
     PASS("accumulate", FSR3_ACCUMULATE_COMP_SPV, ACCUMULATE),
+    PASS("accumulate_fp16", FSR3_ACCUMULATE_FP16_COMP_SPV, ACCUMULATE),
 };
 #undef PASS
 
 enum PassId : size_t {
     P_PREPARE_INPUTS,
+    P_PREPARE_INPUTS_LDS,
     P_LUMA_PYRAMID,
     P_LUMA_PYRAMID_NOWAVE,
     P_SHADING_CHANGE_PYRAMID,
     P_SHADING_CHANGE_PYRAMID_NOWAVE,
     P_SHADING_CHANGE,
     P_PREPARE_REACTIVITY,
+    P_PREPARE_REACTIVITY_NO_REACTIVE,
     P_LUMA_INSTABILITY,
     P_ACCUMULATE,
+    P_ACCUMULATE_FP16,
     kPassCount
 };
 static_assert(sizeof PASSES / sizeof PASSES[0] == kPassCount, "PassId must name every pass");
@@ -179,6 +188,7 @@ struct State {
     bool tried = false;
     bool ok = false;
     bool wave = true;   ///< the pyramids with subgroup operations (else their _nowave variants)
+    bool accum_fp16 = false;   ///< accumulate_fp16 compiled instead of stock FP32 accumulate
     Pipeline passes[kPassCount];
     VkSampler point = VK_NULL_HANDLE;
     VkSampler linear = VK_NULL_HANDLE;
@@ -189,6 +199,7 @@ struct State {
     Image frame_info, spd_atomic, lanczos_lut, default_reactive, output;
     uint32_t render_width = 0, render_height = 0, max_render_width = 0, max_render_height = 0;
     uint32_t upscale_width = 0, upscale_height = 0;
+    uint32_t spd_dirty_x = 0, spd_dirty_y = 0;   ///< high-water SPD dispatch writing mip 5 since the last clear
     // Constant block layout; storage belongs to each recording, not a fixed frame ring.
     VkDeviceSize slot_fsr = 0, slot_spd = 0, frame_stride = 0;
     // History, as fsr3upscalerDispatch carries it.
@@ -287,32 +298,45 @@ bool make_pipeline(Pipeline& p, const PassInfo& info) {
     li.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     li.bindingCount = (uint32_t)bindings.size();
     li.pBindings = bindings.data();
-    if (vkCreateDescriptorSetLayout(dev.device, &li, nullptr, &p.set) != VK_SUCCESS) return false;
+    VkDescriptorSetLayout set = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(dev.device, &li, nullptr, &set) != VK_SUCCESS) return false;
     VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pi.setLayoutCount = 1, pi.pSetLayouts = &p.set;
-    if (vkCreatePipelineLayout(dev.device, &pi, nullptr, &p.layout) != VK_SUCCESS) return false;
+    pi.setLayoutCount = 1, pi.pSetLayouts = &set;
+    if (vkCreatePipelineLayout(dev.device, &pi, nullptr, &layout) != VK_SUCCESS) {
+        vkDestroyDescriptorSetLayout(dev.device, set, nullptr);
+        return false;
+    }
     VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     const auto spv = builtin_spv(info.spv_name, info.spv, info.spv_bytes);
     mi.codeSize = spv.size;
     mi.pCode = spv.code;
     VkShaderModule m = VK_NULL_HANDLE;
+    auto cleanup_layouts = [&] {
+        vkDestroyPipelineLayout(dev.device, layout, nullptr);
+        vkDestroyDescriptorSetLayout(dev.device, set, nullptr);
+        return false;
+    };
     {
         IntelDriverGate gate;   // (released before shared_compute_pipeline, which takes the same lock)
-        if (extern_guarded_shader_module(&mi, &m) != VK_SUCCESS) return false;
+        if (extern_guarded_shader_module(&mi, &m) != VK_SUCCESS) return cleanup_layouts();
     }
     VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main",
                 nullptr};
-    ci.layout = p.layout;
+    ci.layout = layout;
     // (longshot, a stutter: through the pipeline cache kept across runs. Made with none, FSR 3.1's dozen passes were compiled
     // again at every start, inside the first upscaled frame: a 2.7 s first frame of play against 1.0 s without FSR, 2026-11-10)
-    const VkResult made = shared_compute_pipeline(&ci, &p.pipeline);
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    const VkResult made = shared_compute_pipeline(&ci, &pipeline);
     vkDestroyShaderModule(dev.device, m, nullptr);
     if (made != VK_SUCCESS) {
         logf("vk: fsr3: the %s pass pipeline was not made (%d)", info.name, (int)made);
-        p.pipeline = VK_NULL_HANDLE;
-        return false;
+        return cleanup_layouts();
     }
+    p.set = set;
+    p.layout = layout;
+    p.pipeline = pipeline;
     return true;
 }
 
@@ -447,6 +471,22 @@ bool reusable(uint32_t rw, uint32_t rh, uint32_t uw, uint32_t uh, bool dynamic,
     return rw == g.render_width && rh == g.render_height && g.max_render_width == rw && g.max_render_height == rh;
 }
 
+// Only accumulate uses FFX_HALF=1 (with Lanczos2Approx + HistorySample16); both SPD pyramids stay FP32 because AMD's
+// SDK leaves SpdLoadSourceImageH/SpdLoadH/SpdStoreH as empty stubs in luma_pyramid.h and shading_change_pyramid.h.
+bool accum_fp16_allowed(bool enabled, bool float16, bool int16) {
+    return enabled && float16 && int16;
+}
+
+bool accum_fp16_wanted() {
+    static const bool enabled = env_on_or("RX_VK_FSR3_ACCUM_FP16", 1);
+    return accum_fp16_allowed(enabled, dev.vk12.shaderFloat16, dev.features.shaderInt16);
+}
+
+bool sec_fast() {
+    static const bool on = env_on_or("RX_VK_FSR3_SEC_FAST", 1);
+    return on;
+}
+
 /// The pipelines and the internal images for an evaluation at these sizes, made again when the upscale size changes or the
 /// render size leaves what the images were made for (max_render_size, with Auto's dynamic resolution)
 bool prepare(uint32_t render_width, uint32_t render_height, uint32_t upscale_width, uint32_t upscale_height, bool dynamic,
@@ -456,12 +496,31 @@ bool prepare(uint32_t render_width, uint32_t render_height, uint32_t upscale_wid
         g.tried = true;
         make_uniform_layout();
         g.ok = make_samplers();
+        const bool fast = sec_fast();
+        const size_t pi_pass = fast ? P_PREPARE_INPUTS_LDS : P_PREPARE_INPUTS;
+        const size_t lp_pass = g.wave ? P_LUMA_PYRAMID : P_LUMA_PYRAMID_NOWAVE;
+        const size_t sc_pass = g.wave ? P_SHADING_CHANGE_PYRAMID : P_SHADING_CHANGE_PYRAMID_NOWAVE;
+        const bool want_fp16 = accum_fp16_wanted();
+        bool use_fp16 = false;
         for (size_t i = 0; i < kPassCount && g.ok; i++) {
-            const bool needed = g.wave ? (i != P_LUMA_PYRAMID_NOWAVE && i != P_SHADING_CHANGE_PYRAMID_NOWAVE)
-                                       : (i != P_LUMA_PYRAMID && i != P_SHADING_CHANGE_PYRAMID);
-            if (needed) g.ok = make_pipeline(g.passes[i], PASSES[i]);
+            const bool needed = i == pi_pass || i == lp_pass || i == sc_pass || i == P_SHADING_CHANGE ||
+                                i == P_PREPARE_REACTIVITY || (fast && i == P_PREPARE_REACTIVITY_NO_REACTIVE) ||
+                                i == P_LUMA_INSTABILITY || i == P_ACCUMULATE;
+            if (!needed) continue;
+            if (i == P_ACCUMULATE && want_fp16) {
+                if (make_pipeline(g.passes[P_ACCUMULATE_FP16], PASSES[P_ACCUMULATE_FP16])) {
+                    use_fp16 = true;
+                    continue;
+                }
+                logf("vk: fsr3: accumulate_fp16 pipeline failed; falling back to FP32 accumulate");
+            }
+            g.ok = make_pipeline(g.passes[i], PASSES[i]);
         }
-        if (g.ok) logf("vk: fsr3: its passes are ready (%s subgroup operations)", g.wave ? "with" : "without");
+        g.accum_fp16 = g.ok && use_fp16;
+        if (g.ok)
+            logf("vk: fsr3: its passes are ready (%s subgroup operations, accumulate %s%s)",
+                 g.wave ? "with" : "without", g.accum_fp16 ? "fp16" : "fp32",
+                 fast ? ", fast secondary passes" : "");
     }
     if (!g.ok) return false;
     const uint32_t rw = std::max(1u, render_width), rh = std::max(1u, render_height);
@@ -506,6 +565,7 @@ bool prepare(uint32_t render_width, uint32_t render_height, uint32_t upscale_wid
     g.first_evaluation = true;   // (new images: their first layout and cleared, the history from nothing)
     g.lut_uploaded = false;
     g.parity = 0;
+    g.spd_dirty_x = g.spd_dirty_y = 0;
     if (!made) {
         for (Image* t : all_images()) drop_image(*t);
         g.render_width = g.render_height = g.max_render_width = g.max_render_height = 0;
@@ -692,10 +752,20 @@ bool upscale(VkCommandBuffer cmd, const Inputs& in) {
         copy.imageExtent = {128, 1, 1};
         vkCmdCopyBufferToImage(cmd, uniforms.binding.buffer, g.lanczos_lut.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
     }
-    // Per frame: the nearest-depth scratch, the SPD counter and its mips; the history on a reset.
+    // Per frame: the nearest-depth scratch, the SPD counter, and spd_mips when needed; the history on a reset.
+    // luma_pyramid writes mip 5 for [0, spd_x) x [0, spd_y) and shading_change_pyramid writes mips 0..5 before read.
+    // Only clear spd_mips when sec_fast is off or a DRS step-down shrinks below previously written mip-5 texels, since
+    // luma_pyramid's SpdDownsampleMips_6_7 tail reads mip 5 without bounds checks (and clearing on shrink also keeps
+    // shading_change's bilinear border taps on mips 0..2 at 0.0f for exact multiple-of-64 DRS widths).
+    const bool fast = sec_fast();
     const VkClearColorValue zero{};
-    for (const Image* t : {&g.previous_nearest_depth, &g.spd_atomic, &g.spd_mips})
-        vkCmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &ALL_LEVELS);
+    vkCmdClearColorImage(cmd, g.previous_nearest_depth.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &ALL_LEVELS);
+    vkCmdClearColorImage(cmd, g.spd_atomic.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &ALL_LEVELS);
+    const bool shrink_spd = spd_x < g.spd_dirty_x || spd_y < g.spd_dirty_y;
+    const bool clear_spd = !fast || (!first && shrink_spd);
+    if (clear_spd) vkCmdClearColorImage(cmd, g.spd_mips.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &ALL_LEVELS);
+    g.spd_dirty_x = clear_spd || first ? spd_x : std::max(g.spd_dirty_x, spd_x);
+    g.spd_dirty_y = clear_spd || first ? spd_y : std::max(g.spd_dirty_y, spd_y);
     if (reset) {
         vkCmdClearColorImage(cmd, g.accumulation[p].image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &ALL_LEVELS);
         VkClearColorValue info{};
@@ -720,8 +790,9 @@ bool upscale(VkCommandBuffer cmd, const Inputs& in) {
         record_pass(cmd, pass, res.begin(), res.size(), gx, gy);
     };
 
-    run(P_PREPARE_INPUTS, {motion, depth, color, tex(g.dilated_motion_vectors), tex(g.dilated_depth),
-                           tex(g.previous_nearest_depth), tex(g.farthest_depth), current_luma, cb_fsr},
+    run(fast ? P_PREPARE_INPUTS_LDS : P_PREPARE_INPUTS,
+        {motion, depth, color, tex(g.dilated_motion_vectors), tex(g.dilated_depth),
+         tex(g.previous_nearest_depth), tex(g.farthest_depth), current_luma, cb_fsr},
         groups(rw, 8), groups(rh, 8));
     run(g.wave ? P_LUMA_PYRAMID : P_LUMA_PYRAMID_NOWAVE,
         {current_luma, tex(g.farthest_depth), tex(g.spd_atomic), tex(g.frame_info), mip(0), mip(1), mip(2), mip(3), mip(4),
@@ -740,7 +811,7 @@ bool upscale(VkCommandBuffer cmd, const Inputs& in) {
          mip(3), mip(4), mip(5), cb_fsr, cb_spd},
         spd_x, spd_y);
     run(P_SHADING_CHANGE, {tex(g.spd_mips), tex(g.shading_change), cb_fsr}, groups(rw / 2, 8), groups(rh / 2, 8));
-    run(P_PREPARE_REACTIVITY,
+    run(fast && !in.reactive ? P_PREPARE_REACTIVITY_NO_REACTIVE : P_PREPARE_REACTIVITY,
         {tex(g.previous_nearest_depth), tex(g.dilated_motion_vectors), tex(g.dilated_depth),
          in.reactive ? Resource{in.reactive} : tex(g.default_reactive),
          tex(g.default_reactive), tex(g.accumulation[p]), tex(g.shading_change), current_luma, exposure,
@@ -750,7 +821,7 @@ bool upscale(VkCommandBuffer cmd, const Inputs& in) {
         {exposure, tex(g.dilated_reactive_masks), tex(g.dilated_motion_vectors), tex(g.frame_info), tex(g.luma_history[p]),
          tex(g.farthest_depth_mip1), current_luma, tex(g.luma_history[q]), tex(g.farthest_depth), cb_fsr},
         groups(rw, 8), groups(rh, 8));
-    run(P_ACCUMULATE,
+    run(g.accum_fp16 ? P_ACCUMULATE_FP16 : P_ACCUMULATE,
         {exposure, tex(g.dilated_reactive_masks), tex(g.dilated_motion_vectors), tex(g.internal_upscaled[p]),
          tex(g.lanczos_lut), tex(g.farthest_depth_mip1), current_luma, tex(g.farthest_depth), color,
          tex(g.internal_upscaled[q]), in.output ? Resource{in.output} : tex(g.output), tex(g.new_locks), cb_fsr},
@@ -964,7 +1035,8 @@ bool chain_hdr() { return scene_rgba16f() || temporal_hdr_input(); }
 // tries again. Named, so a field added to TemporalEngine cannot shift these into another)
 const TemporalEngine kChainEngine{.name = "AMD FSR 3.1", .short_name = "FSR 3.1", .start = chain_start,
                                   .prepare = chain_prepare, .evaluate = chain_evaluate, .release = chain_release,
-                                  .memory = chain_memory, .hdr = chain_hdr, .fsr_depth = true, .retry = true};
+                                  .memory = chain_memory, .hdr = chain_hdr, .fsr_depth = true, .retry = true,
+                                  .fuses_output = true};
 } // namespace
 
 const TemporalEngine* fsr3_engine() { return &kChainEngine; }

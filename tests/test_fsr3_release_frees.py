@@ -66,7 +66,7 @@ void destroy_image(VkImage image, VmaAllocation) {
     b.images++;
 }
 namespace fsr3 {
-constexpr size_t kPassCount = 9;
+constexpr size_t kPassCount = 12;
 namespace {
 '''
 

@@ -106,6 +106,7 @@
 #include "shaders/mako_scale_comp_spv.h"
 #include "shaders/mako_scale_rgba_comp_spv.h"
 #include "reshade/fx_runtime.h"
+#include "vk_gprof.h"   // (RX_VK_PASS_TIMING=1: GPU timestamps for the temporal chain's passes)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
 namespace mkwvk {
@@ -223,6 +224,7 @@ struct Camera {
     float near_z = 0, far_z = 0, fov_y = 0;   // (its projection's, 0 when it is not a plain perspective one)
     uint32_t width = 0, height = 0;
     Texture* depth = nullptr;
+    uint32_t depth_id = 0;    // (depth->id when taken: checked with texture_saved_stands)
     uint64_t depth_gen = 0;   // (texture_destroy_generation when taken: a depth texture destroyed since is not used)
     uint64_t frame = 0;       // (texture_frame_no when taken)
     VkFormat scene_format = VK_FORMAT_UNDEFINED;
@@ -1189,7 +1191,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     const bool plain = std::isfinite(n) && n > 0.0f && p11 > 0.0f && (!std::isfinite(f) || f > n);
     k.near_z = plain ? n : 0.0f, k.far_z = plain ? (std::isfinite(f) ? f : 1e9f) : 0.0f;
     k.fov_y = plain ? 2.0f * std::atan(1.0f / p11) : 0.0f;
-    k.width = width, k.height = height, k.depth = depth, k.depth_gen = texture_destroy_generation(), k.frame = now;
+    k.width = width, k.height = height, k.depth = depth, k.depth_id = depth ? depth->id : 0, k.depth_gen = texture_destroy_generation(), k.frame = now;
     k.scene_format = color0->format;
     k.color = color0;
     k.valid = true;
@@ -1783,7 +1785,7 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
     } skins_done{s};
     const uint64_t now = texture_frame_no();
     if (!cam.valid || now - cam.frame > 1 || in->width != cam.width || in->height != cam.height) return;
-    if (cam.depth_gen != texture_destroy_generation() || !temporal_scene_format(cam.scene_format)) return;
+    if (!texture_saved_stands(cam.depth_id, cam.depth_gen) || !temporal_scene_format(cam.scene_format)) return;
     const uint32_t rw = in->width, rh = in->height;
     if (cam.depth->width != rw || cam.depth->height != rh || !(cam.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
         cam.depth->samples != VK_SAMPLE_COUNT_1_BIT || !(cam.depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
@@ -1829,6 +1831,7 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
     full_barrier(cmd);   // (the scene's colour and depth, written before)
     texture_transition_layout(cmd, cam.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     {
+        GprofSpan gp(cmd, "dlss_prep");
         const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, dview, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
                                                {VK_NULL_HANDLE, s.color.view, VK_IMAGE_LAYOUT_GENERAL},
@@ -1918,6 +1921,15 @@ void place_told(const char* name, bool pre, uint64_t now, bool made, uint64_t mo
          !fsr_wanted ? "not on" : fsr_took ? "took it" : motion ? "did not take it" : "keeps its own");
 }
 
+/// (TotK NS2E, after Longshot d4d698d78, which does it at the network, where the picture is squared) Whether the engine may
+/// store its picture into the target itself, in place of an image of the chain's that dlss_out.comp then copies. Before the
+/// bloom that pass changes nothing: the picture is linear already (out_hdr, out_rgba: kSquare off), at the target's size (not
+/// native, which is scaled), and the engine's last pass leaves nothing below 0 (fuses_output)
+bool output_into_target(bool pre, bool hdr, bool native, bool fuses_output, VkFormat format, VkImageUsageFlags usage) {
+    return pre && hdr && !native && fuses_output && (usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0 &&
+           (format == VK_FORMAT_R16G16B16A16_SFLOAT || format == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+}
+
 /// The engine's evaluation of this frame, with the chain's lock held: at the gameplay upscale (pre false: in, the network's input
 /// as it samples it, square-root encoded; out, its output), or before the game's bloom (pre true, temporal_pre_bloom: in and
 /// out the scene's colour, linear light, the picture written back into it). key: the program it runs at, for the log. false:
@@ -1941,7 +1953,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     // (before the bloom the scene is linear light whatever its format: the RGBA16F scene's route is the network's)
     const bool rgba_scene = !pre && scene_rgba16f() && ur::takes_rgba16f_scene(mode) &&
                         temporal_scene_format(VK_FORMAT_R16G16B16A16_SFLOAT);
-    if (cam.depth_gen != texture_destroy_generation()) return no("the scene depth may be gone");
+    if (!texture_saved_stands(cam.depth_id, cam.depth_gen)) return no("the scene depth may be gone");
     const uint32_t rw = in->width, rh = in->height;
     const uint32_t ow = std::max(1u, out->width >> out_level), oh = std::max(1u, out->height >> out_level);
     if (rw != cam.width || rh != cam.height) return no("the input is not the scene's size");
@@ -2106,6 +2118,7 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     const VkPipelineLayout out_layout = rgba ? s.out_rgba_layout : hdr ? s.out_hdr_layout : s.out_layout;
 
     const auto prep = [&] {
+        GprofSpan gp(cmd, "dlss_prep");
         const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, dview, zcopy ? VK_IMAGE_LAYOUT_GENERAL
                                                                       : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
@@ -2178,6 +2191,15 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
         logf("vk: upscaler: the scene's camera: near %.3f, far %.1f, vertical field of view %.1f degrees", cam.near_z,
              cam.far_z, cam.fov_y * 57.29578f);
     }
+    // (TotK NS2E, fix/taa: RX_VK_TOTK_TAA_DEBUG=alternate, a test's reference: on odd frames the engine still draws and keeps
+    // its history, but its picture is not written back, so neighbouring shots compare the game's scene with the engine's)
+    static const bool totk_alternate = getenv("RX_VK_TOTK_TAA_DEBUG") && !strcmp(getenv("RX_VK_TOTK_TAA_DEBUG"), "alternate");
+    // (the engine reads the prep's copy of the scene, never the scene, so its last pass can write it; the caller's barrier
+    // after this covers the store. Not with DLSS 5, which takes the picture from the chain's image)
+    static const bool direct_out = env_on_or("RX_VK_FSR3_DIRECT_OUT", 1);
+    const bool fuse_out = direct_out && !totk_alternate && !dlss_nr_running() &&
+                          output_into_target(pre, hdr, native, engine.e->fuses_output, out->format, out->usage);
+    if (fuse_out) f.output = {out->image, out_view, out->format, ow, oh, out->usage};
     checkpoint_mark(cmd, key, 'e');
     if (!engine.e->evaluate(cmd, f)) {
         if (engine.e->retry || (engine.e->retry_evaluation && engine.e->retry_evaluation())) {
@@ -2193,12 +2215,10 @@ bool draw_engine(VkCommandBuffer cmd, State& s, int mode, const Camera& cam, uin
     f.nr_scale = dlss_nr_scale();
     TemporalImage final_picture = f.output, nr_picture;
     checkpoint_mark(cmd, key, 'n');
-    if (dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
+    if (!fuse_out && dlss_nr_chain(cmd, f, hdr, nr_picture)) final_picture = nr_picture;
     checkpoint_mark(cmd, key, 'o');
-    // (TotK NS2E, fix/taa: RX_VK_TOTK_TAA_DEBUG=alternate, a test's reference: on odd frames the engine still draws and keeps
-    // its history, but its picture is not written back, so neighbouring shots compare the game's scene with the engine's)
-    static const bool totk_alternate = getenv("RX_VK_TOTK_TAA_DEBUG") && !strcmp(getenv("RX_VK_TOTK_TAA_DEBUG"), "alternate");
-    if (!(pre && totk_alternate && (now & 1))) {
+    if (!fuse_out && !(pre && totk_alternate && (now & 1))) {
+        GprofSpan gp(cmd, "dlss_out");
         const int32_t opc[2] = {(int32_t)ow, (int32_t)oh};
         const VkDescriptorImageInfo info[2] = {{native ? s.linear : s.point, final_picture.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, out_view, VK_IMAGE_LAYOUT_GENERAL}};
@@ -2270,7 +2290,8 @@ bool totk_fg_inputs_on() {
 /// motion goes when it is made (take_motion). Outside a pass
 static void totk_fsr_inputs(VkCommandBuffer cmd, const Camera& cam, const Texture* scene, VkImageView view) {
     if (!totk_fg_inputs_on() || !fsr3fi::frames_wanted()) return;
-    fsr3_inputs::give_camera(cam.current, cam.projection, cam.jitter, cam.width, cam.height, cam.depth, cam.depth_gen);
+    fsr3_inputs::give_camera(cam.current, cam.projection, cam.jitter, cam.width, cam.height, cam.depth, cam.depth_id,
+                              cam.depth_gen);
     fsr3_inputs::Frame f;
     (void)fsr3_inputs::prepare(cmd, const_cast<Texture*>(scene), view, f);   // (it says why not; its frame is taken at the present)
 }
@@ -2284,7 +2305,7 @@ void temporal_world_depth(VkCommandBuffer cmd, bool known, const Texture* in, co
     note_output(out, out_level);   // (the scene sizes temporal_note_scene_draw takes follow from it, with no engine too)
     const Camera& c = s.cam;
     if (!c.valid || texture_frame_no() - c.frame > 1 || in->width != c.width || in->height != c.height || !c.depth ||
-        c.depth_gen != texture_destroy_generation())
+        !texture_saved_stands(c.depth_id, c.depth_gen))
         return;
     world_depth_record(cmd, c.depth->image, c.depth->format, c.depth->aspect, c.depth->samples, c.depth->width,
                        c.depth->height, c.width, c.height, c.projection);
@@ -2299,7 +2320,7 @@ bool temporal_world_scene(TemporalScene& out) {
     State& s = st();
     std::lock_guard lk(s.mu);
     const Camera& c = s.world_cam;   // (not cam: the upscaler that drew this frame's upscale took it, before the world layer)
-    if (!c.valid || texture_frame_no() - c.frame > 1 || !c.depth || c.depth_gen != texture_destroy_generation() || !c.width ||
+    if (!c.valid || texture_frame_no() - c.frame > 1 || !c.depth || !texture_saved_stands(c.depth_id, c.depth_gen) || !c.width ||
         !c.height)
         return false;
     std::memcpy(out.view_projection, c.current, sizeof out.view_projection);
@@ -2315,7 +2336,7 @@ bool temporal_scene_depth(const Texture* in, TemporalScene& out) {
     std::lock_guard lk(s.mu);
     const Camera& c = s.cam;   // (the camera of the scene the upscale is about to take: as temporal_world_depth's)
     if (!c.valid || texture_frame_no() - c.frame > 1 || in->width != c.width || in->height != c.height || !c.depth ||
-        c.depth_gen != texture_destroy_generation())
+        !texture_saved_stands(c.depth_id, c.depth_gen))
         return false;
     std::memcpy(out.view_projection, c.current, sizeof out.view_projection);
     std::memcpy(out.projection, c.projection, sizeof out.projection);

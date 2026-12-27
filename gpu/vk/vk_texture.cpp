@@ -5463,6 +5463,12 @@ bool texture_still_resolved(uint32_t id, uint64_t since, uint64_t now) {   // (R
     return true;
 }
 
+bool texture_saved_stands(uint32_t id, uint64_t since) {
+    static const bool exact = env_on_or("RX_VK_SCENE_EXACT_STALE", 1);
+    const uint64_t now = texture_destroy_generation();
+    return exact ? texture_still_resolved(id, since, now) : since == now;
+}
+
 bool texture_alive(uint64_t gpu, const Texture* t, VkImage image) {
     auto [a, b] = by_gpu.equal_range(gpu);
     for (auto it = a; it != b; ++it)

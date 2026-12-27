@@ -275,7 +275,7 @@ def check_wiring(c):
     scene = block(temporal, "bool temporal_world_scene(TemporalScene& out) {")
     c.true("renderer: temporal_world_scene is a load each without a layer or Sharpness, and refuses a destroyed depth",
            scene[scene.index("{") + 1:].lstrip().startswith("if (!world_layer_any() && !sharpen_depth_wanted()) return false;") and
-           "c.depth_gen != texture_destroy_generation()" in scene, scene)
+           "!texture_saved_stands(c.depth_id, c.depth_gen)" in scene, scene)
     # (the world layer draws on the picture after an upscaler took the frame's camera: it reads one no upscaler takes)
     read = re.search(r"const Camera& c = s\.(\w+);", scene)
     taken = set(re.findall(r"\bs\.(\w+)\.valid = false", temporal))

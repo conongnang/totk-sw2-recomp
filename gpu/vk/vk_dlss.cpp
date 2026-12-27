@@ -1659,6 +1659,7 @@ void dlss_nr_idle() {
     if (!temporal_wanted() && texture_frame_no()-st().nr_last_eval>120) drop_nr();
 }
 // (no feature of DLSS's own is needed: the chain gives the upscaler's picture, depth and motion, whichever engine upscaled)
+bool dlss_nr_running() { return nr_metrics.requested.load(std::memory_order_relaxed) || nr_resources.load(std::memory_order_relaxed); }
 bool dlss_nr_chain(VkCommandBuffer cmd, TemporalFrame& f, bool native_hdr, TemporalImage& result) {
     // (Off with nothing of DLSS 5's made: no lock taken, so a frame never waits behind NGX's start on another thread)
     if (!nr_metrics.requested.load(std::memory_order_relaxed) && !nr_resources.load(std::memory_order_relaxed)) return false;
@@ -2637,6 +2638,7 @@ void dlss_nr_idle() {}
 bool dlss_nr_pending() { return false; }
 bool dlss_nr_closing() { return false; }
 void dlss_nr_close() {}
+bool dlss_nr_running() { return false; }
 bool dlss_nr_chain(VkCommandBuffer, TemporalFrame&, bool, TemporalImage&) { return false; }
 bool dlss_nr_offered() { return false; }
 bool dlss_built() { return false; }

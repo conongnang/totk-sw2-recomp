@@ -26,14 +26,29 @@ IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.M)
 
 
-def asked(*files):
-    """Every identifier an #if, #ifdef, #ifndef or #elif in the files tests"""
+def asked_text(*texts):
+    """Every identifier an #if, #ifdef, #ifndef or #elif in the texts tests"""
     names = set()
-    for path in files:
-        text = path.read_text(encoding="utf-8").replace("\\\n", " ")
-        for m in CONDITION.finditer(text):
+    for text in texts:
+        for m in CONDITION.finditer(text.replace("\\\n", " ")):
             names.update(IDENTIFIER.findall(m.group(1)))
     return names
+
+
+def asked(*files):
+    """The same, of files"""
+    return asked_text(*(path.read_text(encoding="utf-8") for path in files))
+
+
+def patch_texts(family):
+    """What the recipes' patches put into a family's headers (gen-shaders compiles them on a copy): the options this
+    renderer adds to AMD's passes are asked about only there"""
+    patches = FSR3.get("patches", [])
+    if family == "upscaler":
+        return [p["new"] for p in patches if p["file"].startswith("fsr3upscaler/")]
+    if family == "interpolation":
+        return [p["new"] for p in patches if not p["file"].startswith("fsr3upscaler/")]
+    return []
 
 
 def compiled_files(passes):
@@ -73,7 +88,7 @@ class OptionNameTests(unittest.TestCase):
         # (the upscaler's, set in every variant: gen-shaders)
         families.append(("upscaler", ["FFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING=0"], ROOT / FSR3["upscaler"]["passes"]))
         for family, options, passes in families:
-            read = asked(*compiled_files(passes))
+            read = asked(*compiled_files(passes)) | asked_text(*patch_texts(family))
             self.assertTrue(read, "%s: no #if found under %s" % (family, passes))
             for name in defined(options):
                 with self.subTest(family=family, option=name):
