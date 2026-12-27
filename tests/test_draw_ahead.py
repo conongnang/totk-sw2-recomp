@@ -1,7 +1,8 @@
 """RX_VK_DRAW_AHEAD (gpu/vk/ahead_draw.h, ahead_core.h): the draw-ahead helper's packets, with no GPU or game data.
 
 Cuts the packet logic from gpu/vk/ahead_draw.h and runs tests/draw_ahead_test.cpp over it: what is taught, what refuses a
-packet, what the draw after a skipped one gets, the camera's jitter, a storage buffer's end, the ring and the helper's core.
+packet, what the draw after a skipped one gets, the camera's jitter, what the check (RX_VK_DRAW_AHEAD=2) calls wrong, a storage
+buffer's end, the ring and the helper's core.
 Each broken variant below must be caught. From Longshot d44ed8e69's draw_ahead check.
 
 Run with python -I -B tests/test_draw_ahead.py [--cxx clang++].
@@ -53,6 +54,7 @@ MUST_FAIL = (
 
 def pieces():
     ahead = (ROOT / "gpu/vk/ahead_draw.h").read_text(encoding="utf-8")
+    draw = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
     return {
         "ah_types": between(ahead, "constexpr uint32_t kRing = 512", "static std::unique_ptr<Recipe> recipe_make("),
         "ah_learn": between(ahead, "static uint64_t hash_words(", "static bool bank_info("),
@@ -60,6 +62,8 @@ def pieces():
         "ah_program_stands": block(ahead, "static bool program_stands("),
         "ah_usable": block(ahead, "static bool usable("),
         "ah_bind_desc": block(ahead, "static void bind_desc("),
+        "ah_check": between(ahead, "static void check(const Pkt& k,", "static void check_vb("),
+        "stream": "\n".join(block(draw, m) for m in ("bool stream_insert(", "bool stream_next(", "bool stream_reserve(", "uint64_t stream_alloc(")),
         "ah_storage": block(ahead, "for (uint32_t i = 0; i < o.count; i++) {\n                uint64_t addr, size;"),
         "ah_ring": "\n".join(block(ahead, m) for m in ("bool ahead_room() {", "void ahead_reset(int level) {",
                                                        "void ahead_finish() {", "void ahead_take(const uint8_t* op) {")),

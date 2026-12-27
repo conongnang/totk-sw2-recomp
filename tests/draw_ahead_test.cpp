@@ -41,18 +41,21 @@ struct VkWriteDescriptorSet {
 };
 static std::vector<uint32_t> pushed_bindings;
 static std::vector<VkBuffer> pushed_buffers;   // (each uniform or storage write's)
+static std::vector<VkDeviceSize> pushed_offsets;
 static void vkCmdPushDescriptorSetKHR(VkCommandBuffer, int, VkPipelineLayout, uint32_t, uint32_t n, const VkWriteDescriptorSet* w) {
-    pushed_bindings.clear(), pushed_buffers.clear();
+    pushed_bindings.clear(), pushed_buffers.clear(), pushed_offsets.clear();
     for (uint32_t i = 0; i < n; i++) {
         pushed_bindings.push_back(w[i].dstBinding);
-        if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) pushed_buffers.push_back(w[i].pBufferInfo->buffer);
+        if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) pushed_buffers.push_back(w[i].pBufferInfo->buffer), pushed_offsets.push_back(w[i].pBufferInfo->offset);
     }
 }
 
 namespace mkwvk {
 namespace totk_taa { constexpr uint32_t kCameraBinding = 1; }
 struct PipeEntry {};
-struct Program { VkPipelineLayout layout = 1; };
+struct Program { VkPipelineLayout layout = 1; uint64_t key = 0, variant = 0; std::atomic<bool> samples_twin{false}; };
+struct DescWriter { std::vector<VkWriteDescriptorSet> writes; };
+static void logf(const char*, ...) {}
 struct Targets { Texture* depth = nullptr; int n = 0; };
 struct nvn_tex { struct { int format = 0, samples = 0, target = 0; } d; uint64_t gpu = 0; };
 struct nvn_view {
@@ -93,13 +96,44 @@ static bool texture_touch_quick(Texture* t, bool) { return t == put_off ? false 
 static Texture* texture_touch(Texture* t, bool) { return t == put_off ? nullptr : t; }
 static bool ahead_pools_ready(const void* const*, const uint64_t*, int) { return true; }
 static BufferRef gpu_buffer_bind(uint64_t, uint64_t, bool) { return {}; }
-static bool ub_active_may_overlap(uint64_t, uint64_t) { return false; }
+static uint64_t updated_at = 0, updated_n = 0;   // (what the stream's uniform updates reach)
+static bool ub_active_may_overlap(uint64_t addr, uint64_t n) { return addr < updated_at + updated_n && updated_at < addr + n; }
 static bool ahead_updated(uint64_t, uint64_t) { return false; }
-static uint64_t stream_alloc(uint64_t, uint64_t) { return 0; }
-static bool stream_reserve(uint64_t, uint64_t) { return true; }
-static uint64_t ub_overlay(uint64_t, uint64_t, uint8_t*, uint64_t (*)(uint64_t, uint64_t), uint64_t) { return ~0ull; }
 static struct { struct { struct { uint64_t minUniformBufferOffsetAlignment = 64; } limits; } props; } dev;
-static struct { uint8_t* mapped = nullptr; VkBuffer stream = 7; } recording, *cur = &recording;
+// a recording's streams (vk_draw.cpp RecordingRes), over the real stream_next: a bigger one is made, or found, when the one in use is full
+using VmaAllocation = uint8_t*;
+struct RecordingRes {
+    VkBuffer stream = 0;
+    VmaAllocation stream_alloc = nullptr;
+    uint8_t* mapped = nullptr;
+    uint64_t used = 0, size = 0;
+    struct Stream { VkBuffer buffer; VmaAllocation alloc; uint8_t* mapped; uint64_t size; };
+    std::vector<Stream> streams;
+    size_t si = 0;
+    uint64_t before = 0;
+};
+static RecordingRes recording, *cur = &recording;
+static std::atomic<uint64_t> stream_extra{0}, stream_grown{0};
+constexpr int kStreamUse = 0;
+static VkBuffer streams_made = 0x5000;
+static bool create_buffer(uint64_t bytes, int, bool, VkBuffer& b, VmaAllocation& a, void** mapped, bool) {
+    return b = ++streams_made, *mapped = a = static_cast<uint8_t*>(std::calloc(1, bytes)), a != nullptr;
+}
+static void destroy_buffer(VkBuffer, VmaAllocation a) { std::free(a); }
+#include "cut/stream.inc"
+/// A recording that begins in its slot's first stream, as draw_begin_recording leaves it, with `used` bytes taken
+static void begin_recording(uint64_t used) {
+    if (cur->streams.empty()) stream_insert(*cur, 0, 512 << 10);
+    const RecordingRes::Stream& s = cur->streams[0];
+    cur->si = 0, cur->stream = s.buffer, cur->stream_alloc = s.alloc, cur->mapped = s.mapped, cur->size = s.size, cur->used = used, cur->before = 0;
+}
+/// A copy of the range with the updates in, where one reaches it (vk_replay.cpp ub_overlay)
+static uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, uint64_t (*alloc)(uint64_t n, uint64_t align), uint64_t align) {
+    if (!ub_active_may_overlap(addr, n)) return UINT64_MAX;
+    const uint64_t at = alloc(n, align);
+    if (at != UINT64_MAX) std::memset(base + at, (int)(addr >> 20 & 0xff), n);
+    return at;
+}
 struct Pushed { VkCommandBuffer cmd = 0; VkPipelineLayout layout = 0; size_t n = 0; };
 static std::array<Pushed, 2>& pushed() { static std::array<Pushed, 2> p; return p; }
 struct PipeTls { std::unordered_map<uint64_t, PipeEntry*> mine; };
@@ -122,6 +156,7 @@ namespace ah {
 #include "cut/ah_usable.inc"
 static void resolve(const Special&, VkDescriptorBufferInfo&) {}
 #include "cut/ah_bind_desc.inc"
+#include "cut/ah_check.inc"
 static uint64_t bound_at = 0, bound_n = 0;
 static bool hbind(Helper&, Pkt&, uint64_t addr, uint64_t n, VkBuffer& b, uint64_t& off) {   // (as ahead_bind: only where one pool holds all of it)
     bound_at = addr, bound_n = n, b = 3, off = addr - pool_lo;
@@ -152,8 +187,9 @@ constexpr VkImageViewType k2D = VK_IMAGE_VIEW_TYPE_2D;
 void fresh() {
     for (auto& s : slots) s = {};
     tex_a = {}, tex_b = {}, tex_a.id = 1, tex_b.id = 2;
-    register_while_read = false, put_off = nullptr, jittered = 0;
-    touched.clear(), pushed_bindings.clear(), pushed_buffers.clear();
+    register_while_read = false, put_off = nullptr, jittered = 0, updated_at = updated_n = 0;
+    touched.clear(), pushed_bindings.clear(), pushed_buffers.clear(), pushed_offsets.clear();
+    begin_recording(0);
     pushed() = {};
     ah::owed.clear(), ah::desc_seq = 0, ah::over_prev = 0;
     destroy_gen++, epoch++;
@@ -345,6 +381,83 @@ void camera() {
     ahead_finish();
 }
 
+/// (TotK NS2E) The check over a draw whose recording went on in a bigger stream while its descriptors were built: a copy made before
+/// that is in the stream before, which the recording keeps, and is what a packet binds too. Any other buffer is wrong
+void checked() {
+    constexpr uint64_t kSmall = 0x100000, kBig = 0x200000, kFull = 400 << 10;   // (two uniform buffers, 0x60 bytes and 128 KB)
+    constexpr VkBuffer kPool = 3;
+    const Program p;
+    const NvnState s{};
+    VkDescriptorBufferInfo made[2];
+    DescWriter d;
+    for (uint32_t i = 0; i < 2; i++) {
+        VkWriteDescriptorSet w{};
+        w.dstBinding = i, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w.pBufferInfo = &made[i];
+        d.writes.push_back(w);
+    }
+    const auto uniform = [](uint64_t addr, uint64_t n) {   // (uniform_range)
+        if (ub_active_may_overlap(addr, n) && stream_reserve(n, 64))
+            if (const uint64_t at = ub_overlay(addr, n, cur->mapped, stream_alloc, 64); at != UINT64_MAX) return VkDescriptorBufferInfo{cur->stream, at, n};
+        return VkDescriptorBufferInfo{kPool, addr, n};
+    };
+    const auto packet = [&](int op) -> ah::Pkt& {
+        ah::Pkt& k = prepare(op, 0, true);
+        k.p = &p, k.n_w = 2, k.n_info = 2;
+        k.w[0] = {0, 1, 1, 0}, k.info[0].b = {kPool, kSmall, 0x60}, k.ubo[k.n_ubo++] = {kSmall, 0x60, 0, nullptr};
+        k.w[1] = {1, 1, 1, 1}, k.info[1].b = {kPool, kBig, 128 << 10}, k.ubo[k.n_ubo++] = {kBig, 128 << 10, 1, nullptr};
+        return k;
+    };
+    const auto wrong = [&](const ah::Pkt& k) {
+        ah::c = {};
+        ah::check(k, d, p);
+        if (ah::c.chk != 1) check(false, "the packet was compared");
+        return ah::c.bad_d;
+    };
+    fresh();
+    ahead_reset(2);
+    updated_at = kSmall, updated_n = kBig + (128 << 10) - kSmall;   // (both are under an update)
+    begin_recording(1000);
+    ah::Pkt& k = packet(1);
+    made[0] = uniform(kSmall, 0x60), made[1] = uniform(kBig, 128 << 10);
+    check(made[0].buffer == made[1].buffer && !wrong(k), "copies in the stream in use are right");
+    begin_recording(kFull);
+    const VkBuffer first = cur->stream;
+    made[0] = uniform(kSmall, 0x60), made[1] = uniform(kBig, 128 << 10);
+    check(made[0].buffer == first && made[1].buffer != first && made[1].buffer == cur->stream, "the second copy moved the recording to a bigger stream");
+    check(!wrong(k), "a copy made before the recording's stream moved is right");
+    // (what a taken packet binds there: the same places)
+    begin_recording(kFull);
+    ah::bind_desc(1, p, k, s);
+    check((pushed_buffers == std::vector<VkBuffer>{made[0].buffer, made[1].buffer} && pushed_offsets == std::vector<VkDeviceSize>{made[0].offset, made[1].offset}),
+          "a taken packet binds the copies where the draw does");
+    // (and what is not that copy is wrong as before)
+    const VkDescriptorBufferInfo right = made[0];
+    made[0].buffer = 0x99;
+    check(wrong(k) == 1, "a buffer of nobody's was let through");
+    made[0] = right, made[0].range = 0x40;
+    check(wrong(k) == 1, "a copy of another size was let through");
+    made[0] = right, updated_at = kBig, updated_n = 128 << 10;
+    check(wrong(k) == 1, "a copy with no update under it was let through");
+    updated_at = kSmall, updated_n = kBig + (128 << 10) - kSmall;
+    begin_recording(1000);   // (the slot's next recording, still in its first stream: the bigger one is not its own)
+    made[0] = uniform(kSmall, 0x60), made[1] = {cur->streams[1].buffer, 0, 128 << 10};
+    check(wrong(k) == 1, "a stream the recording did not reach was let through");
+    // (a driver bank's bytes are compared in the stream it went into, too)
+    static uint8_t bank[0x60];
+    std::memset(bank, 0x11, sizeof bank);
+    ah::Pkt& b = packet(2);
+    b.n_ubo = 0, b.ubo[b.n_ubo++] = {kBig, 128 << 10, 1, nullptr};
+    b.special[b.n_special++] = {nullptr, bank, 1, sizeof bank, (uint8_t)ah::kBank, 0, 0, 0};
+    for (int same = 1; same >= 0; same--) {
+        begin_recording(kFull);
+        const uint64_t at = stream_alloc(sizeof bank, 64);
+        std::memset(cur->mapped + at, same ? 0x11 : 0x22, sizeof bank);
+        made[0] = {cur->stream, at, sizeof bank}, made[1] = uniform(kBig, 128 << 10);
+        check(cur->stream != made[0].buffer && wrong(b) == !same, same ? "a bank made before the stream moved is right" : "a wrong bank in the stream before was let through");
+    }
+    ahead_finish();
+}
+
 /// (TotK NS2E) A storage buffer's range as build_descriptors binds it: ended with its pool (storage_range.h)
 void storage() {
     fresh();
@@ -416,7 +529,7 @@ void core() {
 }   // namespace
 
 int main() {
-    taught(), sampled(), refused(), program(), after_a_skipped_one(), camera(), storage(), ring(), core();
+    taught(), sampled(), refused(), program(), after_a_skipped_one(), camera(), checked(), storage(), ring(), core();
     if (!failed) printf("draw_ahead: all cases hold\n");
     return failed != 0;
 }
