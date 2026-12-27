@@ -15,6 +15,7 @@
 #endif
 #include "device_policy.h"
 #include "gpu_choice.h"
+#include "self_read.h"
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <intrin.h>
@@ -123,6 +124,7 @@ struct Device {
     bool float_atomic_add = false;   // (longshot) VK_EXT_shader_atomic_float's shaderBufferFloat32AtomicAdd: the translator's float adds
     bool eds3_polygon = false, eds3_clamp = false, eds3_blend = false, eds3_a2c = false;
     bool null_attach = false;   // (TotK NS2E) an empty colour slot below the last bound one gets a dummy attachment (null_attach.h)
+    self_read::Ways self_read;  // (TotK NS2E) how a colour image that a draw may sample while it writes it is made (self_read.h)
     bool swapchain_colorspace = false;   // (longshot) VK_EXT_swapchain_colorspace: HDR10 surfaces are listed
     bool hdr = false;                    // (longshot) the swapchain is HDR10 (ST 2084, Rec. 2020): framegen_hdr writes it
     // (longshot) why it is SDR with HDR on, for the log and the menu's hint: written by create_swapchain and read by the menu on

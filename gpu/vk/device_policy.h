@@ -375,8 +375,10 @@ enum class Sw : unsigned {
     mirror_small,
     present_gate,
     null_attach,
+    self_read_targets,
     count
 };
+static_assert((unsigned)Sw::count <= 32);   // (DevicePolicy::set_by_switch has a bit for each)
 
 // Each field: what it is, the PCs that get it and why (the site's own comment has the runs), its switch, and who decides
 // (and the driver version the rule was seen on, where one is known). "read": the site uses the field, its setting read by
@@ -484,6 +486,13 @@ struct DevicePolicy {
     // Ascend and Recall found no target (issue 18; TotK Recomp's #1971). 26.11.2 compiles it right; on there too, as the driver's
     // version is not asked. RX_VK_NULL_ATTACH. Read (vk_main.cpp, with the dynamic blend state: dev.null_attach)
     bool null_attach = false;
+    // AMD's drivers: the colour images that can be a target a draw also samples are made uncompressed (self_read.h). From RDNA 3 on
+    // the driver very likely compresses them, and TotK's ground materials, which sample the G-buffer they write, then read noise
+    // in 8x8 blocks: purple squares and dotted lines (issue 21, RX 7900 XTX; not run on such a card). An RX 6800 keeps them
+    // uncompressed already, as their formats are mutable: nothing changes there. NVIDIA's and Intel's drivers are left as they
+    // are: nothing was reported.
+    // RX_VK_SELF_READ_TARGETS. Read (vk_main.cpp, where the driver has a way to say it: dev.self_read)
+    bool self_read_targets = false;
     // AMD's Windows driver: one program's builds go to it one at a time, so a second waits outside it and not behind a
     // faulted one (that driver's hang). By the driver, not the vendor: RADV's and AMDVLK's builds are not held.
     // RX_VK_DRIVER_FAULTS=2 on any GPU, read at the site. Read (vk_draw.cpp)
@@ -852,6 +861,7 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
     const bool amd_win_llpc = f.amd_win() && f.driver_info && std::strstr(f.driver_info, "LLPC");
     const bool amd_llpc = f.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY && f.driver_info && std::strstr(f.driver_info, "LLPC");
     p.null_attach = amd_llpc || f.driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+    p.self_read_targets = f.amd();
     p.fsr4_tune = f.amd();
     p.fsr4_arrays_to_buffer = amd_prop_compiler;
     p.fsr4_postpass_wave64 = amd_win_llpc;
@@ -990,6 +1000,10 @@ template <class Get> void device_policy_env(DevicePolicy& p, const DeviceFacts& 
         p.null_attach = !env_value_off(e);
         mark(Sw::null_attach, "RX_VK_NULL_ATTACH", e);
     }
+    if (const char* e = get("RX_VK_SELF_READ_TARGETS"); e && *e) {
+        p.self_read_targets = !env_value_off(e);
+        mark(Sw::self_read_targets, "RX_VK_SELF_READ_TARGETS", e);
+    }
     if (const char* e = get("RX_VK_ASTC_CPU"); e && *e) {
         p.astc_on_cpu = !env_value_off(e);
         mark(Sw::astc_on_cpu, "RX_VK_ASTC_CPU", e);
@@ -1078,6 +1092,7 @@ template <class Line> void device_policy_log(const DevicePolicy& p, const Device
         l.flag("amd_retry_no_optimizer", p.amd_retry_no_optimizer);
         l.flag("amd_cloth_no_optimizer", p.amd_cloth_no_optimizer);
         l.flag("null_attach", p.null_attach, p.set(Sw::null_attach), "0x8001a8");
+        l.flag("self_read_targets", p.self_read_targets, p.set(Sw::self_read_targets), "0x8001a8");
         l.flag("fault_gate_serial", p.fault_gate_serial);
         l.flag("compute_gate_amd", p.compute_gate_amd);
         l.flag("task_mesh_fallback", p.task_mesh_fallback, false, "0x800161");

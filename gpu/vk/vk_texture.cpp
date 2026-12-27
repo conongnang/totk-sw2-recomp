@@ -4854,6 +4854,10 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
         if (dev.view_2d_of_3d) flags |= VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT;
     }
+    // (TotK NS2E, issue 21: a target that a draw may sample while it writes it is made uncompressed where the driver would compress it)
+    x.self_read = !x.sparse && self_read::wanted(as_target, !depth, is_bc(x.format) || is_astc(x.format) || astc,
+                                                 x.type == VK_IMAGE_TYPE_2D, (uint32_t)x.samples, x.levels, x.layers);
+    if (x.self_read) x.usage |= self_read::usage(dev.self_read);
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.flags = flags;
     ci.imageType = x.type;
@@ -4865,9 +4869,13 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
     ci.usage = x.usage;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    self_read::Chain self_read_chain;
+    if (x.self_read) self_read::chain(dev.self_read, ci, self_read_chain);
     if (output_probe) {
-        if (!x.sparse && create_image(ci, x.image, x.allocation, false, as_target))
+        if (!x.sparse && create_image(ci, x.image, x.allocation, false, as_target)) {
             *output_probe = {x.image, x.allocation, ci};
+            output_probe->shape.pNext = nullptr;   // (self_read_chain ends here)
+        }
         return nullptr;   // (no commands, tracking, or texture cache entry for this image)
     }
     // (a render target's image, not compressed: from the pool when one of this create info waits there, above)
@@ -7652,6 +7660,8 @@ void compact_step(uint64_t completed) {
             ci.tiling = VK_IMAGE_TILING_OPTIMAL;
             ci.usage = t->usage;
             ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            self_read::Chain self_read_chain;
+            if (t->self_read) self_read::chain(dev.self_read, ci, self_read_chain);
             ok = vkCreateImage(dev.device, &ci, nullptr, &image) == VK_SUCCESS;
             if (ok && !image_compact_bind(i, image)) {
                 vkDestroyImage(dev.device, image, nullptr);

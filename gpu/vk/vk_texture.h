@@ -33,6 +33,7 @@ struct Texture {
     VkImageLayout layout_before_cmd = VK_IMAGE_LAYOUT_GENERAL;
     VkImageUsageFlags usage = 0;
     VkImageCreateFlags create_flags = 0;   // (longshot: as its image was made, for the compaction's copy of it)
+    bool self_read = false;   // (TotK NS2E: made as self_read.h has it, a colour image a draw may sample while it writes it)
     uint32_t width = 1, height = 1, depth = 1, levels = 1, layers = 1;   // the image's (after skip)
     uint32_t skip = 0;        // top levels of the texture left out (huge textures: RX_VK_TEX_MAX_DIM, _MAX_MB)
     // (a huge array kept whole as a sparse resident image instead: each layer gets device memory when it is first
