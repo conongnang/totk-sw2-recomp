@@ -11,7 +11,8 @@
 # pipelines this PC's play recorded are prepared too); -NoPrepare leaves that out (--no-prepare-shaders: 40-60 s less
 # after a translator change, the first start translating instead). The builder runs with LOCALAPPDATA set to
 # work\localappdata, so its shader store and pipeline lists are the ones the runs use and nothing is written under the
-# real %LOCALAPPDATA%. -Prepare is still taken (the default now). Exit code: the build's (2: no slot).
+# real %LOCALAPPDATA%. Rust, the compilers and Python are the portable ones in the project folder (totk_env.ps1).
+# -Prepare is still taken (the default now). Exit code: the build's (2: no slot).
 # The dump (-Game): TOTK_DUMP, else the first `....nup` path named in the main checkout's work\LOCAL.md (untracked:
 # where the developer keeps their own dump, never in git).
 param(
@@ -26,6 +27,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'totk_env.ps1')
 $work = Join-Path $root 'work'
 if (-not $Game) { $Game = $env:TOTK_DUMP }
 if (-not $Game) {
@@ -71,8 +73,7 @@ try {
         return $p.ExitCode
     }
     if ($Builder) {
-        $py = if (Test-Path 'C:\Python314\python.exe') { 'C:\Python314\python.exe' } else { 'python' }
-        $code = Invoke-Logged $py @('-I', 'scripts/dev.py', 'cargo', '--', 'build', '--release', '-p', 'longshot-builder', '-j', "$Jobs")
+        $code = Invoke-Logged $TotkPython @('-I', 'scripts/dev.py', 'cargo', '--', 'build', '--release', '-p', 'longshot-builder', '-j', "$Jobs")
         Add-Content -Path $Log -Value "cargo exit $code" -Encoding ascii
         if ($code -ne 0) { Get-Content $Log -Tail 30; Write-Output "the builder did not build (exit $code)"; exit $code }
     }

@@ -35,8 +35,8 @@ if (Test-Path $index) {
 }
 Push-Location $path
 try {
-    $py = if (Test-Path 'C:\Python314\python.exe') { 'C:\Python314\python.exe' } else { 'python' }
-    & $py -I scripts/dev.py tools | Out-Null
+    . (Join-Path $PSScriptRoot 'totk_env.ps1')
+    & $TotkPython -I scripts/dev.py tools | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Output "the tools were not linked (scripts/dev.py tools, exit $LASTEXITCODE)" }
 } finally { Pop-Location }
 $work = Join-Path $path 'work'
