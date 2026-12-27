@@ -74,6 +74,7 @@
 #include "frame_cpus.h"   // (a hybrid CPU: the recorder thread on its fast cores)
 #include "vk_programs.h"
 #include "catchup_causes.h"   // (TotK NS2E: which of the game's calls waited for the render thread, for the log)
+#include "totk_taa.h"   // (TotK NS2E: is_totk)
 #include "pick_watch.h"   // (TotK NS2E: what the CPU reads of Ultrahand's candidate list, for the log)
 #include "readback_late.h"
 #include "cxx_escape.h"   // (the replay's threads: their exceptions said, a start that fails at the commit limit stops as out of memory)
@@ -471,6 +472,20 @@ Recording recordings[kRecordings];
 uint64_t rec_end_pos[kRecordings];   // (RX_VK_RECORDER_OWN: the recorder ring's position after each slot's last end, vk_recorder.h)
 uint64_t rec_ticket[kRecordings];    // (RX_VK_RECORDER_PARTS: each slot's last part handed to the recorder, rec::post_part's number)
 int recording_index = 0;
+
+[[noreturn]] void replay_fatal(const char* why);   // (below)
+/// What the driver answered to a recording's pool reset, begin or end. TotK Recomp's (34ad0c3 upload_check), the idea and not
+/// the code: a command buffer the driver could not begin or end (Vulkan reports what went wrong while recording at the end) was submitted all
+/// the same, or its uploads were lost, and the game went on with a broken picture or a lost GPU some time after, with
+/// nothing in the log. The run stops here and says why. RX_VK_RECORD_CHECK=0: only said, up to 8 times
+void record_check(VkResult r, const char* what) {
+    if (r == VK_SUCCESS) return;
+    static const bool stop = env_on_or("RX_VK_RECORD_CHECK", 1);
+    static std::atomic<int> told{0};
+    if (stop || told.fetch_add(1, std::memory_order_relaxed) < 8) logf("vk: %s failed (%d)", what, (int)r);
+    if (r == VK_ERROR_DEVICE_LOST) device_lost();
+    if (stop) replay_fatal(what);
+}
 
 /// (a recording slot's last submit done: before it is used again)
 void recording_wait(Recording& r) {
@@ -1175,14 +1190,14 @@ Recording& begin_recording(uint64_t value) {
     rec::slot_begin(rec_end_pos[r.slot]);   // (RX_VK_RECORDER_OWN: the slot's own resets below and in draw_begin_recording)
     {
         rec::OwnSlot own;
-        vkResetCommandPool(dev.device, r.pool, 0);
-        if (up_plan.reset_pool) vkResetCommandPool(dev.device, r.upload_pool, 0);
+        record_check(vkResetCommandPool(dev.device, r.pool, 0), "a recording's vkResetCommandPool");
+        if (up_plan.reset_pool) record_check(vkResetCommandPool(dev.device, r.upload_pool, 0), "a recording's uploads' vkResetCommandPool");
         r.upload_idx = 0;
         if (!r.upload_bufs.empty()) r.upload = r.upload_bufs[0];
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkBeginCommandBuffer(r.cmd, &bi);
-        if (up_plan.begin_cb) vkBeginCommandBuffer(r.upload, &bi);
+        record_check(vkBeginCommandBuffer(r.cmd, &bi), "a recording's vkBeginCommandBuffer");
+        if (up_plan.begin_cb) record_check(vkBeginCommandBuffer(r.upload, &bi), "a recording's uploads' vkBeginCommandBuffer");
     }
     up_rec = &r;
     gpu_time_begin(r);
@@ -1252,8 +1267,11 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
     gpu_time_end(r);
     host_read_barrier(r.cmd);
     if (!rec::parts_wanted()) {   // (RX_VK_RECORDER_PARTS: the recorder ends it instead, part_submit)
-        if (upload_begun) vkEndCommandBuffer(r.upload);
-        vkEndCommandBuffer(r.cmd);
+        VkResult ended = VK_SUCCESS;
+        if (upload_begun) ended = vkEndCommandBuffer(r.upload);
+        record_check(ended, "a recording's uploads' vkEndCommandBuffer");
+        ended = vkEndCommandBuffer(r.cmd);
+        record_check(ended, "a recording's vkEndCommandBuffer");
         rec_end_pos[r.slot] = rec::produced();   // (the ends waited for the recorder: it is past this)
     }
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -1350,8 +1368,8 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
 /// (boundary()), and the queue's lock says the recorder waits for it (QueueMutex)
 void part_submit(const PartSubmit& s) {
     Recording& r = *s.r;
-    if (s.upload_begun && vkEndCommandBuffer(r.upload) == VK_ERROR_DEVICE_LOST) device_lost();
-    if (vkEndCommandBuffer(r.cmd) == VK_ERROR_DEVICE_LOST) device_lost();
+    if (s.upload_begun) record_check(vkEndCommandBuffer(r.upload), "a part's uploads' vkEndCommandBuffer");
+    record_check(vkEndCommandBuffer(r.cmd), "a part's vkEndCommandBuffer");
     if (gtl_on()) gtl_submit_ns[r.slot] = gtl_now();   // (RX_VK_GPU_TIMELINE: the submit's own time, here, not the part's end)
     VkSemaphoreSubmitInfo signals[2] = {{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO}, {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO}};
     uint32_t nsig = 0;
@@ -1404,7 +1422,6 @@ void part_submit(const PartSubmit& s) {
 }
 /// (RX_VK_RECORDER_PARTS) The part's end and submit to the recorder thread (rec::post_part), its number kept for the slot's reuse;
 /// not taken (no ring, the queue's lock held here): made here at once
-[[noreturn]] void replay_fatal(const char* why);   // (below)
 void post_part_submit(const PartSubmit& s) {
     // (never under a queue lock: part_submit takes dev.present_mu, and a part handed over from under it could not be submitted)
     if (rec::t_queue_held) replay_fatal("a part's submit asked for under the queue's lock (RX_VK_RECORDER_PARTS)");
@@ -8583,6 +8600,7 @@ bool q_busy = false;
 uint64_t q_handed = 0, q_done = 0;   // (jobs handed over and done: q_mu)
 // (HOS_FRAME_SKIP_TAIL) the hand-over number of each submit and present job, by its value, the newest 256: q_mu
 std::deque<std::pair<uint64_t, uint64_t>> handed_values;
+uint64_t handed_presents[2] = {};   // (RX_VK_TOTK_FRAME_AHEAD) the values of the newest present handed over and the one before: q_mu
 // (longshot, the render thread) Whole frames, a test: RX_VK_FRAME_GATE=1. The render thread then starts a frame's jobs
 // when the frame's present has been handed over, not before, and the present is handed over after the main thread's
 // signal for the frame (present(): the signal the frame's work waits for): the game has then written the whole frame.
@@ -9733,8 +9751,9 @@ void enqueue(Job&& j) {
     }
     if (j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) j.value = ++q_values;
     if (j.kind == JOB_SUBMIT) gf_note_value(j.value);
+    if (j.kind == JOB_PRESENT) handed_presents[1] = handed_presents[0], handed_presents[0] = j.value;
     q_handed++;
-    if ((j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) && skip_tail_on()) {
+    if ((j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) && (skip_tail_on() || frame_ahead_on())) {
         handed_values.emplace_back(j.value, q_handed);
         if (handed_values.size() > 256) handed_values.pop_front();
     }
@@ -10332,7 +10351,8 @@ void fill_replay_table(MkwVkRenderer& t) {
     t.nvn_pushed = get_pushed;
     t.nvn_replayed = get_replayed;
     t.nvn_wait = wait;
-    t.nvn_skip_tail_wait = skip_tail_wait;
+    // (TotK has no site frame.limiterWait: its frame wait asks here, host/nvn_native.c nvnSyncWait)
+    t.nvn_skip_tail_wait = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr) ? frame_ahead_wait : skip_tail_wait;
     t.wait_writebacks_reading = wait_writebacks_reading;
     t.nvn_finish = [] {
         catchup::Held held(catchup::kQueueFinish);
@@ -10543,6 +10563,72 @@ int skip_tail_wait(uint64_t f, uint64_t timeout_ns) {
         logf("vk: the frame limiter (HOS_FRAME_SKIP_TAIL): %lld frames waited for up to their upscale; the whole frame: %lld "
              "without an upscale, %lld with guest memory read in place after it, %lld out of time", (long long)by_part.load(),
              (long long)no_point.load(), (long long)in_place.load(), (long long)out_of_time.load());
+    return 1;
+}
+
+// ---- RX_VK_TOTK_FRAME_AHEAD: TotK builds a frame while the GPU still runs the one before ----
+// Once a frame TotK waits, without a timeout, for the GPU to finish the frame it presented last (host/nvn_native.c nvnSyncWait).
+// The console's GPU is done by then; here the GPU then has nothing to run until the game has built and handed over the next
+// frame's first work. TotK Recomp answers that wait once the frame before the asked one is done (TOTK_SYNC_AHEAD, on by default
+// there; the rule is its nvn_api_core.c nvnSyncWait's, the code this renderer's own). The wait here ends when:
+//   1. the render thread has recorded all work up to the asked value: what it reads of guest memory at the recording is copied;
+//   2. the frame before (up to the present before the newest) is done on the GPU;
+//   3. no part that read guest memory where it lies is still on the GPU, nor may the rest of a stopped submission after one be.
+// The wait as before (-1) for a value that is not the newest presented frame's, and where 3 does not hold. What the game reads
+// of the GPU's results after the wait without invalidating it (depth query reports) can then be a frame old: a test, off
+bool frame_ahead_can() {
+    static const char* const no = [] {   // (why not, once; nullptr: it can)
+        const char* const n = !async_on() ? "no render thread" : !memory_mirrors_on() ? "no VRAM mirrors"
+                              : !rec_timeline || per_queue_fences_off() ? "no timeline of the recordings" : nullptr;
+        logf("vk: TotK a frame ahead of the GPU (RX_VK_TOTK_FRAME_AHEAD): %s%s", n ? "off, " : "on", n ? n : "");
+        return n;
+    }();
+    return !no;
+}
+bool frame_ahead_on() {
+    static const int env = env_on_or("RX_VK_TOTK_FRAME_AHEAD", 0);
+    return (host && host->ab_value ? host->ab_value("RX_VK_TOTK_FRAME_AHEAD", env) : env) && frame_ahead_can();
+}
+/// (MkwVkRenderer::nvn_skip_tail_wait, in TotK) 1: the asked frame counts as done; 0: not yet (a poll, timeout_ns 0); -1: the wait
+/// as before
+int frame_ahead_wait(uint64_t f, uint64_t timeout_ns) {
+    static std::atomic<int64_t> ahead{0}, other{0}, in_place{0}, stopped{0}, out_of_time{0};
+    static std::atomic<uint64_t> in_place_done{0};   // (the newest part known done that read guest memory in place)
+    if (!frame_ahead_on()) return -1;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::nanoseconds(std::min<uint64_t>(timeout_ns, 3600ull * 1000000000ull));
+    const auto left = [&end] {
+        const auto t = std::chrono::steady_clock::now();
+        return t >= end ? 0ull : (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(end - t).count();
+    };
+    if (timeout_ns) gate_need_value(f);   // (as wait_inner)
+    queue_flush_for(FR_WAIT, timeout_ns);
+    uint64_t before = 0;
+    {
+        std::unique_lock lk(q_mu);
+        before = handed_presents[1];
+        if (!before || f <= before || f > handed_presents[0]) return other++, -1;
+        uint64_t number = 0;   // (1: the last job handed over with f's value or an older one)
+        for (const auto& [value, h] : handed_values) {
+            if (value > f) break;
+            number = h;
+        }
+        if (!number) return other++, -1;
+        if (q_done < number) {
+            if (!timeout_ns) return 0;
+            if (!rt_held_wait_until(lk, q_idle, end, [number] { return q_done >= number; })) return out_of_time++, -1;
+        }
+    }
+    if (!wait(before, timeout_ns ? left() : 0)) return timeout_ns ? (out_of_time++, -1) : 0;   // (2)
+    if (const uint64_t part = memory_in_place_part(); part > in_place_done.load()) {   // (3)
+        if (blocked_n.load()) return stopped++, -1;   // (the rest of the stopped submission may read there too, as skip_tail_wait's)
+        const uint64_t seq = vk_part_seq(part);
+        if (!seq || vk_parts_reached() < seq) return in_place++, -1;
+        in_place_done.store(part);
+    }
+    if (++ahead % 3000 == 0)
+        logf("vk: TotK a frame ahead of the GPU: %lld frames; the whole wait: %lld not the frame presented last, %lld with guest "
+             "memory read in place, %lld with a stopped submission, %lld out of time", (long long)ahead.load(), (long long)other.load(),
+             (long long)in_place.load(), (long long)stopped.load(), (long long)out_of_time.load());
     return 1;
 }
 } // namespace mkwvk

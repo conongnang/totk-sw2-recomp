@@ -342,7 +342,7 @@ int main() {
 '''
 
 
-def make_draw_fixture(begin_src: str, clear_src: str, helper_src: str) -> str:
+def make_draw_fixture(begin_src: str, clear_src: str, helper_src: str, commit_src: str, color_src: str) -> str:
     has_helper = bool(helper_src)
     return r'''
 #define VK_NO_PROTOTYPES
@@ -410,8 +410,14 @@ struct Pass {
     uint16_t sampled_targets = 0;
     uint16_t written = 0;
     uint64_t rt_serial = ~0ull;
+    bool deferred = false, start_depth = false, start_stencil = false;   // (RX_VK_LOAD_OP_CLEAR)
+    VkRenderingAttachmentInfo start_color[8]{}, start_da{}, start_sa{};
 };
 static bool cmd_fast_on() { return true; }
+static bool load_op_clear = false;   // (RX_VK_LOAD_OP_CLEAR: off for the cases of the depth layouts, on for its own)
+static bool load_op_clear_on() { return load_op_clear; }
+static int load_op_clears = 0;
+static void note_load_op_clear() { load_op_clears++; }
 struct NvnState {
     VkRect2D scissor{{0, 0}, {1280, 720}};
 };
@@ -434,7 +440,9 @@ struct BeginRec {
     VkImageLayout depth_layout, stencil_layout;
     VkAttachmentLoadOp depth_load, stencil_load;
     VkAttachmentStoreOp depth_store, stencil_store;
-    VkClearDepthStencilValue clear_val;
+    VkClearDepthStencilValue clear_val, stencil_val;
+    VkClearColorValue color_val[8];
+    VkExtent2D area;
 };
 struct ClearAttRec { VkImageAspectFlags aspect; VkClearDepthStencilValue val; VkRect2D rect; };
 
@@ -443,7 +451,12 @@ static std::vector<BeginRec> begins;
 static std::vector<ClearAttRec> clear_atts;
 static int end_count = 0, tex_written_count = 0;
 
-static void end_pass(VkCommandBuffer) { if (g_pass.open) { g_pass.open = false; end_count++; } }
+static void pass_commit(VkCommandBuffer cmd);
+static void end_pass(VkCommandBuffer cmd) {   // (what end_pass does first: main() checks the source)
+    if (!g_pass.open) return;
+    pass_commit(cmd);
+    g_pass.open = false, end_count++;
+}
 static void clear_after_draws(VkCommandBuffer cmd) { if (g_pass.open && g_pass.draws > 0) end_pass(cmd); }
 static void full_barrier(VkCommandBuffer, const char* = "") {}
 static void pass_start_barrier(VkCommandBuffer) {}
@@ -467,8 +480,9 @@ static void vkCmdBeginRendering(VkCommandBuffer, const VkRenderingInfo* ri) {
     r.color0_layout = ri->colorAttachmentCount ? ri->pColorAttachments[0].imageLayout : VK_IMAGE_LAYOUT_UNDEFINED;
     for (uint32_t i = 0; i < ri->colorAttachmentCount; i++) {
         const VkRenderingAttachmentInfo& c = ri->pColorAttachments[i];
-        r.view[i] = c.imageView, r.color_load[i] = c.loadOp, r.color_store[i] = c.storeOp;
+        r.view[i] = c.imageView, r.color_load[i] = c.loadOp, r.color_store[i] = c.storeOp, r.color_val[i] = c.clearValue.color;
     }
+    r.area = ri->renderArea.extent;
     if (ri->pDepthAttachment) {
         r.has_depth = true;
         r.depth_layout = ri->pDepthAttachment->imageLayout;
@@ -481,6 +495,7 @@ static void vkCmdBeginRendering(VkCommandBuffer, const VkRenderingInfo* ri) {
         r.stencil_layout = ri->pStencilAttachment->imageLayout;
         r.stencil_load = ri->pStencilAttachment->loadOp;
         r.stencil_store = ri->pStencilAttachment->storeOp;
+        r.stencil_val = ri->pStencilAttachment->clearValue.depthStencil;
     }
     begins.push_back(r);
 }
@@ -488,8 +503,26 @@ static void vkCmdClearAttachments(VkCommandBuffer, uint32_t n, const VkClearAtta
     for (uint32_t i = 0; i < n; i++)
         clear_atts.push_back({a[i].aspectMask, a[i].clearValue.depthStencil, cr->rect});
 }
+// (a masked clear is a draw: clear_color_target's own pipeline)
+static int64_t st_masked_clears = 0;
+static int masked_draws = 0;
+static VkPipelineLayout clear_layout = VK_NULL_HANDLE;
+struct BoundStub { void reset_keeping_index() {} };
+static BoundStub bound() { return {}; }
+static void pcache_init() {}
+static void descriptors_disturbed() {}
+static int format_kind(VkFormat) { return 0; }
+static VkPipeline clear_pipeline(const Targets&, int, uint32_t, int) { return reinterpret_cast<VkPipeline>(0x5); }
+static void vkCmdBindPipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline) {}
+static void vkCmdSetViewport(VkCommandBuffer, uint32_t, uint32_t, const VkViewport*) {}
+static void vkCmdSetScissor(VkCommandBuffer, uint32_t, uint32_t, const VkRect2D*) {}
+static void vkCmdPushConstants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t, uint32_t, const void*) {}
+static void vkCmdDraw(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t) {
+    EXPECT(g_pass.open && !g_pass.deferred, "a masked clear's draw comes after its pass's vkCmdBeginRendering");
+    masked_draws++;
+}
 
-''' + helper_src + "\n" + begin_src + "\n" + clear_src + r'''
+''' + helper_src + "\n" + commit_src + "\n" + begin_src + "\n" + clear_src + "\n" + color_src + r'''
 
 static void reset_log() {
     transitions.clear();
@@ -497,6 +530,7 @@ static void reset_log() {
     clear_atts.clear();
     end_count = 0;
     tex_written_count = 0;
+    load_op_clears = masked_draws = 0;
 }
 
 int main() {
@@ -628,7 +662,99 @@ int main() {
         EXPECT(g_pass.color[0] == VK_NULL_HANDLE, "the open pass's record keeps the slot empty");
     }
 ''' + (r'''
-    // 8. Rule 5 depth_attachment_layout decision table.
+    // 8. Whole-target clears as load ops (RX_VK_LOAD_OP_CLEAR): the same clears with the switch off and on, then a draw.
+    {
+        const float red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+        const auto targets_of = [&](Texture* depth, VkImageView view) {
+            end_pass(cmd);
+            s.scissor = {{0, 0}, {1280, 720}};
+            g_targets = {};
+            g_targets.n = 2;
+            g_targets.color[0] = g_targets.color[1] = &col;
+            g_targets.color_view[0] = reinterpret_cast<VkImageView>(0x100), g_targets.color_view[1] = reinterpret_cast<VkImageView>(0x101);
+            g_targets.color_format[0] = g_targets.color_format[1] = col.format;
+            g_targets.depth = depth, g_targets.depth_view = view, g_targets.depth_format = depth->format;
+            reset_log();
+        };
+        const auto is = [](const VkClearColorValue& v, const float* want) { return !std::memcmp(v.float32, want, 16); };
+        const VkImageView d32v = reinterpret_cast<VkImageView>(0x200), d24v = reinterpret_cast<VkImageView>(0x300);
+
+        load_op_clear = false;
+        targets_of(&d32, d32v);
+        clear_color_target(cmd, s, 0, red, 0xF);
+        EXPECT(begins.size() == 1 && begins[0].color_load[0] == VK_ATTACHMENT_LOAD_OP_LOAD && clear_atts.size() == 1 && !load_op_clears,
+               "switch off: the pass begins at once, loads, and clears inside");
+
+        load_op_clear = true;
+        targets_of(&d32, d32v);
+        clear_color_target(cmd, s, 0, red, 0xF);
+        clear_color_target(cmd, s, 1, blue, 0xF);
+        clear_depth_stencil(cmd, s, 0.25f, true, 0, 0);
+        EXPECT(begins.empty() && g_pass.open && g_pass.written == 0x103 && g_pass.clears == 3, "the pass is open, its begin waits for the clears");
+        begin_pass(cmd, g_targets);   // (the draw)
+        begin_pass(cmd, g_targets);
+        EXPECT(begins.size() == 1 && clear_atts.empty() && end_count == 0 && load_op_clears == 3, "one pass, no clear inside it");
+        if (!begins.empty()) {
+            const BeginRec& b = begins[0];
+            EXPECT(b.color_load[0] == VK_ATTACHMENT_LOAD_OP_CLEAR && is(b.color_val[0], red), "colour 0 is cleared to its own value");
+            EXPECT(b.color_load[1] == VK_ATTACHMENT_LOAD_OP_CLEAR && is(b.color_val[1], blue), "colour 1 is cleared to its own value");
+            EXPECT(b.has_depth && b.depth_load == VK_ATTACHMENT_LOAD_OP_CLEAR && b.clear_val.depth == 0.25f, "the depth clear after them too");
+            EXPECT(b.color_store[0] == VK_ATTACHMENT_STORE_OP_STORE && b.depth_store == VK_ATTACHMENT_STORE_OP_STORE, "what was cleared is stored");
+            EXPECT(b.area.width == 1280 && b.area.height == 720, "the render area is the targets' size");
+        }
+        clear_color_target(cmd, s, 0, blue, 0xF);
+        EXPECT(begins.size() == 1 && clear_atts.size() == 1, "a clear in a pass that has begun is made inside it");
+
+        // the depth first (as its pass's start), a colour clear after it; one colour target stays loaded
+        targets_of(&d32, d32v);
+        clear_depth_stencil(cmd, s, 1.0f, true, 0, 0);
+        clear_color_target(cmd, s, 1, red, 0xF);
+        clear_color_target(cmd, s, 1, blue, 0xF);
+        begin_pass(cmd, g_targets);
+        EXPECT(begins.size() == 1 && end_count == 0 && clear_atts.empty() && begins[0].depth_load == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+                   begins[0].color_load[0] == VK_ATTACHMENT_LOAD_OP_LOAD && begins[0].color_load[1] == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+                   is(begins[0].color_val[1], blue),
+               "depth, then colour 1 twice: the last value, colour 0 loaded");
+
+        // stencil alone after a depth-only clear: each keeps its own value
+        targets_of(&d24s8, d24v);
+        clear_depth_stencil(cmd, s, 0.5f, true, 0, 0);
+        clear_depth_stencil(cmd, s, 0.0f, false, 7, 0xFF);
+        begin_pass(cmd, g_targets);
+        EXPECT(begins.size() == 1 && begins[0].depth_load == VK_ATTACHMENT_LOAD_OP_CLEAR && begins[0].clear_val.depth == 0.5f &&
+                   begins[0].stencil_load == VK_ATTACHMENT_LOAD_OP_CLEAR && begins[0].stencil_val.stencil == 7,
+               "a stencil clear after a depth clear leaves the depth's value");
+
+        // a clear of a part, or of some channels, needs the pass: the whole clears before it stay load ops
+        targets_of(&d32, d32v);
+        clear_color_target(cmd, s, 0, red, 0xF);
+        s.scissor = {{10, 10}, {200, 100}};
+        clear_color_target(cmd, s, 1, blue, 0xF);
+        EXPECT(begins.size() == 1 && begins[0].color_load[0] == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+                   begins[0].color_load[1] == VK_ATTACHMENT_LOAD_OP_LOAD && clear_atts.size() == 1 && clear_atts[0].rect.extent.width == 200,
+               "a partial clear after a whole one is made inside the pass");
+        targets_of(&d32, d32v);
+        clear_color_target(cmd, s, 0, red, 0xF);
+        clear_color_target(cmd, s, 1, blue, 0x7);
+        EXPECT(begins.size() == 1 && begins[0].color_load[0] == VK_ATTACHMENT_LOAD_OP_CLEAR && masked_draws == 1 && clear_atts.empty(),
+               "a clear of some channels after a whole one is its draw");
+
+        // a pass of clears alone, and clears after draws
+        targets_of(&d32, d32v);
+        clear_color_target(cmd, s, 0, red, 0xF);
+        end_pass(cmd);
+        EXPECT(begins.size() == 1 && end_count == 1 && begins[0].color_load[0] == VK_ATTACHMENT_LOAD_OP_CLEAR, "a pass of clears alone still clears");
+        targets_of(&d32, d32v);
+        begin_pass(cmd, g_targets);
+        g_pass.draws = 1;
+        clear_color_target(cmd, s, 0, red, 0xF);
+        begin_pass(cmd, g_targets);
+        EXPECT(begins.size() == 2 && end_count == 1 && begins[1].color_load[0] == VK_ATTACHMENT_LOAD_OP_CLEAR && clear_atts.empty(),
+               "a clear after draws is the load op of a pass of its own");
+        load_op_clear = false;
+    }
+
+    // 9. Rule 5 depth_attachment_layout decision table.
     EXPECT(depth_attachment_layout(false, true, false) == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
            "writable depth -> ATTACHMENT_OPTIMAL");
     EXPECT(depth_attachment_layout(true, false, false) == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -969,7 +1095,16 @@ def main():
         begin_src = block(draw_src, "void begin_pass(")
         clear_src = block(draw_src, "void clear_depth_stencil(")
         helper_src = block(draw_src, "VkImageLayout depth_attachment_layout(") if "VkImageLayout depth_attachment_layout(" in draw_src else ""
-        rc, out, err = build_and_run(a.cxx, a.headers, "depth_draw", make_draw_fixture(begin_src, clear_src, helper_src), tmp)
+        # (RX_VK_LOAD_OP_CLEAR: a begin left out for the clears is recorded before the pass ends, and before a draw into it)
+        end = block(draw_src, "void end_pass(VkCommandBuffer cmd)")
+        if not 0 < end.find("pass_commit(cmd);") < end.index("vkCmdEndRendering(cmd);"):
+            failures.append("end_pass ends a pass whose vkCmdBeginRendering may not be recorded")
+        lean = draw_src.index("if (!pass_hit) [[unlikely]] begin_pass(cmd, at);")
+        if "else if (ps.deferred) [[unlikely]] pass_commit(cmd);" not in draw_src[lean:lean + 200]:
+            failures.append("draw() draws into a pass whose vkCmdBeginRendering may not be recorded")
+        rc, out, err = build_and_run(a.cxx, a.headers, "depth_draw",
+                                     make_draw_fixture(begin_src, clear_src, helper_src, block(draw_src, "void pass_commit("),
+                                                       block(draw_src, "void clear_color_target(")), tmp)
         if out:
             print(out, end="")
         if rc:

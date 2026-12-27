@@ -7707,6 +7707,11 @@ struct Pass {
     uint16_t written = 0;                  // (its targets written so far: colour i bit i, depth bit 8)
     uint64_t rt_serial = ~0ull;
     uint32_t null_ready = 0;               // (the dummy attachments this recording gave their layout: bit i image i, null_view)
+    // (RX_VK_LOAD_OP_CLEAR: its vkCmdBeginRendering is not recorded yet. Only whole-target clears came so far, each its
+    // attachment's load op below; pass_commit records the begin before anything else goes into the pass, and at its end)
+    bool deferred = false;
+    bool start_depth = false, start_stencil = false;
+    VkRenderingAttachmentInfo start_color[8]{}, start_da{}, start_sa{};
 };
 static_assert(null_attach::kMax <= 32);
 TLS_OBJECT(pass, Pass)
@@ -7971,8 +7976,39 @@ VkImageView null_view(VkCommandBuffer cmd, uint32_t w, uint32_t h, VkSampleCount
     return view;
 }
 
+// ---- RX_VK_LOAD_OP_CLEAR: whole-target clears as the pass's load ops ----
+// TotK Recomp's (1ecbe0e: TOTK_LOAD_OP_CLEAR), the idea and not the code. A pass that starts with a clear of a whole target
+// loaded what was there and then cleared it with vkCmdClearAttachments. With VK_ATTACHMENT_LOAD_OP_CLEAR nothing is loaded
+// and the driver may take its fast clear. The clears come one by one, so the pass's begin waits for the first command that is
+// not such a clear (pass_commit). A depth clear alone at a pass's start was a load op before this too (clear_depth_stencil).
+thread_local bool g_load_op_clear = true;
+void load_op_clear_begin_recording() {
+    static const int env = env_on_or("RX_VK_LOAD_OP_CLEAR", 1) ? 1 : 0;
+    // (HOS_AB=RX_VK_LOAD_OP_CLEAR=<v>: each recording runs one way whole)
+    const int v = host && host->ab_value ? host->ab_value("RX_VK_LOAD_OP_CLEAR", env) : env;
+    g_load_op_clear = v != 0;
+}
+bool load_op_clear_on() { return g_load_op_clear; }
+
+/// The open pass's vkCmdBeginRendering, where begin_pass left it out for the clears that might follow
+void pass_commit(VkCommandBuffer cmd) {
+    Pass& ps = pass();
+    if (!ps.deferred) return;
+    ps.deferred = false;
+    VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    ri.renderArea = {{0, 0}, {ps.width, ps.height}};
+    ri.layerCount = 1;
+    ri.colorAttachmentCount = (uint32_t)ps.n;
+    ri.pColorAttachments = ps.start_color;
+    if (ps.start_depth) ri.pDepthAttachment = &ps.start_da;
+    if (ps.start_stencil) ri.pStencilAttachment = &ps.start_sa;
+    vkCmdBeginRendering(cmd, &ri);
+}
+
+/// defer: only whole-target clears follow for now (RX_VK_LOAD_OP_CLEAR): the pass is open, its vkCmdBeginRendering waits for
+/// pass_commit
 void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth_clear_aspect = 0,
-                VkClearDepthStencilValue depth_clear_val = VkClearDepthStencilValue()) {
+                VkClearDepthStencilValue depth_clear_val = VkClearDepthStencilValue(), bool defer = false) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
     bool same = false;
     if (cmd_fast_on() && ps.open && ps.rt_serial != ~0ull && ps.rt_serial == at.rt_serial) {
@@ -7982,7 +8018,10 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
                ps.n == at.n && ps.width == at.width && ps.height == at.height && !depth_clear_aspect;
         for (int i = 0; i < at.n && same; i++) same = ps.color[i] == at.color_view[i];
     }
-    if (same) return;
+    if (same) {
+        if (!defer) pass_commit(cmd);
+        return;
+    }
     end_pass(cmd);
     if (at.has_block_images) {
         full_barrier(cmd, "barrier (before BC slice loads)");
@@ -8052,7 +8091,14 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
     ps.wm_or = 0, ps.wm_n = 0;
     ps.clears = 0, ps.first_prog = 0;
     ps.sampled.clear(), ps.sampled_targets = 0, ps.written = 0;
-    vkCmdBeginRendering(cmd, &ri);
+    ps.deferred = defer;
+    if (defer) {
+        std::copy(ca, ca + at.n, ps.start_color);
+        ps.start_da = da, ps.start_sa = sa;
+        ps.start_depth = ri.pDepthAttachment != nullptr, ps.start_stencil = ri.pStencilAttachment != nullptr;
+    } else {
+        vkCmdBeginRendering(cmd, &ri);
+    }
     ps.open = true;
     st_passes++;
 }
@@ -8786,6 +8832,12 @@ int format_kind(VkFormat f) {   // 0 float, 1 unsigned integer, 2 signed integer
 }
 
 int64_t st_clears, st_masked_clears;
+/// (RX_VK_LOAD_OP_CLEAR) one more clear that became a load op: the first and every 100,000th say so
+void note_load_op_clear() {
+    static std::atomic<int64_t> n{0};
+    if (const int64_t i = ++n; i == 1 || i % 100000 == 0)
+        logf("vk: whole-target clears recorded as their pass's load op: %lld (RX_VK_LOAD_OP_CLEAR)", (long long)i);
+}
 
 // doc: docs/dev/reference/architecture.md#rules-from-mkw (rule 5: clears after draws get a pass of their own)
 /// A clear after draws of the open pass: in a pass of its own, after a full barrier (begin_pass makes it). In the pass
@@ -8940,12 +8992,20 @@ void clear_color_target(VkCommandBuffer cmd, NvnState& s, int index, const float
     if (!mask) return;
     const Targets at = targets(s);
     if (index < 0 || index >= at.n || !at.color_view[index]) return;
-    clear_after_draws(cmd);
-    begin_pass(cmd, at);
     const uint32_t lw = at.width, lh = at.height;
     const VkRect2D rect = clear_rect(s, lw, lh);
+    const bool whole = mask == 0xF && rect.offset.x == 0 && rect.offset.y == 0 && rect.extent.width == lw && rect.extent.height == lh;
+    clear_after_draws(cmd);
+    begin_pass(cmd, at, 0, VkClearDepthStencilValue(), whole && load_op_clear_on());
     if (!rect.extent.width || !rect.extent.height) return;
     st_clears++, pass().clears++;
+    if (Pass& ps = pass(); ps.deferred) {   // (the pass's begin is not recorded yet: this clear is its load op)
+        ps.start_color[index].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        std::memcpy(&ps.start_color[index].clearValue.color, rgba, 16);
+        ps.written |= (uint16_t)(1u << index);
+        note_load_op_clear();
+        return;
+    }
     if (mask == 0xF) {
         VkClearAttachment ca{};
         ca.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -8996,8 +9056,12 @@ void clear_depth_stencil(VkCommandBuffer cmd, NvnState& s, float depth, bool dep
     for (int i = 0; i < at.n && same_open; i++) same_open = ps.color[i] == at.color_view[i];
     const bool full_rect = rect.offset.x == 0 && rect.offset.y == 0 &&
                            rect.extent.width == at.width && rect.extent.height == at.height;
-    if (!same_open && full_rect) {
-        begin_pass(cmd, at, aspect, val);
+    if (same_open && full_rect && ps.deferred) {   // (after the colour clears of a pass whose begin is not recorded yet)
+        if (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ps.start_da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, ps.start_da.clearValue.depthStencil = val;
+        if (aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ps.start_sa.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, ps.start_sa.clearValue.depthStencil = val;
+        note_load_op_clear();
+    } else if (!same_open && full_rect) {
+        begin_pass(cmd, at, aspect, val, load_op_clear_on());   // (colour clears may follow)
     } else {
         begin_pass(cmd, at);
         VkClearAttachment ca{};
@@ -9087,6 +9151,7 @@ void draw_begin_recording(int slot, VkCommandBuffer cmd, uint64_t value) {
     rec_cmd = cmd;
     cmd_fast_begin_recording();      // (RX_VK_CMD_FAST read for the recording; HOS_AB flips between recordings)
     self_read_begin_recording();     // (RX_VK_SELF_READ_PASS and _DEPTH_FIRST, the same way)
+    load_op_clear_begin_recording();   // (RX_VK_LOAD_OP_CLEAR read for the recording; HOS_AB flips between recordings)
     mesh_conv_begin_recording();   // (RX_VK_MESH_CONV read for the recording; the last batch let go)
     desc_span_fast_begin_recording();  // (RX_VK_DESC_SPAN_FAST read for the recording; HOS_AB flips between recordings)
     tex_desc_memo_begin_recording();   // (RX_VK_TEX_DESC_MEMO read for the recording; HOS_AB flips between recordings)
@@ -9413,6 +9478,7 @@ TLS_OBJECT(dump_mesh_indirect, std::vector<std::pair<uint64_t, uint64_t>>)   // 
 void end_pass(VkCommandBuffer cmd) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
     if (!ps.open) return;
+    pass_commit(cmd);   // (a pass of clears alone: its begin is not recorded yet)
     vkCmdEndRendering(cmd);
     ps.open = false;
     ps.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -12817,6 +12883,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                                                 at.color_view, at.n, at.depth_view, at.width, at.height);
         if (lean_mode == 1) {
             if (!pass_hit) [[unlikely]] begin_pass(cmd, at);
+            else if (ps.deferred) [[unlikely]] pass_commit(cmd);   // (the clears before this draw are its load ops)
         } else {
             if (lean_mode == 2) [[unlikely]] {
                 bool leg_hit = ps.open && ps.depth == at.depth_view && (!at.depth || ps.depth_layout == at.depth_layout) &&

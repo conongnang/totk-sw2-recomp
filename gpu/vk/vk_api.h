@@ -583,7 +583,8 @@ typedef struct MkwVkRenderer {
     int (*frame_samples)(LsStatsColumn *out, int cap, int64_t since_ns);
     /* (Skip Upscaler Wait, HOS_FRAME_SKIP_TAIL) The frame of fence value `fence` done up to its gameplay upscale: 1; not yet (a
        poll, timeout_ns 0): 0; not for this frame, or out of time: -1, the caller waits as before. The game's frame limiter's wait
-       (frame.limiterWait, host/nvn_native.c) */
+       (frame.limiterWait, host/nvn_native.c). In TotK, whose wait it is not: its own frame wait, a frame ahead
+       (RX_VK_TOTK_FRAME_AHEAD) */
     int (*nvn_skip_tail_wait)(uint64_t fence, uint64_t timeout_ns);
     /* (version 96) Save my pipeline list's facts, the list written out first (game/settings_caps.h LsPipelineList): 1
        filled. Any thread */
