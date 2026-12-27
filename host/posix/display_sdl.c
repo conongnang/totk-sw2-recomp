@@ -482,7 +482,10 @@ static DWORD WINAPI renderer_main(void *p) {
    for it (headless_renderer_start) */
 void hos_renderer_wait(void) {
     if (env_on("HOS_NO_RENDERER_WAIT")) return;
-    if (renderer_up) WaitForSingleObject(renderer_up, INFINITE);
+    if (!renderer_up) return;
+    const int away = env_on_or("HOS_RENDERER_WAIT_AWAY", 1) && hos_vcore_away();   /* (host/display.c: why) */
+    WaitForSingleObject(renderer_up, INFINITE);
+    if (away) hos_vcore_back();
 }
 
 static volatile int start_asked;

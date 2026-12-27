@@ -35,6 +35,7 @@ def main():
     failure_helper = "static void display_start_failed("
     functions = [function(source, failure_helper)] if failure_helper in source else []
     functions.append(function(source, "void hos_display_start(void)"))
+    functions.append(function(source, "void hos_renderer_wait(void)"))
     create = source.index("hwnd = CreateWindowA(")
     dpi = source.index("if (window_dpi(hwnd)", create)
     functions.append("static void create_window(void) {\n" + source[create:dpi] + "}\n")

@@ -192,6 +192,7 @@ SW(HOS_PROFILE_GATE, diag, string, "off", "<thread>:<lr hex>: the profiler sampl
 SW(HOS_QUERY_MEMORY_OLD, kill, bool, "svcQueryMemory answers module by module, as the kernel does: each module's code, read-only data and data", "=1 answers for the whole image as one executable region, as before; a mod's code module then does not find the game's main.")
 SW(HOS_QUEUE_TRACE, diag, bool, "off", "Logs the first 400 message queue puts (thread, queue, value).")
 SW(HOS_REFRESH_LOCK, kill, bool, "on: a frame rate cap within 1 % of the display's rate over a whole number (60 or 40 on 119.88 Hz, 72 on 143.9 Hz) is paced at the display's own rate, raised by 0.2 % at most, so no frame is dropped or queued every few seconds (host/nn_vi.c)", "=0: paced at exactly the cap, as before.")
+SW(HOS_RENDERER_WAIT_AWAY, kill, bool, "on: the game thread that waits for the renderer at the start gives its virtual core up meanwhile", "=0 keeps the core, so the core's other threads stand still for up to two seconds and then run without one, as before (host/display.c).")
 SW(HOS_RESERVE_CORE, hw, bool, "one core kept for the replay with 8+ logical processors; none on cache-split CPUs (Windows)", "0 reserves no core for the replay; 1 keeps one even on cache-split CPUs.")
 SW(HOS_RESERVE_CORE_MASK, tune, string, "unset: HOS_RESERVE_CORE's rule picks the core", "Gives the reserved cores for the replay as a hex mask, over the automatic choice.")
 SW(HOS_RES_LOG, diag, bool, "off", "Logs the 3D's resolution scale and the game's dynamic-resolution fields every 300 presents.")

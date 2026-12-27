@@ -36,7 +36,12 @@ static char log_line[256];
 static HANDLE renderer_up, hwnd, window_result;
 static DWORD display_main(void *arg) { (void)arg; return 0; }
 
+static int keep_core, holds_core, away_calls, back_calls, waits, waited_with_core;   /* (hos_renderer_wait's) */
+#define INFINITE 0xffffffffu
+#define WaitForSingleObject mock_WaitForSingleObject
+#define env_on_or(name, def) (getenv(name) ? !env_value_off(getenv(name)) : (def))
 char *getenv(const char *name) {
+    if (!strcmp(name, "HOS_RENDERER_WAIT_AWAY") && keep_core) return "0";
     return !strcmp(name, "HOS_HEADLESS") && headless ? "1" : NULL;
 }
 HANDLE CreateEventA(void *security, int manual, int initial, const char *name) {
@@ -49,6 +54,13 @@ HANDLE CreateThread(void *security, size_t stack, ThreadProc proc, void *arg, DW
     thread_calls++; thread_proc = proc; thread_arg = arg;
     return thread_result;
 }
+DWORD WaitForSingleObject(HANDLE handle, DWORD ms) {
+    CHECK("the wait is for the renderer, without a limit", handle == renderer_up && ms == INFINITE);
+    waits++; waited_with_core = holds_core;
+    return 0;
+}
+int hos_vcore_away(void) { away_calls++; const int held = holds_core; holds_core = 0; return held; }
+void hos_vcore_back(void) { back_calls++; holds_core = 1; }
 int CloseHandle(HANDLE handle) { close_calls++; closed_handle = handle; return 1; }
 DWORD GetLastError(void) { return error_result; }
 void ExitProcess(unsigned int code) { exit_calls++; exit_code = code; longjmp(process_exit, 1); }
@@ -114,6 +126,16 @@ int main(void) {
 
     reset(); run_startup(create_window);
     CHECK("successful window creation does not exit", exit_calls == 0 && hwnd == window_result);
+
+    /* the game's first GPU work waits for the renderer: its thread's virtual core goes to the core's other threads meanwhile */
+    reset(); renderer_up = NULL; holds_core = 1; hos_renderer_wait();
+    CHECK("no window: nothing to wait for", waits == 0 && away_calls == 0 && holds_core == 1);
+    renderer_up = (HANDLE)5; hos_renderer_wait();
+    CHECK("the core is given up for the wait and taken again", waits == 1 && !waited_with_core && back_calls == 1 && holds_core == 1);
+    holds_core = 0; hos_renderer_wait();
+    CHECK("a thread without a core takes none", waits == 2 && back_calls == 1 && holds_core == 0);
+    keep_core = holds_core = 1; hos_renderer_wait();
+    CHECK("HOS_RENDERER_WAIT_AWAY=0 keeps it", waits == 3 && waited_with_core && back_calls == 1);
 
     if (failures) return 1;
     puts("PASS: Windows display startup API failure and success controls");
