@@ -61,6 +61,8 @@
 #include "vk_jobs.h"
 #include "vk_shader.h"
 #include "vk_state.h"
+#include "ahead.h"   // (RX_VK_DRAW_AHEAD)
+#include "ahead_core.h"
 #include "vk_texture.h"
 #include "vk_xfer.h"
 #include "vk_present_rect.h"
@@ -1887,10 +1889,26 @@ uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, uint64_t (*alloc)(
     return at;
 }
 
+/// (RX_VK_DRAW_AHEAD) whether an update the stream made before this place reaches [addr, addr + n)
+bool ahead_updated(uint64_t addr, uint64_t n) {
+    const size_t lim = ub_updates.size();
+    return lim && !ub_gap_holds(addr, n, 0, lim) && !ub_try_gap(0, lim, addr, n);
+}
 /// Guest memory as the stream's place sees it: as it was at the submission (the capture), with the uniform updates
 /// the stream made before this place over it. For what the replay reads on the CPU for
 /// the GPU's sake (handles in uniform and storage buffers): the game's memory now may be its next frames'.
 bool ub_read(uint64_t addr, void* dst, uint64_t n) {
+    if (AheadReads* k = ahead_reads) [[unlikely]] {   // (the helper thread: what it read, for draw() to check)
+        int i = 0;
+        for (; i < k->n; i++) {
+            auto& q = k->r[i];
+            if (addr + n + 256 < q.at || addr > q.at + q.n + 256) continue;
+            const uint64_t hi = std::max(q.at + q.n, addr + n);
+            q.at = std::min(q.at, addr), q.n = (uint32_t)(hi - q.at);
+            break;
+        }
+        if (i == k->n) { if (k->n < 16) k->r[k->n].at = addr, k->r[k->n++].n = (uint32_t)n; else k->over = true; }
+    }
     const size_t lim = ub_limit ? std::min(ub_limit, ub_updates.size()) : 0;
     if (n == 4) {
         uint32_t v = 0;
@@ -2125,8 +2143,450 @@ void flush_reports(VkCommandBuffer cmd) {
     pending_reports.clear();
 }
 
+/// The state ops (vk_state.h's NvnState, and the ubo gens kept beside it): s as op leaves it; false for an op that is not
+/// one. One body for the replay (kReal: its logs too) and for the helper that walks the stream ahead of it (RX_VK_DRAW_AHEAD), so
+/// the two cannot keep the state apart. ubo_gen(): the state's ubo gens (ubo_gen_for); cond(addr, v): a condition's word at addr,
+/// as the replay reads it now
+template <bool kReal, class Gens, class Cond>
+[[gnu::always_inline]] inline bool apply_state(NvnState& s, uint32_t op, const uint8_t* a, uint32_t avail, Gens&& ubo_gen, Cond&& cond) {
+    switch (op) {
+    case NOP_SET_RT: s.rt = payload<nvn_p_set_rt>(a, avail), s.rt_serial++; break;
+    case NOP_VIEWPORTS: {
+        const auto v = payload<nvn_p_viewports>(a, avail);
+        for (int i = 0; i < v.n && v.first + i < 16; i++) std::memcpy(s.viewport[v.first + i], v.v[i], 16);
+        break;
+    }
+    case NOP_SCISSOR: {
+        const auto c = payload<nvn_p_scissor>(a, avail);
+        s.scissor[0] = c.x, s.scissor[1] = c.y, s.scissor[2] = c.w, s.scissor[3] = c.h;
+        break;
+    }
+    case NOP_DEPTH_RANGE: {
+        const auto d = payload<nvn_p_depth_range>(a, avail);
+        s.depth_near = d.n, s.depth_far = d.f;
+        break;
+    }
+    case NOP_BIND_PROGRAM: {
+        const auto b = payload<nvn_p_bind_program>(a, avail);
+        // (longshot) the program as it was at the bind when the record carries it (nvn_native.c, HOS_NVN_PROG_COPY): the
+        // game may have set the program object again since; else the object as it is now
+        nvn_prog at;
+        const nvn_prog* prog = b.prog;
+        if (prog && avail >= sizeof(nvn_p_bind_program_at)) {
+            std::memcpy(&at, a + offsetof(nvn_p_bind_program_at, prog), sizeof at);
+            if constexpr (kReal) note_rebound(at);   // (the replay's alone: the helper of RX_VK_DRAW_AHEAD walks the same ops ahead of it)
+            prog = &at;
+        }
+        // (the same program bound again: its descriptors already stand)
+        const bool same = prog && s.has_prog ? std::memcmp(&s.prog, prog, sizeof s.prog) == 0 : !prog && !s.has_prog;
+        if (!same) s.bind_gen++;
+        if (prog) s.prog = *prog;
+        s.has_prog = prog != nullptr && prog->nstage > 0;
+        break;
+    }
+    case NOP_BIND_STATE: {
+        const auto b = payload<nvn_p_bind_state>(a, avail);
+        switch (b.kind) {
+        case 0: {
+            nvn_blend_st st;
+            std::memcpy(&st, b.bytes, sizeof st);
+            s.blend[st.target & 7] = st;
+            break;
+        }
+        case 1: std::memcpy(&s.color, b.bytes, sizeof s.color); break;
+        case 2: std::memcpy(&s.chmask, b.bytes, sizeof s.chmask); break;
+        case 3: std::memcpy(&s.ms, b.bytes, sizeof s.ms); break;
+        case 4: std::memcpy(&s.poly, b.bytes, sizeof s.poly); break;
+        case 5: std::memcpy(&s.ds, b.bytes, sizeof s.ds); break;
+        default: break;
+        }
+        break;
+    }
+    case NOP_BIND_VATTR: {
+        const auto v = payload<nvn_p_bind_vattr>(a, avail);
+        std::memset(s.vattr, 0, sizeof s.vattr);
+        for (int i = 0; i < v.n && i < 16; i++) s.vattr[i] = v.st[i];
+        s.nvattr = std::min(v.n, 16);
+        break;
+    }
+    case NOP_BIND_VSTREAM: {
+        const auto v = payload<nvn_p_bind_vstream>(a, avail);
+        for (int i = 0; i < v.n && i < 16; i++) s.vstream[i] = v.st[i];
+        break;
+    }
+    case NOP_BIND_VBUF: {
+        const auto v = payload<nvn_p_bind_vbuf>(a, avail);
+        for (int i = 0; i < v.n && v.first + i < 16; i++) s.vbuf[v.first + i] = v.r[i];
+        break;
+    }
+    case NOP_BIND_BUFS: {
+        auto b = payload<nvn_p_bind_bufs>(a, avail);
+        // (deferred binds: the ranges as the game's array held them at the submit, which the host copied into
+        // the recording then (nvn_native.c resolve_deferred). Read again here, at the replay, the array was
+        // often the next frame's already (MKW refills it as soon as the submit returns): the terrain patches
+        // took other patches' placements (holes in the far terrain, the minimap's triangles).)
+        if constexpr (kReal) {   // (EvilOOT, RX_VK_LOG_DEFERRED=1: compute's deferred binds, as at the submit and as the array holds them now)
+            static const bool on = env_on("RX_VK_LOG_DEFERRED");
+            static std::atomic<int> told{0};
+            if (on && b.src && b.stage == 5 && told < 400) {
+                NVNbufferRange now[16]{};
+                const int n = std::clamp(b.n, 0, 16);
+                host->gpu_read(b.src, now, (uint64_t)n * sizeof(NVNbufferRange));
+                for (int i = 0; i < n && told < 400; i++, told++)
+                    logf("vk: deferred %s stage 5 slot %d (array %#llx): submit %#llx+%#llx, now %#llx+%#llx%s", b.ssbo ? "ssbo" : "ubo",
+                         b.first + i, (unsigned long long)b.src, (unsigned long long)b.r[i].address, (unsigned long long)b.r[i].size,
+                         (unsigned long long)now[i].address, (unsigned long long)now[i].size,
+                         now[i].address != b.r[i].address || now[i].size != b.r[i].size ? "  DIFFERS" : "");
+            }
+        }
+        for (int i = 0; i < b.n && i < 16; i++) {
+            const int index = b.first + i;
+            if (b.stage < 0 || b.stage >= kNvnStages || index < 0 || index >= 16) continue;
+            if constexpr (kReal) {
+                static const bool on = env_on("RX_VK_LOG_MESH_BINDS");
+                static std::atomic<int> told{0};
+                if (on && b.stage >= 6 && b.r[i].size != 0x100 && told++ < 300)
+                    logf("vk: bind (many) %s stage %d index %d addr %#llx size %#llx", b.ssbo ? "ssbo" : "ubo", b.stage, index,
+                         (unsigned long long)b.r[i].address, (unsigned long long)b.r[i].size);
+            }
+            nvn_p_bind_buf& u = (b.ssbo ? s.ssbo : s.ubo)[b.stage][index];
+            if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, index, b.r[i].address, b.r[i].size)) {
+                s.bind_gen++;
+                if (b.ssbo) s.ssbo_gen[b.stage] = s.bind_gen;
+                else ubo_gen()[b.stage] = s.bind_gen;
+            }
+            u.stage = b.stage, u.index = index, u.addr = b.r[i].address, u.size = b.r[i].size;
+        }
+        break;
+    }
+    case NOP_BIND_UBO: case NOP_BIND_SSBO: {
+        const auto b = payload<nvn_p_bind_buf>(a, avail);
+        if (kReal && b.stage >= kNvnStages) log_stage_bind(op, b.stage);
+        if constexpr (kReal) {   // (longshot) RX_VK_LOG_MESH_BINDS=1: what the game binds to the task and mesh stages, 80 lines
+            static const bool on = env_on("RX_VK_LOG_MESH_BINDS");
+            static std::atomic<int> told{0};
+            if (on && b.stage >= 6 && b.size != 0x100 && told++ < 300)
+                logf("vk: bind %s stage %d index %d addr %#llx size %#llx", op == NOP_BIND_UBO ? "ubo" : "ssbo", b.stage, b.index,
+                     (unsigned long long)b.addr, (unsigned long long)b.size);
+        }
+        if (b.stage >= 0 && b.stage < kNvnStages && b.index >= 0 && b.index < 16) {
+            nvn_p_bind_buf& u = (op == NOP_BIND_UBO ? s.ubo : s.ssbo)[b.stage][b.index];
+            if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, b.index, b.addr, b.size)) {
+                s.bind_gen++;
+                if (op == NOP_BIND_SSBO) s.ssbo_gen[b.stage] = s.bind_gen;
+                else ubo_gen()[b.stage] = s.bind_gen;
+            }
+            u = b;
+        }
+        break;
+    }
+    case NOP_BIND_TEX: case NOP_BIND_SAMP: case NOP_BIND_IMG: {
+        nvn_p_bind_handles b;
+        std::memset(&b, 0, sizeof b);
+        std::memcpy(&b, a, std::min<size_t>(sizeof b, avail));
+        // (deferred: the handles as of the submit, as the ranges above)
+        if (kReal && b.stage >= kNvnStages) log_stage_bind(op, b.stage);
+        if (b.stage < 0 || b.stage >= kNvnStages || b.first < 0) break;
+        uint64_t* to = op == NOP_BIND_TEX ? s.tex[b.stage] : op == NOP_BIND_SAMP ? s.samp[b.stage] : s.img[b.stage];
+        const int lim = op == NOP_BIND_IMG ? 32 : 128;
+        int n = 0;
+        while (n < b.n && b.first + n < lim) n++;
+        if (!handles_unchanged(to + b.first, b.h, n)) {   // (the same handles: the draw keeps its descriptors)
+            s.bind_gen++;
+            s.tex_gen[b.stage] = s.bind_gen;
+        }
+        for (int k = 0; k < n; k++) to[b.first + k] = b.h[k];
+        break;
+    }
+    case NOP_STENCIL: {
+        const auto st = payload<nvn_p_stencil>(a, avail);
+        for (int f = 0; f < 2; f++) {
+            if (!(st.face & (1 << f))) continue;
+            if (st.which == 0) s.stencil_value_mask[f] = (uint32_t)st.value_mask;
+            else if (st.which == 1) s.stencil_mask[f] = (uint32_t)st.mask;
+            else s.stencil_ref[f] = (uint32_t)st.ref;
+        }
+        break;
+    }
+    case NOP_POLY_OFFSET: {
+        const auto o = payload<nvn_p_poly_offset>(a, avail);
+        s.poly_offset[0] = o.factor, s.poly_offset[1] = o.units, s.poly_offset[2] = o.clamp;
+        break;
+    }
+    case NOP_BLEND_COLOR: std::memcpy(s.blend_color, payload<nvn_p_blend_color>(a, avail).rgba, 16); break;
+    case NOP_PRIMITIVE_RESTART: {
+        const auto r = payload<nvn_p_restart>(a, avail);
+        s.restart = r.enable != 0, s.restart_index = (uint32_t)r.index;
+        break;
+    }
+    case NOP_DEPTH_CLAMP: s.depth_clamp = payload<nvn_p_flag>(a, avail).value != 0; break;
+    case NOP_RASTER_SIZE: {   // (SetLineWidth, SetPointSize: vk_draw.cpp line_width_for, the census)
+        const auto r = payload<nvn_p_raster_size>(a, avail);
+        (r.which ? s.point_size : s.line_width) = r.value;
+        break;
+    }
+    case NOP_RASTER_DISCARD: s.raster_discard = payload<nvn_p_flag>(a, avail).value != 0; break;
+    case NOP_RENDER_ENABLE:
+        s.render_enabled = payload<nvn_p_flag>(a, avail).value != 0;
+        if (kReal && dump_on()) logf("vk: dump-op %03d RENDER_ENABLE %d", dump_seq(), (int)s.render_enabled);
+        break;
+    case NOP_RENDER_COND: {   // (read on the CPU for now; VK_EXT_conditional_rendering later)
+        const auto r = payload<nvn_p_render_cond>(a, avail);
+        uint64_t x = r.x, y = r.y;
+        if (!r.snapped) {
+            cond(r.addr, x);
+            cond(r.addr + 16, y);
+        }
+        s.render_enabled = r.mode == 0 ? x == y : x != y;
+        {   // (RX_VK_COND_ALWAYS=1 (test): every condition holds. The frame log's dark frames dump the last ones)
+            static const bool always = env_on("RX_VK_COND_ALWAYS");
+            if constexpr (kReal) {
+                const uint32_t at = cond_ring_at++ % (1 << 15);
+                cond_ring[at] = {presents_now, r.addr, x, y, (int)r.mode, s.render_enabled};
+            }
+            if (always) s.render_enabled = true;
+        }
+        if (kReal && dump_on())
+            logf("vk: dump-op %03d RENDER_COND mode %d at %#llx: %llu vs %llu: %s", dump_seq(), r.mode,
+                 (unsigned long long)r.addr, (unsigned long long)x, (unsigned long long)y,
+                 s.render_enabled ? "on" : "off");
+        break;
+    }
+    case NOP_SET_TEX_POOL: case NOP_SET_SAMP_POOL:
+        s.bind_gen++;
+        for (int k = 0; k < kNvnStages; k++) s.tex_gen[k] = s.bind_gen;
+        break;
+    case NOP_COPY_STRIDE: s.copy_stride = payload<nvn_p_copy_stride>(a, avail).stride; break;
+    case NOP_PUSH_CONST: {   // (longshot) compute push constants, kept in the state (vk_bank.cpp serves them from c0)
+        const auto u = payload<nvn_p_push_const>(a, avail);
+        if (u.size && u.size <= avail - sizeof u && (uint64_t)u.offset + u.size <= sizeof s.cs_push) {
+            const uint8_t* src = a + sizeof u;
+            const bool same = (uint64_t)u.offset + u.size <= s.cs_push_n && std::memcmp(s.cs_push + u.offset, src, u.size) == 0;
+            std::memcpy(s.cs_push + u.offset, src, u.size);
+            s.cs_push_n = std::max<uint32_t>(s.cs_push_n, u.offset + u.size);
+            if (!same) s.bind_gen++;
+        }
+        break;
+    }
+    default: return false;
+    }
+    return true;
+}
+
+// (longshot) RX_VK_DRAW_AHEAD (ahead.h): the helper thread. It walks what replay() is about to make with the state alone
+// (apply_state) and prepares each plain draw
+struct Ahead {
+    std::atomic<int> hold{0};
+    alignas(64) std::atomic<bool> in_draw{false};
+    std::atomic<uint64_t> job{0}, done{0};
+    std::atomic<bool> cancel{false};
+    const uint8_t *p = nullptr, *end = nullptr;
+    NvnState s0;
+    std::atomic<int64_t> busy_ns{0}, wait_ns{0}, idle_ns{0}, sleeps{0};   // (idle: awake between two walks)
+};
+Ahead ahead;
+static_assert(std::is_trivially_copyable_v<NvnState>);   // (the helper's own copy is a memcpy)
+// (what the stream itself writes into the words its conditions read, before they read them: reports (4096: occ_fixed), small clears)
+struct AheadWords {
+    struct W { uint64_t at = 0, v = 0; uint32_t walk = 0; };
+    std::vector<W> w = std::vector<W>(1 << 16);
+    uint32_t walk = 0;
+    W& slot(uint64_t at) {
+        size_t i = (size_t)((at * 0x9E3779B97F4A7C15ull) >> 48);
+        for (int n = 0; n < 64 && w[i].walk == walk && w[i].at != at; n++) i = (i + 1) & 0xFFFF;
+        return w[i];
+    }
+    void put(uint64_t at, uint64_t v) { slot(at) = {at, v, walk}; }
+    bool get(uint64_t at, uint64_t& v) { const W& x = slot(at); return x.walk == walk && x.at == at && (v = x.v, true); }
+};
+void ahead_walk() {
+    static AheadWords words;
+    words.walk++;
+    static NvnState s;
+    std::memcpy(&s, &ahead.s0, sizeof s);
+    std::array<uint64_t, 8> ug{};   // (state_ubo_gen_arr's: the render thread's alone read it)
+    ahead_job_begin();
+    bool likely = true;
+    const uint8_t *p = ahead.p, *end = ahead.end;
+    while (p != end) {
+        nvn_op_hdr h;
+        std::memcpy(&h, p, sizeof h);
+        const uint8_t* a = p + 8;
+        const uint32_t avail = h.size - 8;
+        if (h.op == NOP_END) return;
+        if (h.op == NOP_DRAW || h.op == NOP_DRAW_IDX) {
+            if (ahead.cancel.load(std::memory_order_relaxed)) return;
+            if (s.render_enabled && !s.raster_discard && s.has_prog) {
+                DrawArgs da;
+                if (h.op == NOP_DRAW) {
+                    const auto d = payload<nvn_p_draw>(a, avail);
+                    da.prim = d.prim, da.count = d.count, da.instances = d.instances;
+                } else {
+                    const auto d = payload<nvn_p_draw_idx>(a, avail);
+                    da.prim = d.prim, da.indexed = true, da.itype = d.itype, da.count = d.count, da.ibuf = d.ibuf;
+                    da.base_vertex = d.base_vertex, da.instances = d.instances;
+                }
+                if (!ahead_room()) {
+                    const int64_t t0 = prof_now();
+                    while (!ahead_room()) {
+                        if (ahead.cancel.load(std::memory_order_relaxed)) return;
+                        ahead_pause();
+                    }
+                    ahead.wait_ns += prof_now() - t0;
+                }
+                for (;;) {   // (in_draw, then hold: AheadHold writes hold, then reads in_draw)
+                    ahead.in_draw.store(true, std::memory_order_seq_cst);
+                    if (!ahead.hold.load(std::memory_order_seq_cst)) break;
+                    ahead.in_draw.store(false, std::memory_order_release);
+                    while (ahead.hold.load(std::memory_order_acquire)) {
+                        if (ahead.cancel.load(std::memory_order_relaxed)) return;
+                        ahead_pause();
+                    }
+                }
+                ahead_prepare(s, da, p, likely);
+                ahead.in_draw.store(false, std::memory_order_release);
+            }
+        } else {
+            apply_state<false>(s, h.op, a, avail, [&] { return ug.data(); }, [&](uint64_t at, uint64_t& v) { if (!words.get(at, v)) host->gpu_read(at, &v, 8); });
+            if (h.op == NOP_RENDER_COND) {   // (the GPU's counts come in between: the last answer is the better guess)
+                const auto c = payload<nvn_p_render_cond>(a, avail);
+                const uint64_t k = ahead_cond_at(c.addr).load(std::memory_order_relaxed);
+                if (!c.snapped && k >> 1 == c.addr) s.render_enabled = k & 1;
+                likely = s.render_enabled;
+                if (!c.snapped) s.render_enabled = true;   // (prepared all the same, but the draws after it do not build on it)
+            } else if (h.op == NOP_RENDER_ENABLE) {
+                likely = true;
+            }
+            if (h.op == NOP_REPORT_COUNTER) {
+                const auto c = payload<nvn_p_counter>(a, avail);
+                if (!(c.type & NVN_COUNTER_WRITTEN)) words.put(c.addr, (uint32_t)c.type == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 4096 : 0);
+            } else if (h.op == NOP_CLEAR_BUF) {
+                const auto c = payload<nvn_p_clear_buf>(a, avail);
+                if (c.size && c.size <= 256)
+                    for (uint64_t i = 0; i + 8 <= c.size; i += 8) words.put(c.dst + i, (uint64_t)c.value << 32 | c.value);
+            }
+        }
+        p += h.size;
+    }
+}
+// (awake this long after a walk, then asleep: as the recorder's longest spin. Most gaps between two walks are shorter, so the wake-up is saved)
+constexpr int64_t kAheadAwakeNs = 200000;
+/// The helper's processors (ahead_core.h), and whether they are one core of its own
+uint64_t ahead_cpus(bool& own) {
+    const uint64_t kept = host && host->reserved_cpus ? host->reserved_cpus() : 0;
+    const char* const pin = getenv("RX_VK_RECORDER_PIN");
+    const uint64_t below = kept ? kept >> __builtin_popcountll(kept) : 0;
+    const uint64_t taken = !pin || !*pin || !strcmp(pin, "sibling") ? 0 : !strcmp(pin, "next") ? below : strtoull(pin, nullptr, 16);   // (as rec_thread_hook)
+#ifdef _WIN32
+    std::vector<ahead_core::Core> cores;
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+    std::vector<uint8_t> buf(len);
+    if (!len || !GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)buf.data(), &len)) len = 0;
+    GROUP_AFFINITY ga{};
+    const WORD group = GetThreadGroupAffinity(GetCurrentThread(), &ga) ? ga.Group : 0;
+    for (DWORD at = 0; at + sizeof(DWORD) * 2 <= len;) {   // (as fastest_kind_cpus)
+        const auto* e = (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)(buf.data() + at);
+        if (!e->Size) break;
+        if (e->Relationship == RelationProcessorCore && e->Processor.GroupCount && e->Processor.GroupMask[0].Group == group)
+            cores.push_back({(uint64_t)e->Processor.GroupMask[0].Mask, (int)e->Processor.EfficiencyClass});
+        at += e->Size;
+    }
+    DWORD_PTR process = 0, sys = 0;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &process, &sys)) process = 0;
+    const uint64_t m = ahead_core::pick(cores.data(), (int)cores.size(), kept, taken, (uint64_t)process);
+    own = m != 0;
+    return m || !kept ? m : ahead_core::rest(cores.data(), (int)cores.size(), kept, taken, (uint64_t)process);
+#else
+    own = below && !(below & taken);
+    return own ? below : 0;
+#endif
+}
+void ahead_main() {
+    SetThreadDescription(GetCurrentThread(), L"mkw_vk draw ahead");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    bool own = false;
+    const uint64_t mask = ahead_cpus(own);
+    const bool ok = mask && SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)mask) != 0;
+    logf("vk: draw ahead: the helper thread runs on %#llx%s (the render thread's core %#llx)", (unsigned long long)mask,
+         !ok ? " (not pinned)" : own ? "" : " (no core of its own: anywhere but on the render thread's)",
+         (unsigned long long)(host && host->reserved_cpus ? host->reserved_cpus() : 0));
+    ub_thread_off();
+    for (uint64_t seen = 0;;) {
+        int64_t t0 = prof_now();
+        for (int n = 0; ahead.job.load(std::memory_order_acquire) == seen; n++) {
+            if ((n & 63) == 63 && prof_now() - t0 > kAheadAwakeNs) {
+                ahead.idle_ns += prof_now() - t0, ahead.sleeps++;
+                ahead.job.wait(seen, std::memory_order_acquire);
+                t0 = prof_now(), n = 0;
+                continue;
+            }
+            ahead_pause();
+        }
+        ahead.idle_ns += prof_now() - t0;
+        seen = ahead.job.load(std::memory_order_acquire);
+        t0 = prof_now();
+        ahead_walk();
+        ahead.busy_ns += prof_now() - t0;
+        ahead.done.store(seen, std::memory_order_release);
+    }
+}
+/// RX_VK_DRAW_AHEAD's level now (HOS_AB may flip it): 0, the default, until it has been measured with TotK
+/// (docs/totk/branch-ls-drawahead.md); nothing is started, and draw() asks one int
+int ahead_level() {
+    static const int env = [] {
+        const char* const e = getenv("RX_VK_DRAW_AHEAD");
+        return e && *e ? atoi(e) : 0;
+    }();
+    static const bool asked = env > 0 || (getenv("HOS_AB") && strstr(getenv("HOS_AB"), "RX_VK_DRAW_AHEAD"));
+    if (!asked || !ahead_allowed()) return 0;
+    static const bool started = [] {
+        std::thread([] { ahead_main(); }).detach();
+        return true;
+    }();
+    if (!started) return 0;
+    return std::clamp(host->ab_value ? host->ab_value("RX_VK_DRAW_AHEAD", env) : env, 0, 2);
+}
+/// The helper's walk beside one replay() of the stream from p
+struct AheadJob {
+    bool on = false;
+    AheadJob(const NvnState& s, const uint8_t* p, const uint8_t* end) {
+        const int v = ahead_level();
+        if (v <= 0 || dump_on() || ahead.job.load() != ahead.done.load()) return;   // (a replay within one has none)
+        on = true;
+        ahead_reset(v);
+        ahead.p = p, ahead.end = end;
+        std::memcpy(&ahead.s0, &s, sizeof s);
+        ahead.cancel.store(false);
+        ahead.job.fetch_add(1, std::memory_order_release), ahead.job.notify_one();
+    }
+    ~AheadJob() {
+        if (!on) return;
+        ahead.cancel.store(true);
+        ahead_wait([] { return ahead.done.load(std::memory_order_acquire) != ahead.job.load(std::memory_order_relaxed); });
+        ahead_finish();
+        static int64_t f0 = 0;
+        if (presents_now < f0 + 600) return;
+        if (f0) {
+            const double frames = (double)(presents_now - f0), k = 1e6 * frames;
+            logf("vk: draw ahead, the helper's time, ms a frame: working %.2f, waiting for room %.2f, awake between walks %.2f; asleep %.1f times a frame", (ahead.busy_ns - ahead.wait_ns) / k, ahead.wait_ns / k, ahead.idle_ns / k, ahead.sleeps / frames);
+            ahead_report(frames);
+        }
+        ahead.busy_ns = 0, ahead.wait_ns = 0, ahead.idle_ns = 0, ahead.sleeps = 0, f0 = presents_now;
+    }
+    AheadJob(const AheadJob&) = delete;
+    AheadJob& operator=(const AheadJob&) = delete;
+};
+}   // namespace
+AheadHold::AheadHold() {
+    ahead.hold.fetch_add(1, std::memory_order_seq_cst);
+    ahead_wait([] { return ahead.in_draw.load(std::memory_order_seq_cst); });
+}
+AheadHold::~AheadHold() { ahead.hold.fetch_sub(1, std::memory_order_release); }
+namespace {
 void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActorSnapshot& turf_actor,
             const uint8_t* end = nullptr) {
+    const AheadJob ahead_job(s, p, end);
     // (RX_VK_LOG_RB_WRITERS, RX_VK_READBACK_EARLY: each op said, as the writer of what it writes)
     static const bool rb_writers = rb_writers_on(), early = readback_early_on(), note_ops = rb_writers || early;
     for (;;) {
@@ -2358,223 +2818,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             }
             break;
         }
-        // ---- state ----
-        case NOP_SET_RT: s.rt = payload<nvn_p_set_rt>(a, avail), s.rt_serial++; break;
-        case NOP_VIEWPORTS: {
-            const auto v = payload<nvn_p_viewports>(a, avail);
-            for (int i = 0; i < v.n && v.first + i < 16; i++) std::memcpy(s.viewport[v.first + i], v.v[i], 16);
-            break;
-        }
-        case NOP_SCISSOR: {
-            const auto c = payload<nvn_p_scissor>(a, avail);
-            s.scissor[0] = c.x, s.scissor[1] = c.y, s.scissor[2] = c.w, s.scissor[3] = c.h;
-            break;
-        }
-        case NOP_DEPTH_RANGE: {
-            const auto d = payload<nvn_p_depth_range>(a, avail);
-            s.depth_near = d.n, s.depth_far = d.f;
-            break;
-        }
-        case NOP_BIND_PROGRAM: {
-            const auto b = payload<nvn_p_bind_program>(a, avail);
-            // (longshot) the program as it was at the bind when the record carries it (nvn_native.c, HOS_NVN_PROG_COPY): the
-            // game may have set the program object again since; else the object as it is now
-            nvn_prog at;
-            const nvn_prog* prog = b.prog;
-            if (prog && avail >= sizeof(nvn_p_bind_program_at)) {
-                std::memcpy(&at, a + offsetof(nvn_p_bind_program_at, prog), sizeof at);
-                note_rebound(at);
-                prog = &at;
-            }
-            // (the same program bound again: its descriptors already stand)
-            const bool same = prog && s.has_prog ? std::memcmp(&s.prog, prog, sizeof s.prog) == 0 : !prog && !s.has_prog;
-            if (!same) s.bind_gen++;
-            if (prog) s.prog = *prog;
-            s.has_prog = prog != nullptr && prog->nstage > 0;
-            break;
-        }
-        case NOP_BIND_STATE: {
-            const auto b = payload<nvn_p_bind_state>(a, avail);
-            switch (b.kind) {
-            case 0: {
-                nvn_blend_st st;
-                std::memcpy(&st, b.bytes, sizeof st);
-                s.blend[st.target & 7] = st;
-                break;
-            }
-            case 1: std::memcpy(&s.color, b.bytes, sizeof s.color); break;
-            case 2: std::memcpy(&s.chmask, b.bytes, sizeof s.chmask); break;
-            case 3: std::memcpy(&s.ms, b.bytes, sizeof s.ms); break;
-            case 4: std::memcpy(&s.poly, b.bytes, sizeof s.poly); break;
-            case 5: std::memcpy(&s.ds, b.bytes, sizeof s.ds); break;
-            default: break;
-            }
-            break;
-        }
-        case NOP_BIND_VATTR: {
-            const auto v = payload<nvn_p_bind_vattr>(a, avail);
-            std::memset(s.vattr, 0, sizeof s.vattr);
-            for (int i = 0; i < v.n && i < 16; i++) s.vattr[i] = v.st[i];
-            s.nvattr = std::min(v.n, 16);
-            break;
-        }
-        case NOP_BIND_VSTREAM: {
-            const auto v = payload<nvn_p_bind_vstream>(a, avail);
-            for (int i = 0; i < v.n && i < 16; i++) s.vstream[i] = v.st[i];
-            break;
-        }
-        case NOP_BIND_VBUF: {
-            const auto v = payload<nvn_p_bind_vbuf>(a, avail);
-            for (int i = 0; i < v.n && v.first + i < 16; i++) s.vbuf[v.first + i] = v.r[i];
-            break;
-        }
-        case NOP_BIND_BUFS: {
-            auto b = payload<nvn_p_bind_bufs>(a, avail);
-            // (deferred binds: the ranges as the game's array held them at the submit, which the host copied into
-            // the recording then (nvn_native.c resolve_deferred). Read again here, at the replay, the array was
-            // often the next frame's already (MKW refills it as soon as the submit returns): the terrain patches
-            // took other patches' placements (holes in the far terrain, the minimap's triangles).)
-            {   // (EvilOOT, RX_VK_LOG_DEFERRED=1: compute's deferred binds, as at the submit and as the array holds them now)
-                static const bool on = env_on("RX_VK_LOG_DEFERRED");
-                static std::atomic<int> told{0};
-                if (on && b.src && b.stage == 5 && told < 400) {
-                    NVNbufferRange now[16]{};
-                    const int n = std::clamp(b.n, 0, 16);
-                    host->gpu_read(b.src, now, (uint64_t)n * sizeof(NVNbufferRange));
-                    for (int i = 0; i < n && told < 400; i++, told++)
-                        logf("vk: deferred %s stage 5 slot %d (array %#llx): submit %#llx+%#llx, now %#llx+%#llx%s", b.ssbo ? "ssbo" : "ubo",
-                             b.first + i, (unsigned long long)b.src, (unsigned long long)b.r[i].address, (unsigned long long)b.r[i].size,
-                             (unsigned long long)now[i].address, (unsigned long long)now[i].size,
-                             now[i].address != b.r[i].address || now[i].size != b.r[i].size ? "  DIFFERS" : "");
-                }
-            }
-            for (int i = 0; i < b.n && i < 16; i++) {
-                const int index = b.first + i;
-                if (b.stage < 0 || b.stage >= kNvnStages || index < 0 || index >= 16) continue;
-                {
-                    static const bool on = env_on("RX_VK_LOG_MESH_BINDS");
-                    static std::atomic<int> told{0};
-                    if (on && b.stage >= 6 && b.r[i].size != 0x100 && told++ < 300)
-                        logf("vk: bind (many) %s stage %d index %d addr %#llx size %#llx", b.ssbo ? "ssbo" : "ubo", b.stage, index,
-                             (unsigned long long)b.r[i].address, (unsigned long long)b.r[i].size);
-                }
-                nvn_p_bind_buf& u = (b.ssbo ? s.ssbo : s.ubo)[b.stage][index];
-                if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, index, b.r[i].address, b.r[i].size)) {
-                    s.bind_gen++;
-                    if (b.ssbo) s.ssbo_gen[b.stage] = s.bind_gen;
-                    else ubo_gen_for(s)[b.stage] = s.bind_gen;
-                }
-                u.stage = b.stage, u.index = index, u.addr = b.r[i].address, u.size = b.r[i].size;
-            }
-            break;
-        }
-        case NOP_BIND_UBO: case NOP_BIND_SSBO: {
-            const auto b = payload<nvn_p_bind_buf>(a, avail);
-            if (b.stage >= kNvnStages) log_stage_bind(h.op, b.stage);
-            {   // (longshot) RX_VK_LOG_MESH_BINDS=1: what the game binds to the task and mesh stages, 80 lines
-                static const bool on = env_on("RX_VK_LOG_MESH_BINDS");
-                static std::atomic<int> told{0};
-                if (on && b.stage >= 6 && b.size != 0x100 && told++ < 300)
-                    logf("vk: bind %s stage %d index %d addr %#llx size %#llx", h.op == NOP_BIND_UBO ? "ubo" : "ssbo", b.stage, b.index,
-                         (unsigned long long)b.addr, (unsigned long long)b.size);
-            }
-            if (b.stage >= 0 && b.stage < kNvnStages && b.index >= 0 && b.index < 16) {
-                nvn_p_bind_buf& u = (h.op == NOP_BIND_UBO ? s.ubo : s.ssbo)[b.stage][b.index];
-                if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, b.index, b.addr, b.size)) {
-                    s.bind_gen++;
-                    if (h.op == NOP_BIND_SSBO) s.ssbo_gen[b.stage] = s.bind_gen;
-                    else ubo_gen_for(s)[b.stage] = s.bind_gen;
-                }
-                u = b;
-            }
-            break;
-        }
-        case NOP_BIND_TEX: case NOP_BIND_SAMP: case NOP_BIND_IMG: {
-            nvn_p_bind_handles b;
-            std::memset(&b, 0, sizeof b);
-            std::memcpy(&b, a, std::min<size_t>(sizeof b, h.size - 8));
-            // (deferred: the handles as of the submit, as the ranges above)
-            if (b.stage >= kNvnStages) log_stage_bind(h.op, b.stage);
-            if (b.stage < 0 || b.stage >= kNvnStages || b.first < 0) break;
-            uint64_t* to = h.op == NOP_BIND_TEX ? s.tex[b.stage] : h.op == NOP_BIND_SAMP ? s.samp[b.stage] : s.img[b.stage];
-            const int lim = h.op == NOP_BIND_IMG ? 32 : 128;
-            int n = 0;
-            while (n < b.n && b.first + n < lim) n++;
-            if (!handles_unchanged(to + b.first, b.h, n)) {   // (the same handles: the draw keeps its descriptors)
-                s.bind_gen++;
-                s.tex_gen[b.stage] = s.bind_gen;
-            }
-            for (int k = 0; k < n; k++) to[b.first + k] = b.h[k];
-            break;
-        }
-        case NOP_STENCIL: {
-            const auto st = payload<nvn_p_stencil>(a, avail);
-            for (int f = 0; f < 2; f++) {
-                if (!(st.face & (1 << f))) continue;
-                if (st.which == 0) s.stencil_value_mask[f] = (uint32_t)st.value_mask;
-                else if (st.which == 1) s.stencil_mask[f] = (uint32_t)st.mask;
-                else s.stencil_ref[f] = (uint32_t)st.ref;
-            }
-            break;
-        }
-        case NOP_POLY_OFFSET: {
-            const auto o = payload<nvn_p_poly_offset>(a, avail);
-            s.poly_offset[0] = o.factor, s.poly_offset[1] = o.units, s.poly_offset[2] = o.clamp;
-            break;
-        }
-        case NOP_BLEND_COLOR: std::memcpy(s.blend_color, payload<nvn_p_blend_color>(a, avail).rgba, 16); break;
-        case NOP_PRIMITIVE_RESTART: {
-            const auto r = payload<nvn_p_restart>(a, avail);
-            s.restart = r.enable != 0, s.restart_index = (uint32_t)r.index;
-            break;
-        }
-        case NOP_DEPTH_CLAMP: s.depth_clamp = payload<nvn_p_flag>(a, avail).value != 0; break;
-        case NOP_RASTER_SIZE: {   // (SetLineWidth, SetPointSize: vk_draw.cpp line_width_for, the census)
-            const auto r = payload<nvn_p_raster_size>(a, avail);
-            (r.which ? s.point_size : s.line_width) = r.value;
-            break;
-        }
-        case NOP_RASTER_DISCARD: s.raster_discard = payload<nvn_p_flag>(a, avail).value != 0; break;
-        case NOP_RENDER_ENABLE:
-            s.render_enabled = payload<nvn_p_flag>(a, avail).value != 0;
-            if (dump_on()) logf("vk: dump-op %03d RENDER_ENABLE %d", dump_seq(), (int)s.render_enabled);
-            break;
-        case NOP_RENDER_COND: {   // (read on the CPU for now; VK_EXT_conditional_rendering later)
-            const auto r = payload<nvn_p_render_cond>(a, avail);
-            uint64_t x = r.x, y = r.y;
-            if (!r.snapped) {
-                host->gpu_read(r.addr, &x, 8);
-                host->gpu_read(r.addr + 16, &y, 8);
-            }
-            s.render_enabled = r.mode == 0 ? x == y : x != y;
-            {   // (RX_VK_COND_ALWAYS=1 (test): every condition holds. The frame log's dark frames dump the last ones)
-                static const bool always = env_on("RX_VK_COND_ALWAYS");
-                const uint32_t at = cond_ring_at++ % (1 << 15);
-                cond_ring[at] = {presents_now, r.addr, x, y, (int)r.mode, s.render_enabled};
-                if (always) s.render_enabled = true;
-            }
-            if (dump_on())
-                logf("vk: dump-op %03d RENDER_COND mode %d at %#llx: %llu vs %llu: %s", dump_seq(), r.mode,
-                     (unsigned long long)r.addr, (unsigned long long)x, (unsigned long long)y,
-                     s.render_enabled ? "on" : "off");
-            break;
-        }
-        case NOP_SET_TEX_POOL: case NOP_SET_SAMP_POOL:
-            s.bind_gen++;
-            for (int k = 0; k < kNvnStages; k++) s.tex_gen[k] = s.bind_gen;
-            break;
-        case NOP_COPY_STRIDE: s.copy_stride = payload<nvn_p_copy_stride>(a, avail).stride; break;
-        case NOP_PUSH_CONST: {   // (longshot) compute push constants, kept in the state (vk_bank.cpp serves them from c0)
-            const auto u = payload<nvn_p_push_const>(a, avail);
-            if (u.size && u.size <= avail - sizeof u && (uint64_t)u.offset + u.size <= sizeof s.cs_push) {
-                const uint8_t* src = a + sizeof u;
-                const bool same = (uint64_t)u.offset + u.size <= s.cs_push_n && std::memcmp(s.cs_push + u.offset, src, u.size) == 0;
-                std::memcpy(s.cs_push + u.offset, src, u.size);
-                s.cs_push_n = std::max<uint32_t>(s.cs_push_n, u.offset + u.size);
-                if (!same) s.bind_gen++;
-            }
-            break;
-        }
         case NOP_BARRIER: {
             const int32_t bits = payload<int32_t>(a, avail);
             {
@@ -2607,7 +2850,9 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             if (s.render_enabled && !s.raster_discard) {
                 da.prim = d.prim, da.first = d.first, da.count = d.count;
                 da.base_instance = d.base_instance, da.instances = d.instances;
+                ahead_take(p);
                 draw(cmd, s, da);
+                ahead_drop();
             }
             s.samples_passed += 16;
             break;
@@ -2620,7 +2865,9 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
                 da.prim = d.prim, da.indexed = true, da.itype = d.itype, da.count = d.count;
                 da.base_vertex = d.base_vertex, da.base_instance = d.base_instance, da.instances = d.instances;
                 da.ibuf = d.ibuf;
+                ahead_take(p);
                 draw(cmd, s, da);
+                ahead_drop();
             }
             s.samples_passed += 16;
             break;
@@ -2675,7 +2922,14 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             }
             break;
         }
-        default: break;
+        default:   // (the state ops)
+            apply_state<true>(s, h.op, a, avail, [&] { return ubo_gen_for(s); },
+                              [](uint64_t at, uint64_t& v) { host->gpu_read(at, &v, 8); });
+            if (h.op == NOP_RENDER_COND && ahead_job.on) {
+                const uint64_t at = payload<nvn_p_render_cond>(a, avail).addr;
+                ahead_cond_at(at).store(at << 1 | (s.render_enabled ? 1 : 0), std::memory_order_relaxed);
+            }
+            break;
         }
         if (op_is_work(h.op)) {
             if (rb_writers) memory_count_work();
@@ -2820,6 +3074,7 @@ void skip_tail_before_dispatch(VkCommandBuffer& cmd, const NvnState& s) {
     rec_map_cv.notify_all();
 }
 void split_part(VkCommandBuffer& cmd) {
+    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: pools are copied in, given back and remade between two parts)
 #ifdef TRACY_ENABLE
     HT_SCOPE("split_part");
 #endif

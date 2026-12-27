@@ -50,6 +50,7 @@
 #ifdef TRACY_ENABLE
 #include "../../host/hos_tracy.h"   // (LONGSHOT_TRACY: the profiler's zones; nothing in any other build)
 #endif
+#include "ahead.h"        // (RX_VK_DRAW_AHEAD)
 #include "draw_key.h"     // (the draw path's questions answered from their arguments alone: pipe_same, dyn_same, ...)
 #include "page_table_census.h"
 #include "state_rules.h"
@@ -12053,6 +12054,7 @@ static void depth_first_state(VkCommandBuffer cmd, int step) {
     }
 }
 
+#include "ahead_draw.h"   // (RX_VK_DRAW_AHEAD: the packets a helper thread prepares for draw() below)
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
 #ifdef TRACY_ENABLE
     HT_SCOPE_DRAW("draw");
@@ -12172,6 +12174,11 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                 upscale_route::note_scene(at.width, at.height);
         }
     }
+    ah::Pkt* ahk = d.mesh || d.indirect ? nullptr : ah::now;   // (RX_VK_DRAW_AHEAD: this draw as the helper prepared it, or none)
+    if (ah::level && !d.mesh) ah::targets_seen(s, at);
+    if (ahk && (ahk->sig != ah::sig_now || at.rt_serial != s.rt_serial)) ah::c.sig++, ahk = nullptr;
+    ah::Pkt* ahc = nullptr;   // (RX_VK_DRAW_AHEAD=2: compared, not taken)
+    if (ahk && ah::level == 2) ahc = ahk, ahk = nullptr;
     uint8_t types[8];
     color_types_of(at, types);
     const bool actor_turf = d.mesh && turf_mesh_uses_actor(d.indirect);
@@ -12182,7 +12189,9 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
 #ifdef TRACY_ENABLE
         HT_SCOPE_DRAW("program_for");   // (here, not in vk_shader.cpp: that file is part of the shader caches' stamp)
 #endif
-        cp = program_for(s, d.mesh ? ProgramKind::Mesh : ProgramKind::Graphics, types, actor_turf);
+        // (the packet's while what it was picked by stands. A program whose variant hangs on uniform or storage memory is found here,
+        // where the stream's updates are seen; the packet is taken only where both came to the same one, below)
+        cp = ahk && ah::program_stands(*ahk, s) ? ahk->p : program_for(s, d.mesh ? ProgramKind::Mesh : ProgramKind::Graphics, types, actor_turf);
     }
     if (use.on) use.program(cp, cp && cp->ready.load(std::memory_order_acquire));
     {   // (longshot, a test) RX_VK_NO_MESH=1: task / mesh draws left out, to see what they draw; =2: the others left out
@@ -12400,7 +12409,14 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             ensure_layout(p);
         }
         const int64_t pipes_new = use.on ? use_counters.pipes_new : 0;   // (another file's thread-local: read for the life log only)
-        pe = graphics_pipeline(p, s, at, topo, types);
+        if (ahk && ahk->p != &p) ahk = nullptr;   // (another variant is drawn)
+        if (ahk && ahk->pe) pe = ahk->pe, ah::c.pipe++;
+        else {
+            pe = graphics_pipeline(p, s, at, topo, types);
+            if (const ah::Pkt* k = ahk ? ahk : ahc; k && !k->pe && k->p == &p && k->pipe_key)
+                ah::teach({2, 0, 0, 0, 0, 0, k->pipe_key, pe, nullptr, nullptr, 0}), ah::c.pipe_learn++;
+            if (ahc && ahc->p == &p && ahc->pe && ahc->pe != pe) ah::c.bad_pe++;
+        }
         if (use.on) use.pipeline(pe->ready.load(std::memory_order_acquire), use_counters.pipes_new != pipes_new);
     }
     if (!pe->ready.load(std::memory_order_acquire)) {
@@ -12669,13 +12685,16 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                                   gfx_depth_sampled().end();
     // (TotK NS2E: a program that samples a depth twin builds its descriptors at each draw, which notes the twins to copy)
     const bool twin_rebuild = p.samples_twin.load(std::memory_order_relaxed);
-    const bool same_desc = !no_reuse && !early_rebind && !prev_depth_fb && !may_depth_fb && !twin_rebuild &&
+    const bool ahu = ahk && (ahk->desc_ok || ahk->vb_ok) && ah::usable(*ahk, s, at);
+    const bool ahd = ahu && ahk->desc_ok && !prev_depth_fb && !twin_rebuild;   // (its descriptors are the helper's)
+    if (ahd) cb.desc.valid = false;
+    const bool same_desc = !ahd && !ahc && !no_reuse && !early_rebind && !prev_depth_fb && !may_depth_fb && !twin_rebuild &&
                            cb.desc.valid && cb.desc.prog == &p &&
                            (cb.desc.bind == s.bind_gen || (desc_delta_on() && desc_stages_match(cb.desc, s, p, false))) &&
                            cb.desc.ub == ub_gen && cb.desc.dgen == dgen && cb.desc.pgen == pgen &&
                            (slotgen ? cb.desc.fp_on && desc_slots_kept(cb.desc, reg_gen) : cb.desc.reg == reg_gen) &&
                            (!p.fallback || dw().prog == &p);
-    const bool ubo_delta = !same_desc && desc_delta_on() && !no_reuse && !early_rebind && !twin_rebuild &&
+    const bool ubo_delta = !ahd && !ahc && !same_desc && desc_delta_on() && !no_reuse && !early_rebind && !twin_rebuild &&
                            !prev_depth_fb && !may_depth_fb && cb.desc.valid && cb.desc.prog == &p &&
                            cb.desc.dgen == dgen && cb.desc.pgen == pgen &&
                            (slotgen ? cb.desc.fp_on && desc_slots_kept(cb.desc, reg_gen) : cb.desc.reg == reg_gen) &&
@@ -12695,7 +12714,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         ub_prog_key = p.key;
         update_ubo_descriptors(s, p, dirty_ubo_writes);
         ub_prog_key = 0;
-    } else if (!same_desc) {
+    } else if (!ahd && !same_desc) {
         PROF_HOT(PROF_DESC);
         FINE_N(FC_BUILDS, 1);
         trace_tex_hit = nullptr, trace_tex_mask = 0;
@@ -12703,6 +12722,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         build_descriptors(s, p);   // (textures first used here are uploaded by the recording's upload command buffer)
         ub_prog_key = 0;
         FINE_N(FC_WRITES, (int64_t)dw().writes.size());
+        if (const ah::Pkt* k = ahk ? ahk : ahc; k && k->n_miss) ah::teach_textures(*k);
+        if (ahc) ah::check(*ahc, dw(), p);
         static std::string last_logged;
         if (dump_on()) {
             char head[256];
@@ -12730,8 +12751,14 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     if (dump_on()) log_dump_draw(s, p, d);
     PROF_HOT(PROF_CMDS);
     texture_watch_prog(p.key);
-    if (!same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();
-    if (!same_desc) {
+    if (ahd) {   // (which of them the GPU has written is asked here: the helper was up to a ring of draws early)
+        gfx_sampled().clear();
+        for (int i = 0; i < ahk->n_tex; i++)
+            if (ahk->tex[i]->gpu_written) gfx_sampled().push_back(ahk->tex[i]);
+        gfx_depth_sampled().assign(ahk->depth, ahk->depth + ahk->n_depth);
+    }
+    if (!ahd && !same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();
+    if (!ahd && !same_desc) {
         cb.desc.valid = false;
         if (!ubo_delta) {
             gfx_depth_sampled().clear();
@@ -12758,6 +12785,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         draw_lean_note_check("temporal_pre_bloom", !pre_recorded || after, true, 0, pre_recorded);
     }
     if (pre_recorded) cb.reset();
+    if (pre_recorded && ahd) pushed()[0].cmd = VK_NULL_HANDLE;   // (what the packet's changes are against is gone: it pushes all of its own)
     if (pre_skip) reshade_guard.drawn = true;   // (the engine wrote the picture in the draw's place)
     if (pre_skip) SKIP_HERE();
     // (TotK NS2E, issue 19: no FXAA in this frame, and this draw goes on the picture or reads it: the preset, and frame
@@ -12926,7 +12954,10 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             cb.vertex_set.on = false;
         }
     }
-    if (!same_desc || pre_recorded) {   // (longshot: after DLAA's commands, its pushes are gone: temporal_pre_bloom)
+    if (ahd) {
+        FINE_SCOPE(FT_BINDDESC);
+        ah::bind_desc(cmd, p, *ahk, s);
+    } else if (!same_desc || pre_recorded) {   // (longshot: after DLAA's commands, its pushes are gone: temporal_pre_bloom)
         FINE_SCOPE(FT_BINDDESC);
         if (ubo_delta && !pre_recorded) {
             if (!bind_descriptors_ubo_delta(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p, dirty_ubo_writes)) SKIP_HERE();
@@ -13147,14 +13178,17 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     uint64_t vaddr[16]{};
     uint64_t vsize[16]{};
     uint32_t vstride_key[16]{};
-    for (int i = 0; i < 16; i++) {
+    const bool ahv = ahu && ahk->vb_ok;
+    if (!ahv && ah::vb_ours) ah::vb_ours = false, cb.vb_valid = false, cb.vertex_set.on = false;
+    if (ahv) ah::bind_vb(cmd, cb, *ahk);
+    for (int i = 0; !ahv && i < 16; i++) {
         if (i == 15 || !s.vbuf[i].address) continue;
         vaddr[i] = s.vbuf[i].address, vsize[i] = s.vbuf[i].size, vstride_key[i] = s.vstream[i].stride;
     }
     const uint64_t vstamp = lean_bind_stamp();
     bool vertex_complete = true;   // (longshot: every stream bound; else a zero_buffer stands in, and a count means nothing)
-    if (!vertex_set_same(vstamp, vaddr, vsize, vstride_key, cb.vertex_set.stamp, cb.vertex_set.addr, cb.vertex_set.size,
-                         cb.vertex_set.stride, cb.vertex_set.on)) {
+    if (!ahv && !vertex_set_same(vstamp, vaddr, vsize, vstride_key, cb.vertex_set.stamp, cb.vertex_set.addr, cb.vertex_set.size,
+                                 cb.vertex_set.stride, cb.vertex_set.on)) {
         VkBuffer vbufs[16];
         VkDeviceSize voffs[16], vsizes[16], vstrides[16];
         bool complete = true;
@@ -13208,6 +13242,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
             cb.vertex_set.on = false;
     }
     if (g_fine) fine_ns[FT_VERTEX] += prof_now() - fine_vertex_t0;
+    if (ahc) ah::check_vb(*ahc, cb, vertex_complete);
     if (!vertex_complete) occ.drop(kOccVertexInput);
     const VkIndexType itype = d.itype == 0 ? VK_INDEX_TYPE_UINT8_EXT : d.itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
     // (quads read their indices on the CPU and draw with 32-bit ones: they need no uint8 index support)
@@ -13270,7 +13305,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         BufferRef ib;
         {
             FINE_SCOPE(FT_VERTEX);
-            ib = gpu_buffer_bind(d.ibuf, (uint64_t)std::max(d.count, 1) * unit, false);
+            if (ahu && ahk->ib_ok && d.itype != 0) ib.buffer = ahk->ib, ib.offset = ahk->ibo, ib.size = (uint64_t)std::max(d.count, 1) * unit, ah::c.ib++;
+            else ib = gpu_buffer_bind(d.ibuf, (uint64_t)std::max(d.count, 1) * unit, false);
             if (!ib) SKIP_HERE();
             FINE_N(FC_IBIND, 1);
             // (the index buffer bound at its buffer's start and the draw's own place given as its first index: a pool's

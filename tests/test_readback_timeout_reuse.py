@@ -173,6 +173,7 @@ template <class Set> static void rendered_forget(const Set& gone) {
 }
 
 namespace {
+struct AheadHold { AheadHold() {} };   // (RX_VK_DRAW_AHEAD: no helper here)
 /* DEAD */
 std::deque<Dead> dead;
 /* READBACK */

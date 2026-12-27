@@ -120,6 +120,7 @@ static std::atomic<uint64_t> dead_pooled_n{0};   // (vk_texture.cpp: the render 
 struct { bool in_pass = false; } compact;
 
 namespace {
+struct AheadHold { AheadHold() {} };   // (RX_VK_DRAW_AHEAD: no helper here)
 /* DEAD */
 std::deque<Dead> dead;
 void pool_put(Dead& d) { pooled.insert(d.image); }

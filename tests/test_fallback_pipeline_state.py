@@ -80,6 +80,14 @@ struct NvnState {
     nvn_blend_st blend[8]{};
 };
 struct Texture;
+// (RX_VK_DRAW_AHEAD: no helper here, no packet prepared)
+namespace ah {
+struct Pkt { unsigned char vb_ok = 0; };
+inline bool vb_ours = false;
+template <class Cmd, class Cb> inline void bind_vb(Cmd, Cb&, Pkt&) {}
+}
+[[maybe_unused]] static ah::Pkt* ahk = nullptr;
+[[maybe_unused]] static const bool ahu = false;
 /* TARGETS */
 struct {
     bool vertex_divisor = false, eds3_clamp = false, eds3_polygon = false;

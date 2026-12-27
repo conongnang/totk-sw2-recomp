@@ -141,7 +141,7 @@ def main():
     texture, inputs = texts["vk_texture.cpp"], texts["vk_fsr3_inputs.cpp"]
     code = "".join([
         PREFIX,
-        between(texture, "uint64_t destroy_gen = 1;", "void gone_note(uint32_t id) {"),
+        between(texture, "std::atomic<uint64_t> destroy_gen{1};", "void gone_note(uint32_t id) {"),
         block(texture, "void gone_note(uint32_t id) {"),
         MIDDLE,
         block(texture, "bool texture_still_resolved(uint32_t id, uint64_t since, uint64_t now) {"),

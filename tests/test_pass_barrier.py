@@ -73,6 +73,8 @@ NOT_COUNTED = {
     "vkCmdResetQueryPool": "the timestamps' query pools reset before they are written",
     "vkCmdWriteBufferMarkerAMD": "AMD's breadcrumbs (a device lost's report): read by the CPU after the fact",
 }
+# (headers that are a part of one .cpp, included after its vk_work.h)
+PART_OF = {"ahead_draw.h": "vk_draw.cpp"}
 # (files that call vkCmd* without vk_work.h, and why that is right)
 UNWRAPPED_OK = {
     "vk_coopmat.cpp": "the cooperative-matrix probe at start: its own command pool, buffer, submit and fence wait",
@@ -173,6 +175,14 @@ def check_sources():
         if path.name in DRIVER_CALLS_OK:   # (its ::vkx:: calls are the driver's, behind vk_work.h's counts; any other is not)
             calls = re.sub(r"::\s*vkx\s*::\s*vkCmd\w+\s*\(", "(", calls)
         used = sorted(set(re.findall(r"\b(vkCmd\w+)\s*\(", calls)))
+        if path.name in PART_OF:   # (its calls are that .cpp's, whose vk_work.h comes before it)
+            for c in used:
+                if c not in macros and not STATE_ONLY.match(c) and c not in NOT_COUNTED:
+                    bad.append("%s calls %s, which vk_work.h does not count" % (path.name, c))
+            host = (VK / PART_OF[path.name]).read_text(encoding="utf-8")
+            if not 0 <= host.find('#include "vk_work.h"') < host.find('#include "%s"' % path.name):
+                bad.append("%s: %s is not included after vk_work.h" % (PART_OF[path.name], path.name))
+            continue
         if path.suffix == ".h":
             if used:
                 bad.append("%s (a header) calls %s: move them into a .cpp that includes vk_work.h" % (path.name, used))
@@ -183,7 +193,10 @@ def check_sources():
                 if c not in macros and not STATE_ONLY.match(c) and c not in NOT_COUNTED:
                     bad.append("%s calls %s, which vk_work.h does not count: wrap it (work or other work), or say here why "
                                "it writes nothing a pass reads" % (path.name, c))
-            if text.rfind('#include "vk_work.h"') != text.rfind("#include"):
+            last = text
+            for h, cpp in PART_OF.items():
+                last = last.replace('#include "%s"' % h, "") if cpp == path.name else last
+            if last.rfind('#include "vk_work.h"') != last.rfind("#include"):
                 bad.append("%s: vk_work.h is not its last include" % path.name)
         elif used:
             unwrapped[path.name] = used

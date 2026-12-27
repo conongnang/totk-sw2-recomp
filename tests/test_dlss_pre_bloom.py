@@ -37,14 +37,16 @@ def check_sources():
     hook = ("const bool pre_recorded = (lean_mode != 1 || skin_on) && "
             "temporal_pre_bloom(cmd, p.key, gfx_sampled(), at.color, at.n, at.width, at.height, &pre_skip, at.depth, pre_state);")
     assert draw.count(hook) == 1, "vk_draw.cpp: draw() gives each draw to temporal_pre_bloom once"
-    assert draw.index("if (!same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();") < draw.index(hook) < \
+    assert draw.index("if (!ahd && !same_desc && (!ubo_delta || !cmd_fast_on())) gfx_sampled() = draw_sampled();") < draw.index(hook) < \
         draw.index("writes = draw_hazards(cmd, p, s, at"), "draw(): the hook after the descriptors, before the pass"
     # (#1672: DLAA's passes and its actor motion's draws bind a pipeline, an upright viewport and descriptors of their own:
     # the draw forgets what it thought bound and binds all of its own again, as after the network's stand-in)
     after = draw[draw.index(hook):]
     assert after.index("if (pre_recorded) cb.reset();") < after.index("writes = draw_hazards(cmd, p, s, at"), \
         "draw(): the bound state reset after DLAA's commands, before the draw sets its own"
-    assert "if (!same_desc || pre_recorded) {" in after, "draw(): its descriptors pushed again after DLAA's commands"
+    assert "} else if (!same_desc || pre_recorded) {" in after, "draw(): its descriptors pushed again after DLAA's commands"
+    assert "if (pre_recorded && ahd) pushed()[0].cmd = VK_NULL_HANDLE;" in after[:after.index("writes = draw_hazards(cmd, p, s, at")], \
+        "draw(): a prepared draw's descriptors pushed whole after DLAA's commands (RX_VK_DRAW_AHEAD)"
 
     pre = block(chain, "bool temporal_pre_bloom(VkCommandBuffer cmd")
     assert "s.pre.scene_draw()" in pre and "s.pre.sampler(key, s.pre_trigger)" in pre, "temporal_pre_bloom: the frame's list"

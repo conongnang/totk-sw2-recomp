@@ -52,6 +52,8 @@ import tempfile
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from menu_model_fixture import renderer_text   # noqa: E402
+# (headers that are a part of one .cpp, included after its vk_work.h)
+PART_OF = {"ahead_draw.h": "vk_draw.cpp"}
 ENV_ON_H = str(Path(__file__).resolve().parents[1] / "gpu" / "vk" / "compat" / "longshot_env.h")
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}", "--headers", "{vulkan_headers}"]
@@ -197,6 +199,13 @@ def check_sources():
         text = code(path.read_text(encoding="utf-8", errors="replace"))
         used = sorted(set(re.findall(r"\b(vkCmd\w+)\s*\(", text)))
         bused = sorted(set(BOUNDARY_NAME.findall(text)))
+        if path.name in PART_OF:   # (its calls are that .cpp's, whose vk_work.h comes before it)
+            if bused or any(c not in macros for c in used):
+                problems.append("%s calls %s, which vk_work.h does not route through the recorder" % (path.name, used + bused))
+            host = (VK / PART_OF[path.name]).read_text(encoding="utf-8")
+            if not 0 <= host.find('#include "vk_work.h"') < host.find('#include "%s"' % path.name):
+                problems.append("%s: %s is not included after vk_work.h" % (PART_OF[path.name], path.name))
+            continue
         if path.suffix == ".h":   # (a header's calls would be changed or not by the file including it: none make any)
             if used or bused:
                 problems.append("%s (a header) calls %s: move them into a .cpp that includes vk_work.h" % (path.name, used + bused))
@@ -209,6 +218,8 @@ def check_sources():
             bad = [c for c in bused if c not in bounds]
             if bad:
                 problems.append("%s calls %s, which vk_work.h does not drain before (RX_REC_BOUNDARIES)" % (path.name, bad))
+            for h, cpp in PART_OF.items():
+                text = text.replace('#include "%s"' % h, "") if cpp == path.name else text
             last = text.rfind("#include")
             if text.rfind('#include "vk_work.h"') != last:
                 problems.append("%s: vk_work.h is not its last include" % path.name)

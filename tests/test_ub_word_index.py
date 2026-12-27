@@ -38,6 +38,9 @@ uint64_t rec_value_now = 1;
 uint32_t stamp = 1;
 size_t ub_limit = SIZE_MAX;
 struct UbUpdate { uint64_t dst; std::vector<uint8_t> bytes; };
+// (RX_VK_DRAW_AHEAD: the helper thread's reads, none here)
+struct AheadReads { int n = 0; bool over = false; struct { uint64_t at; uint32_t n; } r[16]; };
+[[maybe_unused]] static thread_local AheadReads* ahead_reads = nullptr;
 std::vector<UbUpdate> ub_updates;
 uint32_t memory_page_stamp(uint64_t) { return stamp; }
 bool ub_gap_holds(uint64_t addr, uint64_t n, size_t first, size_t lim) {
