@@ -455,6 +455,20 @@ uint64_t rec_end_pos[kRecordings];   // (RX_VK_RECORDER_OWN: the recorder ring's
 uint64_t rec_ticket[kRecordings];    // (RX_VK_RECORDER_PARTS: each slot's last part handed to the recorder, rec::post_part's number)
 int recording_index = 0;
 
+[[noreturn]] void replay_fatal(const char* why);   // (below)
+/// What the driver answered to a recording's pool reset, begin or end. TotK Recomp's (34ad0c3 upload_check), the idea and not
+/// the code: a command buffer the driver could not begin or end (Vulkan reports what went wrong while recording at the end) was submitted all
+/// the same, or its uploads were lost, and the game went on with a broken picture or a lost GPU some time after, with
+/// nothing in the log. The run stops here and says why. RX_VK_RECORD_CHECK=0: only said, up to 8 times
+void record_check(VkResult r, const char* what) {
+    if (r == VK_SUCCESS) return;
+    static const bool stop = env_on_or("RX_VK_RECORD_CHECK", 1);
+    static std::atomic<int> told{0};
+    if (stop || told.fetch_add(1, std::memory_order_relaxed) < 8) logf("vk: %s failed (%d)", what, (int)r);
+    if (r == VK_ERROR_DEVICE_LOST) device_lost();
+    if (stop) replay_fatal(what);
+}
+
 /// (a recording slot's last submit done: before it is used again)
 void recording_wait(Recording& r) {
 #ifdef TRACY_ENABLE
@@ -1158,14 +1172,14 @@ Recording& begin_recording(uint64_t value) {
     rec::slot_begin(rec_end_pos[r.slot]);   // (RX_VK_RECORDER_OWN: the slot's own resets below and in draw_begin_recording)
     {
         rec::OwnSlot own;
-        vkResetCommandPool(dev.device, r.pool, 0);
-        if (up_plan.reset_pool) vkResetCommandPool(dev.device, r.upload_pool, 0);
+        record_check(vkResetCommandPool(dev.device, r.pool, 0), "a recording's vkResetCommandPool");
+        if (up_plan.reset_pool) record_check(vkResetCommandPool(dev.device, r.upload_pool, 0), "a recording's uploads' vkResetCommandPool");
         r.upload_idx = 0;
         if (!r.upload_bufs.empty()) r.upload = r.upload_bufs[0];
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkBeginCommandBuffer(r.cmd, &bi);
-        if (up_plan.begin_cb) vkBeginCommandBuffer(r.upload, &bi);
+        record_check(vkBeginCommandBuffer(r.cmd, &bi), "a recording's vkBeginCommandBuffer");
+        if (up_plan.begin_cb) record_check(vkBeginCommandBuffer(r.upload, &bi), "a recording's uploads' vkBeginCommandBuffer");
     }
     up_rec = &r;
     gpu_time_begin(r);
@@ -1235,8 +1249,11 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
     gpu_time_end(r);
     host_read_barrier(r.cmd);
     if (!rec::parts_wanted()) {   // (RX_VK_RECORDER_PARTS: the recorder ends it instead, part_submit)
-        if (upload_begun) vkEndCommandBuffer(r.upload);
-        vkEndCommandBuffer(r.cmd);
+        VkResult ended = VK_SUCCESS;
+        if (upload_begun) ended = vkEndCommandBuffer(r.upload);
+        record_check(ended, "a recording's uploads' vkEndCommandBuffer");
+        ended = vkEndCommandBuffer(r.cmd);
+        record_check(ended, "a recording's vkEndCommandBuffer");
         rec_end_pos[r.slot] = rec::produced();   // (the ends waited for the recorder: it is past this)
     }
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -1333,8 +1350,8 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
 /// (boundary()), and the queue's lock says the recorder waits for it (QueueMutex)
 void part_submit(const PartSubmit& s) {
     Recording& r = *s.r;
-    if (s.upload_begun && vkEndCommandBuffer(r.upload) == VK_ERROR_DEVICE_LOST) device_lost();
-    if (vkEndCommandBuffer(r.cmd) == VK_ERROR_DEVICE_LOST) device_lost();
+    if (s.upload_begun) record_check(vkEndCommandBuffer(r.upload), "a part's uploads' vkEndCommandBuffer");
+    record_check(vkEndCommandBuffer(r.cmd), "a part's vkEndCommandBuffer");
     if (gtl_on()) gtl_submit_ns[r.slot] = gtl_now();   // (RX_VK_GPU_TIMELINE: the submit's own time, here, not the part's end)
     VkSemaphoreSubmitInfo signals[2] = {{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO}, {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO}};
     uint32_t nsig = 0;
@@ -1387,7 +1404,6 @@ void part_submit(const PartSubmit& s) {
 }
 /// (RX_VK_RECORDER_PARTS) The part's end and submit to the recorder thread (rec::post_part), its number kept for the slot's reuse;
 /// not taken (no ring, the queue's lock held here): made here at once
-[[noreturn]] void replay_fatal(const char* why);   // (below)
 void post_part_submit(const PartSubmit& s) {
     // (never under a queue lock: part_submit takes dev.present_mu, and a part handed over from under it could not be submitted)
     if (rec::t_queue_held) replay_fatal("a part's submit asked for under the queue's lock (RX_VK_RECORDER_PARTS)");
