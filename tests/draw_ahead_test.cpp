@@ -425,6 +425,7 @@ void checked() {
     made[0] = uniform(kSmall, 0x60), made[1] = uniform(kBig, 128 << 10);
     check(made[0].buffer == first && made[1].buffer != first && made[1].buffer == cur->stream, "the second copy moved the recording to a bigger stream");
     check(!wrong(k), "a copy made before the recording's stream moved is right");
+    check(ah::c.moved == 1, "the one copy left in the stream before is counted");
     // (what a taken packet binds there: the same places)
     begin_recording(kFull);
     ah::bind_desc(1, p, k, s);

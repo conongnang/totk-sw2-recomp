@@ -65,7 +65,7 @@ static uint64_t owed_dgen = 0;
 struct RBank { uint64_t version = 0, at = 0, rec = 0; uint32_t n = 0; VkBuffer buf = VK_NULL_HANDLE; };
 static RBank rbank[2][kNvnStages];
 // counts: the render thread's, then the helper's
-struct RCount { int64_t draws, taken, late, skipped, sig, gens, depth, pipe_learn, pipe, desc, full, delta_w, over, vb, vb_full, ib, lead, touch, sync, effects_bad, chk, bad_p, bad_pe, bad_d, bad_vb, gen[6], reads, miss_all, miss_no, why[Y_N], owed; };
+struct RCount { int64_t draws, taken, late, skipped, sig, gens, depth, pipe_learn, pipe, desc, full, delta_w, over, vb, vb_full, ib, lead, touch, sync, effects_bad, chk, bad_p, bad_pe, bad_d, bad_vb, moved, gen[6], reads, miss_all, miss_no, why[Y_N], owed; };
 constexpr int kOdd = 10;
 struct HCount { int64_t draws, behind, jobs, why[Y_N], odd[kOdd], content, gone, stale; };
 static RCount c{};
@@ -607,6 +607,13 @@ static void check(const Pkt& k, const DescWriter& d, const Program& p) {
             if (k.ubo[i].w == (uint32_t)w) return k.ubo[i].cam || ub_active_may_overlap(k.ubo[i].addr, k.ubo[i].n);
         return false;
     };
+    // (where the recording's copies are: the stream in use, or one it went on from since, which it keeps (stream_next). A later copy of
+    // the same draw may have moved it: the ones before that are in the stream before, and right)
+    const auto stream_of = [](VkBuffer b) -> const RecordingRes::Stream* {
+        for (size_t i = 0; b && i <= cur->si && i < cur->streams.size(); i++)
+            if (cur->streams[i].buffer == b) return &cur->streams[i];
+        return nullptr;
+    };
     for (int w = 0; w < k.n_w; w++)
         for (int i = 0; i < k.w[w].count; i++) {
             const Info& a = k.info[k.w[w].first + i];
@@ -616,13 +623,15 @@ static void check(const Pkt& k, const DescWriter& d, const Program& p) {
                 same = a.i.imageView == y.pImageInfo[i].imageView && a.i.sampler == y.pImageInfo[i].sampler && a.i.imageLayout == y.pImageInfo[i].imageLayout;
             } else {
                 const VkDescriptorBufferInfo& b = y.pBufferInfo[i];
+                const RecordingRes::Stream* const in = stream_of(b.buffer);
                 if (special >> w & 1) {
                     same = a.b.range == b.range;
                     for (int q = 0; q < k.n_special && same; q++)
-                        if (k.special[q].w == w && k.special[q].kind == kBank && b.buffer == cur->stream)
-                            same = !std::memcmp(k.special[q].bytes, cur->mapped + b.offset, k.special[q].n);
+                        if (k.special[q].w == w && k.special[q].kind == kBank && in)
+                            same = !std::memcmp(k.special[q].bytes, in->mapped + b.offset, k.special[q].n);
                 } else {
-                    same = (a.b.buffer == b.buffer && a.b.offset == b.offset && a.b.range == b.range) || (b.buffer == cur->stream && updated(w));
+                    same = a.b.range == b.range && ((a.b.buffer == b.buffer && a.b.offset == b.offset) || (in && updated(w)));
+                    c.moved += same && in && b.buffer != cur->stream;
                 }
             }
             if (!same) {
@@ -663,8 +672,9 @@ static void report(double f) {
     logf("vk: draw ahead, the helper, a frame: %.1f walks, %.0f draws seen, %.0f behind the render thread;%s; textures gone before it heard of them %.1f, registered anew %.1f", h.jobs / d, h.draws / d,
          h.behind / d, o.c_str(), h.gone / d, h.stale / d);
     if (c.chk)
-        logf("vk: draw ahead check: %lld packets compared: program wrong %lld, pipeline wrong %lld, descriptors wrong %lld, vertex buffers wrong %lld", (long long)c.chk,
-             (long long)c.bad_p, (long long)c.bad_pe, (long long)c.bad_d, (long long)c.bad_vb);
+        logf("vk: draw ahead check: %lld packets compared: program wrong %lld, pipeline wrong %lld, descriptors wrong %lld, vertex buffers wrong %lld "
+             "(%lld uniform copies in a stream their recording went on from)", (long long)c.chk,
+             (long long)c.bad_p, (long long)c.bad_pe, (long long)c.bad_d, (long long)c.bad_vb, (long long)c.moved);
     c = {}, h = {};
 }
 }   // namespace ah
