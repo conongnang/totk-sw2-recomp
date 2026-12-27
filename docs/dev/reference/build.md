@@ -54,7 +54,7 @@ longshot-builder dev image | index | compile ...                 # one stage at 
 `dev.py builder -- build --game ... --out ...` puts the `dev` in itself.
 
 `--game` is a .nup, or a folder with `romfs/` and `exefs/` in it (an unpacked dump: a developer's; its romfs is
-hard-linked into the game folder, a copy across drives). A game folder built from a .nup reads its romfs from the .nup
+hard-linked into the game folder, a copy across drives, and the game folder then plays with the dump moved away). A game folder built from a .nup reads its romfs from the .nup
 in place: **keep the .nup where it was**, or the game stops with `nup_moved`. The same .nup moved elsewhere is
 pointed at with `longshot-builder dev index --game <its new place> --out <the game folder>`: the index is made again for
 it and the folder's record names it, once its size and table of contents are found to be the ones the folder was built
