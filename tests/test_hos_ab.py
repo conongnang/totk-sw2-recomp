@@ -382,6 +382,8 @@ WIRED = {
     # (read at each recording's start: a whole-target clear is its pass's load op or a vkCmdClearAttachments inside it, the
     # same texels either way; a pass never spans two recordings)
     "RX_VK_LOAD_OP_CLEAR": "gpu/vk/vk_draw.cpp",
+    # (read at each frame wait of TotK's: that wait ends a frame earlier or not, and the next one is asked anew)
+    "RX_VK_TOTK_FRAME_AHEAD": "gpu/vk/vk_replay.cpp",
     # (read at each recording's start: 0 runs legacy draw/bind_descriptors/begin_pass; 1 runs lean inline guards and
     # O(1) descriptor/pass fast paths; 2 (=check) validates parity against legacy results)
     "RX_VK_DRAW_OVERHEAD_LEAN": "gpu/vk/vk_draw.cpp",

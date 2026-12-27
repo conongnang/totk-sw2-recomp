@@ -1294,6 +1294,13 @@ static void wait_note(int kind, int64_t t0) {
         InterlockedCompareExchange64(&last, now, 0);
     }
 }
+/* TotK's frame wait: once a frame (0x806cdfac, on the frame's GPU sync, no timeout) for the frame it presented last. The
+   renderer may answer it a frame early (RX_VK_TOTK_FRAME_AHEAD, off: gpu/vk/vk_replay.cpp frame_ahead_wait) */
+#define TOTK_FRAME_WAIT_LR 0x806ce08cu
+static int totk_frame_ahead(uint64_t lr, const nvn_sync *s, uint64_t timeout) {
+    if (lr != TOTK_FRAME_WAIT_LR || s->fenced != 1 || !timeout || !hos_game_is_totk()) return 0;
+    return rx_nvn_skip_tail_wait(s->fence, timeout) == 1;
+}
 /* never fenced: times out, as on the console; fenced: released once the GPU reached the fence */
 NV(nvnSyncWait) {
     const nvn_sync *s = (const nvn_sync *)P(0);
@@ -1330,7 +1337,7 @@ NV(nvnSyncWait) {
 #endif
     const int away = hos_vcore_away();
     const int64_t t0 = hos_now_ns();
-    const int ok = rx_nvn_wait(s->fence, block ? ~0ull >> 1 : U64(1));
+    const int ok = totk_frame_ahead(c->x[30], s, U64(1)) || rx_nvn_wait(s->fence, block ? ~0ull >> 1 : U64(1));
     wait_note(ok ? 0 : 1, t0);
     if (away) hos_vcore_back();
     RET(ok ? NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED : NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED);

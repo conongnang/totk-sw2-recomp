@@ -72,6 +72,7 @@
 #include "longshot_env.h"
 #endif
 #include "vk_programs.h"
+#include "totk_taa.h"   // (TotK NS2E: is_totk)
 #include "pick_watch.h"   // (TotK NS2E: what the CPU reads of Ultrahand's candidate list, for the log)
 #include "readback_late.h"
 #include "cxx_escape.h"   // (the replay's threads: their exceptions said, a start that fails at the commit limit stops as out of memory)
@@ -8541,6 +8542,7 @@ bool q_busy = false;
 uint64_t q_handed = 0, q_done = 0;   // (jobs handed over and done: q_mu)
 // (HOS_FRAME_SKIP_TAIL) the hand-over number of each submit and present job, by its value, the newest 256: q_mu
 std::deque<std::pair<uint64_t, uint64_t>> handed_values;
+uint64_t handed_presents[2] = {};   // (RX_VK_TOTK_FRAME_AHEAD) the values of the newest present handed over and the one before: q_mu
 // (longshot, the render thread) Whole frames, a test: RX_VK_FRAME_GATE=1. The render thread then starts a frame's jobs
 // when the frame's present has been handed over, not before, and the present is handed over after the main thread's
 // signal for the frame (present(): the signal the frame's work waits for): the game has then written the whole frame.
@@ -9675,8 +9677,9 @@ void enqueue(Job&& j) {
     }
     if (j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) j.value = ++q_values;
     if (j.kind == JOB_SUBMIT) gf_note_value(j.value);
+    if (j.kind == JOB_PRESENT) handed_presents[1] = handed_presents[0], handed_presents[0] = j.value;
     q_handed++;
-    if ((j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) && skip_tail_on()) {
+    if ((j.kind == JOB_SUBMIT || j.kind == JOB_PRESENT) && (skip_tail_on() || frame_ahead_on())) {
         handed_values.emplace_back(j.value, q_handed);
         if (handed_values.size() > 256) handed_values.pop_front();
     }
@@ -10266,7 +10269,8 @@ void fill_replay_table(MkwVkRenderer& t) {
     t.nvn_pushed = get_pushed;
     t.nvn_replayed = get_replayed;
     t.nvn_wait = wait;
-    t.nvn_skip_tail_wait = skip_tail_wait;
+    // (TotK has no site frame.limiterWait: its frame wait asks here, host/nvn_native.c nvnSyncWait)
+    t.nvn_skip_tail_wait = totk_taa::is_totk(host && host->game_build ? host->game_build() : nullptr) ? frame_ahead_wait : skip_tail_wait;
     t.wait_writebacks_reading = wait_writebacks_reading;
     t.nvn_finish = finish;
     t.nvn_present = [](const nvn_tex* tex, const int crop[4]) { present_tagged(tex, crop, 0); };
@@ -10474,6 +10478,72 @@ int skip_tail_wait(uint64_t f, uint64_t timeout_ns) {
         logf("vk: the frame limiter (HOS_FRAME_SKIP_TAIL): %lld frames waited for up to their upscale; the whole frame: %lld "
              "without an upscale, %lld with guest memory read in place after it, %lld out of time", (long long)by_part.load(),
              (long long)no_point.load(), (long long)in_place.load(), (long long)out_of_time.load());
+    return 1;
+}
+
+// ---- RX_VK_TOTK_FRAME_AHEAD: TotK builds a frame while the GPU still runs the one before ----
+// Once a frame TotK waits, without a timeout, for the GPU to finish the frame it presented last (host/nvn_native.c nvnSyncWait).
+// The console's GPU is done by then; here the GPU then has nothing to run until the game has built and handed over the next
+// frame's first work. TotK Recomp answers that wait once the frame before the asked one is done (TOTK_SYNC_AHEAD, on by default
+// there; the rule is its nvn_api_core.c nvnSyncWait's, the code this renderer's own). The wait here ends when:
+//   1. the render thread has recorded all work up to the asked value: what it reads of guest memory at the recording is copied;
+//   2. the frame before (up to the present before the newest) is done on the GPU;
+//   3. no part that read guest memory where it lies is still on the GPU, nor may the rest of a stopped submission after one be.
+// The wait as before (-1) for a value that is not the newest presented frame's, and where 3 does not hold. What the game reads
+// of the GPU's results after the wait without invalidating it (depth query reports) can then be a frame old: a test, off
+bool frame_ahead_can() {
+    static const char* const no = [] {   // (why not, once; nullptr: it can)
+        const char* const n = !async_on() ? "no render thread" : !memory_mirrors_on() ? "no VRAM mirrors"
+                              : !rec_timeline || per_queue_fences_off() ? "no timeline of the recordings" : nullptr;
+        logf("vk: TotK a frame ahead of the GPU (RX_VK_TOTK_FRAME_AHEAD): %s%s", n ? "off, " : "on", n ? n : "");
+        return n;
+    }();
+    return !no;
+}
+bool frame_ahead_on() {
+    static const int env = env_on_or("RX_VK_TOTK_FRAME_AHEAD", 0);
+    return (host && host->ab_value ? host->ab_value("RX_VK_TOTK_FRAME_AHEAD", env) : env) && frame_ahead_can();
+}
+/// (MkwVkRenderer::nvn_skip_tail_wait, in TotK) 1: the asked frame counts as done; 0: not yet (a poll, timeout_ns 0); -1: the wait
+/// as before
+int frame_ahead_wait(uint64_t f, uint64_t timeout_ns) {
+    static std::atomic<int64_t> ahead{0}, other{0}, in_place{0}, stopped{0}, out_of_time{0};
+    static std::atomic<uint64_t> in_place_done{0};   // (the newest part known done that read guest memory in place)
+    if (!frame_ahead_on()) return -1;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::nanoseconds(std::min<uint64_t>(timeout_ns, 3600ull * 1000000000ull));
+    const auto left = [&end] {
+        const auto t = std::chrono::steady_clock::now();
+        return t >= end ? 0ull : (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(end - t).count();
+    };
+    if (timeout_ns) gate_need_value(f);   // (as wait_inner)
+    queue_flush_for(FR_WAIT, timeout_ns);
+    uint64_t before = 0;
+    {
+        std::unique_lock lk(q_mu);
+        before = handed_presents[1];
+        if (!before || f <= before || f > handed_presents[0]) return other++, -1;
+        uint64_t number = 0;   // (1: the last job handed over with f's value or an older one)
+        for (const auto& [value, h] : handed_values) {
+            if (value > f) break;
+            number = h;
+        }
+        if (!number) return other++, -1;
+        if (q_done < number) {
+            if (!timeout_ns) return 0;
+            if (!rt_held_wait_until(lk, q_idle, end, [number] { return q_done >= number; })) return out_of_time++, -1;
+        }
+    }
+    if (!wait(before, timeout_ns ? left() : 0)) return timeout_ns ? (out_of_time++, -1) : 0;   // (2)
+    if (const uint64_t part = memory_in_place_part(); part > in_place_done.load()) {   // (3)
+        if (blocked_n.load()) return stopped++, -1;   // (the rest of the stopped submission may read there too, as skip_tail_wait's)
+        const uint64_t seq = vk_part_seq(part);
+        if (!seq || vk_parts_reached() < seq) return in_place++, -1;
+        in_place_done.store(part);
+    }
+    if (++ahead % 3000 == 0)
+        logf("vk: TotK a frame ahead of the GPU: %lld frames; the whole wait: %lld not the frame presented last, %lld with guest "
+             "memory read in place, %lld with a stopped submission, %lld out of time", (long long)ahead.load(), (long long)other.load(),
+             (long long)in_place.load(), (long long)stopped.load(), (long long)out_of_time.load());
     return 1;
 }
 } // namespace mkwvk

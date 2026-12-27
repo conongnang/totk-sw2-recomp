@@ -394,6 +394,8 @@ uint64_t gate_upto = 0;
 std::deque<std::pair<uint64_t, uint64_t>> gate_values;
 std::deque<std::pair<uint64_t, uint64_t>> handed_values;   // (main's #3135: enqueue notes what skip_tail_wait waits for)
 static bool skip_tail_on() { return false; }
+uint64_t handed_presents[2] = {};   // (RX_VK_TOTK_FRAME_AHEAD: enqueue notes the presents)
+static bool frame_ahead_on() { return false; }
 struct {
     std::atomic<int64_t> timeouts, demands, fences;
 } gate_st;

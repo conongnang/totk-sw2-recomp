@@ -551,6 +551,10 @@ void skip_tail_note_upscale(uint64_t serial, uint64_t code);
 /// (vk_replay.cpp, MkwVkRenderer::nvn_skip_tail_wait) the game's frame limiter's wait for the frame of fence f up to its upscale: 1
 /// done, 0 not yet or out of time, -1 not for this frame (the old wait)
 int skip_tail_wait(uint64_t f, uint64_t timeout_ns);
+/// (vk_replay.cpp, the same member in TotK) RX_VK_TOTK_FRAME_AHEAD: TotK's wait for the frame it presented last, answered once the
+/// frame before that one is done
+bool frame_ahead_on();
+int frame_ahead_wait(uint64_t f, uint64_t timeout_ns);
 uint64_t memory_generation();
 /// 1: a page of [guest, guest + size) was written after generation gen; 0: none was
 bool memory_written_since(uint64_t guest, uint64_t size, uint64_t gen);
