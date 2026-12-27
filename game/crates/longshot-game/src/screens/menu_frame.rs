@@ -25,6 +25,21 @@ pub const SERIAL: u32 = api::services::ui::SERIAL_BIT | 0x7fff_ff01;
 pub const LINE_ID: &str = "engine:menu-starting";
 /// Its UI serial.
 pub const LINE_SERIAL: u32 = api::services::ui::SERIAL_BIT | 0x7fff_ff02;
+/// An image's width, height and RGBA bytes.
+type Pixels = (u32, u32, Arc<[u8]>);
+
+/// The logo's pixels, decoded once a run (the menu sends them again each time it opens, and the present that opens it is
+/// where they are sent: a PNG decoded there each time held that present up).
+fn logo_pixels() -> Option<Pixels> {
+    static DECODED: std::sync::OnceLock<Option<Pixels>> = std::sync::OnceLock::new();
+    DECODED
+        .get_or_init(|| {
+            let img = content::assets::png::decode_rgba(super::startup::LOGO_PNG, 1024).ok()?;
+            Some((img.width, img.height, Arc::from(img.rgba)))
+        })
+        .clone()
+}
+
 /// The logo's image id.
 const LOGO_ID: u32 = 0x7fff_ff01; // (below MKW_UI_PAGE_BIT)
 const LOGO_SRC: &str = "longshot.png";
@@ -606,15 +621,8 @@ impl MenuFrame {
         }
         if !self.logo_sent {
             self.logo_sent = true;
-            if let Ok(img) = content::assets::png::decode_rgba(super::startup::LOGO_PNG, 1024) {
-                send(Msg::Image {
-                    mod_serial: SERIAL,
-                    src: Arc::from(LOGO_SRC),
-                    id: LOGO_ID,
-                    width: img.width,
-                    height: img.height,
-                    rgba: Arc::from(img.rgba),
-                });
+            if let Some((width, height, rgba)) = logo_pixels() {
+                send(Msg::Image { mod_serial: SERIAL, src: Arc::from(LOGO_SRC), id: LOGO_ID, width, height, rgba });
             }
         }
         // (its line, laid out by the window, the unit, compact and the language alone: not sent again for the rest)

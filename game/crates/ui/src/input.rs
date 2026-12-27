@@ -492,6 +492,18 @@ pub struct Input {
 }
 
 impl Input {
+    /// Whether the player acted in this input (a key, a button, the wheel, the pointer moved from `pointer_was`): what
+    /// it changes is what the player waits to see ([`crate::thread`]'s wait for its tick).
+    pub(crate) fn acts(&self, pointer_was: [f32; 2]) -> bool {
+        self.pressed != 0
+            || self.released != 0
+            || self.nav != 0
+            || !self.keys.is_empty()
+            || !self.text.is_empty()
+            || self.wheel != [0.0, 0.0]
+            || self.pointer != pointer_was
+    }
+
     /// This present's input over `earlier`, a present the UI did not take yet: what happened in that one (its presses,
     /// its moves, its keys and text, its wheel, its time) is kept in this one, never lost because the UI's thread was
     /// behind; the state (the pointer, the buttons held, the flags, the host) is this one's, the mouse still
