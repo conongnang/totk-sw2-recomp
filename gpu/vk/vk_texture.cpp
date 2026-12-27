@@ -9328,7 +9328,7 @@ bool texels_fit(const nvn_tex* t, const NVNcopyRegion* r, uint64_t row, uint64_t
 /// A write also stamps the pages, so the image is uploaded again; a texture the GPU wrote is read from guest memory
 /// as it is (its newest texels are in the image: not yet read back). False: nothing copied (no texture, region or block size)
 bool texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* data,
-                         uint64_t row, uint64_t img, bool write, bool bookkeeping) {
+                         uint64_t row, uint64_t img, bool write, bool bookkeeping, TexelRuns* wrote) {
     if (!t || !t->gpu || !r) return false;
     {   // (RX_VK_WATCH_RANGE: ReadTexels / WriteTexels of textures overlapping it, 400 lines)
         static const std::pair<uint64_t, uint64_t> range = [] {
@@ -9364,12 +9364,28 @@ bool texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, cons
     const uint64_t gobs_x = ((uint64_t)lw * bpb + 63) >> 6;
     const uint64_t rows_y = (lh + (8u << th) - 1) >> (3 + th);
     const uint64_t block = 512ull << (th + td);
+    TexelRuns own;
+    TexelRuns* const runs = !write ? nullptr : wrote ? wrote : bookkeeping ? &own : nullptr;
     for (uint32_t k = 0; k < dd; k++) {
         const uint32_t z = vol ? z0 + k : 0;
         const uint64_t layer_base = base + (vol ? 0 : (uint64_t)(layer0 + z0 + k) * t->L.layer_size);
         for (uint32_t y = 0; y < h && y0 + y < lh; y++) {
             uint8_t* line = data + k * image + y * pitch;
             const uint32_t yy = y0 + y;
+            if (runs && w && (linear || !y || !(yy & ((8u << th) - 1)))) {
+                // (the storage this row is in, from t->gpu: of a linear texture the row's own bytes; of a block linear one all of the
+                // blocks its row of blocks has under the region, which lie one after the other, once for the rows in them)
+                const uint64_t x_lo = (uint64_t)x0 * bpb, x_hi = x_lo + (uint64_t)w * bpb;
+                const uint64_t first = linear ? (uint64_t)yy * stride + x_lo
+                                              : (uint64_t)(z >> td) * gobs_x * rows_y * block + (uint64_t)(yy >> (3 + th)) * gobs_x * block +
+                                                    (x_lo >> 6) * block;
+                const uint64_t bytes = linear ? x_hi - x_lo : (((x_hi - 1) >> 6) - (x_lo >> 6) + 1) * block;
+                const uint64_t at = layer_base - t->gpu + first;
+                if (!runs->empty() && at >= runs->back().first && at <= runs->back().second + 4096)   // (the next one, or a page's gap)
+                    runs->back().second = std::max(runs->back().second, at + bytes);
+                else
+                    runs->push_back({at, at + bytes});
+            }
             for (uint32_t xb = 0; xb < (uint64_t)w * bpb;) {
                 const uint32_t xbyte = x0 * bpb + xb;
                 uint64_t off;
@@ -9393,14 +9409,25 @@ bool texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, cons
             }
         }
     }
-    if (write && bookkeeping) texture_texels_written(t);
+    if (write && bookkeeping) texture_texels_written(t, runs ? *runs : own);
     return true;
 }
-void texture_texels_written(const nvn_tex* t) {
-    guest_cpu_wrote(t->gpu, t->L.size);   // (the write-back diff's shadows: one report for the 16-byte runs above)
-    const uint64_t guest = host->gpu_guest(t->gpu);
-    if (guest) memory_stamp(guest, t->L.size);
+void texture_texels_written(const nvn_tex* t, const TexelRuns& wrote) {
+    // (TotK NS2E) Only the storage the write touched is taken as written, so only that is loaded into the image again. The whole
+    // texture was: TotK writes one cell at a time of its terrain's roughness atlas (5120x5120 BC4, 17 MB), a cell every frame
+    // while the player goes through new terrain, and each loaded all of it again, 8-10 ms of the render thread.
+    // Whole as before: with RX_VK_TEXELS_PART=0; a texture the GPU drew, whose image is not the memory's elsewhere either; in a
+    // virtual pool, whose pages may lie apart; and where the runs are not known
+    static const bool part_on = env_on_or("RX_VK_TEXELS_PART", 1);
     auto [a, b] = by_gpu.equal_range(t->gpu);
+    bool whole = !part_on || wrote.empty() || t->gpu >= (1ull << 40);
+    for (auto it = a; it != b && !whole; ++it) whole = it->second->gpu_written;
+    const TexelRuns all{{0, t->L.size}};
+    for (const auto& [lo, hi] : whole ? all : wrote) {
+        guest_cpu_wrote(t->gpu + lo, hi - lo);   // (the write-back diff's shadows: one report for the 16-byte runs above)
+        const uint64_t guest = host->gpu_guest(t->gpu + lo);
+        if (guest) memory_stamp(guest, hi - lo);
+    }
     for (auto it = a; it != b; ++it) it->second->gpu_written = false, it->second->checked_epoch = 0;
 }
 
