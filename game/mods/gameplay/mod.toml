@@ -76,7 +76,7 @@ type = "choice"
 options = ["None"]
 choicesFrom = "nfcTags"
 label = "NFC tag"
-help = "Which of your NFC tags to use: the files of your NFC folder, by their names. They are dumps of your own figures (.bin, or a Flipper Zero's .nfc)."
+help = "Which of your NFC tags is held to the reader: choosing one attaches it at once, and it stays until another is chosen or it is removed. The files are dumps of your own figures (.bin, or a Flipper Zero's .nfc)."
 store = "options"
 presetExempt = true
 abi = ["renderer", "host"]
@@ -86,7 +86,7 @@ place = { tab = "nfc" }
 id = "tap_tag"
 type = "button"
 label = "Tap tag"
-help = "Holds the chosen NFC tag to the reader, as tapping the figure on the controller does. It stays there until the game has read it."
+help = "Attaches the chosen NFC tag to the reader again, after Remove tag. It stays until another tag is chosen or it is removed."
 verb = "Tap"
 place = { tab = "nfc" }
 
@@ -94,7 +94,7 @@ place = { tab = "nfc" }
 id = "remove_tag"
 type = "button"
 label = "Remove tag"
-help = "Takes the NFC tag off the reader."
+help = "Takes the chosen NFC tag off the reader. It stays off until another tag is chosen or Tap tag is pressed."
 verb = "Remove"
 place = { tab = "nfc" }
 

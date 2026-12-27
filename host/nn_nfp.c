@@ -3,7 +3,8 @@
  * The game asks for an NFC tag with StartDetection, polls GetDeviceState until a tag is found, mounts it and reads what it
  * wants (GetTagInfo, GetModelInfo, the application area), then StopDetection. Here the reader is a pretended one: the tags
  * are files in the player's NFC folder (hos_nfc_dir: put there by the Longshot Launcher's NFC page, or by hand), and the
- * Insert menu's NFC tab holds one of them to the reader (hos_nfc_tap), as tapping a figure on the controller does.
+ * Insert menu's NFC tab attaches one of them to the reader (hos_nfc_tap), as tapping a figure on the controller does. A
+ * menu tag stays there across StopDetection until another replaces it or the player removes it.
  *
  * A file is a dump of an NTAG215 tag: 540 bytes as they are on the tag (".bin", as most tools write them; 532 and 572 byte
  * ones too), or a Flipper Zero NFC file (".nfc": text, a "Page N: xx xx xx xx" line per page). The tag's UID and the figure's
@@ -60,6 +61,7 @@ static int64_t nfc_listed_ns;
 static uint8_t tag[TAG_SIZE];
 static char tag_name[128];
 static int tag_held;          /* (a tag is at the reader: the menu's tap) */
+static int tag_sticky;        /* (the menu's tag stays at the reader until removed or replaced) */
 static int dev_state = ST_INIT, nfp_ready;
 /* The game's activate and deactivate events (AttachActivateEvent, AttachDeactivateEvent: guest SystemEventTypes), 0
    when it attached none. TotK waits on the activate event for a tag rather than polling GetDeviceState. */
@@ -291,11 +293,13 @@ int hos_nfc_tap(int index) {
     if (index < 0 || index >= nfc_n) {
         if (tag_held) hos_log("nfp: the NFC tag \"%s\" taken off the reader", tag_name);
         tag_held = 0;
+        tag_sticky = 0;
         if (dev_state == ST_FOUND || dev_state == ST_MOUNTED) dev_state = ST_REMOVED, tag_event(0);
     } else if (load_tag(nfc_files[index].path, read)) {
         memcpy(tag, read, TAG_SIZE);
         snprintf(tag_name, sizeof tag_name, "%s", nfc_files[index].name);
         tag_held = 1;
+        tag_sticky = 1;
         area_load();
         if (dev_state == ST_SEARCHING) dev_state = ST_FOUND, tag_event(1);
         hos_log("nfp: the NFC tag \"%s\" held to the reader (model %02x%02x%02x%02x%02x%02x%02x%02x); the game %s", tag_name,
@@ -634,12 +638,14 @@ HLE(_ZN2nn3nfp14StartDetectionERKNS0_12DeviceHandleE) {
     hos_log("nfp: the game waits for an NFC tag%s", held ? ": one is at the reader" : " (the Insert menu's NFC tab holds one to the reader)");
     RET(0);
 }
-/* (the game is done with the reader: the tag is taken off it too, so the next time it asks one is tapped again) */
+/* (the game is done with the reader: a tag the menu holds stays there until it is removed or replaced; a controller's
+   tag is taken off, as before) */
 HLE(_ZN2nn3nfp13StopDetectionERKNS0_12DeviceHandleE) {
     AcquireSRWLockExclusive(&nfc_lk);
     if (dev_state != ST_INIT) hos_log("nfp: the game stopped waiting for an NFC tag");
     if (dev_state == ST_FOUND || dev_state == ST_MOUNTED) tag_event(0);
-    dev_state = ST_INIT, tag_held = 0, area_open = 0;
+    dev_state = ST_INIT, area_open = 0;
+    if (!tag_sticky) tag_held = 0;
     ReleaseSRWLockExclusive(&nfc_lk);
     RET(0);
 }

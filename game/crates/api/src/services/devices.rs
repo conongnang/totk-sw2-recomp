@@ -179,8 +179,18 @@ impl Devices {
             host::select_monitor(&self.monitor_want);
             self.refresh_monitors();
         }
-        // (read as the tag is tapped, from the list the row shows: the folder is listed as the menu opens)
-        self.nfc_tag = s.nfc_tag;
+        // (choosing a tag holds it to the reader: the chosen tag stays there, another replaces it, and None takes it
+        // off. The list is read before the run's first choice and as the menu opens, so the saved choice can be held at
+        // the start too.)
+        let tag = s.nfc_tag;
+        if start || tag != self.nfc_tag {
+            self.nfc_tag = tag;
+            if tag > 0 {
+                self.tap_tag(tag);
+            } else if !start {
+                host::nfc_tap(None);
+            }
+        }
     }
 
     /// A game frame: the choices told, the lists made again as the menu opens, and the microphone test run: on only
@@ -188,6 +198,10 @@ impl Devices {
     /// monitors were listed again: the screens are to be followed.
     fn frame(&mut self, s: &LsSettings, menu_open: bool, focused: bool) -> bool {
         let start = !std::mem::replace(&mut self.started, true);
+        // (the saved NFC choice is held at the start, before the menu has first listed the folder)
+        if start {
+            self.refresh_nfc();
+        }
         self.take(s, start);
         if menu_open && !self.menu_was_open {
             self.refresh_mics();
