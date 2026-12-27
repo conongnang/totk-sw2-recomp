@@ -98,7 +98,8 @@ Posting uses the system's `curl` (on Windows `%SystemRoot%\System32\curl.exe`): 
 | `log_tail` | The 150 lines before the first `CRASH:` line, 300 characters each |
 | `client` | Always `"Longshot"` |
 
-**Never sent:** register and memory rows (they hold game memory), key and pad bindings, the microphone's name, hardware
+**Never sent:** the log's register rows and an older build's memory rows (`clean.rs` `memory_row`; the log itself has none
+since `HOS_CRASH_MEMORY` asks for them), key and pad bindings, the microphone's name, hardware
 hashes, audio device names, any file. The user's name and home folder are replaced (`~`, `%USERPROFILE%`, `<user>`);
 the server does it again. The game logs raw: the builder redacts each line as it copies the game's output into the log
 (`build_core::game_log`, by `crash::redact`).

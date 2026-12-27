@@ -470,9 +470,12 @@ static LONG WINAPI report_crash(EXCEPTION_POINTERS *info) {
         hos_log("%s", hb);
     }
 #endif
+    /* HOS_CRASH_MEMORY=1 (diagnostic, for one's own PC): what the game's memory holds where the registers point, too. Never in a
+       player's log, which is attached to public reports as it is and only the builder's own reports leave lines out of */
+    const int with_memory = env_on("HOS_CRASH_MEMORY");
 #ifdef _WIN32
-    {   /* the host's registers, and the guest memory they point to: the lifted code keeps x19 to x28 and what a function is
-           working on in them, so the guest registers below are as the last guest call left them */
+    {   /* the host's registers (HOS_CRASH_MEMORY=1: and the guest memory they point to): the lifted code keeps x19 to x28 and what
+           a function is working on in them, so the guest registers below are as the last guest call left them */
         static const char *const names[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                               "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
         const DWORD64 *regs = &info->ContextRecord->Rax;   /* (CONTEXT's order) */
@@ -480,7 +483,7 @@ static LONG WINAPI report_crash(EXCEPTION_POINTERS *info) {
             hos_log("CRASH:   %-3s %016llx  %-3s %016llx  %-3s %016llx  %-3s %016llx", names[i], (unsigned long long)regs[i],
                     names[i + 1], (unsigned long long)regs[i + 1], names[i + 2], (unsigned long long)regs[i + 2],
                     names[i + 3], (unsigned long long)regs[i + 3]);
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; with_memory && i < 16; i++) {
             /* (a guest address, or a host one inside the guest's memory; the base itself, A64_MEM, is not one) */
             uint64_t at = regs[i];
             if (at > (uint64_t)A64_MEM && at - (uint64_t)A64_MEM < 1ull << 40) at -= (uint64_t)A64_MEM;
@@ -512,9 +515,9 @@ static LONG WINAPI report_crash(EXCEPTION_POINTERS *info) {
             fp = next;
         }
         hos_log("%s", bt);
-        /* the memory x0, x1 and x19 point to (the object a crash is usually about) */
+        /* HOS_CRASH_MEMORY=1: the memory x0, x1 and x19 point to (the object a crash is usually about) */
         static const int dumped[] = {0, 1, 19};
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; with_memory && k < 3; k++) {
             const int r = dumped[k];
             const uint64_t base = c->x[r];
             if (base < 0x100000 || (!peek_guest(base) && !peek_guest(base + 8) && !peek_guest(base + 0x100))) continue;
