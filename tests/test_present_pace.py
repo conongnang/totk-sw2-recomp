@@ -3,7 +3,8 @@
  - the rule, compiled with tests/present_pace_test.cpp and run on made-up frames: the game held to its cap with its
    frames ready over 6 ms of spread goes out within a millisecond of the period, the line comes earlier until the wait is
    about half the spread, a late frame moves the line, a game that cannot hold its cap stops it and one back at the cap's
-   rate starts it again, a new cap or none lets it go;
+   rate starts it again, a new cap or none lets it go; the game's wait for its own main thread in its present lets it go
+   only below the cap or with its frames ready over a period late (tests/test_present_acquire_ahead.py: from the hand-over);
  - the wiring, read from the source: the presenter thread waits for the slot after the copy's fence and before its present,
    with Frame pacing on and RX_VK_PRESENT_PACE (HOS_AB may flip it), not with frame generation or under FIFO at a cap
    the refresh holds; the host steps the game by the frame's place in its display queue (HOS_STEP_SHOWN), not with
@@ -37,9 +38,9 @@ def between(text, start, end):
 def wiring():
     replay = (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8")
     loop = between(replay, "void presenter_loop() {", "\nbool present_thread_on() {")
-    check(loop.index("presenter_wait_copy(done)") < loop.index("pace_present(game_at, game_wait, pace_period);") < loop.index("vkQueuePresentKHR("),
+    check(loop.index("presenter_wait_copy(done)") < loop.index("pace_present(game_at, game_wait, pace_period, main_wait);") < loop.index("vkQueuePresentKHR("),
           "the presenter waits for the slot after the copy's fence, before its present")
-    pace = between(replay, "void pace_present(int64_t game_at, int64_t game_wait, int64_t period) {", "\nvoid presenter_loop() {")
+    pace = between(replay, "void pace_present(int64_t game_at, int64_t game_wait, int64_t period, int64_t main_wait) {", "\nvoid presenter_loop() {")
     check("presenter.game_at = present_shown_at;" in replay and "presenter.game_wait = present_shown_wait;" in replay and
           "present_pace::due(pace.line, now, game_at, game_wait," in pace,
           "the line is the game's clock: each frame's game present, handed over with it")

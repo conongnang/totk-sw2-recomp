@@ -150,6 +150,65 @@ int main() {
         const int64_t b = due(l, game_at + 2 * kP60 + 2 * kMs, game_at + 2 * kP60, 0, kP60);
         CHECK(b - a == kP60 && l.let_go > 16);
     }
+    for (const int cap : {30, 60, 120}) {   // (with the render thread, `main_wait`: the game's present waits 6 ms for its main
+        // thread, which writes each frame's data after it. Paced where the game holds its cap, its presents by turns 2.5 ms
+        // early and late too; let go at 0.9 of its cap, and paced again back at it. The renderer's own wait beside it still
+        // lets go at the cap (a movie held there, #73))
+        const int64_t p = 1000000000 / cap;
+        Line l;
+        int64_t game_at = 0;
+        const auto frame = [&](int64_t gap, int64_t renderer) {
+            game_at += gap;
+            due(l, game_at + 8 * kMs, game_at, 6 * kMs + renderer, p, 6 * kMs);
+        };
+        for (int i = 0; i < 200; i++) frame(p, 0);
+        for (int i = 0; i < 200; i++) frame(p + (i & 1 ? 2500 : -2500) * kUs, 0);
+        CHECK((!l.held && l.let_go == 0 && l.paced == 400));
+        int i = 0;
+        for (; i < 48 && !l.held; i++) frame(p * 10 / 9, 0);
+        CHECK(l.held);
+        for (i = 0; i < 64 && l.held; i++) frame(p, 0);
+        CHECK(!l.held);
+        for (i = 0; i < 32 && !l.held; i++) frame(p, 2 * kMs);
+        CHECK(l.held);
+    }
+    for (const int cap : {30, 60, 120}) {   // (the same 6 ms at the cap, or 2 % under it, with the frames ready 1.5 periods after
+        // the game's present: a whole one behind, where a held present keeps them (#4284). Let go, and for as long as they are
+        // behind; paced again once they have caught up. As far behind without a wait for the main thread: paced)
+        const int64_t p = 1000000000 / cap;
+        Line l, gpu;
+        int64_t game_at = 0;
+        const auto frame = [&](int64_t gap, int64_t ready) { game_at += gap, due(l, game_at + ready, game_at, 6 * kMs, p, 6 * kMs); };
+        for (int i = 0; i < 100; i++) frame(p, p * 4 / 5);
+        CHECK((!l.held && l.let_go == 0));
+        for (int i = 0; i < 48; i++) frame(p * 51 / 50, p * 3 / 2);
+        CHECK(l.held);
+        const int64_t paced = l.paced;
+        for (int i = 0; i < 200; i++) frame(p * 51 / 50, p * 3 / 2);
+        CHECK((l.held && l.paced == paced));
+        for (int i = 0; i < 64; i++) frame(p, p * 4 / 5);
+        CHECK((!l.held && l.paced > paced));
+        for (int i = 1; i <= 200; i++) due(gpu, i * p + p * 3 / 2, i * p, 0, p, 0);
+        CHECK((!gpu.held && gpu.let_go == 0));
+    }
+    {   // (from a held 60 with that wait: one hitch of 1 s leaves it pacing, presents 120 ms apart from then on do not)
+        Line l;
+        int64_t game_at = 0;
+        const auto frames = [&](int n, int64_t gap) {
+            for (int i = 0; i < n; i++) game_at += gap, due(l, game_at + 8 * kMs, game_at, 6 * kMs, kP60, 6 * kMs);
+        };
+        frames(100, kP60), frames(1, 1000 * kMs), frames(100, kP60);
+        CHECK((!l.held && l.let_go == 0));
+        frames(40, 120 * kMs);
+        CHECK(l.held);
+    }
+    for (const int64_t wait : {int64_t(0), 6 * kMs}) {   // (a held 60 whose presents then come 2, 0.5 and 0.5 periods apart, as a
+        // game catching up: paced, with the main thread's wait and without; no movie's faster rate)
+        Line l;
+        int64_t game_at = 0;
+        for (int i = 0; i < 400; i++) game_at += i < 99 ? kP60 : i % 3 ? kP60 / 2 : 2 * kP60, due(l, game_at + 4 * kMs, game_at, wait, kP60, wait);
+        CHECK((!l.held && l.let_go == 0));
+    }
     {   // (a new cap starts the line again; uncapped forgets it; no game time known: the ready time stands for it)
         Line l;
         int64_t t0 = 0;

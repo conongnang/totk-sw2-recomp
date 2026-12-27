@@ -5853,11 +5853,13 @@ uint64_t present_value = 0;   // (the present job's value, handed out as it came
 // Generation through Streamline (vk_dlssg.cpp dlssg_hold)
 int64_t present_game_at = 0;  // (the present job's game_at, frame generation's timeline; 0: not known)
 int64_t present_game_wait = 0;  // (its game_wait: how long the game's thread was held in that present)
+int64_t present_signal_wait = 0;   // (its signal_wait: the part of game_wait for the main thread's signal, the present pacer's)
 // (longshot) The present do_present makes on this thread, for the hold in present_image_with_trial: its job's time and
 // wait as do_present took them; 0 outside do_present, so a present made anywhere else (present_image) is never held
 thread_local int64_t present_shown_at = 0, present_shown_wait = 0;
+thread_local int64_t present_shown_signal = 0;   // (the part of present_shown_wait for the main thread's signal: present_hand_off)
 struct PresentShownScope {   // (do_present's: present_shown_* cleared on each of its returns)
-    ~PresentShownScope() { present_shown_at = present_shown_wait = 0; }
+    ~PresentShownScope() { present_shown_at = present_shown_signal = present_shown_wait = 0; }
 };
 struct PendingShot {
     bool on = false;
@@ -6151,6 +6153,8 @@ void do_present(const nvn_tex* t, const int crop[4], uint64_t native_generation 
         present_game_wait = 0;
         present_shown_at = game_at;
         present_shown_wait = game_wait;
+        present_shown_signal = present_signal_wait;
+        present_signal_wait = 0;
         rec_value_now = value;
         ub_first_of_recording = ub_updates.size();
         Recording& r = begin_recording(value);
@@ -8114,6 +8118,7 @@ struct Presenter {
     uint64_t generation = 0;         // (dev.swapchain_generation of swapchain)
     int64_t game_at = 0;             // (when the game's thread presented the frame, bh_now's clock, 0 not known: the pacer's)
     int64_t game_wait = 0;           // (and how long that thread then waited in its present: the pacer's)
+    int64_t main_wait = 0;           // (the part of game_wait for the game's main thread alone: the pacer's)
     int64_t pace_period = 0;         // (the pacer's period for this frame, pace_cap_period at the hand-over: 0 none)
     bool ahead = false;              // (acquire ahead after it: present_image's present_acquire_ahead; a drain that gave up clears it)
     OutputTrialFrame trial;
@@ -8169,13 +8174,13 @@ int64_t pace_cap_period() {
 /// Waits for the present's slot (present_pace.h): with Frame pacing on and RX_VK_PRESENT_PACE not 0 (HOS_AB may flip it),
 /// else at once. On a high-resolution timer to 1 ms before the slot, then yielding: the system timer woke up to 20 ms late
 /// (vk_framegen.cpp wait_until_near)
-void pace_present(int64_t game_at, int64_t game_wait, int64_t period) {
+void pace_present(int64_t game_at, int64_t game_wait, int64_t period, int64_t main_wait) {
     static const char* env_text = getenv("RX_VK_PRESENT_PACE");
     static const int env = !(env_text && env_value_off(env_text));
     const bool on = period && settings_now().frame_pacing && (host && host->ab_value ? host->ab_value("RX_VK_PRESENT_PACE", env) : env);
     const int64_t now = pace_clock();
     if (game_at && game_at <= now) pace.lag_n++, pace.lag_ns += now - game_at;
-    const int64_t at = present_pace::due(pace.line, now, game_at, game_wait, on ? period : 0);
+    const int64_t at = present_pace::due(pace.line, now, game_at, game_wait, on ? period : 0, main_wait);
     if (at - now > 1000000) {
         if (!pace.timer) pace.timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
         LARGE_INTEGER d;
@@ -8212,6 +8217,7 @@ void presenter_loop() {
         const uint64_t antilag_id = presenter.antilag_id;
         const uint64_t generation = presenter.generation;
         const int64_t game_at = presenter.game_at, game_wait = presenter.game_wait, pace_period = presenter.pace_period;
+        const int64_t main_wait = presenter.main_wait;
         const OutputTrialFrame trial = presenter.trial;
         const uint64_t gate_value = presenter.gate_value;
         bool gate_signalled = !gate_value;
@@ -8231,7 +8237,7 @@ void presenter_loop() {
             std::lock_guard g(presenter.mu);
             presenter.copy_done_at = at;
         }
-        if (copied) pace_present(game_at, game_wait, pace_period);   // (the FPS counter's Breakdown: the pacing's, after the copy's end)
+        if (copied) pace_present(game_at, game_wait, pace_period, main_wait);   // (the FPS counter's Breakdown: the pacing's, after the copy's end)
         const auto t1p = std::chrono::steady_clock::now();
         VkResult res = VK_NOT_READY;
         double shown_ms = -1;
@@ -8384,7 +8390,10 @@ void present_hand_off(uint32_t index, VkFence done, uint64_t reflex_id, uint64_t
     presenter.copy_done_at = 0;
     presenter.gate_value = gate;   // (the present gate: present_gate_arm, presenter_loop signals it)
     presenter.game_at = present_shown_at;   // (do_present's, on this thread: the game's present of this frame)
+    // (RX_VK_PACE_MAIN_WAIT=0: the main thread's part counted as the renderer's hold, as before)
+    static const bool main_apart = env_on_or("RX_VK_PACE_MAIN_WAIT", true);
     presenter.game_wait = present_shown_wait;
+    presenter.main_wait = main_apart ? present_shown_signal : 0;
     presenter.pace_period = pace_cap_period();
     presenter.cv.notify_all();
 }
@@ -8549,6 +8558,7 @@ struct Job {
     int64_t game_at = 0;        // (a present: when the game's thread presented it, bh_now: frame generation's timeline,
                                 // vk_dlssg.cpp dlssg_hold)
     int64_t game_wait = 0;      // (and how long it was held there, until the job was in the queue: below its cap, long)
+    int64_t signal_wait = 0;    // (and the part of game_wait for the main thread's signal, present_tagged: the present pacer's)
 };
 std::mutex q_mu;
 std::condition_variable q_cv, q_space, q_idle;
@@ -9507,6 +9517,7 @@ void replay_thread_main() {
         present_value = held_present.value;
         present_game_at = held_present.game_at;
         present_game_wait = held_present.game_wait;
+        present_signal_wait = held_present.signal_wait;
         fo_present.store(held_present.value, std::memory_order_release);   // (frame overlap: its recording ends the frame)
         do_present(held_present.has_tex ? &held_present.tex : nullptr, held_present.has_crop ? held_present.crop : nullptr,
                    held_present.output_generation);
@@ -9573,6 +9584,7 @@ void replay_thread_main() {
             present_value = j.value;
             present_game_at = j.game_at;
             present_game_wait = j.game_wait;
+            present_signal_wait = j.signal_wait;
             fo_present.store(j.value, std::memory_order_release);   // (frame overlap: its recording ends the frame)
             do_present(j.has_tex ? &j.tex : nullptr, j.has_crop ? j.crop : nullptr, j.output_generation);
             bh_shown(j.queued);
@@ -9904,6 +9916,7 @@ void present_tagged(const nvn_tex* t, const int crop[4], uint64_t generation) {
         }
         return do_present(t, crop, generation);
     }
+    int64_t signal_wait = 0;   // (how long it waited for the CPU's signal: Job::signal_wait)
     {   // (the render thread) The present is handed over after the CPU's signal its frame's work waits for: the main
         // thread makes that signal when it has written the frame's data, and the presenting thread, its poll answered
         // at once, came before it at most presents. With whole frames (gate_on) the frame is then whole at its present,
@@ -9920,7 +9933,8 @@ void present_tagged(const nvn_tex* t, const int crop[4], uint64_t generation) {
                 FpsWait main_wait(fps_stats::kWaitMain);   // (the FPS counter's Breakdown: the game's main thread, not the renderer)
                 const int64_t t0 = bh_now();
                 if (!bh_signal_cv.wait_for(lk, after_ms, [] { return !bh_cpu_wait_open(); })) late++;
-                ns += bh_now() - t0, waited++;
+                signal_wait = bh_now() - t0;
+                ns += signal_wait, waited++;
             }
             if (++n % 600 == 0) {
                 const int64_t w = waited.exchange(0);
@@ -9934,6 +9948,7 @@ void present_tagged(const nvn_tex* t, const int crop[4], uint64_t generation) {
     if (t) j.tex = *t, j.has_tex = true;
     if (crop) std::memcpy(j.crop, crop, sizeof j.crop), j.has_crop = true;
     j.game_at = game_at;
+    j.signal_wait = signal_wait;
     enqueue(std::move(j));
 }
 void texture_released_of(const nvn_tex* t) {
