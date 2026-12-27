@@ -73,6 +73,8 @@ pub fn for_build(build: &str) -> Option<&'static Port> {
     build.get(..16)?.eq_ignore_ascii_case("6FC84352F8FF2990").then_some(&*NS2E)
 }
 
+const NOP: u32 = 0xD503_201F;
+
 type Tables = (BTreeMap<u64, Place>, BTreeMap<u64, u64>);
 
 fn read(text: &str) -> Option<Tables> {
@@ -183,6 +185,14 @@ impl Port {
         {
             return Ok(p.ours);
         }
+        // (a branch never taken, where the other build asks the opposite: here it is always taken)
+        if let Some(p) = place
+            && word == NOP
+            && opposite(p.theirs, p.ours)
+            && let Some(target) = cond_branch(p.ours, to)
+        {
+            return Ok(0x1400_0000 | (((target as i64 - to as i64) / 4) as u32 & 0x03FF_FFFF));
+        }
         if let Some(target) = branch(word, at) {
             let words = (self.target(at, target)? as i64 - to as i64) / 4;
             return Ok((word & 0xFC00_0000) | (words as u32 & 0x03FF_FFFF));
@@ -193,10 +203,16 @@ impl Port {
             return Err(Refused::Cannot(word));
         }
         Ok(match place.and_then(|p| p.register) {
-            Some((a, b)) if word != 0xD503_201F && word & 0x1F == a => (word & !0x1F) | b,
+            Some((a, b)) if word != NOP && word & 0x1F == a => (word & !0x1F) | b,
             _ => word,
         })
     }
+}
+
+/// Whether two conditional branches on a register (CBZ and CBNZ, TBZ and TBNZ) go on opposite answers.
+fn opposite(a: u32, b: u32) -> bool {
+    let kind = |w: u32| w & 0x7E00_0000;
+    matches!(kind(a), 0x3400_0000 | 0x3600_0000) && kind(a) == kind(b) && (a ^ b) & 0x0100_0000 != 0
 }
 
 fn set_offset(op: &mut [u32], to: u64) {

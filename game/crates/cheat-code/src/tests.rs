@@ -136,3 +136,16 @@ fn a_place_not_in_the_table_is_refused() {
     assert_eq!(port().translate(&[0x0400_0000, 0x0068_C15C, 0x5400_0040]), Err(Refused::Cannot(0x5400_0040)));
     assert_eq!(port().translate(&[0x0400_0000]), Err(Refused::CutShort(0x0400_0000)));
 }
+
+#[test]
+fn a_check_the_other_build_asks_the_other_way_round_is_always_taken() {
+    // (Inf. Amiibo Usage: there a TBNZ to the refusal, here a TBZ to the scan)
+    let to = |w: u32| port().translate(&[0x040A_0000, 0x01F8_7E4C, w]);
+    assert_eq!(to(NOP), Ok(vec![0x040A_0000, 0x0201_9154, 0x1400_000A]));
+    assert_eq!(branch(0x1400_000A, 0x0201_9154), Some(0x0201_917C));
+    assert_eq!(to(0x3707_FE00), Ok(vec![0x040A_0000, 0x0201_9154, 0x3600_0140]), "the game's own put back");
+    // (one asked the same way keeps its NOP: Show all Tears of the Dragon)
+    assert_eq!(port().translate(&[0x040A_0000, 0x020F_D158, NOP]), Ok(vec![0x040A_0000, 0x0219_AF50, NOP]));
+    // (the older place, whose NOP refuses every amiibo in both builds, is not brought over)
+    assert!(port().translate(&[0x040A_0000, 0x01F8_7E08, NOP]).is_err());
+}
