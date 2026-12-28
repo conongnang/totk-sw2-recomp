@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "upscaler_rows.h"
 
@@ -257,6 +258,28 @@ inline void jitter_matrix(float m[16], const float clip[2]) {
         m[1 * 4 + c] += clip[1] * m[3 * 4 + c];
     }
 }
+
+/// A recording's jittered copy of a camera block (vk_draw.cpp uniform_range), for every draw that reads it. The scene's draws,
+/// thousands a frame, each ask for it, at the vertex and the fragment stage: whether it stands is told from what a block's
+/// contents can change with, without reading the block (read and hashed for each: 2.4 ms of a frame at FSR 3.1)
+struct CamCopy {
+    uint64_t addr = 0, n = 0, at = 0;     // (the block's first n bytes, at this place of the recording's stream)
+    uint64_t updates = 0, view = 0;       // (the stream's uniform updates and the captures it was last read under:
+                                          //  vk_internal.h ub_generation, memory_capture_view)
+    std::vector<uint8_t> bytes;           // (as read, without the jitter)
+    float clip[2]{};
+    bool on = false;
+
+    bool of(uint64_t a, uint64_t want, const float c[2]) const {
+        return on && addr == a && n >= want && clip[0] == c[0] && clip[1] == c[1];
+    }
+    /// The copy serves a draw that reads want bytes of the block at a: nothing it was read from has changed
+    bool stands(uint64_t a, uint64_t want, const float c[2], uint64_t now_updates, uint64_t now_view) const {
+        return of(a, want, c) && updates == now_updates && view == now_view;
+    }
+    /// Something changed (another block's update, most often): the block's n bytes now are the copy's still, so it stands
+    bool same(const uint8_t* now) const { return !std::memcmp(bytes.data(), now, n); }
+};
 
 /// The viewport (Vulkan's, x right and y down in the target) moved by the offset in pixels, so the content moves by it
 inline void jitter_viewport(float& x, float& y, const float px[2]) {

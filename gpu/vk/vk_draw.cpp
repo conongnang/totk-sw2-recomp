@@ -803,12 +803,10 @@ struct RecordingRes {
     // (flat (flat_map.h): an unordered_map put a malloc into every c1 upload kept, and a free into the next recording's clear)
     FlatMap<uintptr_t, std::pair<VkBuffer, uint64_t>> c1_at;   // (c1 of a stage, by the stage's address: uploaded once a recording)
     // (TotK NS2E: the jittered copies of its scene camera block, uniform_range: one a recording for each block, contents and
-    // jitter, reused by every draw that reads it. A copy for each draw filled the streams: 22 fps at FSR 3.1, frames split
-    // into a dozen recordings with the GPU idle between them)
-    struct TotkCamCopy {
-        uint64_t addr = 0, n = 0, hash = 0, at = 0;
+    // jitter, reused by every draw that reads it (totk_taa.h CamCopy). A copy for each draw filled the streams: 22 fps at
+    // FSR 3.1, frames split into a dozen recordings with the GPU idle between them)
+    struct TotkCamCopy : totk_taa::CamCopy {
         VkBuffer buf = VK_NULL_HANDLE;
-        float clip[2]{};
     };
     TotkCamCopy totk_cam[2];
     int totk_cam_next = 0;
@@ -5587,17 +5585,27 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
         if (index == 3 + totk_taa::kCameraBinding) [[unlikely]] {
             float jitter_clip[2];
             if (temporal_totk_camera_jitter(u.addr, jitter_clip)) {
-                // (the block as this draw sees it, the stream's uniform updates over the capture: ub_read; then the copy
-                // made for the same block, contents and jitter earlier in this recording, if there is one)
+                // (the copy made for the same block and jitter earlier in this recording, while nothing it was read from
+                // changed: no read of the block. The stamps are taken before the reads below: a change during one asks again)
+                const uint64_t updates = ub_generation(), view = memory_capture_view();
+                static thread_local uint64_t asked, stood, same, made;
+                if (++asked % 4000000 == 0)
+                    logf("vk: TotK's camera copies: %llu asked for, %llu stood, %llu read again and the same, %llu made (%llu bytes now)",
+                         (unsigned long long)asked, (unsigned long long)stood, (unsigned long long)same, (unsigned long long)made, (unsigned long long)n);
+                for (const auto& k : cur->totk_cam)
+                    if (k.stands(u.addr, n, jitter_clip, updates, view)) return stood++, VkDescriptorBufferInfo{k.buf, k.at, n};
+                // (the block as this draw sees it, the stream's uniform updates over the capture: ub_read; the copy with the
+                // same contents, if there is one, stands from here on)
                 static thread_local std::vector<uint8_t> raw;
+                for (auto& k : cur->totk_cam)
+                    if (k.of(u.addr, n, jitter_clip)) {
+                        raw.resize(k.n);
+                        if (!ub_read(u.addr, raw.data(), k.n) || !k.same(raw.data())) continue;
+                        k.updates = updates, k.view = view;
+                        return same++, VkDescriptorBufferInfo{k.buf, k.at, n};
+                    }
                 raw.resize(n);
                 if (!ub_read(u.addr, raw.data(), n)) std::memset(raw.data(), 0, n);
-                uint64_t hash = 1469598103934665603ull;
-                for (uint64_t i = 0; i < n; i++) hash = (hash ^ raw[i]) * 1099511628211ull;
-                for (const auto& k : cur->totk_cam)
-                    if (k.buf && k.addr == u.addr && k.n == n && k.hash == hash && k.clip[0] == jitter_clip[0] &&
-                        k.clip[1] == jitter_clip[1])
-                        return {k.buf, k.at, n};
                 if (stream_reserve(n, align)) {
                     const uint64_t at = stream_alloc(n, align);
                     if (at == UINT64_MAX) return bi;
@@ -5607,8 +5615,9 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
                     if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);
                     auto& k = cur->totk_cam[cur->totk_cam_next];
                     cur->totk_cam_next ^= 1;
-                    k.addr = u.addr, k.n = n, k.hash = hash, k.at = at, k.buf = cur->stream;
+                    k.addr = u.addr, k.n = n, k.at = at, k.buf = cur->stream, k.updates = updates, k.view = view;
                     k.clip[0] = jitter_clip[0], k.clip[1] = jitter_clip[1];
+                    k.bytes.assign(raw.begin(), raw.end()), k.on = true, made++;
                     return {cur->stream, at, n};
                 }
             }
@@ -9236,7 +9245,7 @@ void draw_begin_recording(int slot, VkCommandBuffer cmd, uint64_t value) {
              descs_peak[4].load(), descs_peak[5].load());
     r.used = 0, r.before = 0;
     r.c1_at.reset();   // (its array kept: emptied at every recording's start, it fills again to about the same size)
-    r.totk_cam[0] = {}, r.totk_cam[1] = {}, r.totk_cam_next = 0;   // (their streams' places are the last recording's)
+    r.totk_cam[0].on = r.totk_cam[1].on = false, r.totk_cam_next = 0;   // (their streams' places are the last recording's)
     static std::atomic<uint64_t> ub_snap_epochs{0};   // (every recording a number of its own: ub_snap_slot gives out only its copies)
     r.ub_snap_epoch = ++ub_snap_epochs;   // (the uniform copies of the slot's last recording are no longer given out)
     cur = &r;

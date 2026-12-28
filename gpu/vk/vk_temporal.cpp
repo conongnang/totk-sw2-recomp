@@ -1268,9 +1268,17 @@ bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {
     const uint64_t now = texture_frame_no();
     int i = s.totk_cam[0].load(std::memory_order_relaxed) == addr ? 0 : s.totk_cam[1].load(std::memory_order_relaxed) == addr ? 1 : -1;
     if (i < 0 || s.totk_cam_frame[i].load(std::memory_order_relaxed) >= now || !totk_jitter_now(s, now)) return false;
-    float px[2];
-    totk_taa::jitter_pixels(now, totk_phases(s), px);
-    totk_taa::clip_from_pixels(px, s.totk_w.load(std::memory_order_relaxed), s.totk_h.load(std::memory_order_relaxed), clip);
+    // (asked for each draw that reads the block: a frame's offset is worked out once a thread for the scene's size)
+    static thread_local struct { uint64_t frame = ~0ull; uint32_t w = 0, h = 0; int phases = 0; float clip[2]{}; } known;
+    const uint32_t w = s.totk_w.load(std::memory_order_relaxed), h = s.totk_h.load(std::memory_order_relaxed);
+    const int phases = totk_phases(s);
+    if (known.frame != now || known.w != w || known.h != h || known.phases != phases) {
+        float px[2];
+        totk_taa::jitter_pixels(now, phases, px);
+        totk_taa::clip_from_pixels(px, w, h, known.clip);
+        known.frame = now, known.w = w, known.h = h, known.phases = phases;
+    }
+    clip[0] = known.clip[0], clip[1] = known.clip[1];
     return true;
 }
 

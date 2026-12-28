@@ -214,6 +214,20 @@ int main() {
     int* const unbound[2]{};
     check(!scene_among<int>(unbound, 2, nullptr, nullptr), "an unbound target is not an unknown scene");
 
+    // (issue 29: the recording's jittered copy of the camera's block, asked for by every draw of the scene)
+    const float here[2] = {0.25f, -0.125f}, there[2] = {0.25f, 0.125f};
+    const uint8_t seen[4] = {1, 2, 3, 4}, moved[4] = {1, 2, 3, 5};
+    CamCopy copy;
+    check(!copy.of(0, 0, copy.clip) && !copy.stands(0, 0, copy.clip, 0, 0), "a recording starts with no copy");
+    copy.addr = 0x1000, copy.n = 4, copy.updates = 7, copy.view = 9, copy.clip[0] = here[0], copy.clip[1] = here[1];
+    copy.bytes.assign(seen, seen + 4), copy.on = true;
+    check(copy.stands(0x1000, 4, here, 7, 9), "nothing changed: the copy stands, the block not read");
+    check(copy.stands(0x1000, 2, here, 7, 9), "it serves a program that reads less of the block");
+    check(!copy.of(0x1000, 5, here), "not one that reads more");
+    check(!copy.of(0x2000, 4, here) && !copy.of(0x1000, 4, there), "nor another block, nor another frame's jitter");
+    check(!copy.stands(0x1000, 4, here, 8, 9) && !copy.stands(0x1000, 4, here, 7, 10), "an update or a capture since: the block is read");
+    check(copy.of(0x1000, 4, here) && copy.same(seen) && !copy.same(moved), "and the copy kept only with the same contents");
+
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::printf("test_totk_taa: all passed\n");
     return 0;

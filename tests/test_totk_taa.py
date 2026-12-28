@@ -79,11 +79,16 @@ def check_sources():
               "if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);"], "uniform_range")
     # (one jittered copy a recording for each block, contents and jitter: a copy for each draw filled the streams and
     # split every frame into a dozen recordings, 22 fps at FSR 3.1. The copy is found before a new one is made)
-    need(ub, ["if (!ub_read(u.addr, raw.data(), n))", "for (const auto& k : cur->totk_cam)",
-              "k.hash == hash", "return {k.buf, k.at, n};"], "uniform_range")
-    if ub.index("return {k.buf, k.at, n};") > ub.index("stream_alloc(n, align);\n                    if (at == UINT64_MAX) return bi;\n                    std::memcpy(cur->mapped + at, raw.data(), n);"):
+    # (issue 29: and it is found without reading the block, which every draw did, hashing it too)
+    stands = "if (k.stands(u.addr, n, jitter_clip, updates, view)) return stood++, VkDescriptorBufferInfo{k.buf, k.at, n};"
+    stamps = "const uint64_t updates = ub_generation(), view = memory_capture_view();"
+    need(ub, [stamps, stands, "if (!ub_read(u.addr, raw.data(), k.n) || !k.same(raw.data())) continue;",
+              "k.updates = updates, k.view = view;", "if (!ub_read(u.addr, raw.data(), n))"], "uniform_range")
+    if not ub.index(stamps) < ub.index(stands) < ub.index("ub_read(u.addr, raw.data()"):
+        raise SystemExit("uniform_range: TotK's camera block is read before the recording's copy is asked whether it stands")
+    if ub.index("ub_read(u.addr, raw.data(), k.n)") > ub.index("stream_alloc(n, align);\n                    if (at == UINT64_MAX) return bi;\n                    std::memcpy(cur->mapped + at, raw.data(), n);"):
         raise SystemExit("uniform_range: TotK's camera copy is made before the recording's earlier copy is looked for")
-    need(draw, ["r.totk_cam[0] = {}, r.totk_cam[1] = {}, r.totk_cam_next = 0;"], "vk_draw.cpp")
+    need(draw, ["r.totk_cam[0].on = r.totk_cam[1].on = false, r.totk_cam_next = 0;"], "vk_draw.cpp")
     engine = between(chain, "bool draw_engine(VkCommandBuffer cmd", "\n}  // namespace")
     need(engine, ["s.totk_pre_frame.store(now, std::memory_order_relaxed);"], "draw_engine")
     skins = between(chain, "void temporal_note_skinned_draw(const SkinnedDraw& k) {", "State& s = st();")
