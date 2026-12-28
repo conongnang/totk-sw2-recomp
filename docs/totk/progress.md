@@ -17,6 +17,23 @@ finding a later agent needs.
 
 ## Now
 
+- **Shadows on far mountains flickered while the camera moved: found and fixed** (2026-12-28; the user's report, the first save, plainest with
+  the fog cleared; older builds have it too). TotK looks far shadows up at a half-size picture of the scene's distance, which one small
+  program (`d1fe98c3afb7b576`) makes of the depth buffer. With the near plane at 0.1 m a step of that depth is 4 m at 2.6 km, where the cliffs
+  are: their 11,477 pixels had 318 distances between them, and which one a pixel got changed with every move, and the shadow's edge with it.
+  The game's own scene passes also write the distance as such (their eighth target, R32F). The program makes its picture of that one now, where the
+  two agree (`gpu/vk/scene_distance.h`, `scene_distance_pass.h`; `RX_VK_SCENE_DISTANCE=0`: as before). And NVN's -1..1 depth range goes to the
+  viewport as it is, where the vertex stages converted it and rounded far depths once more (`gpu/vk/depth_range.h`,
+  `RX_VK_NATIVE_DEPTH=0`: as before). Rock pixels that blink (brighter, then darker again, by more than 5 of 255), of all rock in a frame, walking
+  toward the cliffs at 1080p, fog "Crystal Clear", the first part turned on and off every 12 frames of the same walk, two walks each, 50 frames a cell:
+
+  | | Distance from the depth | From the scene's own |
+  |---|---|---|
+  | The vertex stages convert the depth range (`fl-dn1`, `-dn2`) | 8.7 and 9.5 % | 1.1 and 1.1 % |
+  | The viewport does (`fl-da1`, `-da2`) | 3.5 and 3.1 % | 0.6 and 0.5 % |
+
+  Why the console does not show it was not looked into; its fog hides those cliffs more. **How to compare such things**: turn the change on and off within
+  one walk. Two walks do not see the same picture, and a first version of the fix that changed the wrong programs looked like a gain that way.
 - **Issue 25, movies black with their sound on AMD's RX 6000 and older: fixed and seen** (2026-12-28; [branch-movie25.md](branch-movie25.md)).
   TotK's movie library cleans and enlarges each frame with networks this port leaves out on those cards, and the two of them that write
   a picture had no stand-in. They have one now, a copy and a linear upscale. On the RX 6800 the memory "The Awakening" plays with its picture and
