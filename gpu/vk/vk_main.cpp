@@ -773,6 +773,9 @@ bool create_device() {
     dev.host_query_reset = f12.hostQueryReset == VK_TRUE;
     dev.custom_border_color = dev.custom_border_color && border.customBorderColors && border.customBorderColorWithoutFormat;
     dev.depth_clip_control = dev.depth_clip_control && clip.depthClipControl;
+    // (TotK NS2E: depth_range.h. Before the profile and its stamp are made, and for a preparation too, which knows no build)
+    dev.native_depth = dev.depth_clip_control && env_on_or("RX_VK_NATIVE_DEPTH", 1);
+    logf("vk: the depth range is converted by the %s", dev.native_depth ? "viewport" : "vertex stage");
     dev.graphics_pipeline_library = dev.graphics_pipeline_library && gpl.graphicsPipelineLibrary;
     if (dev.graphics_pipeline_library) {
         VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT lp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};

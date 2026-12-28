@@ -74,7 +74,7 @@ NOT_COUNTED = {
     "vkCmdWriteBufferMarkerAMD": "AMD's breadcrumbs (a device lost's report): read by the CPU after the fact",
 }
 # (headers that are a part of one .cpp, included after its vk_work.h)
-PART_OF = {"ahead_draw.h": "vk_draw.cpp"}
+PART_OF = {"ahead_draw.h": "vk_draw.cpp", "scene_distance.h": "vk_draw.cpp"}
 # (files that call vkCmd* without vk_work.h, and why that is right)
 UNWRAPPED_OK = {
     "vk_coopmat.cpp": "the cooperative-matrix probe at start: its own command pool, buffer, submit and fence wait",

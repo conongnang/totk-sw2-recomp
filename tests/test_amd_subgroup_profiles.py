@@ -56,6 +56,7 @@ struct {
     } vk12;
     struct { bool shaderFloat64 = true; } features;   // (host_info and the stamp: F64 lowered where the GPU has none; here it has)
     bool float_atomic_add = false;
+    bool native_depth = false;
     // (driverVersion: make_profile's RADV mesh workaround, need_mesh_num_workgroups, reads it)
     struct { uint32_t driverVersion = 0; struct { uint64_t minStorageBufferOffsetAlignment = 16; } limits; } props;
     // (device_policy.h, as make_profile reads it: the long warp path where a subgroup can have more than 32 lanes, the

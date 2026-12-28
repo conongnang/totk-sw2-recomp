@@ -40,6 +40,7 @@ HEAD = r"""
 #include <vector>
 #include "compat/longshot_env.h"
 #include "null_attach.h"
+#include "depth_range.h"
 
 // Only the collaborators outside pipeline-state construction are stood in.
 namespace Shader {
@@ -91,13 +92,14 @@ template <class Cmd, class Cb> inline void bind_vb(Cmd, Cb&, Pkt&) {}
 /* TARGETS */
 struct {
     bool vertex_divisor = false, eds3_clamp = false, eds3_polygon = false;
-    bool provoking_vertex = false, eds3_a2c = false, eds3_blend = false, null_attach = false;
+    bool provoking_vertex = false, eds3_a2c = false, eds3_blend = false, null_attach = false, native_depth = false;
     bool task_mesh_fallback = false;
     uint32_t max_vertex_divisor = 0;
     VkPhysicalDeviceProperties props{};
     VkDriverId driver_id = VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA;
     VkPhysicalDevice physical = VK_NULL_HANDLE;
 } dev;
+struct Host { int depth_minus_w() const { return 1; } } const host_, *const host = &host_;   // (the depth range's: depth_range.h)
 void logf(const char*, ...) {}
 void pin_subgroup(VkPipelineShaderStageCreateInfo&) {}
 thread_local VkShaderModule rt_xfb_vertex = VK_NULL_HANDLE;   // (the ray tracing's transform feedback capture: unset here)

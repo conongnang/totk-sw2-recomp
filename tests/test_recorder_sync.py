@@ -53,7 +53,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from menu_model_fixture import renderer_text   # noqa: E402
 # (headers that are a part of one .cpp, included after its vk_work.h)
-PART_OF = {"ahead_draw.h": "vk_draw.cpp"}
+PART_OF = {"ahead_draw.h": "vk_draw.cpp", "scene_distance.h": "vk_draw.cpp"}
 ENV_ON_H = str(Path(__file__).resolve().parents[1] / "gpu" / "vk" / "compat" / "longshot_env.h")
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}", "--headers", "{vulkan_headers}"]
