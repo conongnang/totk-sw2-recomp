@@ -754,7 +754,7 @@ Shader::Profile make_profile() {
     p.support_int64_atomics = dev.vk12.shaderBufferInt64Atomics != VK_FALSE;   // (VUID-RuntimeSpirv-None-06278)
     p.support_float32_atomic_add = dev.float_atomic_add;   // (one OpAtomicFAddEXT for a float add, not a compare-exchange loop: vk_main.cpp)
     p.support_derivative_control = true;
-    p.support_native_ndc = false;   // (the vertex stage converts NVN's -1..1 depth: RuntimeInfo::convert_depth_mode)
+    p.support_native_ndc = dev.native_depth;   // (off: the vertex stage converts NVN's -1..1 depth, RuntimeInfo::convert_depth_mode)
     p.support_scaled_attributes = false;   // (*_UI2F / *_I2F read as integers, converted in the shader: R32 has no scaled format)
     p.support_multi_viewport = true;
     p.support_sampled_image_array_nonuniform_indexing = true;
@@ -1665,6 +1665,11 @@ uint64_t translator_stamp() {
     if (!early_fragment_tests_on()) {
         const uint32_t no_early = 0x6e656674u;   // ("neft")
         add(&no_early, sizeof no_early);
+    }
+    // (and the depth range left to the viewport, depth_range.h: the vertex stages lack the conversion)
+    if (dev.native_depth) {
+        const uint32_t native_depth = 0x6e647074u;   // ("ndpt")
+        add(&native_depth, sizeof native_depth);
     }
     // (and handle tables off, host_info: only then, so the GPUs that have them keep one cache)
     if (!handle_tables_on()) {

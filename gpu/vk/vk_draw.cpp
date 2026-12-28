@@ -145,6 +145,7 @@ extern std::atomic<uint32_t> g_table_check_unchecked;
 #include "vk_dlssg.h"        // (dlssg_loaded for temporal scene gating)
 #include "xess_rules.h"      // (xess_rules::env_mode for temporal scene gating)
 #include "null_attach.h"          // (an empty colour slot's dummy attachment: AMD's LLPC compiler)
+#include "depth_range.h"          // (NVN's -1..1 depth given to the viewport as it is)
 #include "self_read.h"            // (draws that sample a target they write: which are recorded depth first)
 #include "draw_overhead_lean.h"   // (RX_VK_DRAW_OVERHEAD_LEAN: inline draw/descriptor/pass lean guards)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
@@ -4223,6 +4224,8 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = topo;
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    const depth_range::ClipControl clip(dev.native_depth, host->depth_minus_w() != 0);
+    vp.pNext = clip.next();
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     // (dynamic: left out, or each value of them would be another library)
     rs.depthClampEnable = !dev.eds3_clamp && s.depth_clamp;

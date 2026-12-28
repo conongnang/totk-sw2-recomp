@@ -123,6 +123,7 @@ struct Device {
          maintenance5 = false;  // (VK_KHR_maintenance5 with A1B5G5R5 sampled and rendered to: NVN's RGB5A1 as is)
     bool float_atomic_add = false;   // (longshot) VK_EXT_shader_atomic_float's shaderBufferFloat32AtomicAdd: the translator's float adds
     bool eds3_polygon = false, eds3_clamp = false, eds3_blend = false, eds3_a2c = false;
+    bool native_depth = false;  // (TotK NS2E) NVN's -1..1 depth goes to the viewport as it is, not halved in the vertex stage (depth_range.h)
     bool null_attach = false;   // (TotK NS2E) an empty colour slot below the last bound one gets a dummy attachment (null_attach.h)
     self_read::Ways self_read;  // (TotK NS2E) how a colour image that a draw may sample while it writes it is made (self_read.h)
     bool swapchain_colorspace = false;   // (longshot) VK_EXT_swapchain_colorspace: HDR10 surfaces are listed

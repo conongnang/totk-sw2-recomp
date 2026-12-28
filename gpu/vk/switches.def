@@ -627,6 +627,7 @@ SW(RX_VK_MMA_WMMA16_FUSE, attempt, bool, "on (fuses HMMA_nx2 sharing A into 16x1
 SW(RX_VK_MOVIE_UPSCALE, attempt, enum, "automatic: movie networks are replaced by a linear upscale only where they cannot run or measure too slow", "=linear always replaces the movie upscaler networks with a linear upscale; anything else is automatic.")
 SW(RX_VK_MSYNC_PASS, kill, bool, "on: a mirror sync's pages from the captures go to the mirror in one dispatch of the write-back diff's shader (where its pipeline is made)", "0 records them as copy regions again, as before.")
 SW(RX_VK_NAN_GUARD, kill, bool, "on (NaN guard on float colour outputs, every card)", "0 turns off the NaN guard on fragment colour outputs, both the emitter's and GuardFragmentOutputs.")
+SW(RX_VK_NATIVE_DEPTH, kill, bool, "on where the device has VK_EXT_depth_clip_control: the viewport converts NVN's -1..1 depth range (depth_range.h)", "0: the vertex stages convert it, which rounds far depths once more.")
 SW(RX_VK_NATIVE_MMA, kill, bool, "on where the device's cooperative matrices pass the self-test (else software)", "0 turns native matrix multiplies off, keeping the translator's expansion.")
 SW(RX_VK_NETWORK_KEEP, kill, string, "fd029a317a9a4b94,9dc98871eb7fc101: only the two gameplay networks kept where networks are left out", "Lists the upscaler network programs (key prefixes) that still run; all keeps every one, slow movies too.")
 SW(RX_VK_NOCULL, diag, bool, "off (face culling as the game asks)", "1 draws with no face culling, a debug picture.")

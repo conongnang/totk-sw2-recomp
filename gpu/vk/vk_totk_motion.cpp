@@ -29,6 +29,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "depth_range.h"
 #include "shaders/totk_motion_frag_spv.h"
 #include "totk_motion.h"
 #include "vk_builtin_spv.h"
@@ -264,6 +265,8 @@ void make_pipe(Pipe& pipe, const PipeWant& w) {
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology = w.topology;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        const depth_range::ClipControl clip(dev.native_depth, host->depth_minus_w() != 0);   // (the variant is the game's vertex stage)
+        vp.pNext = clip.next();
         vp.viewportCount = vp.scissorCount = 1;
         VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         rs.polygonMode = VK_POLYGON_MODE_FILL, rs.lineWidth = 1.0f;
