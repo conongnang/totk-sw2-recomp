@@ -40,6 +40,7 @@
 #include "shader_recompiler/ir_opt/sim_turf_pool_pass.h"
 #include "shader_recompiler/ir_opt/curve_pass.h"
 #include "shader_recompiler/ir_opt/lens_eye_pass.h"
+#include "shader_recompiler/ir_opt/scene_distance_pass.h"
 #include "vk_program_hooks.h"   // (longshot: the mods' CURVE hooks, program_hooks_now)
 #include "shader_recompiler/backend/bindings.h"
 #include "shader_recompiler/backend/spirv/emit_spirv.h"
@@ -503,6 +504,13 @@ bool lens_eye_game() {
     return on;
 }
 
+/// (TotK NS2E) RX_VK_SCENE_DISTANCE, on by itself: scene_distance_pass.h. Not gated on the build, which a preparation does not know:
+/// the pass finds TotK's program by the view constants it reads
+bool scene_distance_on() {
+    static const bool on = env_on_or("RX_VK_SCENE_DISTANCE", 1);
+    return on;
+}
+
 bool handle_is_integer(uint32_t handle) {
     nvn_tex t;
     nvn_view v;
@@ -878,6 +886,10 @@ std::unique_ptr<Translation> translate(Env& env, bool graphics, bool one_exit = 
     if (graphics && t->program.stage == Shader::Stage::Fragment && lens_eye_game() &&
         !Shader::Optimization::LensEyePass(t->program))
         t->lens_eye = true;
+    // (TotK NS2E: the half-size distance far shadows are looked up at, from the scene's own, not from its depth's coarse steps)
+    if (graphics && t->program.stage == Shader::Stage::Fragment && scene_distance_on() &&
+        Shader::Optimization::SceneDistancePass(t->program))
+        logf("vk: a program that makes a half-size distance of the depth takes the scene's own");
     return t;
 }
 
@@ -1670,6 +1682,10 @@ uint64_t translator_stamp() {
     if (dev.native_depth) {
         const uint32_t native_depth = 0x6e647074u;   // ("ndpt")
         add(&native_depth, sizeof native_depth);
+    }
+    if (scene_distance_on()) {   // (scene_distance_pass.h: its program binds a texture more)
+        const uint32_t distance = 0x73646e33u;   // ("sdn3")
+        add(&distance, sizeof distance);
     }
     // (and handle tables off, host_info: only then, so the GPUs that have them keep one cache)
     if (!handle_tables_on()) {

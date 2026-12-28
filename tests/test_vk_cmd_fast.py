@@ -132,6 +132,8 @@ struct Program {
     std::vector<Stage> stages;
 };
 struct NvnState { uint64_t rt_serial = 1; };
+struct Targets;
+static void scene_distance_written(const Targets&) {}
 struct Targets {
     Texture* color[8]{};
     VkImageView color_view[8]{};

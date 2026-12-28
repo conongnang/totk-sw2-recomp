@@ -256,6 +256,9 @@ struct TextureDescriptor {
     /// (Lichii 282a585a) The constant buffer word above reaches the handle only as the address of a
     /// load: a pointer, never a texture handle, which binds no texture (vk_draw.cpp)
     bool handle_is_pointer_word{};
+    /// (TotK NS2E) Not the handle's own texture, the scene's depth, but the distance the scene's passes wrote beside it, or that depth
+    /// where there is none (ir_opt/scene_distance_pass.h, gpu/vk/scene_distance.h)
+    bool scene_distance{};
 
     auto operator<=>(const TextureDescriptor&) const = default;
 };

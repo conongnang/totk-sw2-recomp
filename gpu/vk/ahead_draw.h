@@ -154,6 +154,7 @@ static std::unique_ptr<Recipe> recipe_make(const Program& p) {
                 if (frag && (d.handle_is_pointer_word || (sb && handle_is_storage_pointer(info, d, k)))) ptr |= (uint8_t)(1u << k);
             if (d.handle_program != ~0U && d.count > 1) odd(8);
             if (d.count > 8) odd(9);
+            if (d.scene_distance) odd(9);   // (TotK NS2E: which texture that is, the passes before it tell: the render thread's)
             by_memory |= d.handle_program != ~0U || d.cbuf_index != 2 || (d.has_secondary && d.secondary_cbuf_index != 2);   // (as answer_stage_mask)
             r->ops.push_back({(uint8_t)(tex_desc_memo::c2_can_read(ns, d) ? 3 : 4), (uint8_t)ns, ptr, (uint8_t)d.is_depth, 0, 0, d.count, binding++, view_type(d.type), &st, &d}), infos += d.count;
         }

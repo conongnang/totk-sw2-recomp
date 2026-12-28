@@ -1791,6 +1791,7 @@ struct Targets {
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     uint64_t rt_serial = ~0ull;
 };
+#include "scene_distance.h"   // (TotK NS2E: the distance beside the scene's depth, for the half-size one)
 
 /// (longshot) The colour output types a program is translated for: each target's, by its format (Shader::AttributeType). The draw's,
 /// and the pipeline state list's from the formats it maps the game's to (state_targets)
@@ -6601,6 +6602,30 @@ void build_descriptors(const NvnState& s, const Program& p) {
             const size_t first = out.imgs.size();
             const VkImageViewType vt = view_type(d.type);
             const VkImageView dummy_view = d.is_depth ? dummies.depth_view[(int)vt] : dummies.view[(int)vt];
+            if (d.scene_distance) {   // (TotK NS2E: the distance beside the depth this handle names; the depth where there is none)
+                const uint32_t handle = handle_of(s, st, d, 0);
+                desc_fp_note(handle);
+                desc_fp_dummy = true;   // (which one it is no slot's version tells: kept only while nothing is registered)
+                Texture* tex = nullptr;
+                VkImageView view = handle ? texture_view_of(handle, vt, ViewUse::Sample, VK_FORMAT_UNDEFINED, &tex) : VK_NULL_HANDLE;
+                Texture* distance = nullptr;
+                const VkImageView own = view ? scene_distance_view(tex, vt, &distance) : VK_NULL_HANDLE;
+                static std::atomic<int> told[2];
+                if (view && told[own != VK_NULL_HANDLE]++ < 1)
+                    logf("vk: the half-size distance is made from %s (program %016llx)", own ? "the scene's distance" : "the depth: no distance beside it",
+                         (unsigned long long)p.key);
+                if (own) view = own, tex = distance;
+                const bool depth_img = view && is_depth_texture(tex);
+                if (view && tex && tex->gpu_written) draw_sampled().push_back(tex);
+                if (depth_img) out.depth_samples.push_back({tex, out.imgs.size()});
+                const VkDescriptorImageInfo img{sampler_for((int)(handle >> 20), false, true, true), view ? view : dummy_view,
+                    depth_img ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL};
+                if (draw_overhead_lean::image_unbindable(img, dev.null_descriptor)) out.unbindable_image = true;
+                out.imgs.push_back(img);
+                w.pImageInfo = &out.imgs[first];
+                out.writes.push_back(w);
+                continue;
+            }
             // (Lichii bd0171f7) A handle table's array: the shader indexes it per pixel with an index it read itself (the game's
             // clustered lights: a light index from the pixel's list), and element k is table entry k's texture (that light's
             // shadow map). The handles of all elements at once: the constant words and storage addresses the program reads
@@ -7836,6 +7861,7 @@ Targets targets(NvnState& s) {
             }
         }
     }
+    scene_distance_note(at, s);
     targets_serial = s.rt_serial;
     at.rt_serial = s.rt_serial;
     cached_targets = at;
@@ -8098,6 +8124,7 @@ void begin_pass(VkCommandBuffer cmd, const Targets& at, VkImageAspectFlags depth
         texture_rendered(at.depth);
         targets_note_icon(at);
     }
+    scene_distance_written(at);
     ps.depth = at.depth_view;
     ps.depth_layout = at.depth ? at.depth_layout : VK_IMAGE_LAYOUT_UNDEFINED;
     ps.has_block_images = at.has_block_images;
