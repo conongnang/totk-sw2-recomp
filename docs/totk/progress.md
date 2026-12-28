@@ -29,10 +29,10 @@ finding a later agent needs.
   refuses the first scan of the day, the new one drops its items at every scan; with the cheat off the second is refused, as it should be.
   **After a change to the cheats or the lift, build with `scripts\totk_build.ps1 -Builder`**: without it an older builder program keeps the old
   places without a word (it did here once).
-- **Pull request 28, a chosen NFC tag stays at the reader: ready on `fix/nfc28`, not merged.** The pull request works in the game (items at every
-  use of the rune, no Tap tag between). The branch adds what was missing: the rows' help in 13 languages, another tag taken while the game
-  holds one, and no tag at the reader at a start (the saved choice is a place in the list, which a new file shifts). Run in the game: the rune gives items, a second tag chosen while
-  the game waits is taken, Remove tag works (`nfc28-a2`, `nfc28-b2`).
+- **Pull request 28, a chosen NFC tag stays at the reader: merged** (2026-12-28). The rune gives items at every use, no Tap tag between. Added to
+  it: the rows' help in 13 languages, another tag taken while the game holds one, and no tag at the reader at a start (the saved choice is a
+  place in the list, which a new file shifts). Run in the game with two made-up tags: the first tag gives items, a second one chosen while the
+  game waits is taken, Remove tag works, and after a restart the saved tag is there only once Tap tag is pressed (`nfc28-a3`, `nfc28-b3`).
 - **Issue 24, Linux**: the build script was there; the README's part for players names it now.
 - **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): a cause found and
   fixed, not yet confirmed by the reporter** (2026-12-28). It is not NVIDIA's alone: with an upscaler on (seen with FSR 3.1 at 100 %, its native
