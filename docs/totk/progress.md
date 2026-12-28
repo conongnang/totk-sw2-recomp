@@ -31,12 +31,30 @@ finding a later agent needs.
   places without a word (it did here once).
 - **Pull request 28, a chosen NFC tag stays at the reader: ready on `fix/nfc28`, not merged.** The pull request works in the game (items at every
   use of the rune, no Tap tag between). The branch adds what was missing: the rows' help in 13 languages, another tag taken while the game
-  holds one, and no tag at the reader at a start (the saved choice is a place in the list, which a new file shifts). Not run in the game yet.
+  holds one, and no tag at the reader at a start (the saved choice is a place in the list, which a new file shifts). Run in the game: the rune gives items, a second tag chosen while
+  the game waits is taken, Remove tag works (`nfc28-a2`, `nfc28-b2`).
 - **Issue 24, Linux**: the build script was there; the README's part for players names it now.
-- **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): not reproduced,
-  partly measured** (2026-12-28). No log was given, nor the version. Here too the CPU sets the frame rate: the GPU works 6 of a frame's 9 ms.
-  What the settings that give the CPU more work cost, Hyrule Field at night, RX 6800, i7-13700, 4K output, 40 to 70 s of the route, one run each,
-  alone on the PC (`i29-*`; the mean repeats within some 2 %, the 1% low does not):
+- **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): a cause found and
+  fixed, not yet confirmed by the reporter** (2026-12-28). It is not NVIDIA's alone: with an upscaler on (seen with FSR 3.1 at 100 %, its native
+  AA), every draw that reads the scene camera's block had the whole block read and hashed byte by byte (2.3 KB, some 3,700 times a frame), to
+  find the recording's copy with the frame's jitter in it (`vk_draw.cpp` `uniform_range`). DLSS, DLAA, FSR 4 and XeSS take the same path; none of
+  them was run here. The copy now stands while nothing it was read from has changed (`totk_taa.h` `CamCopy`; checked in the game: 7.5 million
+  reuses, none differed from the block). Hyrule Field at night, RX 6800, i7-13700, 40 to 70 s of the route, one run each, alone on the PC:
+
+  | Run | Mean fps | 1% low | Render thread in draws, ms a frame |
+  |---|---|---|---|
+  | 1080p at 100 %, no upscaler (`aa-1080-own`) | 117.3 | 46.2 | 3.36 |
+  | FSR 3.1 native AA, before (`aa-1080-fsr`) | 89.6 | 36.5 | 6.61 |
+  | FSR 3.1 native AA, after (`final1080-on`) | 103.5 | 46.2 | 4.93 |
+  | 4K at 100 %, no upscaler (`aa-4k-own`) | 89.0 | 43.0 | 3.59 |
+  | FSR 3.1 native AA, before (`aa-4k-fsr`) | 39.5 | 20.7 | 11.15 |
+  | FSR 3.1 native AA, after (`final4k-on`) | 60.3 | 28.6 | 6.17 |
+
+  The GPU's time a frame at 4K fell too, from about 18 to 13 ms (why was not looked into). It is not the limit there yet (13 of 16.6 ms).
+  What is left of the difference, by turning one part off at a time: object motion some 0.75 ms (`RX_VK_TOTK_OBJ_MOTION=0`), the reactive mask
+  nothing that can be seen, the rest spread thin (sampled: `samp4k-own`, `samp4k-fsr`). A fifth of the copies' uses still read the block again,
+  after another block's update. The settings that give the CPU more work, same route, 4K output, no upscaler (`i29-*`; the mean repeats
+  within some 2 %, the 1% low does not):
 
   | Setting | Mean | Against the first |
   |---|---|---|
@@ -46,8 +64,7 @@ finding a later agent needs.
   | Grass distance (`totk_grass_range=200`) | 106.5 | -4 % |
   | the three and Shadow resolution (`totk_shadow_resolution=4`) | 95.2 | -14 % |
 
-  They do not explain 50 fps on a faster CPU. 0.6.1 lacks the terrain atlas fix, the link budget and the draw-ahead thread, all for the CPU. Next: the
-  reporter's log and the next release's numbers; TotK Recomp holds 180 fps for them at the same resolution.
+  Next: the reporter's word on the next release, and their log if it still dips.
 - **Frame drops while walking: two causes found, fixed and measured** (2026-12-27; [branch-atlas.md](branch-atlas.md); the user's
   report: heavy drops on this PC that Longshot and TotK Recomp do not have). RX 6800, i7-13700, 4K 144 Hz, the user's graphics
   settings, main `e811ebe`; a scripted run through Hyrule Field at night (the load list's second entry), 40 to 100 s of it, three
