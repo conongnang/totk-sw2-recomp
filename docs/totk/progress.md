@@ -32,6 +32,10 @@ finding a later agent needs.
   | The vertex stages convert the depth range (`fl-dn1`, `-dn2`) | 8.7 and 9.5 % | 1.1 and 1.1 % |
   | The viewport does (`fl-da1`, `-da2`) | 3.5 and 3.1 % | 0.6 and 0.5 % |
 
+  The finished build beside the one before, the same walk at the same time (`fl-fin-new`, `-old`, 38 frames each): 0.5 % against 8.9 %.
+  Checked with both parts on, against the build before: Lookout Landing, Hyrule Field at night, the castle, Akkala in the rain, a shrine and FSR 3.1 look
+  the same but for the shadows; the timed walk (4K, two runs each) gives 111.6 and 114.5 fps, before 114.4 and 115.2. Only an RX 6800 was tried, and neither a cave
+  nor the Depths.
   Why the console does not show it was not looked into; its fog hides those cliffs more. **How to compare such things**: turn the change on and off within
   one walk. Two walks do not see the same picture, and a first version of the fix that changed the wrong programs looked like a gain that way.
 - **Issue 25, movies black with their sound on AMD's RX 6000 and older: fixed and seen** (2026-12-28; [branch-movie25.md](branch-movie25.md)).
