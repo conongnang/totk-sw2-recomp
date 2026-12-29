@@ -17,13 +17,13 @@ finding a later agent needs.
 
 ## Now
 
-- **Issues come in through forms, and a script reads their logs** (2026-12-30, not tried on GitHub yet: it starts with the next publish). `.github/ISSUE_TEMPLATE/`
+- **Issues come in through forms, and a script reads their logs** (2026-12-30, on GitHub since then; the program's links come with the next release). `.github/ISSUE_TEMPLATE/`
   has four forms (crash, game problem, setup problem, idea), no issue without one, and the log is a file GitHub asks for. The crash window and the Insert menu's
   Bug report open their form filled in (`names.rs`, `bug_report.rs`; `tests/test_issue_forms.py` keeps both sides together): the crash window's
   issue had a line that asked for the report, and 12, 30 and 32 came in without it. The menu's link had Forgejo's field names, which GitHub passes over.
   `scripts/issue_triage.py` (`issue-triage.yml`) puts what the log says into one comment, asks for what is missing under `needs-info`, and labels by card,
-  system and kind; `stale.yml` closes what stays `needs-info` for three weeks. **To see at the first publish**: that GitHub shows the four forms, and what v0.7.1's and
-  older crash windows get, whose link names no form (by GitHub's pages the list of forms: the player picks Crash and pastes). For an older issue: Actions > Issue triage >
+  system and kind; `stale.yml` closes what stays `needs-info` for three weeks. GitHub takes the four forms, and a dry run of the script
+  on issue 32 there asked for the log, the report and the card. **Not seen yet**: a real issue sent through a form, and what v0.7.1's and older crash windows get, whose link names no form (by GitHub's pages the list of forms: the player picks Crash and pastes). For an older issue: Actions > Issue triage >
   Run workflow, or `python -I scripts/issue_triage.py --issue N --dry-run` here.
 - **The Linux release is made: an AppImage and a zip for RecompLauncher** (2026-12-29, v0.7.0, issue 24): [linux-release.md](linux-release.md). The game
   builds, sets up, updates and plays from both files on an RX 9070 XT. Not tried: a Steam Deck, NVIDIA or Intel cards on Linux, RecompLauncher
