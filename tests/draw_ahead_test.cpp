@@ -139,10 +139,10 @@ static std::array<Pushed, 2>& pushed() { static std::array<Pushed, 2> p; return 
 struct PipeTls { std::unordered_map<uint64_t, PipeEntry*> mine; };
 static PipeTls& pipe_fast_tls() { static PipeTls t; return t; }
 // (TotK NS2E) the scene's camera: the address the frame's jitter goes into, 0 with no engine running
-static uint64_t jittered = 0;
+static uint64_t jittered = 0, jittered_at = 0;   // (and where in the stream its copy lies)
 constexpr VkBuffer kJittered = 0x7177;
 static bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) { return clip[0] = clip[1] = 0.5f, addr && addr == jittered; }
-static VkDescriptorBufferInfo uniform_range(const NvnState&, const Stage&, uint32_t index) { return {index == 3 + totk_taa::kCameraBinding ? kJittered : 0, 0, 64}; }
+static VkDescriptorBufferInfo uniform_range(const NvnState&, const Stage&, uint32_t index) { return {index == 3 + totk_taa::kCameraBinding ? kJittered : 0, jittered_at, 64}; }
 // (TotK NS2E) a storage buffer's range: the game's pools, and what was bound
 static int env_on_or(const char*, int v) { return v; }
 static uint64_t pool_lo = 0, pool_hi = 0;
@@ -187,7 +187,7 @@ constexpr VkImageViewType k2D = VK_IMAGE_VIEW_TYPE_2D;
 void fresh() {
     for (auto& s : slots) s = {};
     tex_a = {}, tex_b = {}, tex_a.id = 1, tex_b.id = 2;
-    register_while_read = false, put_off = nullptr, jittered = 0, updated_at = updated_n = 0;
+    register_while_read = false, put_off = nullptr, jittered = jittered_at = 0, updated_at = updated_n = 0;
     touched.clear(), pushed_bindings.clear(), pushed_buffers.clear(), pushed_offsets.clear();
     begin_recording(0);
     pushed() = {};
@@ -375,8 +375,18 @@ void camera() {
     jittered = 0xCA0;
     draw(2);
     check((pushed_bindings == Bindings{0} && pushed_buffers == std::vector<VkBuffer>{kJittered}), "the camera has the frame's jitter");
-    jittered = 0;
+    // (the same copy for the draws after it, thousands of them: it is in the set)
+    pushed_bindings.clear(), pushed_buffers.clear();
     draw(3);
+    check(pushed_bindings.empty(), "the camera's copy was pushed again for a draw it had not changed for");
+    jittered_at = 0x400;   // (a new copy in the same stream: the block changed)
+    draw(4);
+    check((pushed_bindings == Bindings{0} && pushed_offsets == std::vector<VkDeviceSize>{0x400}), "a new copy of the camera is bound");
+    pushed() = {};         // (another pipeline's set was pushed in between: nothing of the packets' is known to be there)
+    draw(5);
+    check((pushed_buffers == std::vector<VkBuffer>{kJittered, 4}), "the camera's copy is pushed into a set that lost it");
+    jittered = 0;
+    draw(6);
     check((pushed_buffers == std::vector<VkBuffer>{3, 4}), "the game's camera is bound again once the jitter ends");
     ahead_finish();
 }
