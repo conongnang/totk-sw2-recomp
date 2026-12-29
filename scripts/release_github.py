@@ -1,12 +1,14 @@
-"""TotK NS2E's GitHub release: the player's program, one self-contained Windows longshot-builder, built from a commit of
+"""TotK NS2E's GitHub release: the player's program, one self-contained longshot-builder, built from a commit of
 this repository (or of its filtered public history), with SHA256SUMS and the release notes
-(docs/dev/reference/releases.md, "This fork's GitHub release"; docs/totk/branch-ci.md). Python's standard library only;
-Windows only (the program is built for the PC it runs on, as a player's from-source build is).
+(docs/dev/reference/releases.md, "This fork's GitHub release"; docs/totk/branch-ci.md). Python's standard library only.
+The program is built for the PC it runs on, as a player's from-source build is: Windows' files on Windows, Linux's
+(the AppImage, which needs squashfs-tools' mksquashfs) on x86-64 Linux.
 
     python -I scripts/release_github.py build --version <name> [--out <folder>] [--work <folder>] [--ref <rev>]
                                               [--builder <longshot-builder.exe>] [--jobs N]
     python -I scripts/release_github.py notes --version <name> --out <file> [--ref <rev>] [--repository <owner/name>]
-    python -I scripts/release_github.py name --version <name>
+    python -I scripts/release_github.py name --version <name> [--system windows|linux]
+    python -I scripts/release_github.py sums --out <folder>
     python -I scripts/release_github.py rust
 
 `build` makes the release's files in --out (default work/release/dist):
@@ -26,17 +28,19 @@ Windows only (the program is built for the PC it runs on, as a player's from-sou
    for that tree; the pack (the sources, the objects and the tools) appended to the program, read back and checked.
    What it keeps goes in <work>/cache (LONGSHOT_CACHE) and <work>/localappdata (LOCALAPPDATA, for that run only), never
    the user's own folders;
-4. that program (a windowed one, which still speaks in the terminal it is started from) as SETUP_NAME, run once for its
-   `--version`, which must name the version;
-5. the same program as TotK-NS2E.exe with recomplauncher.json beside it, zipped, as RECOMPLAUNCHER_NAME:
-   RecompLauncher reads the manifest at the top of a release's zip and starts the program by that name (issue #15);
+4. that program, run once for its `--version`, which must name the version: on Windows as SETUP_NAME (a windowed one,
+   which still speaks in the terminal it is started from), on Linux inside the AppImage LINUX_SETUP_NAME ([appimage]);
+5. the same program as TotK-NS2E.exe (TotK-NS2E) with recomplauncher.json beside it, zipped, as RECOMPLAUNCHER_NAME
+   (LINUX_RECOMPLAUNCHER_NAME): RecompLauncher reads the manifest at the top of a release's zip and starts the program
+   by that name (issue #15);
 6. SHA256SUMS (sha256sum's format) of the files in --out.
 
 Leaves out what Longshot's own release does with Tooling's release.py, which this repository has not: the signature by
 Longshot's release key (this release is unsigned, and README.md says so), and the deltas and their manifest. Nothing made from a game goes in: from-source reads no dump.
 
 `notes` writes the release notes from NOTES_TEMPLATE (and the release's title, for the workflow). `name` prints the
-setup file's name, `rust` tools.lock's Rust version (the workflow's rustup toolchain).
+setup file's name, `rust` tools.lock's Rust version (the workflow's rustup toolchain), `sums` writes SHA256SUMS of a
+folder's files: the workflow's, of both systems' files.
 """
 import argparse
 import hashlib
@@ -47,6 +51,7 @@ import string
 import subprocess
 import sys
 import tarfile
+import urllib.request
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves the script's folder off the path)
@@ -57,6 +62,14 @@ PROJECT = "TotK NS2E"
 SETUP_NAME = "TotK-NS2E-Setup-{version}-windows-x64.exe"
 RECOMPLAUNCHER_NAME = "TotK-NS2E-{version}-windows-x64-recomplauncher.zip"
 RECOMPLAUNCHER_PROGRAM = "TotK-NS2E.exe"   # (recomplauncher.json's start.program and prepare.program)
+LINUX_SETUP_NAME = "TotK-NS2E-{version}-linux-x64.AppImage"
+LINUX_RECOMPLAUNCHER_NAME = "TotK-NS2E-{version}-linux-x64-recomplauncher.zip"
+LINUX_PROGRAM = "TotK-NS2E"
+# The AppImage project's runtime, which an AppImage starts with: it mounts the image that follows it and starts its
+# AppRun (static: it needs no libfuse of the PC's; NOTICE.md has its licences). A dated release's file, by its bytes.
+APPIMAGE_RUNTIME = ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+                    "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d", 944632)
+APP_ID = "io.github.conongnang.TotKNS2E"   # (host/posix/display_sdl.c's HOS_APP_ID)
 # (the archive's one top folder, which from-source takes off)
 ARCHIVE_PREFIX = "totk-ns2e/"
 NOTES_TEMPLATE = os.path.join(ROOT, ".github", "release-notes.md")
@@ -66,6 +79,7 @@ DEFAULT_REPOSITORY = "conongnang/totk-sw2-recomp"
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # (the builder dev.py cargo makes: the checkout's own target folder, the target .cargo/config.toml names)
 DEV_BUILDER = os.path.join(ROOT, "target", "x86_64-pc-windows-gnullvm", "release", "longshot-builder.exe")
+LINUX = sys.platform.startswith("linux")
 
 
 def fail(message):
@@ -76,8 +90,8 @@ def say(message):
     print("release_github: " + message, flush=True)
 
 
-def setup_name(version):
-    return SETUP_NAME.format(version=version)
+def setup_name(version, linux=False):
+    return (LINUX_SETUP_NAME if linux else SETUP_NAME).format(version=version)
 
 
 def checked_version(version):
@@ -101,7 +115,7 @@ def commit_of(ref):
 
 
 def rust_version():
-    """tools.lock's Rust version (its windows-x64 rust lines)"""
+    """tools.lock's Rust version (its windows-x64 rust lines; linux-x64's are the same version)"""
     with open(os.path.join(ROOT, "tools.lock"), encoding="utf-8") as f:
         for line in f:
             w = line.split()
@@ -127,17 +141,97 @@ def write_sums(folder):
     return lines
 
 
-def recomplauncher_zip(setup, manifest, out):
-    """RecompLauncher's zip `out`: the program `setup` by the name players start and `manifest` as recomplauncher.json,
-    both at its top. Stored (the program is compressed inside already), with a fixed time: the same files, the same zip"""
+def recomplauncher_zip(setup, manifest, out, name=RECOMPLAUNCHER_PROGRAM):
+    """RecompLauncher's zip `out`: the program `setup` by the `name` players start and `manifest` as recomplauncher.json,
+    both at its top. Stored (the program is compressed inside already), with a fixed time: the same files, the same zip.
+    The program's mode in it is an executable's, which Linux needs"""
     with open(setup, "rb") as f:
         program = f.read()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-        for name, data, mode in ((RECOMPLAUNCHER_PROGRAM, program, 0o755),
-                                 ("recomplauncher.json", manifest, 0o644)):
-            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+        for member, data, mode in ((name, program, 0o755), ("recomplauncher.json", manifest, 0o644)):
+            info = zipfile.ZipInfo(member, (2026, 1, 1, 0, 0, 0))
+            info.create_system = 3   # (Unix, on Windows too: the mode below is read by it)
             info.external_attr = (0o100000 | mode) << 16
             z.writestr(info, data)
+    return out
+
+
+def download(url, sha256, size, to):
+    """The file at `url` as `to`, its size and SHA-256 checked; one that is there already is only checked"""
+    if not (os.path.isfile(to) and sha256_file(to) == sha256):
+        say("downloading %s (%d KB)" % (url, size >> 10))
+        with urllib.request.urlopen(url, timeout=120) as r:
+            data = r.read(size + 1)
+        if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+            fail("%s is not the file this script names (%d bytes, sha256 %s)"
+                 % (url, len(data), hashlib.sha256(data).hexdigest()))
+        with open(to, "wb") as f:
+            f.write(data)
+    return to
+
+
+# The AppImage's start. With no arguments and a desktop it is a person's, whose windows ask for what is missing, from a
+# terminal too; with any, the program's own command line. The game's folder is never here: the setup asks for one and
+# puts the program there (builder/crates/longshot-builder/src/setup.rs, home.rs `appimage`).
+APPRUN = """#!/bin/sh
+here="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+if [ $# -eq 0 ] && [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && [ "$HOS_HEADLESS" != 1 ]; then
+    set -- --output user
+fi
+exec "$here/usr/bin/%s" "$@"
+""" % LINUX_PROGRAM
+DESKTOP = """[Desktop Entry]
+Type=Application
+Name=TotK NS2E
+Comment=The Legend of Zelda: Tears of the Kingdom, built from your own copy
+Exec=%s
+Icon=%s
+Terminal=false
+Categories=Game;
+""" % (LINUX_PROGRAM, APP_ID)
+
+
+def appdir(program, icon, folder):
+    """The AppImage's tree in `folder`: AppRun, the desktop entry and its icon at the top, the program in usr/bin"""
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(os.path.join(folder, "usr", "bin"))
+    for name, text, mode in (("AppRun", APPRUN, 0o755), (APP_ID + ".desktop", DESKTOP, 0o644)):
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.chmod(path, mode)
+    for path in (os.path.join(folder, APP_ID + ".png"), os.path.join(folder, ".DirIcon")):
+        shutil.copyfile(icon, path)
+        os.chmod(path, 0o644)
+    put = os.path.join(folder, "usr", "bin", LINUX_PROGRAM)
+    shutil.copyfile(program, put)
+    os.chmod(put, 0o755)
+    for at, _, _ in os.walk(folder):
+        os.chmod(at, 0o755)
+    return folder
+
+
+def appimage(program, icon, out, work, runtime=None):
+    """`program` as the AppImage `out`: the runtime, then a squashfs of [appdir] (every file root's, with a fixed time:
+    the same files, the same image). `runtime`: its file (default APPIMAGE_RUNTIME, downloaded into work)"""
+    mksquashfs = shutil.which("mksquashfs")
+    if not mksquashfs:
+        fail("mksquashfs is needed for the AppImage (squashfs-tools)")
+    runtime = runtime or download(*APPIMAGE_RUNTIME, os.path.join(work, "appimage-runtime-x86_64"))
+    tree, image = appdir(program, icon, os.path.join(work, "AppDir")), os.path.join(work, "appimage.squashfs")
+    if os.path.exists(image):
+        os.remove(image)
+    env = {k: v for k, v in os.environ.items() if k != "SOURCE_DATE_EPOCH"}   # (it and the times below: refused)
+    run([mksquashfs, tree, image, "-root-owned", "-noappend", "-no-xattrs", "-no-progress", "-quiet", "-comp", "zstd",
+         "-mkfs-time", "1767225600", "-all-time", "1767225600"], env=env)
+    with open(out, "wb") as f:
+        for part in (runtime, image):
+            with open(part, "rb") as g:
+                shutil.copyfileobj(g, f, 1 << 20)
+    os.chmod(out, 0o755)
+    os.remove(image)
+    shutil.rmtree(tree)
     return out
 
 
@@ -148,12 +242,20 @@ def run(cmd, env=None, cwd=ROOT):
         fail("%s exited with %d" % (os.path.basename(cmd[0]), code))
 
 
-def bootstrap_builder(a):
+def bootstrap_builder(a, work):
     """The longshot-builder that runs from-source: --builder, else this checkout's, compiled"""
     if a.builder:
         if not os.path.isfile(a.builder):
             fail("--builder %s is not there" % a.builder)
         return os.path.abspath(a.builder)
+    if LINUX:   # (as scripts/build_linux.sh makes it: tools.lock's Rust, clang and glibc 2.35, not the PC's)
+        script = [sys.executable, "-I", os.path.join(ROOT, "scripts", "longshot_builder.py")]
+        tools, made = os.path.join(work, "linktools"), os.path.join(work, "bootstrap", "longshot-builder")
+        run(script + ["link-tools", tools])
+        run(script + ["build", "--target", "linux", "--profile", "release", "--linker",
+                      os.path.join(tools, "llvm", "bin", "clang"), "--sysroot", os.path.join(tools, "sysroot"),
+                      "--cache", os.path.join(work, "bootstrap-cache"), "--out", made])
+        return made
     cmd = [sys.executable, "-I", os.path.join(ROOT, "scripts", "dev.py"), "cargo", "--", "build", "--release",
            "--locked", "-p", "longshot-builder"] + (["-j", str(a.jobs)] if a.jobs else [])
     run(cmd)
@@ -242,8 +344,10 @@ def archive_with(archive, out, files):
 
 
 def cmd_build(a):
-    if os.name != "nt":
-        fail("the release's program is a Windows one, built on Windows (from-source builds for the PC it runs on)")
+    if os.name != "nt" and not (LINUX and os.uname().machine == "x86_64"):
+        fail("the release's programs are Windows' and x86-64 Linux's, each built on its own system")
+    if LINUX and not shutil.which("mksquashfs"):
+        fail("mksquashfs is needed for the AppImage (squashfs-tools)")   # (before the hour's work, not after)
     version = checked_version(a.version)
     work = os.path.abspath(a.work or os.path.join(ROOT, "work", "release"))
     out = os.path.abspath(a.out or os.path.join(work, "dist"))
@@ -265,12 +369,13 @@ def cmd_build(a):
     say("source: %s, %d KB, sha256 %s" % (archive, os.path.getsize(archive) >> 10, sha256_file(archive)))
 
     # 2. a builder to start from; 3. the commit's own, with what it carries
-    builder = bootstrap_builder(a)
+    builder = bootstrap_builder(a, work)
     version_dir = os.path.join(work, "version")
     env = dict(os.environ)
     env["LONGSHOT_CACHE"] = os.path.abspath(a.cache or os.path.join(work, "cache"))
-    env["LOCALAPPDATA"] = os.path.join(work, "localappdata")
-    os.makedirs(env["LOCALAPPDATA"], exist_ok=True)
+    for k in ("LOCALAPPDATA",) if not LINUX else ("XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        env[k] = os.path.join(work, "localappdata")
+        os.makedirs(env[k], exist_ok=True)
     for k in ("LONGSHOT_ROOT", "LONGSHOT_PROFILE", "RUSTUP_TOOLCHAIN", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
               "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR"):
         env.pop(k, None)
@@ -278,7 +383,7 @@ def cmd_build(a):
          "--output", "text"] + (["--jobs", str(a.jobs)] if a.jobs else []), env=env, cwd=work)
     # (the version folder's program: TotK-NS2E.exe, build_driver::play::NAMES; Longshot.exe from a builder before the
     # rename given with --builder)
-    names = [os.path.join(version_dir, n) for n in ("TotK-NS2E.exe", "Longshot.exe")]
+    names = [os.path.join(version_dir, n) for n in ((LINUX_PROGRAM,) if LINUX else ("TotK-NS2E.exe", "Longshot.exe"))]
     made = next((m for m in names if os.path.isfile(m)), names[0])
     if not os.path.isfile(made):
         fail("from-source made no %s" % made)
@@ -287,9 +392,15 @@ def cmd_build(a):
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(out)
-    setup = os.path.join(out, setup_name(version))
-    shutil.copyfile(made, setup)
-    r = subprocess.run([setup, "--version"], capture_output=True, text=True, env=env, timeout=120, cwd=work)
+    setup = os.path.join(out, setup_name(version, LINUX))
+    asked = [setup, "--version"]
+    if LINUX:
+        appimage(made, os.path.join(ROOT, "assets", "longshot.png"), setup, work)
+        # (unpacked, not mounted: a container or a CI machine may have no FUSE)
+        asked = [setup, "--appimage-extract-and-run", "--version"]
+    else:
+        shutil.copyfile(made, setup)
+    r = subprocess.run(asked, capture_output=True, text=True, env=env, timeout=300, cwd=work)
     line = (r.stdout + r.stderr).strip()
     if r.returncode or ("longshot-builder %s (source " % version) not in line:
         fail("%s --version said %r (exit %d), not version %s" % (setup, line, r.returncode, version))
@@ -299,13 +410,15 @@ def cmd_build(a):
     manifest = subprocess.run(["git", "-C", ROOT, "show", commit + ":recomplauncher.json"], capture_output=True)
     if manifest.returncode:
         fail("commit %s has no recomplauncher.json" % commit[:8])
-    launcher = recomplauncher_zip(setup, manifest.stdout, os.path.join(out, RECOMPLAUNCHER_NAME.format(version=version)))
+    zipped = (LINUX_RECOMPLAUNCHER_NAME if LINUX else RECOMPLAUNCHER_NAME).format(version=version)
+    launcher = recomplauncher_zip(made, manifest.stdout, os.path.join(out, zipped),
+                                  LINUX_PROGRAM if LINUX else RECOMPLAUNCHER_PROGRAM)
 
     # 6. SHA256SUMS
     for s in write_sums(out):
         say("%s: %s" % (SUMS, s.strip()))
     say("%s: %s, %d bytes, from commit %s" % (PROJECT, setup, os.path.getsize(setup), commit))
-    write_output(setup=setup, recomplauncher=launcher, sums=os.path.join(out, SUMS), name=setup_name(version),
+    write_output(setup=setup, recomplauncher=launcher, sums=os.path.join(out, SUMS), name=os.path.basename(setup),
                  commit=commit, dist=out)
     return 0
 
@@ -316,7 +429,8 @@ def cmd_notes(a):
     with open(NOTES_TEMPLATE, encoding="utf-8") as f:
         template = string.Template(f.read())
     setup = setup_name(version)
-    text = template.substitute(project=PROJECT, version=version, setup=setup, setup_ps=".\\" + setup, commit=commit,
+    text = template.substitute(project=PROJECT, version=version, setup=setup, setup_ps=".\\" + setup,
+                               appimage=setup_name(version, True), commit=commit,
                                commit_short=commit[:8], repository=a.repository)
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -350,6 +464,9 @@ def main(argv=None):
                    help="owner/name on GitHub (default GITHUB_REPOSITORY, else %s)" % DEFAULT_REPOSITORY)
     m = sub.add_parser("name", help="the setup file's name")
     m.add_argument("--version", required=True)
+    m.add_argument("--system", choices=("windows", "linux"), default="windows")
+    t = sub.add_parser("sums", help="SHA256SUMS of a folder's files, written into it")
+    t.add_argument("--out", required=True)
     sub.add_parser("rust", help="tools.lock's Rust version")
     a = p.parse_args(argv)
     if a.command == "build":
@@ -357,7 +474,11 @@ def main(argv=None):
     if a.command == "notes":
         return cmd_notes(a)
     if a.command == "name":
-        print(setup_name(checked_version(a.version)))
+        print(setup_name(checked_version(a.version), a.system == "linux"))
+        return 0
+    if a.command == "sums":
+        for line in write_sums(os.path.abspath(a.out)):
+            say("%s: %s" % (SUMS, line.strip()))
         return 0
     print(rust_version())
     return 0
