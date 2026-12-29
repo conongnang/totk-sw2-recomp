@@ -15,7 +15,8 @@ supported: the program says which version it wants. [System requirements](requir
 Download `TotK-NS2E-Setup-<version>-windows-x64.exe` from the project's
 [releases](https://github.com/conongnang/totk-sw2-recomp/releases), with its `SHA256SUMS` if you want to check it
 (`Get-FileHash <file>` in PowerShell gives the same SHA-256). The file is not signed, so Windows may ask before it runs
-it the first time. Where you keep the downloaded file does not matter: the setup puts its own copy in the game's folder.
+it the first time. On Linux download `TotK-NS2E-<version>-linux-x64.AppImage` instead and make it executable
+([Linux](steam-deck-playbook.md)). Where you keep the downloaded file does not matter: the setup puts its own copy in the game's folder.
 
 ## 3. The first start
 

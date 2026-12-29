@@ -38,8 +38,11 @@ Playable. What works, what is ruled out and what is next is in [docs/totk/progre
 
 ## For players
 
-On **Linux** there is no download: don't run the Windows setup through Proton, which has not been tested. Build the native
-version from source with one script instead: [Linux (from source, experimental)](#linux-from-source-experimental).
+On **Linux** (x86-64), download `TotK-NS2E-<version>-linux-x64.AppImage` from the
+[releases](https://github.com/conongnang/totk-sw2-recomp/releases), make it executable and start it: the same window as on
+Windows asks for your dump and a folder, and builds the game there. It is new and less tried than Windows'. What it needs
+and what to do when it does not start: [Steam Deck and Linux](docs/user/steam-deck-playbook.md). Don't run the Windows
+setup through Proton, which has not been tested.
 
 On Windows:
 
@@ -59,6 +62,9 @@ You need Windows 10 or later, a GPU with Vulkan 1.3 and mesh shaders (NVIDIA GeF
 setup can bring a save from TotK Recomp or an emulator, and `scripts\totk_saves.py` does the same from a terminal, a
 console's save too. More: [docs/user/](docs/user/getting-started.md).
 
+[RecompLauncher](https://recomplauncher.com) can set the game up too, on both systems: each release has a
+`-recomplauncher.zip` for it.
+
 The Insert key opens the menu: graphics, controls, mods and About. After a crash a window offers Report, which saves a
 report on your PC for an [issue](https://github.com/conongnang/totk-sw2-recomp/issues): nothing is ever sent anywhere.
 
@@ -73,10 +79,9 @@ python -I scripts\dev.py cargo -- build --release -p longshot-builder
 target\x86_64-pc-windows-gnullvm\release\longshot-builder.exe dev build --game <your dump>.nup --out work\game --work work\build --root . --output text
 ```
 
-### Linux (from source, experimental)
+### Linux (from source)
 
-The host and renderer still have Longshot's Linux side, and the game builds and starts natively on x86-64 Linux. There is
-no Linux release; one script builds it from your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler
+The game builds and runs natively on x86-64 Linux. One script builds it from a checkout and your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler
 (`build-essential`), no root, and some 15 GB: the compilers, Rust and libraries `tools.lock` pins are downloaded into
 `work/`. On AMD use a recent Mesa (26.2 or newer has worked): with Mesa 25.2.8, Ubuntu 24.04's, an RX 9070 XT lost the
 GPU while the game started, and with 26.3.2 the same PC plays the opening.

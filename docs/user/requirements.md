@@ -8,7 +8,7 @@ checks the copy you choose before it builds and names the version it wants. TotK
 
 | Component | Needed |
 |---|---|
-| **Operating system** | 64-bit Windows 10 or 11 |
+| **Operating system** | 64-bit Windows 10 or 11, or x86-64 Linux with glibc 2.35 or newer ([Linux](steam-deck-playbook.md)) |
 | **Processor** | A 6-core CPU with AVX2 (the release is prebuilt for x86-64-v3: Intel Core 4th generation (Haswell) and newer, AMD Ryzen); more cores build faster |
 | **Graphics card** | Vulkan 1.3 with **mesh shaders**: NVIDIA GeForce RTX 20 series or newer, AMD Radeon RX 6000 series or newer, Intel Arc. The game draws its foliage, grass and many effects with mesh shaders; without them the picture is broken, and the game says so at its start |
 | **Video memory** | 8 GB; more for 4K |

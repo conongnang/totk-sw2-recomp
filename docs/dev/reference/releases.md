@@ -290,11 +290,16 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
 |---|---|
 | `TotK-NS2E-Setup-<v>-windows-x64.exe` | the player's program: a self-contained Windows `longshot-builder` carrying its pack (the sources, the third-party objects, RenHDrum, the game's Rust and tools.lock's Windows tools), as a [release's](#what-a-release-is) does, made windowed. Started with no arguments it plays in its own folder, asking for the player's `.nup` the first time |
 | `TotK-NS2E-<v>-windows-x64-recomplauncher.zip` | for [RecompLauncher](#recomplauncher): the same program as `TotK-NS2E.exe`, and `recomplauncher.json`, both at the zip's top |
+| `TotK-NS2E-<v>-linux-x64.AppImage` | the same program for x86-64 Linux (glibc 2.35), in an AppImage: the pinned type2-runtime, then a squashfs of `AppRun`, the desktop entry, its icon and `usr/bin/TotK-NS2E`. With no arguments and a desktop it opens the setup, which puts the program itself in the folder the player chose; it never builds in its mount (`home.rs` `appimage`) |
+| `TotK-NS2E-<v>-linux-x64-recomplauncher.zip` | for RecompLauncher on Linux: the program as `TotK-NS2E`, executable, and `recomplauncher.json` |
 | `SHA256SUMS` | their SHA-256, `sha256sum`'s format |
 
 - **Made by** a pushed tag `v*`, or by hand (*Actions* > *Release* > *Run workflow*, with the version, which becomes
   the tag on that commit). A version with a `-` (`v0.1.0-rc.1`) is published as a prerelease. A version that has a
   release already stops the run before anything is built.
+- **Three jobs**: `windows` (`windows-latest`) and `linux` (`ubuntu-24.04`) make their system's files, `publish` takes both, writes
+  `SHA256SUMS` (`release_github.py sums`) and makes the release: one that fails publishes nothing. Linux's needs `mksquashfs` and
+  `zstd` alone; its compiler, Rust and glibc 2.35 are tools.lock's.
 - **How**, on `windows-latest`: rustup's Rust of tools.lock's version with the `x86_64-pc-windows-gnullvm` target,
   `scripts/dev.py tools`, then `release_github.py build`: `git archive` of the commit, a `longshot-builder` compiled
   from the checkout (`dev.py cargo -- build --release`), and that builder's [`from-source`](build.md#a-builder-from-source)
@@ -313,7 +318,7 @@ apply to it. More in [docs/totk/branch-ci.md](../../totk/branch-ci.md).
   `longshot_pipeline_states_shipped.bin`, so the setup's shader preparation builds those pipelines before the first
   title. No asset, or one that is not a list: a warning, and the release ships none. More in
   [docs/totk/branch-precache.md](../../totk/branch-precache.md).
-- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and README.md says so); no deltas or manifest; no Linux file; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
+- **Not as Longshot's**: unsigned (no `SHA256SUMS.sig`, and README.md says so); no deltas or manifest; no check of the number against the commits. The names (`PROJECT`, `SETUP_NAME`) are in
   `release_github.py` alone.
 - **Cached** between runs: downloads only (tools.lock's archives, checked by size and SHA-256 when used, and the cargo
   registry). What the program carries (from-source's tools, crates and objects) is downloaded and built fresh each run.

@@ -72,6 +72,14 @@ repository. The Clear fog setting (`host/totk_fog.c`) follows the idea and the p
 [TotK Clarity Patcher](https://github.com/TromptZ/Zelda-Tears-of-the-Kingdom-Clarity-Patcher), written anew; none of its code is
 here.
 
+## What the Linux release adds
+
+The release's AppImage starts with the AppImage project's runtime
+([type2-runtime](https://github.com/AppImage/type2-runtime) `20251108`, MIT, Copyright (c) 2004-23 Simon Peter and the AppImage
+contributors), a static program with [squashfuse](https://github.com/vasi/squashfuse) (BSD-2-Clause),
+[libfuse](https://github.com/libfuse/libfuse) (LGPL-2.1), zlib, zstd and musl in it. It is downloaded when a release is made
+(`scripts/release_github.py`) and is not in this repository; its source is at the links.
+
 ## What this repository does not contain
 
 No game files and nothing made from them: no executables, RomFS files, lifted or decompiled code, images, shaders,
