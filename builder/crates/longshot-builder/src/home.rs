@@ -306,13 +306,15 @@ pub fn offered(exe: &Path, pc: &Pc) -> PathBuf {
 }
 
 /// A game set up before anything was remembered of it: the newest one the builder's work folders in `cache` name.
+/// Only one with its own profile beside it: RecompLauncher's copy is built with a profile the launcher keeps elsewhere,
+/// and is the launcher's to start and to update.
 pub fn earlier(cache: &Path) -> Option<PathBuf> {
     let works = std::fs::read_dir(cache.join("work")).ok()?.flatten();
     let homes = works.filter_map(|w| {
         let out = PathBuf::from(std::fs::read_to_string(w.path().join(build_driver::layout::GAME_NOTE)).ok()?.trim());
         let home = out.parent().filter(|b| b.file_name().is_some_and(|n| n == "builds"))?.parent()?.to_path_buf();
         let built = std::fs::metadata(record(&home)).and_then(|m| m.modified()).ok()?;
-        is_home(&home).then_some((built, home))
+        play::default_profile(&home).join(play::PROFILE_FILE).is_file().then_some((built, home))
     });
     homes.max().map(|(_, h)| h)
 }
@@ -527,6 +529,8 @@ pub(crate) mod tests {
             &d.join("cache/work/b").join(build_driver::layout::GAME_NOTE),
             &d.join("home/builds/default").display().to_string(),
         );
+        assert_eq!(earlier(&d.join("cache")), None, "a launcher's copy, whose profile is elsewhere");
+        put(&play::default_profile(&d.join("home")).join(play::PROFILE_FILE), "{}");
         assert_eq!(earlier(&d.join("cache")), Some(d.join("home")));
         let _ = std::fs::remove_dir_all(&d);
     }
