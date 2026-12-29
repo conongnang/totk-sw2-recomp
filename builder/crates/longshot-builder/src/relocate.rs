@@ -62,7 +62,7 @@ pub fn plan(w: &Where, to: &Path) -> Result<Plan, String> {
     for name in [play::BUILDS, "profile"].into_iter().chain(["cache", "data"].into_iter().filter(|_| portable)) {
         t.add(tree::walk(&home.join(name)));
     }
-    for name in [home::OPTIONS, build_core::portable::MARKER, home::program_name()] {
+    for name in [home::OPTIONS, home::ICON, build_core::portable::MARKER, home::program_name()] {
         t.add(tree::walk(&home.join(name)));
     }
     // (what a link leads to would be lost to the copy)
@@ -133,7 +133,15 @@ fn copy(from: &Path, to: &Path, flush: bool) -> std::io::Result<()> {
 fn repoint(old: &Path, new: &Path) -> Result<(), String> {
     let Some(mut p) = Profile::read(new).map_err(|e| e.to_string())? else { return Ok(()) };
     if let Some(g) = p.game.as_ref().filter(|g| g.is_relative()) {
-        let at = std::path::absolute(old.join(g)).map_err(|e| e.to_string())?;
+        // (its `..` taken as folders of `old`: Linux would keep them after the old profile, which goes with the move)
+        let mut at = std::path::absolute(old).map_err(|e| e.to_string())?;
+        for c in g.components() {
+            match c {
+                std::path::Component::ParentDir => drop(at.pop()),
+                std::path::Component::CurDir => {}
+                c => at.push(c),
+            }
+        }
         p.game = Some(at);
         p.write(new).map_err(|e| e.to_string())?;
     }
