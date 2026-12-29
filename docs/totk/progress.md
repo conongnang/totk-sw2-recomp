@@ -26,8 +26,8 @@ finding a later agent needs.
   on issue 32 there asked for the log, the report and the card. **Not seen yet**: a real issue sent through a form, and what v0.7.1's and older crash windows get, whose link names no form (by GitHub's pages the list of forms: the player picks Crash and pastes). For an older issue: Actions > Issue triage >
   Run workflow, or `python -I scripts/issue_triage.py --issue N --dry-run` here.
 - **The Linux release is made: an AppImage and a zip for RecompLauncher** (2026-12-29, v0.7.0, issue 24): [linux-release.md](linux-release.md). The game
-  builds, sets up, updates and plays from both files on an RX 9070 XT. Not tried: a Steam Deck, NVIDIA or Intel cards on Linux, RecompLauncher
-  itself. `tests/run_all.py` passes there (1041 passed, 21 skipped): the 48 that failed were faults of the checks, not the game's
+  builds, sets up, updates and plays from both files on an RX 9070 XT. Issue 24's reporter plays it through RecompLauncher on
+  Bazzite 45 (an RX 5700 XT, older than the cards we list; about 57 fps at 1080p from the Temple of Time toward Thunderhead Isles, 45 with FSR 3.1 at 100 %; closed). Not tried: a Steam Deck, NVIDIA or Intel cards on Linux. `tests/run_all.py` passes there (1041 passed, 21 skipped): the 48 that failed were faults of the checks, not the game's
   ([why](linux-release.md#the-48-checks)). **Next there**: the mouse in the game's own menus.
 - **Issue 31's camera report (the Compendium photo's aim off-center): not shown here** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The detector, the
   ID picture and the photo are centred where measured; the game's own vote can miss a small object dead in the middle. Open: ultrawide photos are squeezed into 16:9.
@@ -35,7 +35,8 @@ finding a later agent needs.
   v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
   Great Sky Island, flipped every 3 s in one run on an RX 9070 XT: **124.3 to 174.2 fps**, p99 10.1 to 6.7 ms. 151 million lookups compared
-  with the old walk in the game, none differed. **Not known: the gain on the reporter's RTX 5090.** Ask for a new log of the same spot.
+  with the old walk in the game, none differed. **The reporter confirms it on an RTX 5090: 50 to
+  120 fps in their spot at the highest detail (v0.7.0; closed 2026-12-30).** Their card is at 60 %: the processor is still the limit there.
 - **Object motion costs less and misses nothing at the opening jump's ledge** (2026-12-29, after v0.7.0,
   [branch-issues-0629.md](branch-issues-0629.md)). What stands still is known as it is noted, and 8,192 draws have room (4,096 before: 1,082 were left out).
   The upscaler's other work per draw is cut too: no camera copy read back from the card's memory, pushed again or asked for twice a frame. With FSR 3.1 there,
@@ -45,11 +46,14 @@ finding a later agent needs.
   (`hos_mouse_hand_ns`). Both have a check.
 - **Issue 31, a Blood Moon at every tower launch: not reproduced, no cause shown, nothing to fix yet** (2026-12-29,
   [branch-bloodmoon31.md](branch-bloodmoon31.md)). Launches at Lookout Landing with every distance raised have about 150 MB to spare. The log now says
-  why each Blood Moon came and which settings were on. The next step is the reporter's log.
+  why each Blood Moon came and which settings were on. Closed 2026-12-30: the reporter can't try it again and sent no log; they were asked for an issue of
+  its own for the camera.
 - **Issue 30, a crash at the start: cause unknown**, as the issue holds no report. The crash window's link said the report was there when it was
-  only on the clipboard; the issue it opens names the crash and its stack now, and asks for the report.
-- **Issue 21, squares on an RX 7900 XTX**: an RX 9070 XT does not show the fault either ([branch-floor21.md](branch-floor21.md)). v0.6.2 has the
-  likely fix, the reporter ran v0.6.1: it waits for them.
+  only on the clipboard. **Issue 32 is one more** (v0.7.1, `hos_fatal` at `longshot-game.exe+0x998ab68`: the game's own stop, whose reason is the log's
+  `FATAL:` line), sent without report or log too. Both closed as `needs-info` on 2026-12-30; the script opens them again when the log comes.
+- **Issue 21, squares on an RX 7900 XTX**: an RX 9070 XT does not show the fault either ([branch-floor21.md](branch-floor21.md)). **Still there in v0.7.0**
+  (2026-12-29, their log and three screenshots, Hebra South Summit Cave): bluish or purplish lines; in v0.6.2 they were whiter and fainter. So the likely fix of v0.6.2
+  is not enough, and what changed the lines between v0.6.2 and v0.7.0 is the next clue. The only open issue.
 - **Shadows on far mountains flickered while the camera moved: found and fixed** (2026-12-28; the user's report, the first save, plainest with
   the fog cleared; older builds have it too). TotK looks far shadows up at a half-size picture of the scene's distance, which one small
   program (`d1fe98c3afb7b576`) makes of the depth buffer. With the near plane at 0.1 m a step of that depth is 4 m at 2.6 km, where the cliffs
