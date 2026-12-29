@@ -6,6 +6,10 @@
 // with them: the same identity, the nearest place (dlss_actor.h pair_by_place). A pair whose moving blocks are the same bytes
 // stands still and keeps the camera's motion, as does a shot with no pair.
 //
+// Nearly every draw stands still (at the ledge the game's opening jumps from, 5,400 of 5,500), so that is asked first, as the draw
+// is noted (still_in): what stands still needs nothing else kept, and is not paired. The lists and tables are the frame's own and
+// are used again, so a frame asks for no memory a draw.
+//
 // The method and the rule of similar() are TotK Recomp's (runtime/vk_exec_draw.c vk_mvobj_*, mo_similar), Copyright (c) 2026
 // Valiantsin Dzerakh, MIT (LICENSE-MIT); there the frame before's block is found by its address, here by the draw it belongs to.
 #pragma once
@@ -14,7 +18,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <unordered_map>
 #include <vector>
 
 #include "dlss_actor.h"
@@ -23,7 +26,7 @@
 namespace totk_motion {
 
 constexpr size_t kFrameBytes = 16u << 20;   // (a frame's blocks: past it, the frame's later draws keep the camera's motion)
-constexpr size_t kFrameShots = 4096;       // (a frame's draws kept: TotK's G-buffer has 1,900 to 3,700)
+constexpr size_t kFrameShots = 8192;       // (a frame's draws kept: TotK's G-buffer has 1,900 to 3,700, all of Great Sky Island 5,500)
 constexpr size_t kFrameDrawn = 512;        // (and drawn again)
 constexpr uint32_t kBlockBytes = 65536;
 constexpr uint32_t kAlign = 256;           // (a block's start: the largest uniform buffer alignment Vulkan allows)
@@ -32,25 +35,86 @@ struct Block {
     uint32_t at = 0, size = 0;   // in Frame::bytes; size 0: none
 };
 
+constexpr uint32_t kOwnBanks = kMovingBanks & ~(1u << kCamera);   // (what moves with the object: the camera's block is every draw's)
+
 struct Shot {
     uint64_t model = 0;      // the draw's identity, the same from frame to frame
     uint32_t banks = 0;      // what its position reads (totk_motion_spirv.h Variant::banks)
+    int still = -1;          // the frame before's shot it is, not moved (still_in; its other blocks are not kept then); -1: not known
+    int more = -1;           // the renderer's notes of it (vk_totk_motion.cpp Again), -1: none
+    int next = -1;           // the next shot of its identity (Frame::add)
     Block block[kBanks];
     dlss_actor::Placed place{};   // where it is, and which draw of its identity
+};
+
+/// Values by a 64-bit key, emptied at each frame without giving its memory back (open addressing, at most half full)
+template <class V>
+class Table {
+public:
+    void clear() {
+        n_ = 0;
+        if (++round_ == 0) slots_.clear(), round_ = 1;   // (round 0: a slot never used)
+    }
+    const V* find(uint64_t key) const {
+        if (slots_.empty()) return nullptr;
+        const Slot& s = slots_[at(key)];
+        return s.round == round_ ? &s.value : nullptr;
+    }
+    /// The key's value, V{} when it is new. Good until the next call
+    V& operator[](uint64_t key) {
+        if ((n_ + 1) * 2 > slots_.size()) grow();
+        Slot& s = slots_[at(key)];
+        if (s.round != round_) s = {key, round_, V{}}, n_++;
+        return s.value;
+    }
+
+private:
+    struct Slot {
+        uint64_t key = 0;
+        uint32_t round = 0;
+        V value{};
+    };
+    std::vector<Slot> slots_;
+    size_t n_ = 0;
+    uint32_t round_ = 1;
+
+    size_t at(uint64_t key) const {
+        const size_t mask = slots_.size() - 1;
+        size_t i = (size_t)((key * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+        while (slots_[i].round == round_ && slots_[i].key != key) i = (i + 1) & mask;
+        return i;
+    }
+    void grow() {
+        std::vector<Slot> old(std::max<size_t>(slots_.size() * 2, 1024));
+        old.swap(slots_);
+        for (Slot& s : old)
+            if (s.round == round_) slots_[at(s.key)] = s;
+    }
 };
 
 struct Frame {
     uint64_t no = 0;
     std::vector<uint8_t> bytes;
     std::vector<Shot> shots;
-    std::unordered_map<uint64_t, int> nth;   // draws of an identity so far
-    struct Known { uint64_t addr, stamp; Block block; };
-    std::unordered_map<uint64_t, Known> known;   // blocks already kept, by address and size: a model's parts share theirs
-    uint32_t left_out = 0;                       // draws there was no room for
+    struct Model { int first = -1, last = -1, n = 0; };   // an identity's shots, chained by Shot::next in the draws' order
+    Table<Model> models;
+    struct Known { uint64_t addr = 0, stamp = 0; Block block; };
+    Table<Known> known;       // blocks already kept, by address and size: a model's parts share theirs
+    uint32_t left_out = 0;    // draws there was no room for
 
     void begin(uint64_t frame) {
         no = frame, left_out = 0;
-        bytes.clear(), shots.clear(), nth.clear(), known.clear();
+        bytes.clear(), shots.clear(), models.clear(), known.clear();
+    }
+    /// A shot at the end of the list, the n-th of its identity
+    void add(const Shot& x) {
+        const int i = (int)shots.size();
+        Model& m = models[x.model];
+        if (m.last >= 0) shots[(size_t)m.last].next = i;
+        else m.first = i;
+        m.last = i;
+        shots.push_back(x);
+        shots.back().place.nth = m.n++, shots.back().next = -1;
     }
     /// A block's bytes kept: read(dst) fills them. stamp: changes when the bytes at an address may have (the same block bound
     /// for many draws is read once). size 0 when there is no room or read says no
@@ -58,9 +122,9 @@ struct Frame {
     Block keep(uint64_t addr, uint32_t size, uint64_t stamp, Read&& read) {
         size = std::min(size, kBlockBytes);
         if (!size) return {};
-        const uint64_t key = (addr ^ (uint64_t)size << 44) * 0x9E3779B97F4A7C15ull;
-        const auto it = known.find(key);
-        if (it != known.end() && it->second.addr == addr && it->second.block.size == size && it->second.stamp == stamp) return it->second.block;
+        const uint64_t key = addr ^ (uint64_t)size << 44;
+        const Known* const k = known.find(key);
+        if (k && k->addr == addr && k->block.size == size && k->stamp == stamp) return k->block;
         const size_t at = (bytes.size() + kAlign - 1) & ~(size_t)(kAlign - 1);
         if (at + size > kFrameBytes) return {};
         const size_t was = bytes.size();
@@ -129,39 +193,47 @@ struct Pair {
     int then = -1;
 };
 
-/// Each of now's shots against then's. reach: how far a copy may have moved (dlss_actor.h pair_by_place)
-inline std::vector<Pair> pair_frames(const Frame& now, const Frame& then, float reach) {
-    // (a thousand models a frame, nearly each of one copy: the copies are chained by index, and a model of one copy in both
-    // frames is paired without a list made for it)
-    struct Model {
-        uint64_t model;
-        int now = -1, then = -1;   // (its first copy in each frame; the others follow in next_now and next_then)
-        uint32_t n_now = 0, n_then = 0;
-    };
-    std::vector<Pair> out(now.shots.size());
-    std::vector<int> next_now(now.shots.size(), -1), next_then(then.shots.size(), -1);
-    std::vector<Model> models;
-    models.reserve(now.shots.size());
-    size_t slots = 16;
-    while (slots < now.shots.size() * 2) slots *= 2;
-    std::vector<int> table(slots, -1);   // (open addressing, at most half full: an index into models)
-    const auto slot_of = [&](uint64_t model) {
-        size_t at = (size_t)((model * 0x9E3779B97F4A7C15ull) >> 32) & (slots - 1);
-        while (table[at] >= 0 && models[(size_t)table[at]].model != model) at = (at + 1) & (slots - 1);
-        return at;
-    };
-    // (from the last to the first, each put in front: the chains are in the draws' order)
-    for (size_t i = now.shots.size(); i-- > 0;) {
-        int& at = table[slot_of(now.shots[i].model)];
-        if (at < 0) at = (int)models.size(), models.push_back({now.shots[i].model});
-        Model& c = models[(size_t)at];
-        next_now[i] = c.now, c.now = (int)i, c.n_now++;
+/// Whether x's blocks that move with it are the same bytes as y's. x of now, y of then
+inline bool same_blocks(const Frame& now, const Shot& x, const Frame& then, const Shot& y) {
+    for (uint32_t left = x.banks & kOwnBanks; left; left &= left - 1) {
+        const uint32_t b = (uint32_t)__builtin_ctz(left);
+        const Block &p = x.block[b], &q = y.block[b];
+        if (p.size != q.size || (p.size && std::memcmp(now.data(p), then.data(q), p.size))) return false;
     }
-    for (size_t i = then.shots.size(); i-- > 0;)
-        if (const int at = table[slot_of(then.shots[i].model)]; at >= 0) {
-            Model& c = models[(size_t)at];
-            next_then[i] = c.then, c.then = (int)i, c.n_then++;
-        }
+    return true;
+}
+
+/// The shot of then that x is, when x did not move: one of its identity with the same bytes in the blocks that move with it. -1:
+/// none found. x's model, banks and those blocks (kOwnBanks) are set; it is not in now yet. The draws come in much the same order
+/// from frame to frame, so the same n-th is looked at first, then the identity's others, a few of them: past those pair_frames says
+inline int still_in(const Frame& now, const Shot& x, const Frame& then) {
+    const Frame::Model* const was = then.models.find(x.model);
+    if (!was) return -1;
+    constexpr int kLooks = 16;
+    const Frame::Model* const seen = now.models.find(x.model);
+    // (the n-th: the one after the last shot's own. Shots of a frame are chained in order, so it is that shot's next)
+    int guess = was->first;
+    if (seen && seen->last >= 0) {
+        const int before = now.shots[(size_t)seen->last].still;
+        if (before >= 0 && then.shots[(size_t)before].next >= 0) guess = then.shots[(size_t)before].next;
+    }
+    if (same_blocks(now, x, then, then.shots[(size_t)guess])) return guess;
+    int looks = kLooks;
+    for (int j = was->first; j >= 0 && looks > 0; j = then.shots[(size_t)j].next, looks--)
+        if (j != guess && same_blocks(now, x, then, then.shots[(size_t)j])) return j;
+    return -1;
+}
+
+/// Each of now's shots against then's. reach: how far a copy may have moved (dlss_actor.h pair_by_place). What is known to stand
+/// still (Shot::still) is taken as it is, and neither it nor the shot it was is given to another
+inline std::vector<Pair> pair_frames(const Frame& now, const Frame& then, float reach) {
+    std::vector<Pair> out(now.shots.size());
+    std::vector<uint8_t> taken(then.shots.size(), 0);
+    size_t left = 0;
+    for (size_t i = 0; i < now.shots.size(); i++)
+        if (const int j = now.shots[i].still; j >= 0) out[i] = {Found::Still, j}, taken[(size_t)j] = 1;
+        else left++;
+    if (!left) return out;
     const auto pair = [&](int i, int j) {
         Pair& p = out[(size_t)i];
         p.then = j;
@@ -169,7 +241,7 @@ inline std::vector<Pair> pair_frames(const Frame& now, const Frame& then, float 
         const Shot& y = then.shots[(size_t)j];
         p.found = Found::Still;
         for (uint32_t b = 0; b < kBanks && p.found != Found::Other; b++) {
-            if (!(x.banks & kMovingBanks & ~(1u << kCamera) & 1u << b)) continue;
+            if (!(x.banks & kOwnBanks & 1u << b)) continue;
             bool changed = false;
             if (x.block[b].size != y.block[b].size ||
                 !similar(now.data(x.block[b]), then.data(y.block[b]), x.block[b].size, &changed))
@@ -179,21 +251,28 @@ inline std::vector<Pair> pair_frames(const Frame& now, const Frame& then, float 
     };
     std::vector<dlss_actor::Placed> places_now, places_then;
     std::vector<int> at_now, at_then;
-    for (const Model& c : models) {
+    std::vector<uint8_t> done(now.shots.size(), 0);   // (its identity has been seen to)
+    for (size_t first = 0; first < now.shots.size() && left; first++) {
+        const Shot& x = now.shots[first];
+        if (x.still >= 0 || done[first]) continue;
+        places_now.clear(), places_then.clear(), at_now.clear(), at_then.clear();
+        for (int i = (int)first; i >= 0; i = now.shots[(size_t)i].next)
+            if (now.shots[(size_t)i].still < 0) places_now.push_back(now.shots[(size_t)i].place), at_now.push_back(i), done[(size_t)i] = 1;
+        left -= at_now.size();
+        const Frame::Model* const was = then.models.find(x.model);
+        for (int j = was ? was->first : -1; j >= 0; j = then.shots[(size_t)j].next)
+            if (!taken[(size_t)j]) places_then.push_back(then.shots[(size_t)j].place), at_then.push_back(j);
         // (many copies, a field of one plant: every pair of them would be looked at. They keep the camera's motion)
-        if (!c.n_then || (size_t)c.n_now * c.n_then > 128 * 128) continue;
-        if (c.n_now == 1 && c.n_then == 1) {   // (what pair_by_place says of one copy and one: within the reach or not)
+        if (at_then.empty() || at_now.size() * at_then.size() > 128 * 128) continue;
+        if (at_now.size() == 1 && at_then.size() == 1) {   // (what pair_by_place says of one copy and one: within the reach or not)
             double d = 0.0;
             for (int k = 0; k < 3; k++) {
-                const double e = (double)now.shots[(size_t)c.now].place.place[k] - (double)then.shots[(size_t)c.then].place.place[k];
+                const double e = (double)places_now[0].place[k] - (double)places_then[0].place[k];
                 d += e * e;
             }
-            if (std::isfinite(d) && d <= (double)reach * (double)reach) pair(c.now, c.then);
+            if (std::isfinite(d) && d <= (double)reach * (double)reach) pair(at_now[0], at_then[0]);
             continue;
         }
-        places_now.clear(), places_then.clear(), at_now.clear(), at_then.clear();
-        for (int i = c.now; i >= 0; i = next_now[(size_t)i]) places_now.push_back(now.shots[(size_t)i].place), at_now.push_back(i);
-        for (int i = c.then; i >= 0; i = next_then[(size_t)i]) places_then.push_back(then.shots[(size_t)i].place), at_then.push_back(i);
         const std::vector<int> pairs = dlss_actor::pair_by_place(places_now, places_then, reach);
         for (size_t a = 0; a < pairs.size(); a++)
             if (pairs[a] >= 0) pair(at_now[a], at_then[(size_t)pairs[a]]);

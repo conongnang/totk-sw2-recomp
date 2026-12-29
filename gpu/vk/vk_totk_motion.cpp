@@ -118,7 +118,8 @@ struct State {
     std::map<std::string, int> refused;
     int variants = 0, pipelines = 0;
     Frame frame[2];
-    std::vector<Again> again;   // (this frame's shots', in order)
+    std::vector<Again> again;   // (this frame's, of the shots not known to stand still: Shot::more)
+    uint64_t notes = 0;         // (draws noted so far, for Clock)
     int at = 0;                 // (this frame's)
     bool taken = false;         // (this frame's draws were drawn: what follows is after the engine)
     std::chrono::steady_clock::time_point taken_at{};
@@ -317,7 +318,8 @@ void trace(const State& s, const Frame& now, const Frame& then, const std::vecto
     static const char* const word[] = {"moved", "still", "new", "other"};
     for (size_t i = 0; i < now.shots.size() && i < 600; i++) {
         const Shot& x = now.shots[i];
-        const Again& a = s.again[i];
+        if (x.more < 0) continue;   // (it stands still)
+        const Again& a = s.again[(size_t)x.more];
         char changed[96];
         int n = 0;
         changed[0] = 0;
@@ -325,6 +327,7 @@ void trace(const State& s, const Frame& now, const Frame& then, const std::vecto
         if (pairs[i].then >= 0)
             for (uint32_t b = 0; b < kBanks && n < 80; b++) {
                 const Block &p = x.block[b], &q = then.shots[(size_t)pairs[i].then].block[b];
+                if (!p.size || !q.size) continue;   // (what a draw that stood still did not keep)
                 if ((x.banks >> b & 1) && b != 1 && (p.size != q.size || std::memcmp(now.data(p), then.data(q), p.size)))
                     n += snprintf(changed + n, sizeof changed - (size_t)n, " c%u", b);
             }
@@ -351,11 +354,14 @@ void report(State& s) {
     s.n = {};
 }
 
+/// The time to its end, added to ns: every time (of 1), or one time of `of`, that one counted for them all
 struct Clock {
     uint64_t& ns;
-    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-    ~Clock() { ns += (uint64_t)(std::chrono::steady_clock::now() - t0).count(); }
+    uint32_t of = 1;   // (0: not this time)
+    std::chrono::steady_clock::time_point t0 = of ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    ~Clock() { if (of) ns += (uint64_t)(std::chrono::steady_clock::now() - t0).count() * of; }
 };
+constexpr uint32_t kTimed = 16;   // (thousands of draws a frame: reading the clock twice for each was a tenth of the noting)
 
 }   // namespace
 
@@ -392,7 +398,7 @@ static PipeWant pipe_want(const NvnState& s, const TotkMotionDraw& m, const Shap
 void totk_motion_note(const NvnState& s, const Program& p, const DrawArgs& d, const TotkMotionDraw& m, void* wants) {
     State& t = st();
     std::lock_guard lk(t.mu);
-    const Clock clock{t.n.ns_note};
+    const Clock clock{t.n.ns_note, t.notes++ % kTimed ? 0 : kTimed};
     const uint64_t frame = texture_frame_no();
     if (t.frame[t.at].no != frame) {   // (a new frame; the last, if nothing took it, is the frame before)
         t.at ^= 1;
@@ -408,66 +414,83 @@ void totk_motion_note(const NvnState& s, const Program& p, const DrawArgs& d, co
         f.left_out++;
         return;
     }
-    Again a;
-    // (most draws' pipeline is there already: what it is made from is put together only when it is not, pipe_want)
-    uint64_t key = mix(mix(0, (uint64_t)(uintptr_t)&shape), class_of(m.topology));
-    for (uint32_t i = 0; i < 16; i++) {
-        if (!(shape.inputs >> i & 1)) continue;
+    uint32_t streams = 0;
+    for (uint32_t left = shape.inputs & 0xffff; left; left &= left - 1) {
+        const uint32_t i = (uint32_t)__builtin_ctz(left);
         const nvn_va_st at = *reinterpret_cast<const nvn_va_st*>(&s.vattr[i]);
         if (m.attribute[i] == VK_FORMAT_UNDEFINED || at.stream >= 15 || !s.vbuf[at.stream].address) {
             t.n.no_attribute++;
             return;
         }
-        key = mix(mix(key, (uint64_t)i << 32 | (uint32_t)m.attribute[i]), (uint64_t)at.stream << 32 | (at.offset & 0x3FFF));
-        a.streams |= 1u << at.stream;
-    }
-    for (uint32_t b = 0; b < 15; b++) {
-        if (!(a.streams >> b & 1)) continue;
-        const uint32_t divisor = s.vstream[b].divisor;
-        key = mix(key, (uint64_t)b << 32 | divisor);
-        a.stream[b] = {s.vbuf[b].address, s.vbuf[b].size, s.vstream[b].stride};
+        streams |= 1u << at.stream;
     }
     Shot x;
     x.banks = shape.banks;
     const uint64_t stamp = ub_generation();
-    for (uint32_t b = 1; b < kBanks; b++) {
-        if (!(shape.banks >> b & 1)) continue;
-        if (b == 1) {   // (the shader's own constants)
-            const std::vector<uint8_t>& c1 = shape.c1;   // (as long as a block is bound: shape_of)
-            x.block[b] = f.keep((uint64_t)(uintptr_t)&shape, (uint32_t)c1.size(), 0, [&](uint8_t* to) { return std::memcpy(to, c1.data(), c1.size()), true; });
-        } else {   // (as vk_draw.cpp uniform_range binds it)
-            const nvn_p_bind_buf& u = s.ubo[0][b - 3];
-            if (!u.addr) return;
-            const uint64_t reads = shape.used[b] ? std::max<uint64_t>(shape.used[b], 16) : std::max<uint64_t>(u.size, 16);
-            const uint32_t n = (uint32_t)std::min<uint64_t>({reads, u.size ? std::max<uint64_t>(u.size, 16) : reads, kBlockBytes,
-                                                            dev.props.limits.maxUniformBufferRange});
-            x.block[b] = f.keep(u.addr, n, stamp, [&](uint8_t* to) { return ub_read(u.addr, to, n); });
+    // The blocks of `banks` that the variant reads, kept in x. false: one is not bound or has no room, the draw is left out
+    const auto keep = [&](uint32_t banks) {
+        for (uint32_t left = shape.banks & banks; left; left &= left - 1) {
+            const uint32_t b = (uint32_t)__builtin_ctz(left);
+            if (b == 1) {   // (the shader's own constants)
+                const std::vector<uint8_t>& c1 = shape.c1;   // (as long as a block is bound: shape_of)
+                x.block[b] = f.keep((uint64_t)(uintptr_t)&shape, (uint32_t)c1.size(), 0, [&](uint8_t* to) { return std::memcpy(to, c1.data(), c1.size()), true; });
+            } else {   // (as vk_draw.cpp uniform_range binds it)
+                const nvn_p_bind_buf& u = s.ubo[0][b - 3];
+                if (!u.addr) return false;
+                const uint64_t reads = shape.used[b] ? std::max<uint64_t>(shape.used[b], 16) : std::max<uint64_t>(u.size, 16);
+                const uint32_t n = (uint32_t)std::min<uint64_t>({reads, u.size ? std::max<uint64_t>(u.size, 16) : reads, kBlockBytes,
+                                                                dev.props.limits.maxUniformBufferRange});
+                x.block[b] = f.keep(u.addr, n, stamp, [&](uint8_t* to) { return ub_read(u.addr, to, n); });
+            }
+            if (!x.block[b].size) return f.left_out++, false;
         }
-        if (!x.block[b].size) {
-            f.left_out++;
-            return;
-        }
-    }
+        return true;
+    };
+    // (what moves with it, and the camera: the next frame reads those as this one had them, should it move then)
+    if (!keep(kMovingBanks)) return;
     // (the camera's block is not in the identity, nor any block's address: the game may write them elsewhere each frame)
     x.model = mix(mix(mix(mix(mix(0, p.key), d.ibuf), (uint64_t)(uint32_t)d.count << 32 | (uint32_t)d.base_vertex), (uint64_t)(uint32_t)d.instances),
-                  shape.inputs ? a.stream[(uint32_t)__builtin_ctz(a.streams)].addr : 0);
+                  streams ? s.vbuf[(uint32_t)__builtin_ctz(streams)].address : 0);
+    // Most draws stand still, and are done here: they are not drawn again, so what that needs is not put together
+    const Frame& then = t.frame[t.at ^ 1];
+    x.still = still_in(f, x, then);
+    if (x.still >= 0) {
+        std::memcpy(x.place.place, then.shots[(size_t)x.still].place.place, sizeof x.place.place);   // (the same bytes: the same place)
+        f.add(x);
+        return;
+    }
+    if (!keep(~kMovingBanks)) return;
     const Block &c7 = x.block[kPlace], &c5 = x.block[kBones];
     place_of_blocks(c7.size ? f.data(c7) : nullptr, c7.size, c5.size ? f.data(c5) : nullptr, c5.size, x.place.place);
-    x.place.nth = f.nth[x.model]++;
 
+    x.more = (int)t.again.size();
+    Again& a = t.again.emplace_back();
+    a.streams = streams;
+    // (most draws' pipeline is there already: what it is made from is put together only when it is not, pipe_want)
+    uint64_t key = mix(mix(0, (uint64_t)(uintptr_t)&shape), class_of(m.topology));
+    for (uint32_t i = 0; i < 16; i++) {
+        if (!(shape.inputs >> i & 1)) continue;
+        const nvn_va_st at = *reinterpret_cast<const nvn_va_st*>(&s.vattr[i]);
+        key = mix(mix(key, (uint64_t)i << 32 | (uint32_t)m.attribute[i]), (uint64_t)at.stream << 32 | (at.offset & 0x3FFF));
+    }
+    for (uint32_t b = 0; b < 15; b++) {
+        if (!(streams >> b & 1)) continue;
+        const uint32_t divisor = s.vstream[b].divisor;
+        key = mix(key, (uint64_t)b << 32 | divisor);
+        a.stream[b] = {s.vbuf[b].address, s.vbuf[b].size, s.vstream[b].stride};
+    }
     std::unique_ptr<Pipe>& pipe = t.pipes[key];
     if (!pipe) {
         pipe = std::make_unique<Pipe>();
         if (mode() == 2) pipe->done.store(true, std::memory_order_release);   // (counting: none made)
-        else jobs_push_late([to = pipe.get(), want = pipe_want(s, m, shape, a.streams)] { make_pipe(*to, want); }, nullptr,
+        else jobs_push_late([to = pipe.get(), want = pipe_want(s, m, shape, streams)] { make_pipe(*to, want); }, nullptr,
                             [to = pipe.get()]() noexcept { to->done.store(true, std::memory_order_release); });
     }
     a.depth = m.depth, a.shape = &shape, a.pipe = pipe.get(), a.program = p.key;
     a.ibuf = d.ibuf, a.itype = d.itype, a.count = d.count, a.base_vertex = d.base_vertex, a.base_instance = d.base_instance;
     a.instances = std::max(1, d.instances);
     a.topology = m.topology, a.restart = m.restart, a.cull = m.cull, a.front = m.front, a.near_z = m.near_z, a.far_z = m.far_z;
-    f.shots.push_back(x);
-    t.again.push_back(a);
+    f.add(x);
 }
 
 int totk_motion_draw(VkCommandBuffer cmd, const Texture* depth, VkImageView view, VkImageLayout layout, VkSampler point,
@@ -504,7 +527,7 @@ int totk_motion_draw(VkCommandBuffer cmd, const Texture* depth, VkImageView view
         case Found::Other: t.n.other++; continue;
         case Found::Moved: break;
         }
-        const Again& a = t.again[i];
+        const Again& a = t.again[(size_t)now.shots[i].more];
         if (a.depth != depth) continue;
         if (draws.size() >= kFrameDrawn) {
             t.n.left_out++;
@@ -570,7 +593,7 @@ int totk_motion_draw(VkCommandBuffer cmd, const Texture* depth, VkImageView view
     size_t info = 0;
     VkPipeline bound = VK_NULL_HANDLE;
     for (const Ready& r : draws) {
-        const Again& a = t.again[r.i];
+        const Again& a = t.again[(size_t)now.shots[r.i].more];
         if (bound != a.pipe->pipeline) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = a.pipe->pipeline);
         // (upside down as the game's draws are, vk_draw.cpp dynamic_state; and moved by the jitter, which the scene was drawn with
         // and the blocks as the game wrote them do not have)

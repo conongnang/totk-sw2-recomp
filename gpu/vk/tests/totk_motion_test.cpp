@@ -21,7 +21,8 @@ void need(bool ok, const char* why) {
 }
 int reads = 0;
 /// A draw of `model` whose place block (c7) is the identity at x, y, z, its materials (c11) of its own
-void draw(Frame& f, uint64_t model, float x, float y, float z, float material = 0.0f, uint32_t size = 64) {
+/// then: the frame before, as the renderer asks it whether the draw stands still
+void draw(Frame& f, uint64_t model, float x, float y, float z, float material = 0.0f, uint32_t size = 64, const Frame* then = nullptr) {
     Shot s;
     s.model = model, s.banks = 1u << kCamera | 1u << kPlace | 1u << 11;
     float m[16] = {1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z};
@@ -29,8 +30,8 @@ void draw(Frame& f, uint64_t model, float x, float y, float z, float material = 
     s.block[kPlace] = f.keep(0x1000 * (f.shots.size() + 1), size, 1, [&](uint8_t* d) { return reads++, std::memcpy(d, m, size), true; });
     s.block[11] = f.keep(0x900000 + f.shots.size() * 64, 16, 1, [&](uint8_t* d) { return std::memcpy(d, c11, 16), true; });
     place_of_blocks(f.data(s.block[kPlace]), size, nullptr, 0, s.place.place);
-    s.place.nth = f.nth[model]++;
-    f.shots.push_back(s);
+    if (then) s.still = still_in(f, s, *then);
+    f.add(s);
 }
 /// pair_frames as it is meant: every model's copies in both frames given to pair_by_place, one model at a time
 std::vector<int> by_the_rule(const Frame& now, const Frame& then, float reach) {
@@ -122,6 +123,41 @@ int main() {
             need((got[i].found == Found::New) == (want[i] < 0), "a pair that says New, or no pair that does not");
         }
     }
+    // what is known to stand still as it is noted. A row of one model's copies, the ones past the first few drawn in the frame
+    // before's order: each its own; the last of them moves, by the place its neighbour had
+    Frame row, next;
+    row.begin(1), next.begin(2);
+    for (int k = 0; k < 40; k++) draw(row, 9, (float)k * 0.5f, 0, 0);
+    for (int k = 0; k < 40; k++) draw(next, 9, (float)k * 0.5f + (k == 39 ? 0.3f : 0.0f), 0, 0, (float)k, 64, &row);
+    const std::vector<Pair> q = pair_frames(next, row, 1.0f);
+    for (int k = 0; k < 40; k++) {
+        need(next.shots[(size_t)k].still == (k == 39 ? -1 : k), "a copy that stands still is known by its bytes, and one that moved is not");
+        need(q[(size_t)k].then == k && q[(size_t)k].found == (k == 39 ? Found::Moved : Found::Still), "a copy that moved among those that stand still");
+    }
+    // drawn in the other order, and one of them gone: the others are still found or left to the pairs, never given one that moved
+    Frame other;
+    other.begin(3);
+    for (int k = 39; k > 0; k--) draw(other, 9, (float)k * 0.5f + (k == 39 ? 0.3f : 0.0f), 0, 0, 0.0f, 64, &next);
+    const std::vector<Pair> back = pair_frames(other, next, 1.0f);
+    for (int k = 0; k < 39; k++)
+        need(back[(size_t)k].then == 39 - k && back[(size_t)k].found == Found::Still, "copies drawn in the other order are their own");
+    // one that came to 0.1 from a neighbour that stands still at 0: it was at 0.9, the nearer place was the neighbour's own
+    Frame two, went;
+    two.begin(1), went.begin(2);
+    draw(two, 6, 0, 0, 0), draw(two, 6, 0.9f, 0, 0);
+    draw(went, 6, 0, 0, 0, 0.0f, 64, &two), draw(went, 6, 0.1f, 0, 0, 0.0f, 64, &two);
+    const std::vector<Pair> w = pair_frames(went, two, 1.0f);
+    need(w[0].found == Found::Still && w[0].then == 0 && w[1].found == Found::Moved && w[1].then == 1, "the place of what stands still is given to no other");
+    // the same moved, for a frame, then standing still where it went: still, and moving again after it: moved from there
+    Frame on[4];
+    const float at_x[4] = {0, 0.25f, 0.25f, 0.5f};
+    for (int k = 0; k < 4; k++) {
+        on[k].begin((uint64_t)k + 1);
+        draw(on[k], 8, at_x[k], 0, 0, 0.0f, 64, k ? &on[k - 1] : nullptr);
+        if (k) need(pair_frames(on[k], on[k - 1], 1.0f)[0].found == (k == 2 ? Found::Still : Found::Moved), "a thing that stops and goes again");
+    }
+    need(on[2].shots[0].still == 0 && on[2].shots[0].place.place[0] == 0.25f, "what stands still has its place for the next frame");
+
     // the ledge the opening jump starts from: 5,500 draws that write the scene's depth, nearly all of them standing still. All have
     // room, and what stands still asks for no memory of its own: only for lists as long as the frame, at most a few dozen times
     Frame turn[2];
@@ -130,7 +166,7 @@ int main() {
         Frame &now = turn[frame & 1], &then = turn[~frame & 1];
         const size_t before = made;
         now.begin((uint64_t)frame);
-        for (int k = 0; k < 5500 && now.shots.size() < kFrameShots; k++) draw(now, 1000 + (uint64_t)k, (float)k, 0, 0);
+        for (int k = 0; k < 5500 && now.shots.size() < kFrameShots; k++) draw(now, 1000 + (uint64_t)k, (float)k, 0, 0, 0.0f, 64, &then);
         still = 0;
         for (const Pair& q : pair_frames(now, then, 1.0f)) still += q.found == Found::Still;
         asked = made - before;
