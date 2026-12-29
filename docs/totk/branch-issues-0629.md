@@ -28,7 +28,8 @@ At Great Sky Island the render thread's time in commands went from 4.1 to 1.9 ms
 **Not known**: the gain on the reporter's 9800X3D and RTX 5090. Ask for a log of the same spot, and one with `RX_VK_UB_INDEX=0`.
 
 - `ub-sky1` is not a measurement: it stood on the map screen (583 draws). Check the draws of both sides before believing an A/B.
-- The scene: a copy of `work\profile-ukouh`; after one trip its save loads at Great Sky Island, so the script is only the presses that load it.
+- The scene: the profile `work\profile-skyisland`, whose save loads there, run by `work\ub-sky.ps1` (neither is tracked). The logs are in
+  `work\issues-0629\`.
 
 ## Issue 24, Linux: two files did not compile
 
