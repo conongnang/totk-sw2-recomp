@@ -18,8 +18,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use ui::{Chosen, FolderSaid, Held, Module, PcFound, Setup, SetupEnd, SetupHost, Tool, ToolEnd};
 
-/// The upscalers offered, in the window's order.
-const OFFERED: [Upscaler; 3] = [Upscaler::Dlss, Upscaler::Fsr4, Upscaler::Xess];
+/// The upscalers offered, in the window's order. (Intel has no XeSS library for Linux: build_driver::runtimes)
+const OFFERED: &[Upscaler] = if cfg!(windows) {
+    &[Upscaler::Dlss, Upscaler::Fsr4, Upscaler::Xess]
+} else {
+    &[Upscaler::Dlss, Upscaler::Fsr4]
+};
 
 /// A play about to begin.
 pub struct Start<'a> {
@@ -43,16 +47,17 @@ pub enum Next {
     Stop(i32),
 }
 
-/// The vendor whose licence `u` needs.
+/// The vendor whose licence `u` needs on this system (none on Linux for FSR 4: the player's own library is loaded).
 fn vendor(u: Upscaler) -> Option<Vendor> {
-    runtimes::vendors(&[u], true, false).pop()
+    runtimes::vendors(&[u], cfg!(windows), false).pop()
 }
 
 /// What an upscaler is, for the player.
 fn what(u: Upscaler) -> &'static str {
     match u {
         Upscaler::Dlss => "For GeForce RTX cards. Also DLAA and DLSS's sharper anti-aliasing at full resolution.",
-        Upscaler::Fsr4 => "Best on Radeon RX 9000; lighter models run on older Radeon cards.",
+        Upscaler::Fsr4 if cfg!(windows) => "Best on Radeon RX 9000; lighter models run on older Radeon cards.",
+        Upscaler::Fsr4 => "Only with an FSR 4 library for Vulkan of your own: AMD publishes none for Linux.",
         Upscaler::Xess => "Best on Intel Arc; runs on other recent cards too.",
     }
 }
@@ -79,6 +84,7 @@ fn modules(
     let size = |u: Upscaler| match vendor(u).filter(|_| built.1).map(Vendor::version) {
         Some(v) if built.0.contains(&u) => format!("Installed ({v})"),
         None if built.0.contains(&u) => "Installed".into(),
+        _ if runtimes::download_bytes(u, cfg!(windows)) == 0 => "Your own library".into(),
         _ if cached.contains(&u) => "Its files are on this PC".into(),
         _ => format!("{} MB download", runtimes::download_bytes(u, cfg!(windows)).div_ceil(1_000_000)),
     };
@@ -91,7 +97,7 @@ fn modules(
         url: vendor(u).map(Vendor::license_url).unwrap_or_default(),
         on: chosen.contains(&u) && vendor(u).is_none_or(|v| accepted.contains(&v)),
     };
-    OFFERED.into_iter().map(one).collect()
+    OFFERED.iter().copied().map(one).collect()
 }
 
 /// The upscalers of the game built in `version`, and whether `release` built it.
@@ -124,12 +130,12 @@ fn held(dir: &Path, release: Option<&str>) -> Option<Held> {
 /// The upscalers whose files are in the builder's cache.
 fn cached() -> Vec<Upscaler> {
     let cache = layout::cache_root(build_driver::env_os);
-    OFFERED.into_iter().filter(|u| runtimes::files_cached(*u, cfg!(windows), &cache)).collect()
+    OFFERED.iter().copied().filter(|u| runtimes::files_cached(*u, cfg!(windows), &cache)).collect()
 }
 
 /// The upscalers ticked in the window.
 fn ticked(c: &Chosen) -> Vec<Upscaler> {
-    let mut v: Vec<_> = OFFERED.into_iter().zip(&c.modules).filter(|(_, on)| **on).map(|(u, _)| u).collect();
+    let mut v: Vec<_> = OFFERED.iter().copied().zip(&c.modules).filter(|(_, on)| **on).map(|(u, _)| u).collect();
     v.sort();
     v
 }
@@ -260,7 +266,7 @@ fn host(s: &Start, options: bool, rebuild: Arc<AtomicBool>) -> SetupHost {
                 said.retain(|s| !matches!(s, FolderSaid::Good(_)));
                 blocked.clear();
             }
-            PcFound { fits: OFFERED.into_iter().map(|u| fits(u).to_string()).collect(), said, blocked }
+            PcFound { fits: OFFERED.iter().copied().map(|u| fits(u).to_string()).collect(), said, blocked }
         }),
         usage: Arc::new(|| format!("{:.1} GB", storage::clearable(&places()) as f64 / 1e9)),
         tool: Arc::new(move |t, say| tool(t, &version, &profile, &rebuild, say)),
@@ -833,20 +839,27 @@ mod tests {
         let none = (vec![], false);
         let modules = |chosen: &[Upscaler], accepted: &[Vendor]| modules(chosen, accepted, &none, &[]);
         assert!(modules(&[], &Vendor::ALL).iter().all(|m| !m.on), "accepted before, not chosen now");
-        assert!(modules(&OFFERED, &[]).iter().all(|m| !m.on), "chosen, its licence not accepted at this pin");
-        assert!(modules(&OFFERED, &[]).iter().all(|m| !m.licence.is_empty() && m.url.starts_with("https://")));
+        assert!(modules(OFFERED, &[]).iter().all(|m| !m.on || m.licence.is_empty()), "its licence not accepted at this pin");
+        assert!(modules(OFFERED, &[]).iter().all(|m| m.licence.is_empty() == m.url.is_empty()));
+        assert!(modules(OFFERED, &[]).iter().all(|m| !m.licence.is_empty() || !cfg!(windows)));
         assert_eq!(modules(&[Upscaler::Fsr4], &[Vendor::Amd]).iter().filter(|m| m.on).count(), 1);
         // (one that is there says so, and is still not ticked by it)
         let there = super::modules(&[], &Vendor::ALL, &(vec![Upscaler::Dlss], true), &[Upscaler::Fsr4]);
         let said: Vec<_> = there.iter().map(|m| (m.size.as_str(), m.installed, m.on)).collect();
         assert_eq!(said[0], ("Installed (310.9.16)", true, false));
-        assert_eq!(said[1], ("Its files are on this PC", false, false));
-        assert!(said[2].0.ends_with(" MB download"));
+        let fsr4 = if cfg!(windows) { "Its files are on this PC" } else { "Your own library" };
+        assert_eq!(said[1], (fsr4, false, false));
+        if cfg!(windows) {
+            assert!(said[2].0.ends_with(" MB download"));
+        } else {
+            assert_eq!(said.len(), 2, "no XeSS on Linux");
+        }
         assert_eq!(super::modules(&[], &[], &(vec![Upscaler::Dlss], false), &[])[0].size, "Installed");
         let none = settings(&chosen(&[false; 3]));
         assert_eq!((none.upscalers, none.licenses), (Some(vec![]), Some(vec![])));
         let one = settings(&chosen(&[false, true, false]));
-        assert_eq!((one.upscalers, one.licenses), (Some(vec![Upscaler::Fsr4]), Some(vec![Vendor::Amd])));
+        let amd = if cfg!(windows) { vec![Vendor::Amd] } else { vec![] };
+        assert_eq!((one.upscalers, one.licenses), (Some(vec![Upscaler::Fsr4]), Some(amd)));
     }
 
     #[test]
@@ -937,7 +950,7 @@ mod tests {
             (there.game.as_deref(), there.portable, there.start),
             (Some(d.join("g.nup").as_path()), true, c.start)
         );
-        assert_eq!(there.modules.iter().map(|m| m.on).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(there.modules.iter().map(|m| m.on).collect::<Vec<_>>(), [true, false, false][..OFFERED.len()]);
         assert_eq!(held(&d.join("nothing"), None), None);
         std::fs::rename(d.join("g.nup"), d.join("moved.nup")).unwrap();
         assert_eq!(held(&to, None).unwrap().game, None, "a game file that is gone is chosen again");
