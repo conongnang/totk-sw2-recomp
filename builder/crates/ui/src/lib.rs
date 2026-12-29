@@ -186,11 +186,13 @@ impl Ui {
         }
         let (tx, rx) = mpsc::channel();
         let me = self.clone();
-        let spawned = std::thread::Builder::new().name("ui".into()).spawn(move || ui_thread(tx, &me));
-        let r = match spawned {
-            Ok(_) => rx.recv().unwrap_or_else(|_| Err(NoWindow("the window thread stopped".into()))),
-            Err(e) => Err(NoWindow(e.to_string())),
-        };
+        // (Linux: what winit would panic without, before it asks for it)
+        let r = build_core::x11_libs::ready().map_err(NoWindow).and_then(|()| {
+            match std::thread::Builder::new().name("ui".into()).spawn(move || ui_thread(tx, &me)) {
+                Ok(_) => rx.recv().unwrap_or_else(|_| Err(NoWindow("the window thread stopped".into()))),
+                Err(e) => Err(NoWindow(e.to_string())),
+            }
+        });
         st.started = Some(r.clone());
         r
     }
@@ -648,8 +650,14 @@ impl Pages for UiPages<'_> {
 
 /// The UI thread: Slint's winit back end with its software renderer, the windows made (hidden), then its event loop
 /// for as long as the builder runs (winit makes one event loop a process).
+/// Why the windows could not be made, of a panic (winit's own on a system without what it needs).
+fn panicked(e: &(dyn std::any::Any + Send)) -> NoWindow {
+    let said = e.downcast_ref::<String>().map(String::as_str).or_else(|| e.downcast_ref::<&str>().copied());
+    NoWindow(said.unwrap_or("the window thread stopped").to_string())
+}
+
 fn ui_thread(ready: mpsc::Sender<Result<(), NoWindow>>, ui: &Ui) {
-    let made = (|| -> Result<Windows, NoWindow> {
+    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Windows, NoWindow> {
         let no = |e: slint::PlatformError| NoWindow(e.to_string());
         slint::BackendSelector::new()
             .backend_name("winit".into())
@@ -680,8 +688,8 @@ fn ui_thread(ready: mpsc::Sender<Result<(), NoWindow>>, ui: &Ui) {
         let weak = w.page.as_weak();
         draw_what_comes_in(w.page.window(), move || weak.upgrade().iter().for_each(PageWindow::invoke_again));
         Ok(w)
-    })();
-    match made {
+    }));
+    match made.unwrap_or_else(|e| Err(panicked(&*e))) {
         Ok(w) => {
             WINDOWS.with(|cell| *cell.borrow_mut() = Some(w));
             let _ = ready.send(Ok(()));
@@ -703,6 +711,14 @@ mod tests {
         assert_eq!(left_text(Some(20)), "less than a minute left");
         assert_eq!(left_text(Some(61)), "about 2 min left");
         assert_eq!(left_text(Some(6000)), "about 1 h 40 min left");
+    }
+
+    #[test]
+    fn a_window_that_panicked_says_what_it_missed() {
+        let of = |f: fn()| panicked(&*std::panic::catch_unwind(f).unwrap_err()).0;
+        assert_eq!(of(|| panic!("no {}", "libxkbcommon-x11.so")), "no libxkbcommon-x11.so");
+        assert_eq!(of(|| panic!("X server missing XKB extension")), "X server missing XKB extension");
+        assert_eq!(of(|| std::panic::panic_any(7)), "the window thread stopped");
     }
 
     #[test]

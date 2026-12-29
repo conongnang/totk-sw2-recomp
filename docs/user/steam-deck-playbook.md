@@ -27,6 +27,9 @@ game's folder, or *Setup options* in the menu entry's right-click menu.
 `./TotK-NS2E-<version>-linux-x64.AppImage --appimage-extract-and-run`. Once the game is set up, the program in its folder
 needs no FUSE.
 
+**Nothing opens with v0.7.1 or v0.7.0 on X11**: those need a library some systems lack. Install it (`libxkbcommon-x11-0` on Debian, Ubuntu,
+Mint and openSUSE, `libxkbcommon-x11` on Fedora and Arch) or take a newer release, which brings it along.
+
 **From a terminal, without a window**:
 
 ```sh

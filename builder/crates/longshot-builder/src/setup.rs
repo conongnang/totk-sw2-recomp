@@ -496,6 +496,17 @@ fn place(home: &Path) -> String {
     format!("In {}{}.", home.display(), free.unwrap_or_default())
 }
 
+/// What an AppImage's player reads when its setup can't open a window: why, and the setup without one.
+fn windowless(why: &ui::NoWindow, image: &Path) -> String {
+    format!(
+        "The setup's window could not open: {}.\n\nWithout it, a terminal sets the game up (whole paths; the AppImage's \
+         own folder is read only):\n\n\"{image}\" build --game <your .nup file or dump folder> --profile <a \
+         folder>/profile --builds-dir <a folder>/builds\n\nThe same with play in place of build, and no --game, plays it.",
+        why.0,
+        image = image.display()
+    )
+}
+
 /// Before a person's play: what is left to choose, asked. `options`: the setup options asked for.
 pub fn before(s: &Start, options: bool) -> Next {
     let go = || Next::Play(Box::default(), None);
@@ -589,8 +600,18 @@ pub fn before(s: &Start, options: bool) -> Next {
     let host = host(s, setup.options, rebuild.clone());
     loop {
         let (chosen, start) = match crate::after::ui().setup(&setup, &host) {
-            // (no window: the play says in text what is missing)
-            Err(_) => return go(),
+            // (no window: why, and from an AppImage, whose own folder can hold no game, what to do instead. Elsewhere
+            // the play says in text what is missing)
+            Err(e) => {
+                let image =
+                    std::env::var_os("APPIMAGE").filter(|_| home::appimage(s.exe, &|k| std::env::var_os(k)).is_some());
+                if let Some(image) = image.filter(|_| choose_folder) {
+                    crate::play::say(&windowless(&e, Path::new(&image)), true, true);
+                    return Next::Stop(crate::play::NOT_BUILT);
+                }
+                eprintln!("totk-ns2e: {e}");
+                return go();
+            }
             Ok(SetupEnd::Left) => return Next::Stop(0),
             Ok(SetupEnd::Closed(c)) => {
                 // (kept for the next time; nothing of a portable game goes in the player's own folder)
@@ -832,6 +853,19 @@ mod tests {
             spare: false,
             bring: false,
         }
+    }
+
+    #[test]
+    fn an_appimage_without_a_window_says_why_and_what_a_terminal_does() {
+        let said =
+            windowless(&ui::NoWindow("this PC has no libxkbcommon-x11".into()), Path::new("/home/p/a b.AppImage"));
+        assert!(said.starts_with("The setup's window could not open: this PC has no libxkbcommon-x11.\n"), "{said}");
+        assert!(said.contains("\"/home/p/a b.AppImage\" build --game "), "{said}");
+        // (its options are the program's own)
+        for option in ["--profile <", "--builds-dir <"] {
+            assert!(said.contains(option), "{said}");
+        }
+        assert!(!said.contains("RecompLauncher") && !said.contains("longshot-builder"), "{said}");
     }
 
     #[test]

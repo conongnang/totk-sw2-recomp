@@ -34,6 +34,26 @@ Done 2026-12-29 on a Linux PC (Bazzite, Fedora 45, RX 9070 XT, Mesa 26.3.3, KDE 
 - DLSS and an own FSR 4 library on Linux.
 - The setup's file dialogs, and moving or removing the game from its window, by hand: the tests cover the last two.
 
+## The catalog's test, and X11 without libxkbcommon-x11
+
+AppImage's catalog tried v0.7.1 on 2026-12-29 ([its report](https://github.com/AppImage/appimage.github.io/pull/14810), Ubuntu 22.04, Xvfb): **no window**. winit opens
+libxkbcommon-x11 by name on X11 and panics when there is none; the program went on without a window, said the game was not set up, to a
+terminal alone, and ended. Any X11 desktop without that library does the same; Wayland never asks for it. The release's own check asked `--version` alone.
+
+- **The AppImage carries it** with libxkbcommon and libxcb-xkb (Ubuntu 22.04's), and the setup puts them in the game's folder, `TotK NS2E libs`: the
+  program there is started without the AppImage. They are used only where the system has none (`build-core/src/x11_libs.rs`). All three
+  together: the two of libxkbcommon share structures and must be of one version. RecompLauncher's zip has none: it opens no windows.
+- **No window, for any reason, is said**: what is missing and its package, from an AppImage with the terminal's way to set up; in zenity or kdialog where there is
+  one. A panic of winit's is a reason too, not an end.
+- **The release opens the window before it publishes** (`scripts/linux_window_check.sh`): the AppImage, the program in a game's folder, and the program
+  alone, which must name the package.
+
+**Not run on Linux yet**, as the PC it was written on has none: the packages' download, the loader and the window check. The tests cover the order of
+loading, the packages' reading and the copies; the loader's Linux part was type-checked, and the check's script tried with stand-ins for the X
+server and the AppImage (one good case, three faulty). The next release's Linux job is the first real run, and stops the release if the window does not open.
+After it, comment `/retest` on the catalog's pull request. Its remarks about names (`linux` in the file's name, `totk-sw2-recomp` for the
+entry) fail nothing and are left.
+
 ## Known limits
 
 - The mouse does not point in the game's own menus: that code is Windows' alone (`#ifdef _WIN32`).

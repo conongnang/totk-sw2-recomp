@@ -345,6 +345,10 @@ pub fn install(exe: &Path, dir: &Path) -> Result<PathBuf, String> {
     } else {
         let _ = build_core::fsx::write_if_changed(&dir.join(ICON), include_bytes!("../../../../assets/longshot.png"));
     }
+    // (an AppImage's: the program there needs them as it does here. Not there, its windows say what to install)
+    if let Err(e) = build_core::x11_libs::put_beside(exe, dir) {
+        tracing::warn!(code = "x11_libs_not_put", error = %e, "the libraries of X11's windows were not put in {}: {e}", dir.display());
+    }
     Ok(to)
 }
 
@@ -501,6 +505,34 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(home.join(program_name())).unwrap(), "new program");
         let left: Vec<_> = tree(&home).into_iter().map(|(p, _)| p).filter(|p| p.parent() == Some(&*home)).collect();
         assert!(left.len() <= 2, "the program and its options or icon, no part file: {left:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_appimage_s_libraries_go_beside_the_program_and_an_update_without_any_leaves_them() {
+        use build_core::x11_libs::{BESIDE, FILES};
+        let d = scratch("install-libs");
+        let (image, home) = (d.join("mount/usr/bin/TotK-NS2E"), d.join("game"));
+        put(&image, "program");
+        for f in FILES {
+            put(&d.join("mount/usr/lib/totk-ns2e").join(f), f);
+        }
+        let there = |v: &str| {
+            FILES.iter().all(|f| std::fs::read_to_string(home.join(BESIDE).join(f)).unwrap() == format!("{f}{v}"))
+        };
+        install(&image, &home).unwrap();
+        assert!(there(""));
+        assert_eq!(build_core::x11_libs::carried(&home.join(program_name())), Some(home.join(BESIDE)));
+        assert!(others(&home).is_empty(), "the setup's own, not a stranger's file in the folder");
+        // (a program that carries none; a newer AppImage)
+        put(&d.join("zip/TotK-NS2E"), "program 2");
+        install(&d.join("zip/TotK-NS2E"), &home).unwrap();
+        assert!(there(""));
+        for f in FILES {
+            put(&d.join("mount/usr/lib/totk-ns2e").join(f), &format!("{f} 2"));
+        }
+        install(&image, &home).unwrap();
+        assert!(there(" 2"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

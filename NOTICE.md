@@ -80,6 +80,10 @@ contributors), a static program with [squashfuse](https://github.com/vasi/squash
 [libfuse](https://github.com/libfuse/libfuse) (LGPL-2.1), zlib, zstd and musl in it. It is downloaded when a release is made
 (`scripts/release_github.py`) and is not in this repository; its source is at the links.
 
+In it are three libraries of Ubuntu 22.04, unchanged, for a window on X11: [libxkbcommon](https://github.com/xkbcommon/libxkbcommon)
+and libxkbcommon-x11 1.4.0 (MIT) and [libxcb](https://gitlab.freedesktop.org/xorg/lib/libxcb)'s libxcb-xkb 1.14 (MIT). They are downloaded
+the same way; their licences are beside them (`licences.txt`), in the AppImage and in the game's folder (`TotK NS2E libs`).
+
 ## What this repository does not contain
 
 No game files and nothing made from them: no executables, RomFS files, lifted or decompiled code, images, shaders,

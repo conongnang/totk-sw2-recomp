@@ -2,7 +2,7 @@
 this repository (or of its filtered public history), with SHA256SUMS and the release notes
 (docs/dev/reference/releases.md, "This fork's GitHub release"; docs/totk/branch-ci.md). Python's standard library only.
 The program is built for the PC it runs on, as a player's from-source build is: Windows' files on Windows, Linux's
-(the AppImage, which needs squashfs-tools' mksquashfs) on x86-64 Linux.
+(the AppImage, which needs squashfs-tools' mksquashfs and the zstd program) on x86-64 Linux.
 
     python -I scripts/release_github.py build --version <name> [--out <folder>] [--work <folder>] [--ref <rev>]
                                               [--builder <longshot-builder.exe>] [--jobs N]
@@ -44,7 +44,9 @@ folder's files: the workflow's, of both systems' files.
 """
 import argparse
 import hashlib
+import io
 import os
+import posixpath
 import re
 import shutil
 import string
@@ -70,6 +72,19 @@ LINUX_PROGRAM = "TotK-NS2E"
 APPIMAGE_RUNTIME = ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
                     "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d", 944632)
 APP_ID = "io.github.conongnang.TotKNS2E"   # (host/posix/display_sdl.c's HOS_APP_ID)
+# What the program's windows need on X11 and a PC may not have (builder/crates/build-core/src/x11_libs.rs, which uses them
+# only where the system has none, and names them as here): Ubuntu 22.04's, the program's own glibc floor. Launchpad keeps
+# every version of a package. Both of libxkbcommon's are of one version, and must be. (url, sha256, size, library)
+DEB = "https://launchpad.net/ubuntu/+archive/primary/+files/"
+X11_LIBS = (
+    (DEB + "libxcb-xkb1_1.14-3ubuntu3_amd64.deb",
+     "4cf69af3ff6a60b63f9f6ea6e7d27471114c6bcbcf3f981f7b88f361029e5eb8", 32836, "libxcb-xkb.so.1"),
+    (DEB + "libxkbcommon0_1.4.0-1_amd64.deb",
+     "a0470edb237d52b71ad41f755c043164abed01423585ed5ea19525b3baaf84f7", 124684, "libxkbcommon.so.0"),
+    (DEB + "libxkbcommon-x11-0_1.4.0-1_amd64.deb",
+     "e29c40fab6e0f055218aee4c7e60cd61ea82283229d7ac7ac02e226e92a5b0d5", 14368, "libxkbcommon-x11.so.0"),
+)
+X11_LICENCES = "licences.txt"
 # (the archive's one top folder, which from-source takes off)
 ARCHIVE_PREFIX = "totk-ns2e/"
 NOTES_TEMPLATE = os.path.join(ROOT, ".github", "release-notes.md")
@@ -170,6 +185,66 @@ def download(url, sha256, size, to):
     return to
 
 
+def deb_files(deb):
+    """What the Debian package `deb` (an ar archive with a data.tar in it) puts where: {path from /: its bytes, or for a
+    link the path it leads to}"""
+    with open(deb, "rb") as f:
+        data = f.read()
+    if not data.startswith(b"!<arch>\n"):
+        fail("%s is not a Debian package" % deb)
+    at, member, packed = 8, "", b""
+    while at + 60 <= len(data):
+        name, size = data[at:at + 16].decode("ascii").strip().rstrip("/"), int(data[at + 48:at + 58])
+        if name.startswith("data.tar"):
+            member, packed = name, data[at + 60:at + 60 + size]
+        at += 60 + size + (size & 1)
+    if not member:
+        fail("%s has no data.tar" % deb)
+    if member.endswith(".zst"):
+        r = subprocess.run(["zstd", "-dc"], input=packed, capture_output=True)
+        if r.returncode:
+            fail("zstd could not unpack %s: %s" % (deb, r.stderr.decode("utf-8", "replace").strip()))
+        packed = r.stdout
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(packed)) as t:   # (.xz and .gz: tarfile's own)
+        for m in t.getmembers():
+            path = posixpath.normpath("/" + m.name)
+            if m.isfile():
+                out[path] = t.extractfile(m).read()
+            elif m.issym():
+                out[path] = posixpath.normpath(posixpath.join(posixpath.dirname(path), m.linkname))
+    return out
+
+
+def x11_libs(work, packages=None):
+    """X11_LIBS as {file name: bytes}, each package downloaded into `work` and checked, with their licences in one file.
+    `packages`: the packages' files instead (a test's)"""
+    names = [url.rsplit("/", 1)[1] for url, _, _, _ in X11_LIBS]
+    debs = packages or [download(url, sha256, size, os.path.join(work, name))
+                        for (url, sha256, size, _), name in zip(X11_LIBS, names)]
+    files = {}
+    for deb in debs:   # (together: a package's papers may be links to its sister's)
+        files.update(deb_files(deb))
+
+    def read(path):
+        at = path
+        for _ in range(4):   # (a link, and one it leads to)
+            if isinstance(files.get(at), bytes):
+                return files[at]
+            at = files.get(at)
+        fail("Ubuntu's packages have no %s" % path)
+
+    out, licences = {}, []
+    for (_, _, _, library), name in zip(X11_LIBS, names):
+        out[library] = read("/usr/lib/x86_64-linux-gnu/" + library)
+        if not out[library].startswith(b"\x7fELF"):
+            fail("%s's %s is no library" % (name, library))
+        licence = read("/usr/share/doc/%s/copyright" % name.split("_")[0]).decode("utf-8")
+        licences.append("%s, from Ubuntu's package %s\n\n%s" % (library, name, licence))
+    out[X11_LICENCES] = ("\n\n" + "=" * 100 + "\n\n").join(licences).encode("utf-8")
+    return out
+
+
 # The AppImage's start. With no arguments and a desktop it is a person's, whose windows ask for what is missing, from a
 # terminal too; with any, the program's own command line. The game's folder is never here: the setup asks for one and
 # puts the program there (builder/crates/longshot-builder/src/setup.rs, home.rs `appimage`).
@@ -191,8 +266,9 @@ Categories=Game;
 """ % (LINUX_PROGRAM, APP_ID)
 
 
-def appdir(program, icon, folder):
-    """The AppImage's tree in `folder`: AppRun, the desktop entry and its icon at the top, the program in usr/bin"""
+def appdir(program, icon, folder, libs):
+    """The AppImage's tree in `folder`: AppRun, the desktop entry and its icon at the top, the program in usr/bin, `libs`
+    ([x11_libs]) in a folder of their own in usr/lib, off every search path: the program opens them when it must"""
     if os.path.isdir(folder):
         shutil.rmtree(folder)
     os.makedirs(os.path.join(folder, "usr", "bin"))
@@ -207,19 +283,27 @@ def appdir(program, icon, folder):
     put = os.path.join(folder, "usr", "bin", LINUX_PROGRAM)
     shutil.copyfile(program, put)
     os.chmod(put, 0o755)
+    own = os.path.join(folder, "usr", "lib", "totk-ns2e")
+    os.makedirs(own)
+    for name, data in libs.items():
+        with open(os.path.join(own, name), "wb") as f:
+            f.write(data)
+        os.chmod(os.path.join(own, name), 0o644)
     for at, _, _ in os.walk(folder):
         os.chmod(at, 0o755)
     return folder
 
 
-def appimage(program, icon, out, work, runtime=None):
+def appimage(program, icon, out, work, runtime=None, libs=None):
     """`program` as the AppImage `out`: the runtime, then a squashfs of [appdir] (every file root's, with a fixed time:
-    the same files, the same image). `runtime`: its file (default APPIMAGE_RUNTIME, downloaded into work)"""
+    the same files, the same image). `runtime`: its file (default APPIMAGE_RUNTIME, downloaded into work); `libs`:
+    [x11_libs]'s (default: downloaded too)"""
     mksquashfs = shutil.which("mksquashfs")
     if not mksquashfs:
         fail("mksquashfs is needed for the AppImage (squashfs-tools)")
     runtime = runtime or download(*APPIMAGE_RUNTIME, os.path.join(work, "appimage-runtime-x86_64"))
-    tree, image = appdir(program, icon, os.path.join(work, "AppDir")), os.path.join(work, "appimage.squashfs")
+    tree = appdir(program, icon, os.path.join(work, "AppDir"), libs or x11_libs(work))
+    image = os.path.join(work, "appimage.squashfs")
     if os.path.exists(image):
         os.remove(image)
     env = {k: v for k, v in os.environ.items() if k != "SOURCE_DATE_EPOCH"}   # (it and the times below: refused)
@@ -327,7 +411,6 @@ def archive_with(archive, out, files):
                 if m.isdir():
                     dirs.add(m.name.rstrip("/"))
                 dst.addfile(m, src.extractfile(m) if m.isfile() else None)
-            import io
             for name, data in sorted(wanted.items()):
                 parts = name.split("/")
                 for i in range(2, len(parts)):   # (the folders the archive lacks, as git archive writes them)
@@ -348,6 +431,8 @@ def cmd_build(a):
         fail("the release's programs are Windows' and x86-64 Linux's, each built on its own system")
     if LINUX and not shutil.which("mksquashfs"):
         fail("mksquashfs is needed for the AppImage (squashfs-tools)")   # (before the hour's work, not after)
+    if LINUX and not shutil.which("zstd"):
+        fail("zstd is needed for the AppImage's libraries (zstd)")
     version = checked_version(a.version)
     work = os.path.abspath(a.work or os.path.join(ROOT, "work", "release"))
     out = os.path.abspath(a.out or os.path.join(work, "dist"))

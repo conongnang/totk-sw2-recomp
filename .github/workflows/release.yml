@@ -145,6 +145,13 @@ jobs:
           unzip -q "dist/TotK-NS2E-$VERSION-linux-x64-recomplauncher.zip" -d "$RUNNER_TEMP/zip"
           "$RUNNER_TEMP/zip/TotK-NS2E" --version
 
+      # (the window itself, on X11 and in the oldest system the program is for, which has not all it needs)
+      - name: The AppImage's window opens
+        timeout-minutes: 15
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" ubuntu:22.04 \
+            bash /repo/scripts/linux_window_check.sh "/repo/dist/TotK-NS2E-$VERSION-linux-x64.AppImage"
+
       - name: Hand them to the publishing job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

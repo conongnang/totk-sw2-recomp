@@ -300,6 +300,7 @@ pub fn plan(w: &Where) -> Result<Plan, String> {
         setup.add(tree::walk(&f));
     }
     setup.add(tree::walk(&home.join(home::program_name())));
+    setup.add(libs(home));
     p.goes.push(Group::new("The program", home, setup));
     // (the remembered choices: this game's alone)
     if let Some(k) = w.kept.as_deref().filter(|k| k.is_file())
@@ -316,6 +317,14 @@ pub fn plan(w: &Where) -> Result<Plan, String> {
     }
     p.players.push(Group::new("Saves, settings and mods", home, players));
     Ok(p)
+}
+
+/// The libraries the setup put beside the program in `home`, and their folder; not a file of another name in it.
+pub fn libs(home: &Path) -> Tree {
+    use build_core::x11_libs::{BESIDE, FILES, LICENCES};
+    let mut t = tree::walk(&home.join(BESIDE));
+    t.files.retain(|(f, _)| f.file_name().is_some_and(|n| FILES.iter().chain([&LICENCES]).any(|l| n == *l)));
+    t
 }
 
 /// What [`remove`] did.
@@ -442,6 +451,9 @@ pub mod tests {
         put(&home.join(home::program_name()), "setup");
         put(&home.join(home::OPTIONS), "@start");
         put(&home.join(home::ICON), "icon");
+        for f in build_core::x11_libs::FILES.into_iter().chain([build_core::x11_libs::LICENCES]) {
+            put(&home.join(build_core::x11_libs::BESIDE).join(f), "library");
+        }
         let game = std::path::absolute(&b).unwrap();
         put(&cache.join("work/default-1").join(layout::GAME_NOTE), &game.display().to_string());
         put(&cache.join("work/default-1/build/a.o"), "object");
@@ -501,6 +513,18 @@ pub mod tests {
         assert_eq!(names(&cache), ["mods/one.json", "someone else.txt"]);
         // (done: no record is left, so nothing more is ours)
         assert!(plan(&of(&home, &cache)).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_of_the_player_s_among_the_libraries_stays() {
+        let d = scratch("remove-libs");
+        let (home, cache) = (d.join("game"), d.join("cache"));
+        made(&home, &cache);
+        let libs = home.join(build_core::x11_libs::BESIDE);
+        put(&libs.join("mine.so"), "mine");
+        removed(&plan(&of(&home, &cache)).unwrap(), false);
+        assert_eq!(names(&libs), ["mine.so"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

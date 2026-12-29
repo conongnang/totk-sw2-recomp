@@ -65,6 +65,7 @@ pub fn plan(w: &Where, to: &Path) -> Result<Plan, String> {
     for name in [home::OPTIONS, home::ICON, build_core::portable::MARKER, home::program_name()] {
         t.add(tree::walk(&home.join(name)));
     }
+    t.add(remove::libs(home));
     // (what a link leads to would be lost to the copy)
     if let Some(l) = t.links.first() {
         return Err(format!("{} is a link to another folder, which a move can't take along.", l.display()));

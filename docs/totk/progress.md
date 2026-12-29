@@ -29,6 +29,8 @@ finding a later agent needs.
   builds, sets up, updates and plays from both files on an RX 9070 XT. Issue 24's reporter plays it through RecompLauncher on
   Bazzite 45 (an RX 5700 XT, older than the cards we list; about 57 fps at 1080p from the Temple of Time toward Thunderhead Isles, 45 with FSR 3.1 at 100 %; closed). Not tried: a Steam Deck, NVIDIA or Intel cards on Linux. `tests/run_all.py` passes there (1041 passed, 21 skipped): the 48 that failed were faults of the checks, not the game's
   ([why](linux-release.md#the-48-checks)). **Next there**: the mouse in the game's own menus.
+  **On X11 without libxkbcommon-x11 the setup opened no window** (v0.7.0 and v0.7.1; AppImage's catalog found it): the AppImage carries it now, a missing
+  one is named, and the release opens the window before it publishes. Written 2026-12-30 and [not yet run on Linux](linux-release.md#the-catalogs-test-and-x11-without-libxkbcommon-x11).
 - **Issue 31's camera report (the Compendium photo's aim off-center): not shown here** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The detector, the
   ID picture and the photo are centred where measured; the game's own vote can miss a small object dead in the middle. Open: ultrawide photos are squeezed into 16:9.
 - **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
