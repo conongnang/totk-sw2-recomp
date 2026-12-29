@@ -1,0 +1,60 @@
+# A new issue read by scripts/issue_triage.py: what the attached log says goes into one comment, what is missing is asked
+# for under the label needs-info (stale.yml closes what is never answered). It runs when an issue is opened, and when its
+# author edits it or answers; by hand for an older issue (Actions > Issue triage > Run workflow).
+#
+# Everything in an issue is a stranger's: no text of it is in this file's run lines, only the issue's number; the code
+# that runs is main's; and the token can write issues and nothing else.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "The issue's number"
+        required: true
+        type: number
+      dry_run:
+        description: "Only print what it would do"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    name: Read the issue
+    # (the author's own words alone: a maintainer's edit or answer changes nothing the script asks for)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.issue.pull_request && github.event.sender.login == github.event.issue.user.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/issue_triage.py
+          sparse-checkout-cone-mode: false
+
+      - name: Read the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number || inputs.issue }}
+          ANSWERED: ${{ github.event_name == 'issue_comment' || github.event.action == 'edited' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=(--issue "$ISSUE")
+          if [ "$ANSWERED" = true ]; then args+=(--answered); fi
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 -I scripts/issue_triage.py "${args[@]}"

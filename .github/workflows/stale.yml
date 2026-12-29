@@ -1,0 +1,33 @@
+# An issue that waits for its reporter (the label needs-info: issue-triage.yml's, or a maintainer's by hand) gets a
+# reminder after two weeks without an answer and closes a week later. No other issue is touched, and no pull request.
+# An answer that brings what was missing takes needs-info off and opens the issue again (scripts/issue_triage.py).
+name: Issues without an answer
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  stale:
+    name: Remind, then close
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          only-issue-labels: needs-info
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: stale
+          close-issue-reason: not_planned
+          stale-issue-message: >-
+            We still need the information asked for above to look into this. Without it the issue closes in a week.
+          close-issue-message: >-
+            Closed because the information we asked for didn't come. If you still have the problem, add it in a comment
+            here and the issue opens again.
