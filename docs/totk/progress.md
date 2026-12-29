@@ -26,6 +26,9 @@ finding a later agent needs.
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
   Great Sky Island, flipped every 3 s in one run on an RX 9070 XT: **124.3 to 174.2 fps**, p99 10.1 to 6.7 ms. 151 million lookups compared
   with the old walk in the game, none differed. **Not known: the gain on the reporter's RTX 5090.** Ask for a new log of the same spot.
+- **Object motion costs less and misses nothing at the opening jump's ledge** (2026-12-29, after v0.7.0,
+  [branch-issues-0629.md](branch-issues-0629.md)). With FSR 3.1 there, 73 to 79 fps on an RX 9070 XT: what stands still is known as it is noted,
+  and 8,192 draws have room (4,096 before: 1,082 were left out). Next there: the rest of FSR's work per draw on the render thread (117 fps without it).
 - **Issue 24, Linux: fixed and built.** The two files that did not compile, and a third fault behind them: the program did not link
   (`hos_mouse_hand_ns`). Both have a check.
 - **Issue 31, a Blood Moon at every tower launch: not reproduced, no cause shown, nothing to fix yet** (2026-12-29,

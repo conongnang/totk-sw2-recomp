@@ -23,7 +23,9 @@ PC has an AMD card, so NVIDIA's frame generation cannot be checked on it at all.
   both frames' blocks. The scene's depth decides which pixels take it. The method is TotK Recomp's `vk_mvobj_*`.
 - **Files.** `totk_motion_spirv.h` makes the variant, `totk_motion.h` keeps and pairs the draws, `vk_totk_motion.cpp` and
   `shaders/totk_motion.frag` draw. The translator is untouched, so no program is translated again.
-- **Limits a frame.** 4,096 draws noted, 512 drawn again, 16 MB of blocks. Variants and pipelines are made on the workers behind
+- **What stands still** is nearly every draw, so that is asked first (`still_in`): the same draw of the frame before with the same
+  bytes in the blocks that move with it. Such a draw keeps those blocks for the next frame and nothing else, and is not paired.
+- **Limits a frame.** 8,192 draws noted (4,096 up to v0.7.0; the opening's ledge has 5,500), 512 drawn again, 16 MB of blocks. Variants and pipelines are made on the workers behind
   the game's own builds, and a draw without its pipeline is left out.
 
 What the 28,983 vertex shaders in this PC's shader store say (read, not run):

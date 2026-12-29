@@ -66,8 +66,20 @@ some 1,200 passes a frame. Same PC and settings as the Linux table above; one ru
   frames the first let go ahead is not known: its count is logged every 3,000, and the run had fewer.)
 - Object motion here: 5,500 draws that write the scene's depth, 4,096 noted (`totk_motion.h` `kFrameShots`), 1,080 left out for room; 4,027 of the noted
   stood still and 55 were drawn again. So nearly all of its cost (1.2 ms noting, 0.5 ms drawing) is spent on things that do not move, and what
-  moves among the draws left out gets the camera's motion alone. **To do**: keep what is known to stand still from being copied and compared
-  each frame, and raise the limit.
+  moves among the draws left out gets the camera's motion alone.
+- **Fixed after v0.7.0** (2026-12-29): a draw is first asked whether its blocks are the bytes it had the frame before. If so it is done: nothing
+  more of it is kept, and it is not paired. Tables and lists are used again from frame to frame, and the limit is 8,192 draws
+  ([branch-motion.md](branch-motion.md)). The same ledge and settings, two runs each, in turn, the renderer the only difference:
+
+| At the ledge | Before | After |
+|---|---|---|
+| fps, mean of each run's last eight log lines | 74.0, 72.0 | 79.7, 79.2 |
+| Render thread in submits, ms a frame | 9.7, 9.9 | 8.7, 8.6 |
+| Object motion, ms a frame: noting, drawing | 1.19, 0.49 | 0.90, 0.10 |
+| Draws noted; left out for room | 4,096; 1,082 | 5,170; 0 |
+| Draws drawn again | 51 | 49 to 51 |
+
+- What is left of object motion's cost (off: 88 to 90 fps) is mostly reading each draw's blocks, which is how a movement is seen.
 
 ## Issue 24, Linux: two files did not compile
 
