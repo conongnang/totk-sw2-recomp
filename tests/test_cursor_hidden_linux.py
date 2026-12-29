@@ -43,6 +43,9 @@ static int calls, shown_now = 1;
 static void hos_sdl_cursor(int shown) { calls++, shown_now = shown; }
 static void hos_sdl_mouse_position(float *x, float *y) { *x = 500; *y = 400; }
 static void hos_sdl_cursor_shape(int shape) { (void)shape; }   /* (hos_sdl.c's: UI's cursor shapes) */
+#define InterlockedExchange64(p, v) (*(p) = (v))
+#define InterlockedCompareExchange64(p, v, c) (*(p))
+typedef int64_t LONG64;
 @CURSOR@
 /* (the capture: what it asks of SDL and of the camera's motion does nothing here) */
 static volatile int mouse_dx, mouse_dy;

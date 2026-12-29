@@ -158,6 +158,12 @@ static int64_t gm_mouse_ns;
 #define GM_IDLE_HIDE_NS 2500000000LL
 static void gm_mouse_init(void) { hos_sdl_mouse_position(&gm_mx, &gm_my); gm_rebase = 0; }
 static void gm_mouse_used(void) { gm_mouse_ns = hos_now_ns(), gm_shown = 1; }
+/* (totk: nn_hid.c, whether the mouse or a controller was used last, on the game's thread) the mouse's last use by the
+   player's hand: moved, captured or free, a button, the wheel, as host/display.c has it. gm_mouse_ns is no measure: a focus
+   change and the capture's end stamp it too */
+static volatile LONG64 mouse_hand_ns;
+static void mouse_hand(void) { InterlockedExchange64(&mouse_hand_ns, (LONG64)hos_now_ns()); }
+int64_t hos_mouse_hand_ns(void) { return (int64_t)InterlockedCompareExchange64(&mouse_hand_ns, 0, 0); }
 static int gm_cursor_shown(void) {
     if (gm_shown && hos_player_input_ns() > gm_mouse_ns) gm_shown = 0;
     return gm_shown;
@@ -184,6 +190,7 @@ static void gm_mouse_moved(float x, float y) {
     if (fabsf(x - gm_mx) <= slack && fabsf(y - gm_my) <= slack) return;
     gm_mx = x, gm_my = y;
     gm_mouse_used();
+    mouse_hand();
 }
 /* (longshot, MkwVkHost.cursor, version 88) the cursor's shape UI asks for over what is under the pointer (gpu/vk/ui_draw.h's
    MKW_UI_CURSOR_*): the presenting thread keeps it here when it changes, this thread sets it at its next turn; the arrow while
@@ -1123,6 +1130,7 @@ void hos_display_loop(void) {
                     ptr_in = 1;
                     ptr_held |= sdl_button_bit(e.button);
                     gm_mouse_used();
+                    mouse_hand();
                     if (menu_open) pointer_publish_at(e.x, e.y, sdl_button_bit(e.button), 0);   /* (the menu's click) */
                     else if (renderer && !mouse_captured) mouse_capture(1);
                     break;
@@ -1130,6 +1138,7 @@ void hos_display_loop(void) {
                     ptr_held &= ~sdl_button_bit(e.button);
                     break;
                 case HOS_SDL_EV_MOUSE_WHEEL:
+                    mouse_hand();
                     if (menu_open) pointer_update(0, (int)(e.wheel * 120));
                     break;
                 case HOS_SDL_EV_MOUSE_MOTION:
@@ -1142,6 +1151,7 @@ void hos_display_loop(void) {
                         rx -= (float)dx, ry -= (float)dy;
                         InterlockedExchangeAdd(&mouse_dx, dx);
                         InterlockedExchangeAdd(&mouse_dy, dy);
+                        mouse_hand();
                     }
                     break;
                 case HOS_SDL_EV_TEXT:
