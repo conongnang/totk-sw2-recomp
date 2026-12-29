@@ -50,7 +50,9 @@ fn a_launchers_game_is_in_its_log_to_its_last_line_when_its_crash_record_is_writ
     assert_eq!(out.status.code(), Some(1), "the game's own status: {out:?}");
     let log = fs::read_to_string(build.join("logs/totk_ns2e_log.txt")).unwrap();
     assert!(log.contains("[hos host] the first line\n"), "the game's lines are in its log: {log:?}");
-    assert!(log.ends_with("FATAL: the last line"), "its last line too: {log:?}");
+    // (the builder's own word on the crash comes after the game's)
+    let games = log.split("[builder crash]").next().unwrap_or_default();
+    assert!(games.trim_end().ends_with("\nFATAL: the last line"), "its last line too: {log:?}");
     let pending = build.join("bug-reports/pending");
     let records: Vec<String> = fs::read_dir(&pending)
         .unwrap()
