@@ -32,7 +32,7 @@ File name extensions**.
 
 ## 3. Send it
 
-Send the team, with a [report](https://github.com/conongnang/totk-sw2-recomp/issues/new):
+Send the team, with a [report](https://github.com/conongnang/totk-sw2-recomp/issues/new?template=2-game-problem.yml):
 
 - the **bug report folder** from step 3, and `totk_ns2e_log.txt` from `builds\default\diagnostics\logs\`;
 - the **profile folder** from that run (the newest `profile-...` folder there), zipped: it shrinks a lot. Say about

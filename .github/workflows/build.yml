@@ -1,12 +1,15 @@
-# The builder still builds: on each push to main, longshot-builder compiled for Windows as a developer compiles it
+# The builder still builds: on each push to main and each pull request, longshot-builder compiled for Windows as a developer compiles it
 # (docs/totk/progress.md, "Build"): rustup's Rust of tools.lock's version with the x86_64-pc-windows-gnullvm target,
 # `scripts/dev.py tools`, `scripts/dev.py cargo -- build --release -p longshot-builder`. It reads no game and publishes
-# nothing; the release is release.yml's (docs/totk/branch-ci.md).
+# nothing; the release is release.yml's (docs/totk/branch-ci.md). A pull request's run has a token that only reads.
+# Beside it, the checks of the issue forms: a form edited on GitHub must still fit the links the program opens it with.
 name: Build
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths-ignore: ["docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +20,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  forms:
+    name: Issue forms
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The forms, the program's links and the triage script agree
+        run: python3 -I -B tests/test_issue_forms.py
+
+      - name: The triage script
+        run: python3 -I -B tests/test_issue_triage.py
+
   builder:
     name: longshot-builder (Windows)
     runs-on: windows-latest

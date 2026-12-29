@@ -53,7 +53,8 @@ lower Quality preset in the Insert menu.
 ## While playing
 
 **The game closed, and a window says "TotK NS2E closed unexpectedly".** The window says what went wrong when it knows.
-**Report manually** saves a report on your PC and opens a new issue for it; nothing is sent.
+**Report manually** saves a report on your PC, copies it and opens the crash form, for you to paste it into; the program
+sends nothing.
 
 **"TotK NS2E could not read part of your game file", or a black, white or loading screen that never ends.** The game
 reads its files from your `.nup` while you play. `totk_ns2e_log.txt` has a line starting `romfs: the game file could not

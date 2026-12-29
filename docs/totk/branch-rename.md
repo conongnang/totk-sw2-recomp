@@ -119,4 +119,5 @@ and rewrites the README and the player's pages. Internal names stay Longshot's s
 - The version line shows Longshot's version number between releases (`v3.2.0 dev`, from git's describe of Longshot's
   tags): a release built by `scripts/release_github.py` gets its own name; this fork's tags (`v0.x`) would fix the
   development builds' line.
-- `.forgejo/` (Longshot's CI and issue forms) still points at git.magicbean.dev; GitHub issue templates would replace it.
+- `.forgejo/` (Longshot's CI and issue forms) still points at git.magicbean.dev and is not used: GitHub's forms are in
+  `.github/ISSUE_TEMPLATE/`.

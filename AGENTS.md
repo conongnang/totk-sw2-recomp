@@ -83,6 +83,7 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 | Longshot's coverage of what TotK needs (NVN 2 procs, imports, HLE), with lists | [docs/totk/longshot-coverage.md](docs/totk/longshot-coverage.md), `docs/totk/data/` |
 | Status, milestones, what is next | [docs/totk/progress.md](docs/totk/progress.md) |
 | How Longshot works | [docs/dev/reference/architecture.md](docs/dev/reference/architecture.md), [builder.md](docs/dev/reference/builder.md), [build.md](docs/dev/reference/build.md), [hooks.md](docs/dev/reference/hooks.md) |
+| GitHub's issues: the forms, what reads them, what closes them | `.github/ISSUE_TEMPLATE/`, `scripts/issue_triage.py`, `.github/workflows/` (a changed form field: `tests/test_issue_forms.py`) |
 | Running and debugging the game | [docs/dev/developing.md](docs/dev/developing.md), [profiling.md](docs/dev/reference/profiling.md) |
 | TotK's own behaviour (Switch 1) | `D:\git\totk-pc-recomp\docs\` (architecture.md, maxwell.md, agents/symptoms.md, switch2-edition.md), `runtime/` |
 | Other Switch 2 references | `D:\git\dkb-pc-recomp` (Donkey Kong Bananza on TotK Recomp's code with NVN 2; GPL), `D:\git\Longshot-engine` |
