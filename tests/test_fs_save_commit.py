@@ -147,6 +147,7 @@ int hos_blank_cached_icon(const char *g, const char *h) { (void)g; (void)h; retu
 int hos_ultrawide_redirect(const char *g, char *o, size_t n) { (void)g; (void)o; (void)n; return 0; }
 int hos_stand_in_damaged(const char *g, char *p, size_t n) { (void)g; (void)p; (void)n; return 0; }
 void hos_movie_opened(const char *g) { (void)g; }
+void hos_totk_movie_opened(const char *g) { (void)g; }   /* (host/totk_shortage.c: the Blood Moon lines) */
 /* (host/romfs.c is compiled in: the folder backend, no index; a .nup's stored frames are never decoded here) */
 size_t hos_zs_frame(void *d, size_t cap, const void *s, size_t n) { (void)d; (void)cap; (void)s; (void)n; return 0; }
 size_t hos_zs_frame_head(void *d, size_t cap, const void *s, size_t n) { (void)d; (void)cap; (void)s; (void)n; return 0; }

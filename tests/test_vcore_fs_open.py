@@ -91,6 +91,7 @@ int hos_stand_in_damaged(const char *guest, char *path, size_t cap) { (void)gues
 static int movies_told;
 static char movie_told[256];
 void hos_movie_opened(const char *guest) { movies_told++; snprintf(movie_told, sizeof movie_told, "%s", guest); }
+void hos_totk_movie_opened(const char *guest) { (void)guest; }   /* (host/totk_shortage.c: the Blood Moon lines) */
 static void fs_overlay_path(const char *guest, char *path, size_t cap) { (void)guest, (void)path, (void)cap; }
 static int save_read_redirect(const char *rel, char *path, size_t cap) { (void)rel, (void)path, (void)cap; return 0; }   /* (a quick load's: none) */
 static int hos_blank_cached_icon(const char *guest, const char *host) { (void)guest, (void)host; return blank; }

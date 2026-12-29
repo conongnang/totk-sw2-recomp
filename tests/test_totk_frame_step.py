@@ -54,6 +54,7 @@ void totk_peek_log(void) {}
 /* (fix/shadowq: host/totk_quality.c, read at each present; the lightning chances' scale follows the step) */
 static int quality_reads;
 static float lightning_seen = -1.0f;
+static void hos_totk_shortage_presented(int64_t now) { (void)now; }   /* (host/totk_shortage.c: a diagnostic) */
 static const void *hos_totk_quality(void) { quality_reads++; return NULL; }
 static void hos_totk_lightning_step(float vsyncs) { lightning_seen = vsyncs; }
 /* (fps_refresh's menu pacing at the display's refresh: no menu up and no load here, so the cap alone sets the rate) */

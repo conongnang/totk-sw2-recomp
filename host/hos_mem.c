@@ -591,6 +591,35 @@ uint64_t hos_used_memory(uint64_t base) {
     return used < hos_total_memory ? used : hos_total_memory;
 }
 
+/* (totk, a test switch) HOS_TOTK_ROOM_MB=<MiB>: how much more (or, negative, less) room than the console's the game is told
+   once its heap is made, so that its heap keeps its size: with less, how near the limit a place runs is measured */
+static int64_t room_more(void) {
+    static int64_t more = -1;
+    if (more == -1) {
+        const char *e = hos_game_is_totk() ? getenv("HOS_TOTK_ROOM_MB") : NULL;
+        more = e && *e ? (int64_t)atoi(e) * (1 << 20) : 0;
+        if (more) hos_log("mem: the game's room for its resources %+lld MB (HOS_TOTK_ROOM_MB)", (long long)(more >> 20));
+    }
+    return hos_heap_size ? more : 0;
+}
+static uint64_t told_used(void) {
+    const uint64_t base = hos_program_size + (16ULL << 20);
+    const int64_t more = room_more();
+    if (!more) return hos_used_memory(base);
+    LOCK();   /* (from the sum itself: hos_used_memory stops at the total, and less `more` the room would never run out) */
+    const int64_t used = (int64_t)(base + hos_heap_size + mapped_bytes + output_boot_bytes) - more;
+    UNLOCK();
+    return used < 0 ? 0 : used < (int64_t)hos_total_memory ? (uint64_t)used : hos_total_memory;
+}
+/* (host/totk_shortage.c) the pages the game has mapped, and the room it is told it has left */
+uint64_t hos_mapped_pages(void) {
+    LOCK();
+    const uint64_t n = mapped_bytes;
+    UNLOCK();
+    return n;
+}
+uint64_t hos_room_left(void) { return hos_total_memory - told_used(); }
+
 /* nn::os::AllocateMemoryPages(unsigned long, unsigned long) -> Result: new pages read as zero */
 HLE(_ZN2nn2os19AllocateMemoryPagesEmm) {
     HOS_TRACE_CALL("AllocateMemoryPages");
@@ -720,7 +749,7 @@ HLE(_ZN2nn2os15QueryMemoryInfoEPNS0_10MemoryInfoE) {
        the game's resource memory (0x8080f010) takes total - used as what it may still map, before each AllocateMemoryPages: with
        program + system alone it read ~9.6 GB free whatever it held, and mapped 7.9 GB of pages beside its 6.9 GB heap in 15
        minutes of play (2.9 GB is all the console leaves it), never giving any back. HOS_MEMINFO_OLD=1: program + system, as before */
-    G64(info + 0x08) = hos_used_memory(hos_program_size + (16ULL << 20));
+    G64(info + 0x08) = told_used();
     G64(info + 0x10) = hos_heap_size;                          /* total heap */
     G64(info + 0x18) = hos_heap_used;                          /* allocated heap */
     G64(info + 0x20) = hos_program_size;                       /* program */

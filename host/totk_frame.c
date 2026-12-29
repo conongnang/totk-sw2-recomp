@@ -113,6 +113,8 @@ void totk_peek_log(void);   /* (fix/realtime2: below, a diagnostic) */
    present, so letting the trigger go gives the next frame its own time */
 void hos_totk_frame_presented(int64_t now, int cap, int per_frame, int speed) {
     (void)hos_totk_quality();   /* (fix/shadowq: the quality rules' values set before the world is made) */
+    void hos_totk_shortage_presented(int64_t now);
+    hos_totk_shortage_presented(now);
     if (!hos_totk_realtime()) return;
     static TotkStep st;
     static double measured;   /* (the frame's time, seconds, before fast-forward; 0: none yet, the game's own step) */

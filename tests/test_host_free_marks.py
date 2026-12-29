@@ -77,6 +77,7 @@ void test_written(const void *p, size_t n);
 extern const uint64_t hos_image_base, hos_image_end;
 int hos_commit(uint64_t addr, uint64_t size);
 void hos_log(const char *fmt, ...);
+int hos_game_is_totk(void);
 void hos_fatal(Ctx *c, const char *fmt, ...);
 int64_t hos_now_ns(void);
 int hos_vcore_away(void);
@@ -149,6 +150,7 @@ int hos_commit(uint64_t addr, uint64_t size) {
     return 1;
 }
 void hos_log(const char *fmt, ...) { (void)fmt; }
+int hos_game_is_totk(void) { return 0; }
 void hos_fatal(Ctx *c, const char *fmt, ...) {
     (void)c;
     fprintf(stderr, "FAIL: hos_fatal: %s\n", fmt);

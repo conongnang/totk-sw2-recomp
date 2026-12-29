@@ -12,6 +12,8 @@ HLE(_ZN2nn4diag6detail7PutImplERKNS0_11LogMetaDataEPKcm) {
     buf[n] = 0;
     while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
     hos_log("game: %s", buf);
+    void hos_totk_shortage_piece(const char *text);   /* (host/totk_shortage.c: why TotK starts a panic Blood Moon) */
+    hos_totk_shortage_piece(buf);
 }
 
 /* nn::diag::detail::AbortImpl() */
