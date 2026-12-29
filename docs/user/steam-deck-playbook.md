@@ -30,8 +30,11 @@ needs no FUSE.
 **From a terminal, without a window**:
 
 ```sh
-./TotK-NS2E-<version>-linux-x64.AppImage build --game <your dump>.nup --profile <a folder>/profile --out <a folder>/builds/default
+./TotK-NS2E-<version>-linux-x64.AppImage build --game <your dump>.nup --profile <a folder>/profile --builds-dir <a folder>/builds
+./TotK-NS2E-<version>-linux-x64.AppImage play --profile <a folder>/profile --builds-dir <a folder>/builds
 ```
+
+Give whole paths: the AppImage's own folder is read-only.
 
 ## RecompLauncher
 

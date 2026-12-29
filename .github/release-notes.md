@@ -1,18 +1,16 @@
 ## What's new
 
-- **Shadows on far mountains no longer flicker** while you walk or turn. It showed most with the fog set to clear.
-- **Faster with an upscaler on**: AMD FSR 3.1 gave the processor two to three times the work it should. On our PC (RX 6800,
-  Hyrule Field) its native AA goes from 40 to 60 fps at 4K and from 90 to 104 at 1080p. DLSS, DLAA, FSR 4 and XeSS use the same
-  code; we could not try those.
-- **Fewer hitches when you reach new ground**: textures and new effects no longer hold up a frame as they did.
-- **Movies have a picture** on AMD cards before the RX 9000 series (RX 6000 and others), where only their sound played.
-- **Mods that add many actors** no longer crash the game while it loads.
-- **amiibo**: a tag you choose stays at the reader, so the rune gives items at every use; choose another one or *Remove tag* at any
-  time. The *Unlimited amiibo* cheat works again.
-- **The Insert menu**: one Controls page, search results that open at their row, and Esc or Back that always closes it.
-- Many smaller fixes from Longshot and TotK Recomp, for controllers, cheats, saves and crash reports.
+- **TotK NS2E runs on Linux**: download `$appimage`, make it executable and start it. The same window as on Windows asks for your
+  game and a folder, then builds the game. RecompLauncher on Linux has a zip of its own.
+- **Much faster in heavy places**: with many things in view the graphics card often waited for the processor. On our PC (RX 9070 XT,
+  1440p, high settings) Great Sky Island goes from 124 to 174 fps, with fewer hitches. We could not try an NVIDIA card.
+- **The log says why a Blood Moon came**, and the crash window's report names the crash.
 
-Tried on Windows with an RX 6800. **If something is slower, looks wrong or crashes, please send us the log.**
+**On Linux** you need x86-64 with glibc 2.35 or newer (Ubuntu 22.04 and later) and a recent graphics driver; on AMD, Mesa 26.3 works and
+Mesa 25.2.8 lost the graphics card. It is new, tried on one PC with an RX 9070 XT, and not on a Steam Deck. More, and what to do when the
+AppImage does not start: [Steam Deck and Linux](https://github.com/$repository/blob/$version/docs/user/steam-deck-playbook.md).
 
-To update, run the new Setup file: it finds your game and updates it there. The game is built again, which takes a few minutes,
+**If something is slower, looks wrong or crashes, please send us the log.**
+
+To update on Windows, run the new Setup file: it finds your game and updates it there. The game is built again, which takes a few minutes,
 and your saves and settings stay.

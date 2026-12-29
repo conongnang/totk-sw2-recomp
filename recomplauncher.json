@@ -149,6 +149,10 @@
     ],
     "logs": [
       {
+        "path": "{install}/builds/default/diagnostics/logs",
+        "if": "{install}/builds/default/diagnostics/logs"
+      },
+      {
         "path": "{install}/builds/default/logs"
       }
     ]

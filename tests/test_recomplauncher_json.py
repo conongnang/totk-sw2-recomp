@@ -211,7 +211,10 @@ class RecompLauncherJsonTests(unittest.TestCase):
         self.assertIn("already running", codes["123"])
         self.assertIn('pub const LOG: &str = "logs/totk_ns2e_update.log";', play)
         self.assertIn("builds/default/logs/totk_ns2e_update.log", codes["121"])
-        self.assertEqual(manifest["folders"]["logs"], [{"path": "{install}/builds/default/logs"}])
+        # (the game's log is in diagnostics/logs/ of an organized game folder; a build that failed has logs/ alone)
+        game = "{install}/builds/default/diagnostics/logs"
+        self.assertEqual(manifest["folders"]["logs"],
+                         [{"path": game, "if": game}, {"path": "{install}/builds/default/logs"}])
 
     def test_the_game_reads_the_copy_where_it_is(self):
         # (longshot-builder keeps no copy of the game files in the folder: the game reads the .nup in place, so the step
