@@ -25,6 +25,20 @@ At Great Sky Island the render thread's time in commands went from 4.1 to 1.9 ms
 (`=2`), no lookup differed: 134 million at Great Sky Island with Link walking and the camera turning (`ub-check4`), 16.8 million in the Depths
 (`ub-check1`).
 
+The same on Linux (2026-12-29: v0.7.0's AppImage, Mesa 26.3.3, 4K output, FSR 3.1 at 100 %, highest shadows, cap 144, the PC otherwise quiet):
+
+| Place | Draws a frame | Old walk | Index | |
+|---|---|---|---|---|
+| The pond under the arch, Great Sky Island (x 400, z 1435), default grass distance | 7,470 | 51.8 fps, p99 21.1 ms | 107.8 fps, p99 10.1 ms | +108 % |
+| The same, grass distance 200 % | 6,980 | 51.7 fps, p99 21.6 ms | 112.0 fps, p99 9.8 ms | +117 % |
+| The Temple of Time's south-west rim (x 420, z 890) | 5,720 | 100.9 fps, p99 11.6 ms | 117.7 fps, p99 9.2 ms | +17 % |
+
+At the pond the time in commands went from 9.5 to 2.3 ms a frame; nothing else changed. So the old walk's cost is the scene's, not only
+the draws'. With the index no single part holds the frame at the pond: 9.3 to 9.8 ms, of which the GPU 6.9 ms, the render thread's draws 3.9 ms,
+and the game's main thread waits for the GPU in 36 % of its samples. v0.4.2 at the same place: 51 fps, 9.5 ms of it in descriptors.
+
+The reporter's exact ledge was not found: their pictures show no coordinates or map. These places are in the same area.
+
 **Not known**: the gain on the reporter's 9800X3D and RTX 5090. Ask for a log of the same spot, and one with `RX_VK_UB_INDEX=0`.
 
 - `ub-sky1` is not a measurement: it stood on the map screen (583 draws). Check the draws of both sides before believing an A/B.
