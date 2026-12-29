@@ -45,7 +45,8 @@ def main():
     chain = (ROOT / "gpu" / "vk" / "vk_temporal.cpp").read_text(encoding="utf-8")
     if "using ActorPush = dlss_actor::Push;" not in chain or "dlss_actor::index_start(" not in chain:
         raise SystemExit("vk_temporal.cpp does not use dlss_actor.h")
-    glslang = shutil.which("glslangValidator")
+    # (tools.lock's, mise run tools, else the PATH's, as run_all.py looks: another version writes other words for one source)
+    glslang = shutil.which(str(ROOT / "toolchain" / "glslang" / "bin" / "glslangValidator")) or shutil.which("glslangValidator")
     with tempfile.TemporaryDirectory(prefix="dlss-actor-") as tmp:
         if glslang:
             for src in ("dlss_actor.vert", "dlss_actor.frag", "dlss_prep.comp", "dlss_out.comp", "dlss_nr_composite.comp", "dlss_nr_inputs.comp", "dlss_nr_hdr_proxy.comp"):

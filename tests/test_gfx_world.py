@@ -347,12 +347,14 @@ def check_wiring(c):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx", default="g++")
-    p.add_argument("--glslang", default=None, help="glslangValidator (default: on the PATH, else the headers' compile is skipped)")
+    p.add_argument("--glslang", default=None, help="glslangValidator (default: tools.lock's, else on the PATH, else the headers' compile is skipped)")
     a = p.parse_args()
     cxx = shutil.which(a.cxx)
     if not cxx:
         raise SystemExit("C++ compiler not found: " + a.cxx)
-    glslang = a.glslang or shutil.which("glslangValidator") or shutil.which("glslang")
+    # (tools.lock's, mise run tools, first, as run_all.py looks: another version writes other words for one source)
+    glslang = a.glslang or shutil.which(str(ROOT / "toolchain" / "glslang" / "bin" / "glslangValidator")) \
+        or shutil.which("glslangValidator") or shutil.which("glslang")
     c = Checks()
     with tempfile.TemporaryDirectory(prefix="gfx-world-") as tmp:
         tmp = Path(tmp)
