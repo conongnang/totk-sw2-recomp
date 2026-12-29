@@ -50,8 +50,18 @@ bool ub_gap_holds(uint64_t addr, uint64_t n, size_t first, size_t lim) {
     }
     return true;
 }
-bool ub_try_gap(size_t first, size_t lim, uint64_t addr, uint64_t n) {
+[[maybe_unused]] bool ub_try_gap(size_t first, size_t lim, uint64_t addr, uint64_t n) {
     return ub_gap_holds(addr, n, first, lim);
+}
+// (the index off: the list itself, as the gap stand-ins above. tests/test_ub_index.py runs the real ones)
+bool ub_indexed(uint64_t, uint64_t, size_t) { return false; }
+bool ub_clear(uint64_t addr, uint64_t n, size_t first, size_t lim) { return ub_gap_holds(addr, n, first, lim); }
+void ub_apply(uint64_t addr, uint64_t n, uint8_t* p, size_t first, size_t lim) {
+    for (size_t i = first; i < lim; i++) {
+        const auto& u = ub_updates[i];
+        const uint64_t lo = std::max(addr, u.dst), hi = std::min(addr + n, u.dst + u.bytes.size());
+        if (lo < hi) std::memcpy(p + (lo - addr), u.bytes.data() + (lo - u.dst), hi - lo);
+    }
 }
 uint64_t reads = 0;
 bool fail_read = false;

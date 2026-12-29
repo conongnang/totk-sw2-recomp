@@ -70,6 +70,7 @@
 
 #include "vk_internal.h"
 #include "ubo_ssbo_fast.h"
+#include "ub_index.h"   // (RX_VK_UB_INDEX: which uniform updates reach a range)
 #ifndef LONGSHOT_ENV_H   // (env_on: the switches' one rule)
 #include "longshot_env.h"
 #endif
@@ -1168,9 +1169,11 @@ void occ_take(NvnState& s, DrawArgs& da) {
     if (occ_host) occ_part_lo = std::min(occ_part_lo, q), occ_part_hi = std::max(occ_part_hi, q + 1);
 }
 
+void ub_index_begin_recording();
 /// The next recording slot, begun, for the submission that will signal value
 Recording& begin_recording(uint64_t value) {
     occ_collect();
+    ub_index_begin_recording();   // (RX_VK_UB_INDEX read for the recording; HOS_AB flips between recordings)
     Recording& r = recordings[recording_index];
     recording_index = (recording_index + 1) % kRecordings;
     if (r.value) {
@@ -1693,7 +1696,20 @@ thread_local uint64_t ub_gen = 0;   // (each recording thread's: its draws' over
 thread_local size_t ub_limit = SIZE_MAX;   // (the uniform updates a thread's reads see: all of them; 0 on a background thread, ub_thread_off)
 size_t ub_first_of_recording = 0;  // (the current recording's first entry)
 uint64_t rec_value_now = 0;
+UbIndex ub_index;   // (the same updates by the memory they write, kept in step with the list: the replay thread's alone, as it is)
+int ub_index_mode = 1;   // (RX_VK_UB_INDEX: 0 the list walked, as before, 1 the index asked, 2 both, and their differences logged)
 
+void ub_index_begin_recording() {
+    static const int env = env_int("RX_VK_UB_INDEX", 1);
+    // (HOS_AB=RX_VK_UB_INDEX=<v>: each recording runs one way whole. The index is kept either way, so a flip needs nothing made again)
+    const int v = host && host->ab_value ? host->ab_value("RX_VK_UB_INDEX", env) : env;
+    ub_index_mode = v < 0 || v > 2 ? 1 : v;
+}
+void ub_index_rebuild() {
+    ub_index.rebuild([](UbIndex& x) {
+        for (const UbUpdate& u : ub_updates) x.push(u.dst, u.bytes.size());
+    });
+}
 void ub_active_recompute() {
     if (ub_updates.empty()) {
         g_ub_active.set(0, UINT64_MAX, 0);
@@ -1713,6 +1729,7 @@ void ub_prune(uint64_t done) {
     if (ub_updates.empty() || ub_updates.front().value > done) return;
     while (!ub_updates.empty() && ub_updates.front().value <= done) {
         ub_updates.pop_front();
+        ub_index.pop();
         if (ub_first_of_recording) ub_first_of_recording--;
     }
     ub_list_epoch.fetch_add(1, std::memory_order_relaxed);
@@ -1813,6 +1830,52 @@ bool ub_try_gap(size_t first, size_t lim, uint64_t addr, uint64_t n) {
     ub_gap_cache[slot] = {epoch, lo, hi, first, lim, true};
     return true;
 }
+/// Whether the index answers for [addr, addr + n) of the updates before lim: not on a background thread (lim 0, and it reads
+/// nothing of the replay's), nor for a range of more blocks than there are updates, where walking those is less
+bool ub_indexed(uint64_t addr, uint64_t n, size_t lim) {
+    return lim && ub_index_mode && n && addr + n >= addr && UbIndex::blocks(addr, n) <= lim && lim == ub_updates.size();
+}
+void ub_index_checked(bool same, const char* what, uint64_t addr, uint64_t n) {
+    static uint64_t checks = 0, differ = 0;
+    if (!same && ++differ <= 20)
+        logf("vk: RX_VK_UB_INDEX=2: %s of %#llx (%#llx bytes) differs from the list's", what, (unsigned long long)addr, (unsigned long long)n);
+    if (++checks % (1u << 24) == 0)
+        logf("vk: RX_VK_UB_INDEX=2: %llu lookups checked, %llu differ", (unsigned long long)checks, (unsigned long long)differ);
+}
+/// Whether none of the updates [first, lim) reaches [addr, addr + n)
+bool ub_clear(uint64_t addr, uint64_t n, size_t first, size_t lim) {
+    if (!ub_indexed(addr, n, lim)) return ub_gap_holds(addr, n, first, lim) || ub_try_gap(first, lim, addr, n);
+    const bool clear = !ub_index.touches(addr, n, first);
+    if (ub_index_mode == 2)
+        ub_index_checked(clear == (ub_gap_holds(addr, n, first, lim) || ub_try_gap(first, lim, addr, n)), "the answer", addr, n);
+    return clear;
+}
+/// The updates [first, lim) over p, which holds the memory at [addr, addr + n)
+void ub_apply(uint64_t addr, uint64_t n, uint8_t* p, size_t first, size_t lim) {
+    const auto put = [addr, n](uint8_t* to, const UbUpdate& u) {
+        const uint64_t lo = std::max(addr, u.dst), hi = std::min(addr + n, u.dst + u.bytes.size());
+        if (lo < hi) std::memcpy(to + (lo - addr), u.bytes.data() + (lo - u.dst), hi - lo);
+    };
+    if (!ub_indexed(addr, n, lim)) {
+        for (size_t i = first; i < lim; i++) put(p, ub_updates[i]);
+        return;
+    }
+    static thread_local std::vector<size_t> at;
+    ub_index.collect(addr, n, first, at);
+    if (ub_index_mode == 2) {
+        // (beside p, never read from it: p is mostly the stream's mapped memory, slow enough to read to take a second a
+        // frame. Over 0x00 and over 0xff: a byte only one of the two ways writes differs in one of them)
+        bool same = true;
+        for (const uint8_t fill : {uint8_t{0x00}, uint8_t{0xff}}) {
+            std::vector<uint8_t> walked(n, fill), indexed(n, fill);
+            for (size_t i = first; i < lim; i++) put(walked.data(), ub_updates[i]);
+            for (const size_t i : at) put(indexed.data(), ub_updates[i]);
+            same = same && walked == indexed;
+        }
+        ub_index_checked(same, "the copy", addr, n);
+    }
+    for (const size_t i : at) put(p, ub_updates[i]);
+}
 // (a draw reads the same uniform words as the draw before it. The gap is what says later updates missed the word:
 // it is kept while that gap covers it and its page is unstamped)
 struct UbWord {
@@ -1831,7 +1894,7 @@ uint32_t ub_word_index(uint64_t addr) {
 bool ub_word_hit(uint64_t addr, size_t lim, uint32_t* out) {
     UbWord& w = ub_words[ub_word_index(addr)];
     if (!w.on || w.addr != addr || w.rec != rec_value_now || w.page != memory_page_stamp(addr)) return false;
-    if (!ub_gap_holds(addr, 4, 0, lim)) return false;
+    if (ub_indexed(addr, 4, lim) ? !ub_clear(addr, 4, 0, lim) : !ub_gap_holds(addr, 4, 0, lim)) return false;
     *out = w.v;
     return true;
 }
@@ -1869,30 +1932,24 @@ uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, uint64_t (*alloc)(
     static const bool cur_only = env_on("RX_VK_UB_CUR_ONLY");   // (A/B: this submission's updates only)
     const size_t first = cur_only ? std::min(ub_first_of_recording, lim) : 0;
     if (first == lim) return UINT64_MAX;
-    if (ub_gap_holds(addr, n, first, lim)) return UINT64_MAX;
+    const bool indexed = ub_indexed(addr, n, lim);
+    if (indexed ? ub_clear(addr, n, first, lim) : ub_gap_holds(addr, n, first, lim)) return UINT64_MAX;
     const uint64_t view = memory_capture_view();
     uint64_t kept = 0;
     if (ub_copy_hit(addr, n, base, first, lim, &kept)) return kept;
-    if (ub_try_gap(first, lim, addr, n)) return UINT64_MAX;
+    if (!indexed && ub_try_gap(first, lim, addr, n)) return UINT64_MAX;
     const uint64_t epoch = ub_list_epoch.load(std::memory_order_relaxed);
-    bool any = false;
-    for (size_t i = first; i < lim; i++) {
+    bool any = indexed;
+    for (size_t i = first; i < lim && !any; i++) {
         const UbUpdate& u = ub_updates[i];
-        if (u.dst < addr + n && addr < u.dst + u.bytes.size()) {
-            any = true;
-            break;
-        }
+        any = u.dst < addr + n && addr < u.dst + u.bytes.size();
     }
     if (!any) return UINT64_MAX;
     const uint64_t at = alloc(n, align);
     if (at == UINT64_MAX) return UINT64_MAX;
     uint8_t* p = base + at;
     if (!memory_read_as_submitted(addr, p, n)) std::memset(p, 0, n);
-    for (size_t i = first; i < lim; i++) {
-        const UbUpdate& u = ub_updates[i];
-        const uint64_t lo = std::max(addr, u.dst), hi = std::min(addr + n, u.dst + u.bytes.size());
-        if (lo < hi) std::memcpy(p + (lo - addr), u.bytes.data() + (lo - u.dst), hi - lo);
-    }
+    ub_apply(addr, n, p, first, lim);
     st_ub_overlays++;
     ub_copy_keep(addr, n, base, first, lim, at, view, epoch);
     return at;
@@ -1901,7 +1958,7 @@ uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, uint64_t (*alloc)(
 /// (RX_VK_DRAW_AHEAD) whether an update the stream made before this place reaches [addr, addr + n)
 bool ahead_updated(uint64_t addr, uint64_t n) {
     const size_t lim = ub_updates.size();
-    return lim && !ub_gap_holds(addr, n, 0, lim) && !ub_try_gap(0, lim, addr, n);
+    return lim && !ub_clear(addr, n, 0, lim);
 }
 /// Guest memory as the stream's place sees it: as it was at the submission (the capture), with the uniform updates
 /// the stream made before this place over it. For what the replay reads on the CPU for
@@ -1928,9 +1985,8 @@ bool ub_read(uint64_t addr, void* dst, uint64_t n) {
     }
     const uint64_t page = n == 4 ? memory_page_stamp(addr) : 0;
     if (!memory_read_as_submitted(addr, dst, n)) return false;
-    // (most words are not inside an inline update: the scan that finds that is kept for the gap, and the next words
-    // in the gap do not walk the list. A word kept from that gap is the capture's own bytes)
-    if (ub_gap_holds(addr, n, 0, lim) || ub_try_gap(0, lim, addr, n)) {
+    // (most words are not inside an inline update. A word kept from here is the capture's own bytes)
+    if (ub_clear(addr, n, 0, lim)) {
         if (n == 4 && page == memory_page_stamp(addr)) {
             UbWord& w = ub_words[ub_word_index(addr)];
             uint32_t v = 0;
@@ -1940,11 +1996,7 @@ bool ub_read(uint64_t addr, void* dst, uint64_t n) {
         }
         return true;
     }
-    for (size_t i = 0; i < lim; i++) {
-        const UbUpdate& u = ub_updates[i];
-        const uint64_t lo = std::max(addr, u.dst), hi = std::min(addr + n, u.dst + u.bytes.size());
-        if (lo < hi) std::memcpy((uint8_t*)dst + (lo - addr), u.bytes.data() + (lo - u.dst), hi - lo);
-    }
+    ub_apply(addr, n, (uint8_t*)dst, 0, lim);
     return true;
 }
 
@@ -2819,6 +2871,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             if (u.size && u.size <= avail - sizeof u) {
                 UbUpdate up{rec_value_now, u.dst, std::vector<uint8_t>(a + sizeof u, a + sizeof u + u.size)};
                 ub_updates.push_back(std::move(up));
+                ub_index.push(u.dst, u.size);
                 ub_list_epoch.fetch_add(1, std::memory_order_relaxed);
                 g_ub_active.push(u.dst, u.size);
                 ub_gen++;
@@ -3246,6 +3299,7 @@ void bench_frame(int64_t presents) {
         vkDeviceWaitIdle(dev.device);
         ub_updates.resize(ub_before);   // (the last time's uniform updates are written: as if pruned)
         ub_active_recompute();
+        ub_index_rebuild();
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& h : frame_submits) bench_replay(h);
         ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());

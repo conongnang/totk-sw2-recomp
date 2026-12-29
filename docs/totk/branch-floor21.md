@@ -94,3 +94,9 @@ Depth first leaves no holes: Link standing still on the shrine's pebbles (`ab-wo
 in one run (`HOS_AB=RX_VK_SELF_READ_DEPTH_FIRST=0,3,46`), 3840x2160: the same picture both ways. There 384 to 408 of 765 such draws a frame
 are recorded twice; in `ab-wood` no difference in frame time shows (12.0 ms with it, 12.3 without; the 95 % interval -0.4 to +0.9 ms). The
 other two changes' cost was not measured.
+
+## An RX 9070 XT does not show it either (2026-12-29, driver 26.11.2, LLPC)
+
+The probe on that card: 0 wrong pixels in every row, in all four formats, the compressible images too. So the fault is not of every
+AMD card since RDNA 3, and this card cannot say whether the fix works on an RX 7900 XTX. **Issue 21 still waits for its reporter**: v0.6.2 on their
+card, and if the squares are still there, the same place with `RX_VK_SELF_READ_TARGETS=0`, and the probe.

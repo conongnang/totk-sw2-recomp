@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+RUN_ALL_ARGS = ["--cxx", "{cxx}"]
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -29,10 +31,11 @@ def main():
     update = block(source, "struct UbUpdate {")
     fn = block(source, "bool ub_gap(")
     read = block(source, "bool ub_read(")
-    holds = read.index("ub_gap_holds(")
-    scan = read.index("for (size_t i = 0; i < lim; i++)")
-    if holds > scan:
-        raise SystemExit("ub_read walks the updates before checking the gap")
+    if read.index("ub_clear(") > read.index("ub_apply("):
+        raise SystemExit("ub_read applies the updates before asking whether any reaches the range")
+    clear = block(source, "bool ub_clear(")
+    if clear.index("ub_gap_holds(") > clear.index("ub_try_gap("):
+        raise SystemExit("ub_clear walks the updates before checking the gap")
     if "ub_list_epoch.fetch_add" not in block(source, "void ub_prune("):
         raise SystemExit("dropping an update leaves the gap in place")
     push = source[source.index("ub_updates.push_back(std::move(up));"):source.index("ub_updates.push_back(std::move(up));") + 180]

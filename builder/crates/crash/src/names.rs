@@ -201,6 +201,10 @@ pub struct IssueFields<'a> {
     pub system: &'a str,
     /// What happened.
     pub what: &'a str,
+    /// What crashed, in one line ([`crate::facts::fault`]).
+    pub crash: &'a str,
+    /// The first frames of its stack, module names and offsets.
+    pub stack: &'a str,
     /// The channel.
     pub track: &'a str,
     /// Where in the game.
@@ -209,8 +213,13 @@ pub struct IssueFields<'a> {
     pub settings: &'a str,
 }
 
-/// A new issue with its title and its fields in the body, each only while the whole link stays within [`LINK_MAX`].
-/// Never the report itself: the player pastes that.
+/// Where the player pastes the report: the issue's last line, always there. It asks, it does not say that the report is
+/// there: one that did came in without it, and nobody could tell what had crashed (issue 30).
+pub const PASTE_HERE: &str = "**Report:** _Paste the report here, over this line (Ctrl+V: the crash window copied it). \
+                              Without it the crash can rarely be found._\n";
+
+/// A new issue with its title and its fields in the body, each only while the whole link stays within [`LINK_MAX`], then
+/// [`PASTE_HERE`]. Never the report itself: the player pastes that.
 pub fn issue_url(f: &IssueFields) -> String {
     let parts = [
         ("Version", f.version),
@@ -220,6 +229,8 @@ pub fn issue_url(f: &IssueFields) -> String {
         ("System", f.system),
         ("Where in the game", f.where_),
         ("What happened", f.what),
+        ("Crash", f.crash),
+        ("Stack", f.stack),
         ("Settings changed", f.settings),
     ];
     let mut out = ISSUE_FORM.to_string();
@@ -237,13 +248,11 @@ pub fn issue_url(f: &IssueFields) -> String {
             continue;
         }
         let line = format!("**{key}:** {value}\n\n");
-        if out.len() + 6 + url_part(&format!("{body}{line}")).len() <= LINK_MAX {
+        if out.len() + 6 + url_part(&format!("{body}{line}{PASTE_HERE}")).len() <= LINK_MAX {
             body.push_str(&line);
         }
     }
-    if !body.is_empty() {
-        out.push_str(&format!("{sep}body={}", url_part(&body)));
-    }
+    out.push_str(&format!("{sep}body={}", url_part(&format!("{body}{PASTE_HERE}"))));
     out
 }
 
@@ -269,7 +278,7 @@ pub fn ready_text(copied: Copied, opened: bool, saved: Option<&str>) -> String {
         (Copied::No, None) => "The report could not be put on the clipboard, nor saved. ",
     });
     if opened {
-        s.push_str("In the new issue that opened in your browser, paste it below what is filled in, say what you were doing, and send it.");
+        s.push_str("In the new issue that opened in your browser, paste it over the last line, say what you were doing, and send it.");
     } else {
         s.push_str(&format!("Open {ISSUES}, start a new issue, and paste it there."));
     }

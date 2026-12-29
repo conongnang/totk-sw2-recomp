@@ -462,7 +462,12 @@ impl Shown {
         let f = &self.log.facts;
         let headline = facts::headline(facts::title(self.verdict), self.stage);
         let title = format!("Game: {headline}");
-        let what = format!("{headline}. {} (The report from the crash window is pasted below.)", self.cause.text());
+        let what = format!("{headline}. {}", self.cause.text());
+        // (what crashed goes with the link too, for a report that is never pasted: the record's own labels, and nothing of the
+        // log's but its line of the crash)
+        let record = self.record.as_deref().unwrap_or("");
+        let fault = facts::fault(&Record::parse(record), f);
+        let crash = if fault.is_empty() { f.crash.clone() } else { fault };
         let system =
             if !f.cpu.is_empty() && !f.os.is_empty() { format!("{}; {}", f.cpu, f.os) } else { card.system.clone() };
         let track = if !card.release {
@@ -488,6 +493,8 @@ impl Shown {
             gpu,
             system: &system,
             what: &what,
+            crash: &crash,
+            stack: &facts::stack(record, 6),
             track,
             where_: &where_,
             settings: &card.changed_list,

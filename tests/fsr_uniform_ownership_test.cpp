@@ -128,6 +128,7 @@ int64_t st_wait_ns=0;
 void queue_flush_locked(){batch_flushed=1;}
 void gpu_time_collect(Recording&){} void gprof_collect(int){} void gpu_time_begin(Recording&){}
 void occ_collect(){}   // (vk_replay.cpp: the occlusion counts' harvest, RX_VK_OCC_QUERIES)
+void ub_index_begin_recording(){}   // (vk_replay.cpp: RX_VK_UB_INDEX read for the recording)
 void gprof_begin_recording(int,VkCommandBuffer,VkCommandBuffer){}
 void texture_complete_writes(uint64_t){}   // (vk_texture.cpp: the finished writes' bookkeeping)
 namespace fps_stats { enum RenderPart { kRtWork, kRtGpu, kRtIdle }; }

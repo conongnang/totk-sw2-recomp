@@ -25,12 +25,12 @@ def main():
     read = block(source, "bool ub_read(")
     if read.index("ub_word_hit(") > read.index("memory_read_as_submitted("):
         raise SystemExit("a uniform word is read before checking it was already known")
-    if read.index("ub_gap_holds(") > read.index("for (size_t i = 0; i < lim; i++)"):
-        raise SystemExit("ub_read walks the updates before checking the gap")
-    if read.count("w.on = true") != 1 or read.index("w.on = true") > read.index("for (size_t i = 0; i < lim; i++)"):
+    if read.index("ub_clear(") > read.index("ub_apply("):
+        raise SystemExit("ub_read applies the updates before asking whether any reaches the range")
+    if read.count("w.on = true") != 1 or read.index("w.on = true") > read.index("ub_apply("):
         raise SystemExit("a uniform word is kept after an update has been copied onto it")
     hit = block(source, "bool ub_word_hit(")
-    for needle in ("ub_gap_holds(", "memory_page_stamp(", "rec_value_now"):
+    for needle in ("ub_gap_holds(", "ub_clear(", "memory_page_stamp(", "rec_value_now"):
         if needle not in hit:
             raise SystemExit(f"a remembered uniform word ignores {needle}")
     if "ub_updates" in hit:
@@ -39,7 +39,7 @@ def main():
     gap = over.index("ub_gap_holds(")
     copy = over.index("ub_copy_hit(")
     scan = over.index("for (size_t i = first;")
-    if not (gap < copy < scan):
+    if not (gap < copy < scan < over.index("ub_apply(")):
         raise SystemExit("a uniform copy is scanned before the gap, or kept in place of it")
     copied = block(source, "bool ub_copy_hit(")
     if "ub_list_epoch" not in copied or "stream_holds(" not in copied:

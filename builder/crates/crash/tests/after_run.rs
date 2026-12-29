@@ -171,6 +171,30 @@ fn a_crash_is_shown_reported_and_sent_once() {
     assert!(crash::at_start(&paths).is_none(), "shown: not again at the next start");
 }
 
+/// A crash at the start whose report the player never pasted (issue 30) still says what crashed, and the issue doesn't say
+/// that the report is there.
+#[test]
+fn the_issue_opened_by_hand_says_what_crashed_and_where_the_report_goes() {
+    let game = folder("by-hand");
+    let started = store::now() - 60;
+    log(&game, &["[hos Main] CRASH: exception 0xc0000005 (read 0x8) at /home/someone/longshot-game+0x10"]);
+    let s = crash::after_run(
+        &Paths::of_game(&game),
+        &Run { pid: 7, started, exit: Exit { code: Some(139) }, oom: false, end: crashed(started) },
+    )
+    .expect("a crash");
+    let url = s.issue_url(&s.card());
+    let at = |what: &str| {
+        let part = names::url_part(what);
+        url.find(&part).unwrap_or_else(|| panic!("no {what} in {url}"))
+    };
+    let crash = at("**Crash:** ");
+    at("at longshot-game+0x10");
+    let paste = at("Paste the report here");
+    assert!(crash < paste && !url.contains(&names::url_part("is pasted below")), "{url}");
+    assert!(url.len() <= names::LINK_MAX && !url.contains("someone"), "{url}");
+}
+
 #[test]
 fn send_1_sends_with_no_window() {
     let game = folder("send1");

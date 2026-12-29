@@ -570,6 +570,20 @@ fn the_issue_link_fits() {
         long.len() <= 2000 && !long.contains("www") && long.contains("Version%3A%2A%2A%20v1"),
         "what does not fit is left out: {long}"
     );
+    // (the line that asks for the report is there however full the link is)
+    let full = "s".repeat(1500);
+    for u in [&url, &long, &names::issue_url(&IssueFields { settings: &full, ..IssueFields::default() })] {
+        assert!(u.len() <= 2000 && u.ends_with(&names::url_part(names::PASTE_HERE)), "{u}");
+    }
+}
+
+#[test]
+fn the_stack_is_module_names_and_offsets_alone() {
+    let record = "Longshot crash record 1\nreason: unhandled exception\nhost_backtrace_method: Windows unwind\n\
+                  host_backtrace: a.exe+0x1\nhost_backtrace: b.dll+0x2\nhost_backtrace: c.dll+0x3\nguest_register: x0=0x1\n";
+    assert_eq!(stack(record, 2), "a.exe+0x1 < b.dll+0x2");
+    assert_eq!(stack(record, 9), "a.exe+0x1 < b.dll+0x2 < c.dll+0x3");
+    assert_eq!(stack("", 6), "");
 }
 
 #[test]

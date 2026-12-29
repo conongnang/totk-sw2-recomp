@@ -191,6 +191,7 @@ FIXTURE = r"""
 #include "vk_shader.h"
 #include "vk_texture.h"
 #include "tex_desc_memo.h"
+#include "ub_index.h"
 #include "page_marks.h"
 #include "sparse_mirror.h"
 
@@ -725,6 +726,11 @@ static EpochCounter ub_list_epoch;
 static thread_local size_t ub_limit = SIZE_MAX;
 static size_t ub_first_of_recording = 0;
 static uint64_t rec_value_now = 1;
+// (the index: tests/test_ub_index.py runs it; here the list walked, RX_VK_UB_INDEX=0)
+static mkwvk::UbIndex ub_index;
+static int ub_index_mode = 0;
+using mkwvk::UbIndex;
+static void logf(const char*, ...) {}
 static uint64_t memory_capture_view() {
     g_cap_view_reads++;
     return g_cap_view;
@@ -988,6 +994,7 @@ def build_and_run(cxx, tmp):
     (tmp / "vk_shader.h").write_text(VK_SHADER_STUB, encoding="utf-8")
     (tmp / "vk_texture.h").write_text(VK_TEXTURE_STUB, encoding="utf-8")
     shutil.copyfile(ROOT / "gpu/vk/tex_desc_memo.h", tmp / "tex_desc_memo.h")
+    shutil.copyfile(ROOT / "gpu/vk/ub_index.h", tmp / "ub_index.h")
 
     src = (
         FIXTURE

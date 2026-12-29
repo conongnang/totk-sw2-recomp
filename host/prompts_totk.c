@@ -164,7 +164,6 @@ static struct {
     uint8_t *otf;          /* (live) the font as bound, decrypted, behind its header: what has a glyph */
     size_t notf;
 } now;
-static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
 static int ready;          /* now is what the files are made for: something changes */
 static SRWLOCK files_lock = SRWLOCK_INIT;   /* one file made at a time */
 
@@ -219,23 +218,22 @@ static uint32_t shown(int face, const int *bind, int b, const uint8_t *by_pad, c
     return half(by_pad, (size_t)face * HOS_PAD_ART_N + (size_t)pad_of(bind, b));
 }
 
-static BOOL CALLBACK start(PINIT_ONCE o, PVOID a, PVOID *c) {   /* (once: the face and the controls are the start's) */
-    (void)o, (void)a, (void)c;
-    if (!env_on_or("HOS_TOTK_PROMPTS", 1)) return hos_log("prompts: the game's own icons (HOS_TOTK_PROMPTS=0)"), TRUE;
+static void start(void) {   /* (once, by on(): the face and the controls are the start's) */
+    if (!env_on_or("HOS_TOTK_PROMPTS", 1)) { hos_log("prompts: the game's own icons (HOS_TOTK_PROMPTS=0)"); return; }
     Plan *p = plan_read();
-    if (!p || !hos_prompts_start(&now.face, now.made, sizeof now.made)) return TRUE;
+    if (!p || !hos_prompts_start(&now.face, now.made, sizeof now.made)) return;
     hos_prompts_current_binds(now.bind);
     now.live = env_on_or("HOS_TOTK_PROMPTS_LIVE", 1);
     if (now.face == HOS_PROMPT_SWITCH && !now.live) {
         int own = 1;
         for (int b = 0; b < HOS_SW_N; b++) own &= pad_of(now.bind, b) == hos_prompt_switch_pad[b];
-        if (own) return hos_log("prompts: the Switch's icons on the default controls: the game's own files"), TRUE;
+        if (own) { hos_log("prompts: the Switch's icons on the default controls: the game's own files"); return; }
     }
     uint32_t key = 0;
     int bound = 0;
     long n = 0;
     now.font = hos_prompts_font_bound(now.face, now.bind, &n, &key, &bound);
-    if (!now.font) return TRUE;
+    if (!now.font) return;
     if (now.live) {
         now.notf = (size_t)n - 8;
         now.otf = malloc(now.notf);
@@ -250,9 +248,16 @@ static BOOL CALLBACK start(PINIT_ONCE o, PVOID a, PVOID *c) {   /* (once: the fa
     ready = 1;
     hos_log("prompts: %s icons, %d buttons on these %s", hos_prompt_faces[now.face], bound,
             now.face == HOS_PROMPT_KEYBOARD ? "keys" : "pad's controls");
-    return TRUE;
 }
-static int on(void) { return InitOnceExecuteOnce(&once, start, NULL, NULL) && ready; }
+/* (a lock and a flag, as plan_read has them: Linux builds have no InitOnceExecuteOnce, host/posix/windows.h) */
+static int on(void) {
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static int started;
+    AcquireSRWLockExclusive(&lock);
+    if (!started) start(), started = 1;
+    ReleaseSRWLockExclusive(&lock);
+    return ready;
+}
 
 /* ---- the files changed */
 
@@ -486,8 +491,9 @@ uint32_t hos_totk_prompts_entry(const char *rel, uint32_t entry) {
     char path[MAX_PATH];
     if (!p) return entry;
     if (!size && hos_prompts_asset("External.bfotf", path, sizeof path)) {
-        WIN32_FILE_ATTRIBUTE_DATA a;
-        if (GetFileAttributesExA(path, GetFileExInfoStandard, &a) && !a.nFileSizeHigh) InterlockedExchange(&size, (LONG)a.nFileSizeLow);
+        FILE *f = fopen(path, "rb");
+        if (f && !fseek(f, 0, SEEK_END)) InterlockedExchange(&size, (LONG)ftell(f));
+        if (f) fclose(f);
     }
     for (uint32_t i = 0; size > 0 && i < p->nfonts; i++)
         if (same(p->fonts[i].name, rel)) return entry + ((font_size(&p->fonts[i], (uint32_t)size) - p->fonts[i].size + 31) & ~31u);

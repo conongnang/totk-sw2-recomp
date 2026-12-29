@@ -5713,7 +5713,7 @@ void audit_step() {
             // (the game's pools alone: the GPU reads nothing else of it)
             const auto g = std::upper_bound(guest_pools.begin(), guest_pools.end(), at + 4095, [](uint64_t v, const GuestPool& q) { return v < q.lo; });
             if (!GuestPool::overlapping(guest_pools, at, at + 4096)) {
-                at = g == guest_pools.end() ? p.hi : std::max(at + 4096, g->lo & ~4095ull);
+                at = g == guest_pools.end() ? p.hi : std::max<uint64_t>(at + 4096, g->lo & ~4095ull);
                 walked++;
                 continue;
             }

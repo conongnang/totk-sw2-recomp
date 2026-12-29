@@ -529,6 +529,14 @@ pub fn fault(r: &Record, f: &LogFacts) -> String {
     t
 }
 
+/// The first `n` frames of a record's stack, "longshot-game.exe+0x25949ef < ntdll.dll+0xaad6c": module names and offsets, as
+/// the record keeps them (never a path); "" without any.
+pub fn stack(record: &str, n: usize) -> String {
+    let frames: Vec<&str> =
+        record.split('\n').filter_map(|l| l.strip_prefix("host_backtrace: ")).map(str::trim).take(n).collect();
+    cut(&frames.join(" < "), 400).to_string()
+}
+
 /// A crash in the graphics driver's own code: the record's module (a file name, never a path).
 pub fn driver_module(module: &str) -> bool {
     const DRIVERS: [&str; 12] = [
