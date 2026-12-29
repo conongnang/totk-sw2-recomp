@@ -1,0 +1,13 @@
+# (the Insert menu's Bug report and the crash window open the forms by their file names and fill fields by their ids:
+# tests/test_issue_forms.py keeps the program and the forms together)
+blank_issues_enabled: false
+contact_links:
+  - name: Help with a message or a known problem
+    url: https://github.com/conongnang/totk-sw2-recomp/blob/main/docs/user/common-issues.md
+    about: The messages the setup and the game show, each with its fix. Look here first.
+  - name: Newest release
+    url: https://github.com/conongnang/totk-sw2-recomp/releases/latest
+    about: Your problem may be fixed already. Run the new setup file over your game; your saves and settings stay.
+  - name: Looking for the game, keys or a ROM
+    url: https://github.com/conongnang/totk-sw2-recomp#readme
+    about: We don't share them and don't help find them. You need your own dump. Such issues are closed.

@@ -562,8 +562,10 @@ impl GameOps {
             *d = (Some(Instant::now()), d.1 + 1);
         }
         let (stamp, when) = crate::bug_report::local_now();
+        let (cpu, os) = crash::report::cpu_and_os();
         let here = crate::bug_report::Here {
-            system: crash::report::system_text(),
+            cpu,
+            os,
             switches: switches.to_vec(),
             who: crash::redact::Who::here(),
             stamp,

@@ -1,0 +1,25 @@
+name: Idea
+description: Something TotK NS2E doesn't do yet
+title: "Idea: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you want to do, and why the game or its menu doesn't let you today. One idea per issue.
+    validations:
+      required: true
+      min_length: 40
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Links, pictures, or how another port or emulator does it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the [issues](https://github.com/conongnang/totk-sw2-recomp/issues?q=is%3Aissue) for it, closed ones too.
+          required: true

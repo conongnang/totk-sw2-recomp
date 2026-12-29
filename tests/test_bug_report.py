@@ -163,19 +163,7 @@ def wiring():
     report = (ROOT / "builder" / "crates" / "build-driver" / "src" / "bug_report.rs").read_text(encoding="utf-8")
     listed = re.findall(r'"([A-Z]+_)"', re.search(r"const PREFIXES: \[&str; \d+\] = \[([^\]]*)\]", report).group(1))
     check(listed == allowed, "the report lists switches by %s, longshot_env.txt takes %s" % (listed, allowed))
-    form = (ROOT / ".forgejo" / "ISSUE_TEMPLATE" / "1-game-problem.yml").read_text(encoding="utf-8")
-    check(not (ROOT / ".github" / "ISSUE_TEMPLATE").exists(), "the GitHub issue forms are back beside Forgejo's")
-    for label in ("TotK NS2E version", "Where in the game", "Graphics card and driver version", "CPU, RAM and operating system",
-                  "Changes from the defaults", "totk_ns2e_log.txt", "Screenshots or video"):
-        check("label: " + label + "\n" in form, "the issue form has no field " + label)
-    # (every field the link fills is one of the form's, by the name Forgejo reads: field:<id>)
-    filled = re.findall(r'&field:([a-z]+)=', report)
-    check(sorted(filled) == ["gpu", "settings", "system", "version", "where"], "the link fills in %s" % filled)
-    check(not re.search(r'[{}"]&(?!field:)[a-z]+=', report), "the link has a part Forgejo does not fill a field from")
-    for field in filled:
-        check("id: " + field + "\n" in form, "the issue form has no field id " + field)
-    check('"https://github.com/conongnang/totk-sw2-recomp/issues/new?title=Game%20problem"'
-          in report, "the link does not open the game problem form")
+    # (the report's headings and its link against the issue form: tests/test_issue_forms.py)
     game = (ROOT / "gpu" / "vk" / "vk_bug_report.cpp").read_text(encoding="utf-8")
     for gone in ("copy_log", "fill_here", "bug-reports", "longshot_redact", "environ"):
         check(gone not in game, "the game still does the builder's part: " + gone)

@@ -738,7 +738,7 @@ pub fn message(v: Verdict, stage: Stage, cause: Cause, send: bool) -> String {
         headline(if v == Verdict::Start { "TotK NS2E stopped" } else { "TotK NS2E closed unexpectedly" }, stage);
     format!(
         "{headline}.\n\nWhat went wrong: {}\n\n{}Report manually saves a report on your PC and copies it to your clipboard (the error, your PC's hardware \
-         and the end of the log, with your home folder and user name taken out) and opens TotK NS2E's issues page in your \
+         and the end of the log, with your home folder and user name taken out) and opens TotK NS2E's crash form in your \
          browser, for you to paste it into. {}",
         cause.text(),
         if send {

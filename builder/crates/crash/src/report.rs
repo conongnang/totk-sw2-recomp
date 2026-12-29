@@ -63,12 +63,18 @@ pub struct Card {
     pub changed_list: String,
 }
 
-/// This PC, as the issue form asks: "CPU (threads), RAM, system".
+/// This PC in one line: "CPU (threads), RAM, system".
 pub fn system_text() -> String {
+    let (cpu, os) = cpu_and_os();
+    format!("{cpu}, {os}")
+}
+
+/// This PC, as the issue forms ask: "CPU (threads), RAM", and the system.
+pub fn cpu_and_os() -> (String, String) {
     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
     let (cpu, ram_gb, os) = system_parts();
-    let gb = ram_gb.map(|g| format!("{g} GB, ")).unwrap_or_default();
-    format!("{} ({threads} threads), {gb}{os}", if cpu.is_empty() { "an unknown CPU".to_string() } else { cpu })
+    let gb = ram_gb.map(|g| format!(", {g} GB")).unwrap_or_default();
+    (format!("{} ({threads} threads){gb}", if cpu.is_empty() { "an unknown CPU".to_string() } else { cpu }), os)
 }
 
 #[cfg(windows)]
@@ -290,7 +296,7 @@ impl Shown {
         let f = &self.log.facts;
         let mut b = format!(
             "TotK NS2E crash report, made by the window TotK NS2E shows after a crash ({} UTC). TotK NS2E sent nothing: paste \
-             this into the issue form, and attach the game folder's logs/totk_ns2e_log.txt if you can.\n\n### What happened\n\n",
+             this into the issue form, and attach the log, totk_ns2e_log.txt.\n\n### What happened\n\n",
             names::utc(now)
         );
         let message = facts::message(self.verdict, self.stage, self.cause, false);
@@ -457,47 +463,42 @@ impl Shown {
         }
     }
 
-    /// The issue form filled in for the manual report.
+    /// The crash form filled in for the manual report.
     pub fn issue_url(&self, card: &Card) -> String {
         let f = &self.log.facts;
         let headline = facts::headline(facts::title(self.verdict), self.stage);
-        let title = format!("Game: {headline}");
-        let what = format!("{headline}. {}", self.cause.text());
-        // (what crashed goes with the link too, for a report that is never pasted: the record's own labels, and nothing of the
-        // log's but its line of the crash)
+        // (what crashed goes with the link too: the record's own labels, and nothing of the log's but its line of the crash)
         let record = self.record.as_deref().unwrap_or("");
         let fault = facts::fault(&Record::parse(record), f);
-        let crash = if fault.is_empty() { f.crash.clone() } else { fault };
-        let system =
-            if !f.cpu.is_empty() && !f.os.is_empty() { format!("{}; {}", f.cpu, f.os) } else { card.system.clone() };
-        let track = if !card.release {
-            "Built from source"
-        } else if card.bare_version.starts_with("nightly-") {
-            "Nightly"
-        } else if card.bare_version.contains("-rc.") {
-            "Release candidate"
+        let fault = if fault.is_empty() { f.crash.clone() } else { fault };
+        // (the fault in the title: "closed unexpectedly during the start" alone names every such crash alike)
+        let title = if fault.is_empty() {
+            format!("Crash: {headline}")
         } else {
-            "Release"
+            format!("Crash: {headline}: {}", facts::cut(&fault, 90))
         };
-        let where_ = if !f.place.is_empty() {
-            f.place.clone()
+        let (cpu, os) = cpu_and_os();
+        let line = |what: &str, v: &str| if v.is_empty() { String::new() } else { format!("{what}: {v}") };
+        let place = if !f.place.is_empty() {
+            f.place.as_str()
         } else if self.log.found() {
-            TITLE_AND_INTRO.into()
+            TITLE_AND_INTRO
         } else {
-            String::new()
+            ""
         };
-        let gpu = if f.gpu.is_empty() { "" } else { card.gpu.as_str() };
         names::issue_url(&names::IssueFields {
             title: &title,
             version: &card.version,
-            gpu,
-            system: &system,
-            what: &what,
-            crash: &crash,
-            stack: &facts::stack(record, 6),
-            track,
-            where_: &where_,
-            settings: &card.changed_list,
+            gpu: if f.gpu.is_empty() { "" } else { card.gpu.as_str() },
+            cpu: if f.cpu.is_empty() { &cpu } else { &f.cpu },
+            os: if f.os.is_empty() { &os } else { &f.os },
+            crash: &[
+                line("Crash", &fault),
+                line("Stack", &facts::stack(record, 6)),
+                line("Place", place),
+                format!("{headline}. {}", self.cause.text()),
+                line("Settings changed", &card.changed_list),
+            ],
         })
     }
 

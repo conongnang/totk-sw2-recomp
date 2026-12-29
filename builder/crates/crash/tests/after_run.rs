@@ -171,10 +171,10 @@ fn a_crash_is_shown_reported_and_sent_once() {
     assert!(crash::at_start(&paths).is_none(), "shown: not again at the next start");
 }
 
-/// A crash at the start whose report the player never pasted (issue 30) still says what crashed, and the issue doesn't say
-/// that the report is there.
+/// A crash at the start whose report the player never pasted (issue 30) still says what crashed, in its title too, and
+/// leaves the report's field empty: the form is not sent without it.
 #[test]
-fn the_issue_opened_by_hand_says_what_crashed_and_where_the_report_goes() {
+fn the_issue_opened_by_hand_says_what_crashed_and_leaves_the_report_to_paste() {
     let game = folder("by-hand");
     let started = store::now() - 60;
     log(&game, &["[hos Main] CRASH: exception 0xc0000005 (read 0x8) at /home/someone/longshot-game+0x10"]);
@@ -184,14 +184,11 @@ fn the_issue_opened_by_hand_says_what_crashed_and_where_the_report_goes() {
     )
     .expect("a crash");
     let url = s.issue_url(&s.card());
-    let at = |what: &str| {
-        let part = names::url_part(what);
-        url.find(&part).unwrap_or_else(|| panic!("no {what} in {url}"))
-    };
-    let crash = at("**Crash:** ");
-    at("at longshot-game+0x10");
-    let paste = at("Paste the report here");
-    assert!(crash < paste && !url.contains(&names::url_part("is pasted below")), "{url}");
+    let (title, rest) = url.split_once("&title=").and_then(|(_, r)| r.split_once('&')).expect("a title");
+    let crash = rest.split_once("&crash=").expect("what crashed").1;
+    let at = names::url_part("at longshot-game+0x10");
+    assert!(title.contains(&at) && crash.contains(&at), "{url}");
+    assert!(rest.contains("cpu=") && rest.contains("&os=") && !url.contains("&report="), "{url}");
     assert!(url.len() <= names::LINK_MAX && !url.contains("someone"), "{url}");
 }
 

@@ -551,30 +551,33 @@ fn a_normal_exit_is_no_crash() {
 #[test]
 fn the_issue_link_fits() {
     let url = names::issue_url(&IssueFields {
-        title: "Game: Longshot closed unexpectedly during the start",
+        title: "Crash: TotK NS2E closed unexpectedly during the start",
         version: "v3.1.0 (source 1234abcd)",
         gpu: "NVIDIA GeForce RTX 3090, NVIDIA 580.95.05",
-        system: "Ryzen 7 7700 (16 threads), 32 GB, Windows 11 (build 26100)",
-        what: "Longshot closed unexpectedly during the start. An unexpected error.",
-        ..IssueFields::default()
+        cpu: "Ryzen 7 7700 (16 threads), 32 GB",
+        os: "Windows 11 (build 26100)",
+        crash: &["Crash: hos_fatal at a.exe+0x1".into(), String::new(), "Place: Title and intro".into()],
     });
-    assert!(url.starts_with(&format!("{}?title=", names::ISSUE_FORM)) && url.len() <= 2000, "{url}");
-    assert!(url.starts_with("https://github.com/conongnang/totk-sw2-recomp/issues/new?"), "{url}");
     assert!(
-        url.contains("&body=") && url.contains("v3.1.0%20%28source%201234abcd%29") && url.contains("Crash%2C%20freeze"),
+        url.starts_with("https://github.com/conongnang/totk-sw2-recomp/issues/new?template=1-crash.yml&title=Crash%3A"),
         "{url}"
     );
-    assert!(!url.contains("Channel") && !url.contains("Where%20in"));
-    let long = names::issue_url(&IssueFields { version: "v1", what: &"w".repeat(3000), ..IssueFields::default() });
     assert!(
-        long.len() <= 2000 && !long.contains("www") && long.contains("Version%3A%2A%2A%20v1"),
-        "what does not fit is left out: {long}"
+        url.len() <= 2000
+            && url.contains("&version=v3.1.0%20%28source%201234abcd%29&gpu=NVIDIA")
+            && url.contains("&cpu=Ryzen%207%207700%20%2816%20threads%29%2C%2032%20GB&os=Windows%2011")
+            && url.ends_with("&crash=Crash%3A%20hos_fatal%20at%20a.exe%2B0x1%0APlace%3A%20Title%20and%20intro"),
+        "{url}"
     );
-    // (the line that asks for the report is there however full the link is)
-    let full = "s".repeat(1500);
-    for u in [&url, &long, &names::issue_url(&IssueFields { settings: &full, ..IssueFields::default() })] {
-        assert!(u.len() <= 2000 && u.ends_with(&names::url_part(names::PASTE_HERE)), "{u}");
-    }
+    // (a field not known is left empty for the player, and what does not fit is left out, the lines after it kept)
+    let long = names::issue_url(&IssueFields {
+        version: "v1",
+        crash: &["w".repeat(3000), "Place: here".into()],
+        ..IssueFields::default()
+    });
+    assert!(long.ends_with("?template=1-crash.yml&version=v1&crash=Place%3A%20here"), "{long}");
+    // (the report's own field is never filled: GitHub asks for it as long as it is empty)
+    assert!(!url.contains("&report=") && !long.contains("&report="));
 }
 
 #[test]

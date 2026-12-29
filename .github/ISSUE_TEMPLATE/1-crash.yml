@@ -1,0 +1,97 @@
+name: Crash
+description: The game closed by itself and the crash window came up
+title: "Crash: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **The quickest way is the crash window's _Report manually_ button.** It opens this form with your PC's details filled in and puts the report on your clipboard.
+
+        No crash window, or the game froze or stayed black? Use **Game problem** instead.
+  - type: textarea
+    id: report
+    attributes:
+      label: The crash window's report
+      description: |
+        Click here and press **Ctrl+V**: *Report manually* has copied the report. It is also saved in the game's folder, in `builds\default\diagnostics\bug-reports\pending\`. Without it we can rarely find the crash.
+      placeholder: "TotK NS2E crash report, made by the window TotK NS2E shows after a crash ..."
+    validations:
+      required: true
+      min_length: 200
+  - type: upload
+    id: log
+    attributes:
+      label: totk_ns2e_log.txt
+      description: |
+        The log of the run that crashed, from the game's folder: `builds\default\diagnostics\logs\totk_ns2e_log.txt`. If you started the game again since, take `totk_ns2e_log.1.txt`. Over 25 MB: zip it first. A log holds no game files, but it can show the names of your folders.
+    validations:
+      required: true
+      accept: ".txt,.log,.zip"
+  - type: textarea
+    id: doing
+    attributes:
+      label: What you were doing
+      description: Where in the game you were, what you did just before, and anything you had just changed (a setting, a mod, a driver).
+      placeholder: Riding from Lookout Landing to the Great Plateau. It closed when I opened the map.
+    validations:
+      required: true
+      min_length: 20
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TotK NS2E version
+      description: The Insert menu's top right, or the setup file's name.
+      placeholder: v0.7.1
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      placeholder: NVIDIA GeForce RTX 3080, driver 596.21
+    validations:
+      required: true
+      min_length: 6
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU and RAM
+      placeholder: AMD Ryzen 7 7700, 32 GB
+    validations:
+      required: true
+      min_length: 6
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 25H2, or CachyOS with KDE
+    validations:
+      required: true
+      min_length: 5
+  - type: textarea
+    id: crash
+    attributes:
+      label: What crashed
+      description: The crash window fills this in. Leave it as it is, or empty.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: It happens on the [newest release](https://github.com/conongnang/totk-sw2-recomp/releases/latest).
+          required: true
+        - label: I searched the [issues](https://github.com/conongnang/totk-sw2-recomp/issues?q=is%3Aissue) for it.
+          required: true
+        - label: I attach no game files, keys, saves or shader caches.
+          required: true

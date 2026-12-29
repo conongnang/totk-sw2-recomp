@@ -2,11 +2,8 @@
 //! where reports go and whether they are offered, the server's answer, the issue form's link, the box after Report.
 //! Ported from host/hos_crash_dialog.h.
 
-/// A new issue on TotK NS2E's tracker, as the Insert menu's Bug report links it (gpu/vk/vk_bug_report.cpp kForm):
-/// GitHub's form, which takes `title` and `body`.
-pub const ISSUE_FORM: &str = build_core::project::NEW_ISSUE;
-/// The issues page.
-pub const ISSUES: &str = build_core::project::ISSUES;
+/// Where a player starts a new issue by hand.
+pub const ISSUES: &str = build_core::project::CHOOSE_ISSUE;
 /// The longest link the sign-in page's redirect keeps.
 pub const LINK_MAX: usize = 2000;
 
@@ -188,7 +185,7 @@ pub fn url_part(s: &str) -> String {
     o
 }
 
-/// What the issue form is filled with.
+/// What the crash form (.github/ISSUE_TEMPLATE/1-crash.yml) is filled with.
 #[derive(Clone, Debug, Default)]
 pub struct IssueFields<'a> {
     /// The issue's title.
@@ -197,62 +194,37 @@ pub struct IssueFields<'a> {
     pub version: &'a str,
     /// The graphics card.
     pub gpu: &'a str,
+    /// The CPU, and the RAM when known.
+    pub cpu: &'a str,
     /// The system.
-    pub system: &'a str,
-    /// What happened.
-    pub what: &'a str,
-    /// What crashed, in one line ([`crate::facts::fault`]).
-    pub crash: &'a str,
-    /// The first frames of its stack, module names and offsets.
-    pub stack: &'a str,
-    /// The channel.
-    pub track: &'a str,
-    /// Where in the game.
-    pub where_: &'a str,
-    /// The settings changed.
-    pub settings: &'a str,
+    pub os: &'a str,
+    /// What crashed, a line each: what the window said, the fault ([`crate::facts::fault`]), the first frames of its
+    /// stack (module names and offsets), the place.
+    pub crash: &'a [String],
 }
 
-/// Where the player pastes the report: the issue's last line, always there. It asks, it does not say that the report is
-/// there: one that did came in without it, and nobody could tell what had crashed (issue 30).
-pub const PASTE_HERE: &str = "**Report:** _Paste the report here, over this line (Ctrl+V: the crash window copied it). \
-                              Without it the crash can rarely be found._\n";
-
-/// A new issue with its title and its fields in the body, each only while the whole link stays within [`LINK_MAX`], then
-/// [`PASTE_HERE`]. Never the report itself: the player pastes that.
+/// The crash form with its title and the fields the program knows, each only while the whole link stays within
+/// [`LINK_MAX`]. Never the report itself, nor a word in its field: GitHub refuses the issue while that field is empty,
+/// so the player pastes it (reports came in without it: issues 12, 30 and 32).
 pub fn issue_url(f: &IssueFields) -> String {
-    let parts = [
-        ("Version", f.version),
-        ("Channel", f.track),
-        ("Kind", "Crash, freeze or black screen"),
-        ("Graphics card", f.gpu),
-        ("System", f.system),
-        ("Where in the game", f.where_),
-        ("What happened", f.what),
-        ("Crash", f.crash),
-        ("Stack", f.stack),
-        ("Settings changed", f.settings),
-    ];
-    let mut out = ISSUE_FORM.to_string();
-    let mut sep = '?';
-    if !f.title.is_empty() {
-        let part = format!("?title={}", url_part(f.title));
-        if out.len() + part.len() <= LINK_MAX {
+    let mut out = format!("{}?template={}", build_core::project::NEW_ISSUE, build_core::project::CRASH_FORM);
+    let fields = [("title", f.title), ("version", f.version), ("gpu", f.gpu), ("cpu", f.cpu), ("os", f.os)];
+    for (id, value) in fields {
+        let part = format!("&{id}={}", url_part(value));
+        if !value.is_empty() && out.len() + part.len() <= LINK_MAX {
             out.push_str(&part);
-            sep = '&';
         }
     }
-    let mut body = String::new();
-    for (key, value) in parts {
-        if value.is_empty() {
-            continue;
-        }
-        let line = format!("**{key}:** {value}\n\n");
-        if out.len() + 6 + url_part(&format!("{body}{line}{PASTE_HERE}")).len() <= LINK_MAX {
-            body.push_str(&line);
+    let mut crash = String::new();
+    for line in f.crash.iter().filter(|l| !l.is_empty()) {
+        let more = if crash.is_empty() { line.clone() } else { format!("{crash}\n{line}") };
+        if out.len() + "&crash=".len() + url_part(&more).len() <= LINK_MAX {
+            crash = more;
         }
     }
-    out.push_str(&format!("{sep}body={}", url_part(&format!("{body}{PASTE_HERE}"))));
+    if !crash.is_empty() {
+        out.push_str(&format!("&crash={}", url_part(&crash)));
+    }
     out
 }
 
@@ -278,9 +250,9 @@ pub fn ready_text(copied: Copied, opened: bool, saved: Option<&str>) -> String {
         (Copied::No, None) => "The report could not be put on the clipboard, nor saved. ",
     });
     if opened {
-        s.push_str("In the new issue that opened in your browser, paste it over the last line, say what you were doing, and send it.");
+        s.push_str("In the form that opened in your browser, paste it into the first box, attach totk_ns2e_log.txt, say what you were doing, and send it.");
     } else {
-        s.push_str(&format!("Open {ISSUES}, start a new issue, and paste it there."));
+        s.push_str(&format!("Open {ISSUES}, choose Crash, and paste it there."));
     }
     if let Some(path) = saved {
         s.push_str(&format!("\n\nIt is saved as {path}."));

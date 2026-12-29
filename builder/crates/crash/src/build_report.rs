@@ -436,7 +436,7 @@ pub fn keep(json_text: &str, path: &std::path::Path) -> String {
         Ok(()) => format!(
             "The report is saved as {}. Nothing was sent: attach it to an issue at {}.",
             path.display(),
-            build_core::project::ISSUES
+            build_core::project::CHOOSE_ISSUE
         ),
         Err(e) => format!("The report could not be saved as {} ({e}). Nothing was sent.", path.display()),
     }

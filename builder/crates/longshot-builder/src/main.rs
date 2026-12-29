@@ -515,7 +515,7 @@ fn say_error(r: &Reporter, e: Error, log: Option<&Path>) -> String {
         (_, Some(log)) => format!(
             "The builder stopped on an error: {e}. Please send the build log ({}) to TotK NS2E's issues page, {}.",
             log.display(),
-            build_core::project::ISSUES
+            build_core::project::CHOOSE_ISSUE
         ),
         (_, None) => format!("The builder stopped on an error: {e}."),
     };
@@ -1109,7 +1109,7 @@ fn on_panic(format: Format, logs: Vec<PathBuf>) {
                 "The builder stopped on an internal error ({what}{place}). Please send the build log{} to \
                  TotK NS2E's issues page, {}.",
                 logs.first().map(|l| format!(" ({})", l.display())).unwrap_or_default(),
-                build_core::project::ISSUES
+                build_core::project::CHOOSE_ISSUE
             );
             let who = crash::redact::Who::here();
             let ended = build_core::report::ended();

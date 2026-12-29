@@ -4,7 +4,7 @@
 //! (`report.txt` with the issue form's answers under the form's own headings, this run's log and the last run's,
 //! `picture.png`), and opens the folder. Nothing is sent anywhere: the player attaches the files to an issue.
 //!
-//! What the builder adds itself: this PC (`crash::report::system_text`), where the player is (the last `map:` line of
+//! What the builder adds itself: this PC (`crash::report::cpu_and_os`), where the player is (the last `map:` line of
 //! this run's log), the switches the game was started with (its resolved environment, build_core::game_env: a value
 //! only as [`value_shown`] allows), and the two logs, redacted (crash::redact) and cut to [`LOG_CAP`].
 
@@ -19,10 +19,11 @@ pub const LOG_CAP: u64 = 10 << 20;
 const LOG_HEAD: u64 = 1 << 20;
 /// The largest picture taken.
 pub const PICTURE_MAX: u64 = 32 << 20;
-/// TotK NS2E's issues (build_core::project); a new issue's link fills its title, the `field:` parts are Forgejo's,
-/// which GitHub passes over.
-const ISSUES: &str = build_core::project::ISSUES;
-const FORM: &str = "https://github.com/conongnang/totk-sw2-recomp/issues/new?title=Game%20problem";
+/// Where a player starts a new issue by hand (build_core::project), and its form for a problem in the game,
+/// .github/ISSUE_TEMPLATE/2-game-problem.yml: GitHub fills a form's field from the link's `<id>=`.
+const CHOOSE: &str = build_core::project::CHOOSE_ISSUE;
+const NEW: &str = build_core::project::NEW_ISSUE;
+const FORM: &str = build_core::project::GAME_FORM;
 /// The link's longest: a player who is not signed in is sent to the sign-in page, which keeps the address in a
 /// cookie of about 4 KB; 2000 passes it, and every browser and chat program takes it.
 const LINK_MAX: usize = 2000;
@@ -41,8 +42,10 @@ pub struct Asked {
 /// What the builder adds.
 #[derive(Clone, Debug, Default)]
 pub struct Here {
-    /// CPU, RAM and system.
-    pub system: String,
+    /// CPU and RAM.
+    pub cpu: String,
+    /// The system.
+    pub os: String,
     /// The game's switches as it was started: each name and value.
     pub switches: Vec<(String, String)>,
     /// Who is left out of the logs.
@@ -365,13 +368,14 @@ pub fn write(game: &Path, asked: &Asked, picture: Option<&mut fs::File>, here: &
     let gpu = if asked.gpu.is_empty() { "Not known: the game has no Vulkan device." } else { asked.gpu.as_str() };
     // (the link fills in the form's one-line answers and, while the whole link stays within LINK_MAX, the options
     // changed and the switches' names, never a switch's value, which only report.txt has; when they do not fit, the
-    // options and how many switches; else only the counts. Forgejo fills a form's field from the query's field:<id>)
+    // options and how many switches; else only the counts)
     let mut link = format!(
-        "{FORM}&field:version={}{}&field:gpu={}&field:system={}",
+        "{NEW}?template={FORM}&version={}{}&gpu={}&cpu={}&os={}",
         url_part(&asked.version),
-        if now.map.is_empty() { String::new() } else { format!("&field:where={}", url_part(&now.map)) },
+        if now.map.is_empty() { String::new() } else { format!("&where={}", url_part(&now.map)) },
         url_part(gpu),
-        url_part(&here.system)
+        url_part(&here.cpu),
+        url_part(&here.os)
     );
     let count = |s: &str| s.matches('\n').count();
     let named = if sw.is_empty() {
@@ -394,7 +398,7 @@ pub fn write(game: &Path, asked: &Asked, picture: Option<&mut fs::File>, here: &
             count(&sw)
         ),
     ] {
-        let part = format!("&field:settings={}", url_part(&s));
+        let part = format!("&settings={}", url_part(&s));
         if link.len() + part.len() <= LINK_MAX {
             link += &part;
             break;
@@ -403,16 +407,17 @@ pub fn write(game: &Path, asked: &Asked, picture: Option<&mut fs::File>, here: &
     }
     let text = format!(
         "TotK NS2E bug report, made by the Insert menu's Bug report on {}.\n\n\
-         To send it: open {ISSUES} and start a new issue (or the link at the end of this file, which fills in the \
-         answers below), copy the answers below into the fields of the same names, say what happened, and drag the \
-         files of this folder, this one too, into the issue.\n\n\
+         To send it: open the link at the end of this file, which fills in the answers below (or {CHOOSE}, Game \
+         problem, and copy them into the fields of the same names), say what happened, and drag the log and the picture \
+         of this folder into their fields.\n\n\
          ### TotK NS2E version\n\n{}\n\n### Where in the game\n\n{where_}\n\n### Graphics card and driver version\n\n{gpu}\n\n\
-         ### CPU, RAM and operating system\n\n{}\n\n### Changes from the defaults\n\n{settings}\n### totk_ns2e_log.txt\n\n{logs_text}\n\
+         ### CPU and RAM\n\n{}\n\n### Operating system\n\n{}\n\n### Changes from the defaults\n\n{settings}\n### totk_ns2e_log.txt\n\n{logs_text}\n\
          ### Screenshots or video\n\n{}\n\n### What this folder holds\n\n{files}. Nothing else from this PC: no saves, no game \
          files, not the options file itself.\n\nThe link with the answers filled in{}:\n{link}\n",
         here.when,
         asked.version,
-        here.system,
+        here.cpu,
+        here.os,
         if picture {
             "picture.png: the game's picture when the report was made, without the menu."
         } else {
@@ -475,7 +480,8 @@ mod tests {
         let png = game.join("p.png");
         fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
         let here = Here {
-            system: "TestCPU (8 threads), 16 GB, TestOS".into(),
+            cpu: "TestCPU (8 threads), 16 GB".into(),
+            os: "TestOS".into(),
             switches: vec![("HOS_SANDBOX".into(), "1".into())],
             who: Who { home: "/home/ann".into(), user: "ann".into(), ..Who::default() },
             stamp: "2026-11-29_22-41-05".into(),
@@ -495,13 +501,14 @@ mod tests {
             "### TotK NS2E version\n\nv3.1.0\n",
             "### Where in the game\n\nKokiri Forest\n",
             "TestGPU, driver 1",
-            "TestCPU (8 threads), 16 GB, TestOS",
+            "### CPU and RAM\n\nTestCPU (8 threads), 16 GB\n\n### Operating system\n\nTestOS\n",
             "FPS: 120 (default: 60)\nSwitches set (the environment",
             "HOS_SANDBOX=1",
             "totk_ns2e_log.1.txt: the run before's log (longshot v3.0.9)",
             "The run before's first sign of trouble: [hos Main] FATAL: lost",
             "picture.png: the game's picture",
-            "field:where=Kokiri%20Forest",
+            "https://github.com/conongnang/totk-sw2-recomp/issues/new?template=2-game-problem.yml&version=v3.1.0&\
+             where=Kokiri%20Forest&gpu=TestGPU%2C%20driver%201&cpu=TestCPU%20%288%20threads%29%2C%2016%20GB&os=TestOS&settings=",
         ] {
             assert!(text.contains(want), "{want:?} not in\n{text}");
         }
