@@ -1,7 +1,7 @@
 ## What's new
 
 - **Faster with FSR in heavy places**: FSR made the processor do extra work for every object in view. On our PC (RX 9070 XT, 4K, FSR 3.1,
-  high settings), looking over the edge at the opening jump goes from 77 to 90 fps. We measured FSR 3.1 only.
+  high settings), looking over the edge at the opening jump goes from 72 to 83 fps. We measured FSR 3.1 only.
 - **Moving things are tracked in busy scenes**: with more than 4,096 draws in view, FSR did not know how some objects moved. There is
   room for twice as many now.
 

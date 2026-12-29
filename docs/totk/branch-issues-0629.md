@@ -98,6 +98,9 @@ some 1,200 passes a frame. Same PC and settings as the Linux table above; one ru
 | This, `RX_VK_TOTK_OBJ_MOTION=0` (one run) | 98.0 | 6.1 | |
 | This, no upscaler (`dlss=6`; one run) | 118.6 | 5.8 | 6.1 |
 
+  **With the release files of v0.7.0 and v0.7.1**, in turn on the same day, the same view and settings: 71.3 and 73.3 fps against 80.9, 85.1 and
+  81.4: about 14 % more, both lower than in the table above. The release's notes quote these (72 to 83).
+
   Looking at the horizon from there, one run each: 85.4 to 89.0. The picture is right standing there and with Link swimming in the pond as the camera turns.
 - **What is left between 90 and 118 fps** is no single thing: 1.5 ms of it the GPU's own (the upscale), about 1.4 ms object motion on the render thread.
 - **How TotK Recomp and Longshot do it**, read for a ready fix (2026-12-29; TotK Recomp's `origin/dev`, Longshot's `2b898498`): there is none to take.
