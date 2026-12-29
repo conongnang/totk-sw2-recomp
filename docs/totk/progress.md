@@ -57,7 +57,8 @@ finding a later agent needs.
   wave of 8x4 pixels, and the dashes are 8x4 and 16x4 pixels where a wave holds two triangles; 97 % of the fragment programs do not need it.
   `RX_VK_FRAGMENT_PIN=lanes` holds only those that do (off by default: nothing changes unless it is set). At the reporter's two places on an RX 9070 XT
   the picture is the same and the GPU no slower with it (4.9 and 4.9 ms, 3.8 and 3.5 ms at 4K). **Next**: the reporter's cave with
-  `RX_VK_NO_SUBGROUP_PIN=1`, which v0.7.1 has already; if the dashes go, `lanes` becomes the default on RDNA 3.
+  `RX_VK_NO_SUBGROUP_PIN=1`, which v0.7.1 has already: asked of the reporter on the issue 2026-12-30, no answer yet. If the dashes go, they try
+  `lanes` in a build that has it, and it becomes the default on RDNA 3; if they stay, the pin is ruled out.
 - **Shadows on far mountains flickered while the camera moved: found and fixed** (2026-12-28; the user's report, the first save, plainest with
   the fog cleared; older builds have it too). TotK looks far shadows up at a half-size picture of the scene's distance, which one small
   program (`d1fe98c3afb7b576`) makes of the depth buffer. With the near plane at 0.1 m a step of that depth is 4 m at 2.6 km, where the cliffs
