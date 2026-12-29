@@ -35,7 +35,7 @@ At Great Sky Island the render thread's time in commands went from 4.1 to 1.9 ms
 
 `host/prompts_totk.c` used Windows calls that `host/posix/windows.h` does not have, and `vk_memory.cpp`'s verify walk gave `std::max` two types.
 Both are fixed. `tests/test_host_names_linux.py` reads every host file Linux builds against the names the shim has, so the next one fails here.
-**Not built on Linux**: there is none on this PC.
+Built on Linux since (2026-12-29): a third fault, at the link, is in [linux-release.md](linux-release.md).
 
 ## Issue 30, a crash at the start with an empty report
 

@@ -17,15 +17,16 @@ finding a later agent needs.
 
 ## Now
 
-- **Next: a Linux release, as an AppImage and for RecompLauncher** (the maintainer, 2026-12-29), worked on from a Linux PC:
-  [linux-release.md](linux-release.md) has what is there, what is missing, the order and the traps.
+- **The Linux release is made: an AppImage and a zip for RecompLauncher** (2026-12-29, v0.7.0, issue 24): [linux-release.md](linux-release.md). The game
+  builds, sets up, updates and plays from both files on an RX 9070 XT. Not tried: a Steam Deck, NVIDIA or Intel cards on Linux, RecompLauncher
+  itself. **Next there**: the 48 checks of `tests/run_all.py` that fail on Linux (they did before too), the mouse in the game's own menus.
 - **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
   v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
   Great Sky Island, flipped every 3 s in one run on an RX 9070 XT: **124.3 to 174.2 fps**, p99 10.1 to 6.7 ms. 151 million lookups compared
   with the old walk in the game, none differed. **Not known: the gain on the reporter's RTX 5090.** Ask for a new log of the same spot.
-- **Issue 24, Linux: the two files that did not compile are fixed**, with a check that reads the host's files for Windows-only names. Not built
-  on Linux here.
+- **Issue 24, Linux: fixed and built.** The two files that did not compile, and a third fault behind them: the program did not link
+  (`hos_mouse_hand_ns`). Both have a check.
 - **Issue 31, a Blood Moon at every tower launch: not reproduced, no cause shown, nothing to fix yet** (2026-12-29,
   [branch-bloodmoon31.md](branch-bloodmoon31.md)). Launches at Lookout Landing with every distance raised have about 150 MB to spare. The log now says
   why each Blood Moon came and which settings were on. The next step is the reporter's log.
