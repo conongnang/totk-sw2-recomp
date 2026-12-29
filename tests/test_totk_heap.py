@@ -25,6 +25,11 @@ from srccut import block  # noqa: E402
 
 RUN_ALL_ARGS = ["--cc", "{cc}"]
 ROOT = Path(__file__).resolve().parents[1]
+MATHS = [] if os.name == "nt" else ["-lm"]
+# (Linux: windows.h and what a cut calls of it are the host's own, host/posix. The warnings left out are gcc's alone, of
+# win32_posix.c, which the game builds with clang)
+POSIX = [] if os.name == "nt" else ["-I" + str(ROOT / "host/posix"), str(ROOT / "host/posix/win32_posix.c"),
+                                    "-Wno-format-truncation", "-Wno-clobbered", "-lpthread", "-ldl", *MATHS]
 
 
 def byml(heaps):
@@ -227,13 +232,13 @@ def main():
         (t / "other.byml").write_bytes(byml({"Sound": 4096}))
         (t / "fixture.c").write_text(fixture, encoding="utf-8")
         exe = t / "fixture.exe"
-        subprocess.run([args.cc, "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror", str(t / "fixture.c"), "-o", str(exe)],
-                       check=True)
+        subprocess.run([args.cc, "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror", str(t / "fixture.c"), "-o", str(exe),
+                        *MATHS], check=True)
         subprocess.run([str(exe), str(t / "heapdef.byml"), str(t / "other.byml")], check=True)
         (t / "served.c").write_text(whole, encoding="utf-8")
         exe = t / "served.exe"
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unknown-warning-option",
-                        "-Wno-format-truncation", str(t / "served.c"), "-o", str(exe)], check=True)
+                        "-Wno-format-truncation", str(t / "served.c"), "-o", str(exe), *POSIX], check=True)
         clean = {k: v for k, v in os.environ.items() if not k.upper().startswith("HOS_TOTK_")}
         for mode, env, want in (("game", {}, 9728 + 4096), ("game", {"HOS_TOTK_RSDB_HEAP": "8192"}, 9728 + 8192),
                                 ("game", {"HOS_TOTK_RSDB_HEAP": "0"}, 0), ("game", {"HOS_TOTK_HEAP": "0"}, 0),

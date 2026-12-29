@@ -12,6 +12,7 @@ Control: without the look at the refusals the first case must fail.
 python -I -B tests/test_fsr4_memory.py --headers <Vulkan-Headers/include> [--cxx clang++]
 """
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -159,7 +160,9 @@ def main():
             (Path(folder) / "fsr4_memory.h").write_text(text, encoding="utf-8")
             source, exe = Path(folder) / f"{name}.cpp", Path(folder) / f"{name}.exe"
             source.write_text(FIXTURE.replace("@CREATE@", create).replace('"gpu/vk/fsr4_memory.h"', '"fsr4_memory.h"'), encoding="utf-8")
-            subprocess.run([args.cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", "-Wno-missing-field-initializers",
+            # (Linux: the renderer's windows.h, host/posix's, before AMD's headers, whose __declspec it gives clang a meaning for)
+            posix = [] if os.name == "nt" else ["-include", str(ROOT / "host/posix/windows.h")]
+            subprocess.run([args.cxx, "-std=c++20", *posix, "-Wall", "-Wextra", "-Werror", "-Wno-missing-field-initializers",
                             "-Wno-cast-function-type", "-I" + folder, "-I" + str(ROOT), "-I" + str(args.headers), str(source),
                             "-o", str(exe)], check=True)
             done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)

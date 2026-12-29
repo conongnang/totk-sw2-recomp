@@ -156,7 +156,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="crash-lines-") as tmp:
         src, exe = Path(tmp) / "t.c", Path(tmp) / ("t.exe" if os.name == "nt" else "t")
         src.write_text(CODE.replace("@@REPORT@@", cut), encoding="utf-8")
-        shim = [] if os.name == "nt" else ["-I" + str(a.source / "host/posix/include"), "-ldl"]
+        shim = [] if os.name == "nt" else ["-I" + str(a.source / "host/posix"), "-ldl"]
         r = subprocess.run([a.cc, "-std=gnu11", "-O1", "-w", str(src), "-o", str(exe), *shim], capture_output=True, text=True, timeout=120)
         if r.returncode:
             sys.exit(r.stdout + r.stderr + "FAIL: the cut-out report did not build against the stand-ins")

@@ -187,7 +187,11 @@ def main():
     state += "\nstatic volatile LONG pad_count_now;   /* (the keyboard policy's; declared earlier in nn_hid.c) */\n" \
         if "pad_count_now" not in state else ""
     # (the XInput code before pads_read: on main only xinput_pads_now and hos_xinput_pads)
+    # XInput is Windows': its code is taken as Windows compiles it on every system, over the fakes above, which have what it asks
     xinput = hid[hid.index("static volatile LONG xinput_pads_now;"):hid.index("static void pads_read(")]
+    if "#ifdef _WIN32" not in xinput:
+        raise SystemExit("FAIL: nn_hid.c's XInput code has no #ifdef _WIN32 (update this check)")
+    xinput = xinput.replace("#ifdef _WIN32", "#if 1")
     code = "\n".join((
         block(api, "enum { HOS_SW_A") + ";", block(api, "enum { HOS_PAD_SOUTH") + ";",
         block(api, "enum { HOS_KEY_MOVE_UP") + ";",

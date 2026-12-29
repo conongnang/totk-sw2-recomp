@@ -18,6 +18,7 @@ automatic 3 only while the mouse holds the orbit with the pad at rest, ZR and R 
 Run with python -I -B tests/test_totk_camera.py [--cc clang].
 """
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -462,7 +463,7 @@ def main():
         exe = Path(tmp) / "fixture.exe"
         source.write_text(fixture, encoding="utf-8")
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
-                        str(source), "-o", str(exe)], check=True)
+                        str(source), "-o", str(exe), *([] if os.name == "nt" else ["-lm"])], check=True)
         subprocess.run([str(exe)], check=True)
     print("PASS: TotK's direct mouse camera")
 

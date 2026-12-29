@@ -162,7 +162,10 @@ def main():
         exe = d / 'totk_prompts.exe'
         posix = [] if 'mingw' in cc or subprocess.run([cc, '-dumpmachine'], capture_output=True, text=True).stdout.find('mingw') >= 0 \
             or subprocess.run([cc, '-dumpmachine'], capture_output=True, text=True).stdout.find('windows') >= 0 \
-            else ['-I' + str(ROOT / 'host/posix'), str(ROOT / 'host/posix/win32_posix.c'), '-lpthread']
+            else ['-I' + str(ROOT / 'host/posix'), str(ROOT / 'host/posix/win32_posix.c'), '-lpthread',
+                  # (gcc's alone, of win32_posix.c, which the game builds with clang: names it cuts on purpose, and a
+                  # variable no path changes between getcontext's two returns)
+                  '-Wno-unknown-warning-option', '-Wno-format-truncation', '-Wno-clobbered']
         subprocess.run([cc, '-std=gnu11', '-O1', '-g', '-Wall', '-Wextra', '-Werror', '-include', 'stdarg.h',
                         '-I' + str(ROOT / 'host'), str(ROOT / 'tests/totk_prompts_test.c'), str(ROOT / 'host/restbl.c'),
                         '-o', str(exe), *posix], check=True)

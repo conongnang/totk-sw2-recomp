@@ -674,7 +674,7 @@ def harness_with(pieces):
 
 def compile_and_run(cxx, headers, hdr_dir, tmp_dir, name, harness):
     cpp = Path(tmp_dir) / f"{name}.cpp"
-    exe = Path(tmp_dir) / (f"{name}.exe" if os.name == "nt" else name)
+    exe = Path(tmp_dir) / f"{name}.exe"   # (on Linux too: the header under test is in a folder called name)
     cpp.write_text(harness, encoding="utf-8")
     cmd = [
         cxx,

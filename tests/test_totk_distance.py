@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_totk_heap import byml  # noqa: E402
+from test_totk_heap import POSIX, byml  # noqa: E402
 
 RUN_ALL_ARGS = ["--cc", "{cc}"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -200,7 +200,7 @@ def main():
         exe = t / "fixture.exe"
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                         "-Wno-unknown-warning-option", "-Wno-format-truncation",
-                        str(t / "fixture.c"), "-o", str(exe)], check=True)
+                        str(t / "fixture.c"), "-o", str(exe), *POSIX], check=True)
         for mode in ("pure", "default", "set", "mod", "nogrow", "oot"):
             r = subprocess.run([str(exe), mode, str(t)], capture_output=True, text=True)
             if r.returncode:

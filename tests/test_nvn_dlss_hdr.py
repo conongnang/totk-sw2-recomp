@@ -15,6 +15,7 @@ Here, run on the file itself with stand-ins for the host:
 python -I -B tests/test_nvn_dlss_hdr.py [--cc gcc]
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -112,7 +113,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="nvn-dlss-hdr-") as tmp:
         tmp = Path(tmp)
         (tmp / "t.c").write_text(body + MAIN, encoding="utf-8")
-        subprocess.run([a.cc, "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", str(tmp / "t.c"), "-o",
+        posix = [] if os.name == "nt" else ["-I" + str(ROOT / "host/posix")]   # (the host's own windows.h)
+        subprocess.run([a.cc, "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", *posix, str(tmp / "t.c"), "-o",
                         str(tmp / "t")], check=True)
         subprocess.run([str(tmp / "t")], check=True)
 

@@ -439,7 +439,7 @@ def compile_and_run(cxx, headers, hdr_dir, tmp, name, pieces, broken=False):
     for k, v in pieces.items():
         text = text.replace(k, v)
     cpp = Path(tmp) / f"{name}.cpp"
-    exe = Path(tmp) / (f"{name}.exe" if os.name == "nt" else name)
+    exe = Path(tmp) / f"{name}.exe"   # (on Linux too: the header under test is in a folder called name)
     cpp.write_text(text, encoding="utf-8")
     # (hdr_dir first: the draw_key.h under test; gpu/vk then holds what it includes, ../render/nvn_api.h)
     cmd = [cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-missing-field-initializers", "-Wno-unused-function",
