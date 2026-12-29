@@ -70,6 +70,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAVES = os.path.join(ROOT, "assets", "saves")
 SCHEMA = 2
 WINDOWS = os.name == "nt"
 
@@ -470,7 +471,7 @@ def save_files(folder):
 
 def repo_save_files(name):
     """The repository save's files as the run's save folder holds them after the copy (assets/saves/<name>/slot_00/...)"""
-    files = save_files(os.path.join(ROOT, "assets", "saves", name, "slot_00")) or {}
+    files = save_files(os.path.join(SAVES, name, "slot_00")) or {}
     return {"slot_00/" + rel: data for rel, data in files.items()}
 
 
@@ -603,7 +604,7 @@ def run(args):
     if not NAME.fullmatch(args.name):
         print("parity_gates: --name is a-z, 0-9 and - (a folder of --out), not %r" % args.name, file=sys.stderr)
         return 2
-    if not NAME.fullmatch(args.save) or not os.path.isdir(os.path.join(ROOT, "assets", "saves", args.save, "slot_00")):
+    if not NAME.fullmatch(args.save) or not os.path.isdir(os.path.join(SAVES, args.save, "slot_00")):
         print("parity_gates: no save %r in assets/saves" % args.save, file=sys.stderr)
         return 2
     out = os.path.abspath(args.out)

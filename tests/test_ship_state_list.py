@@ -18,6 +18,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+RUN_ALL_SKIP = {   # (--no-skip runs it, for a tree that has lists)
+    "linux": "this fork commits no pipeline state lists: a release's comes from outside the repository (scripts/totk_pipeline_list.py)",
+    "windows": "this fork commits no pipeline state lists: a release's comes from outside the repository (scripts/totk_pipeline_list.py)"}
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

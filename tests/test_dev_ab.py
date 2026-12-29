@@ -100,13 +100,21 @@ class Plan(unittest.TestCase):
             self.assertEqual(ab.trace_path(d), os.path.join(d, "diagnostics", "logs", "longshot_frames.csv"))
 
 
+def repository_saves():
+    saves = os.path.join(ROOT, "assets", "saves")
+    return [n for n in os.listdir(saves) if os.path.isdir(os.path.join(saves, n))]
+
+
 class Scenes(unittest.TestCase):
+    @unittest.skipUnless(repository_saves(), "this fork ships no saves (assets/saves/README.md): the scenes' are Longshot's")
+    def test_every_scene_has_its_save(self):
+        for name, (save, *_) in ab.SCENES.items():
+            self.assertIn(save, repository_saves(), name)
+
     def test_every_scene_resolves(self):
-        saves = os.listdir(os.path.join(ROOT, "assets", "saves"))
         actions = route.actions()
         self.assertIn(ab.DEFAULT_SCENE, ab.SCENES)
         for name, (save, to, age, hour, about) in ab.SCENES.items():
-            self.assertIn(save, saves, name)
             self.assertIn(age, ("child", "adult"), name)
             self.assertTrue(hour is None or 0 <= hour < 24, name)
             dest = ab.destination(ab.scene_of(name), actions)

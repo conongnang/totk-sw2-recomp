@@ -9,6 +9,7 @@ where a number goes, a full recording's header or a save that is not in the repo
 """
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,15 @@ GOOD = [line(**HEAD),
 
 
 def main():
-    saves = ROOT / "assets" / "saves"
+    # (the checker's own cases: a made-up saves folder with the one save they name, as this fork ships none)
+    with tempfile.TemporaryDirectory(prefix="routes-saves-") as tmp:
+        (Path(tmp) / HEAD["save"]).mkdir()
+        check_the_checker(Path(tmp))
+    committed_routes(ROOT / "assets" / "saves")
+    return 0
+
+
+def check_the_checker(saves):
     check(not routes.check_lines(GOOD, str(saves)), "a route as the game writes it refused: %s" % routes.check_lines(GOOD, str(saves)))
     bad = {
         "a view's guest words": GOOD[:5] + [line(f=0, cmd="view", n=0, i=0, yaw=5.25, pitch=0, w="c2aa0000" * 14)],
@@ -68,6 +77,9 @@ def main():
     for what, lines in bad.items():
         check(routes.check_lines(lines, str(saves)), "a route with %s passed" % what)
     print("PASS: the checker: a route as the game writes it passes; %d kinds of what a route may not hold refused" % len(bad))
+
+
+def committed_routes(saves):
     folder = ROOT / "assets" / "routes"
     files = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
     for path in files:
@@ -79,7 +91,6 @@ def main():
     movie = (ROOT / "host" / "input_movie.c").read_text(encoding="utf-8")
     check("if (S.route) v.has_w = 0, v.has_in = 0;" in movie and "if (movie_on() && !S.route) {" in movie,
           "host/input_movie.c writes guest words or menu addresses into a route")
-    return 0
 
 
 if __name__ == "__main__":

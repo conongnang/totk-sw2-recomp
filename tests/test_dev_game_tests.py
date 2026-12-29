@@ -26,7 +26,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from devtools import gametests  # noqa: E402
 
-DEV = [sys.executable, "-I", "-B", os.path.join(ROOT, "scripts", "dev.py")]
+SAVE = "kokiri-start"   # (the command's default: made up below, as this fork ships no saves)
+# dev.py in a process of its own, its repository saves in the folder given first (argparse and re before scripts/ is on the path,
+# as dev.py has them: scripts/re.py)
+DEV = [sys.executable, "-I", "-B", "-c",
+       "import argparse, re, sys; sys.path.insert(0, %r); from devtools import gametests; gametests.SAVES = sys.argv[1]; import dev; "
+       "sys.exit(dev.main(sys.argv[2:]))" % os.path.join(ROOT, "scripts")]
+
+
+def make_saves(folder):
+    """A saves folder with the one save the runs here ask for: only its folder is looked at before the game starts"""
+    os.makedirs(os.path.join(folder, SAVE, "slot_00"))
+    return folder
 
 
 def make_mod(folder, mod_id):
@@ -40,6 +51,7 @@ class GameTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="longshot-game-tests-")
         self.dir = self.tmp.name
+        self.dev = DEV + [make_saves(os.path.join(self.dir, "saves"))]
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -86,28 +98,28 @@ class GameTests(unittest.TestCase):
 
     def test_dry_run_and_refusals(self):
         mod = make_mod(os.path.join(self.dir, "m"), "a/m")
-        r = subprocess.run(DEV + ["game-tests", mod, "--dry-run", "--save", "kokiri-start"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", mod, "--dry-run", "--save", "kokiri-start"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("HOS_MOD_TESTS=%s" % mod, r.stdout)
         self.assertIn("queue: shared", r.stdout)
         self.assertIn("window: none (HOS_HEADLESS=1)", r.stdout)
-        r = subprocess.run(DEV + ["game-tests", mod, "--save", "Not A Save"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", mod, "--save", "Not A Save"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("a repository save's name", r.stderr)
-        r = subprocess.run(DEV + ["game-tests", mod, "--save", "no-such-save"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", mod, "--save", "no-such-save"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("no such repository save", r.stderr)
-        r = subprocess.run(DEV + ["game-tests", mod, "--timeout", "5"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", mod, "--timeout", "5"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
-        r = subprocess.run(DEV + ["game-tests"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, "a target is needed: there is no suite to default to")
         self.assertIn("target", r.stderr)
-        r = subprocess.run(DEV + ["game-tests", mod, "--savee", "x"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", mod, "--savee", "x"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, "an option abbreviated or misspelt is refused (allow_abbrev=False)")
-        r = subprocess.run(DEV + ["game-tests", os.path.join(self.dir, "empty"), "--dry-run"], capture_output=True, text=True)
+        r = subprocess.run(self.dev + ["game-tests", os.path.join(self.dir, "empty"), "--dry-run"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 3)
         self.assertIn("no mod in", r.stderr)
-        r = subprocess.run(DEV + ["game-tests", mod, "--runtime", os.path.join(self.dir, "no-rt")], capture_output=True,
+        r = subprocess.run(self.dev + ["game-tests", mod, "--runtime", os.path.join(self.dir, "no-rt")], capture_output=True,
                            text=True, env=dict(os.environ, PATH=os.environ.get("PATH", "")))
         self.assertEqual(r.returncode, 2)
         self.assertIn("no runtime at", r.stderr)
@@ -115,7 +127,7 @@ class GameTests(unittest.TestCase):
     def test_the_mod_tools_arguments(self):
         # (what a tool passes a checkout's dev.py: the target, --json, --runtime, --save, --window, all taken)
         mod = make_mod(os.path.join(self.dir, "m"), "a/m")
-        r = subprocess.run(DEV + ["game-tests", mod, "--json", "--runtime", os.path.join(self.dir, "rt"), "--save",
+        r = subprocess.run(self.dev + ["game-tests", mod, "--json", "--runtime", os.path.join(self.dir, "rt"), "--save",
                                   "kokiri-start", "--window", "--dry-run"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("window: shown (--window)", r.stdout)
@@ -175,6 +187,9 @@ class Run(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="longshot-game-tests-run-")
         self.dir = self.tmp.name
+        saves = mock.patch.object(gametests, "SAVES", make_saves(os.path.join(self.dir, "saves")))
+        saves.start()
+        self.addCleanup(saves.stop)
         self.rt = os.path.join(self.dir, "rt")
         os.makedirs(self.rt)
         open(gametests.longshot_exe(self.rt), "w").close()

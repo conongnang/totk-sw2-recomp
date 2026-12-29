@@ -66,6 +66,8 @@ def as_merged(recs, merged):
 
 
 class Committed(unittest.TestCase):
+    @unittest.skipUnless(tool.sources(tool.sources_dir()), "this fork commits no lists: a release's comes from outside the "
+                                                           "repository (scripts/totk_pipeline_list.py)")
     def test_check_passes(self):
         r = subprocess.run([sys.executable, "-I", str(TOOL), "check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -89,6 +91,8 @@ class Committed(unittest.TestCase):
             self.assertEqual(set(recs), want)
             self.assertEqual(len(recs), len(want))
 
+    @unittest.skipUnless(any(Path(tool.sources_dir(), tool.CONTRIB, n + tool.EXT).is_file() for n in MIGRATED),
+                         "this fork has none of the three lists: they are of Longshot's game")
     def test_split_list_lost_nothing(self):
         c = Path(tool.sources_dir(), tool.CONTRIB)
         old = []

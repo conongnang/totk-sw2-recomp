@@ -483,6 +483,21 @@ class Ab(unittest.TestCase):
 class Queue(unittest.TestCase):
     """A game run starts only inside a --mode shared job of the PC's queue, on Linux, never on a RAM file system"""
 
+    def setUp(self):   # (a made-up save of the default's name: this fork ships none, and a run without one is refused first)
+        saves_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, saves_dir)
+        os.makedirs(os.path.join(saves_dir, pg.SAVE, "slot_00"))
+        patch = mock.patch.object(pg, "SAVES", saves_dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_save_not_in_the_repository_is_refused(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        code, _, err = self.call(["run", "--game", tmp, "--out", tmp, "--name", "a", "--save", "no-such-save"], {})
+        self.assertEqual(code, 2)
+        self.assertIn("no save 'no-such-save'", err)
+
     def call(self, argv, env):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(out), \

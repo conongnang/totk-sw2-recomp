@@ -136,6 +136,7 @@ class Screenshots(unittest.TestCase):
         guide.check(self.root, review_sources=True)
         self.assertEqual(manifest.read_bytes(), before)
 
+    @unittest.skipUnless((ROOT / guide.GUIDE).is_dir(), "this fork ships none of Longshot's guide pictures (docs/user/images/guide)")
     def test_repository_assets(self):
         errors, notices = guide.check(ROOT)
         self.assertEqual(errors, [])
