@@ -44,7 +44,7 @@ VK = ROOT / "gpu" / "vk"
 
 # The yes/no fields, in DevicePolicy's order
 BOOLS = """fetch_bounds nan_bits mesh_fallback_strict_fmul bc_copy_per_layer a2c_in_pipeline sparse_keep mirror_small bc_array_no_cube gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer
-amd_retry_no_optimizer amd_cloth_no_optimizer null_attach self_read_targets fault_gate_serial task_mesh_fallback intel_compile_gate compute_gate_amd compute_builds_serial
+amd_retry_no_optimizer amd_cloth_no_optimizer null_attach self_read_targets fragment_pin_lanes fault_gate_serial task_mesh_fallback intel_compile_gate compute_gate_amd compute_builds_serial
 pcache_fetch_lock split_before_draw astc_on_cpu inline_deku_web_loads networks_left_out dma_buf_imports nv_checkpoints
 maxwell_bc4_pass_split
 allowance_at_count_rule
@@ -339,7 +339,7 @@ SW = ["astc_on_cpu", "batch_submits", "compute_builds_serial", "pcache_fetch_loc
       "split_ub_flush", "occ_copy", "mirrors", "fsr4_tune", "position_invariant", "equal_depth_bias", "cap_spare_max",
       "staging_keep", "workers", "acquire_ahead", "mesh_fallback_strict_fmul", "bc_copy_per_layer",
       "a2c_in_pipeline", "replay_queue_priority", "fetch_bounds", "nan_bits", "gather_offset", "sparse_keep", "mirror_small",
-      "present_gate", "null_attach", "self_read_targets"]
+      "present_gate", "null_attach", "self_read_targets", "fragment_pin_lanes"]
 # (the settings device_policy_settings reads, by key: its choices (0 Auto, 1 Off, 2 On; the two that only turn their rule
 # off: 0 Auto, 1 Off) and its numbers (0 Auto). A case's lower-case keys are these, its upper-case ones switches)
 SETTINGS = ["buffer_mirrors", "split_ub_flush", "ub_snapshot", "batch_submits", "compute_builds_serial", "pcache_fetch_lock",
@@ -458,6 +458,10 @@ ENV = [
     (AMD_LLPC, {"RX_VK_SELF_READ_TARGETS": "0"}, {"self_read_targets": 0}, ["self_read_targets"], []),
     (RADV, {"RX_VK_SELF_READ_TARGETS": ""}, {}, [], []),
     (NVIDIA, {"RX_VK_SELF_READ_TARGETS": "1"}, {"self_read_targets": 1}, ["self_read_targets"], []),
+    # the fragment stages held to 32 lanes (RX_VK_FRAGMENT_PIN, issue 21): all of them by default, on every GPU
+    (AMD_LLPC, {"RX_VK_FRAGMENT_PIN": "lanes"}, {"fragment_pin_lanes": 1}, ["fragment_pin_lanes"], []),
+    (AMD_LLPC, {"RX_VK_FRAGMENT_PIN": "all"}, {}, ["fragment_pin_lanes"], []),
+    (NVIDIA, {"RX_VK_FRAGMENT_PIN": "1"}, {}, [], ["RX_VK_FRAGMENT_PIN"]),
     # the translation's three fixes, either way on any GPU
     (NVIDIA, {"fetch_bounds": 2, "nan_bits": 2, "gather_offset": 2}, {"fetch_bounds": 1, "nan_bits": 1, "gather_offset": 1},
      ["fetch_bounds", "nan_bits", "gather_offset"], []),
@@ -826,13 +830,13 @@ static void env_case(int i, const D& d) {
     std::printf("ENV %d astc_on_cpu=%d batch_submits=%d compute_builds_serial=%d pcache_fetch_lock=%d split_before_draw=%d "
                 "ub_snapshot=%d split_ub_flush=%d occ_copy=%d mirrors=%d fsr4_tune=%d position_invariant=%d equal_depth_bias=%g "
                 "cap_spare_max=%lld staging_keep=%lld workers=%u acquire_ahead=%d mesh_fallback_strict_fmul=%d bc_copy_per_layer=%d a2c_in_pipeline=%d "
-                "replay_queue_priority=%lld fetch_bounds=%d nan_bits=%d gather_offset=%d sparse_keep=%d mirror_small=%d present_gate=%d null_attach=%d self_read_targets=%d import_chunk_mb=%u texture_budget=%lld set=%u "
+                "replay_queue_priority=%lld fetch_bounds=%d nan_bits=%d gather_offset=%d sparse_keep=%d mirror_small=%d present_gate=%d null_attach=%d self_read_targets=%d fragment_pin_lanes=%d import_chunk_mb=%u texture_budget=%lld set=%u "
                 "notes=%s\n",
                 i, (int)p.astc_on_cpu, (int)p.batch_submits, (int)p.compute_builds_serial, (int)p.pcache_fetch_lock,
                 (int)p.split_before_draw, (int)p.ub_snapshot, (int)p.split_ub_flush, (int)p.occ_copy, (int)p.mirrors, (int)p.fsr4_tune,
                 (int)p.position_invariant, (double)p.equal_depth_bias, mbs(p.cap_spare_max), mbs(p.staging_keep), p.workers, (int)p.acquire_ahead,
                 (int)p.mesh_fallback_strict_fmul, (int)p.bc_copy_per_layer, (int)p.a2c_in_pipeline, queue_priority_of(p),
-                (int)p.fetch_bounds, (int)p.nan_bits, (int)p.gather_offset, (int)p.sparse_keep, (int)p.mirror_small, (int)p.present_gate, (int)p.null_attach, (int)p.self_read_targets, (unsigned)p.import_chunk_mb, mbs(p.texture_budget), (unsigned)p.set_by_switch, p.switch_notes);
+                (int)p.fetch_bounds, (int)p.nan_bits, (int)p.gather_offset, (int)p.sparse_keep, (int)p.mirror_small, (int)p.present_gate, (int)p.null_attach, (int)p.self_read_targets, (int)p.fragment_pin_lanes, (unsigned)p.import_chunk_mb, mbs(p.texture_budget), (unsigned)p.set_by_switch, p.switch_notes);
     if (i == 0 || p.set_by_switch) log_block(1000 + i, p, f);   // (the block with switches set: still six lines under their length)
 }
 template <class P>

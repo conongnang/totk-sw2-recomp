@@ -53,7 +53,11 @@ finding a later agent needs.
   `FATAL:` line), sent without report or log too. Both closed as `needs-info` on 2026-12-30; the script opens them again when the log comes.
 - **Issue 21, squares on an RX 7900 XTX**: an RX 9070 XT does not show the fault either ([branch-floor21.md](branch-floor21.md)). **Still there in v0.7.0**
   (2026-12-29, their log and three screenshots, Hebra South Summit Cave): bluish or purplish lines; in v0.6.2 they were whiter and fainter. So the likely fix of v0.6.2
-  is not enough, and what changed the lines between v0.6.2 and v0.7.0 is the next clue. The only open issue.
+  is not enough. The only open issue. **A suspect since 2026-12-30** ([branch-ground21.md](branch-ground21.md)): every fragment stage is held to 32 lanes, a
+  wave of 8x4 pixels, and the dashes are 8x4 and 16x4 pixels where a wave holds two triangles; 97 % of the fragment programs do not need it.
+  `RX_VK_FRAGMENT_PIN=lanes` holds only those that do (off by default: nothing changes unless it is set). At the reporter's two places on an RX 9070 XT
+  the picture is the same and the GPU no slower with it (4.9 and 4.9 ms, 3.8 and 3.5 ms at 4K). **Next**: the reporter's cave with
+  `RX_VK_NO_SUBGROUP_PIN=1`, which v0.7.1 has already; if the dashes go, `lanes` becomes the default on RDNA 3.
 - **Shadows on far mountains flickered while the camera moved: found and fixed** (2026-12-28; the user's report, the first save, plainest with
   the fog cleared; older builds have it too). TotK looks far shadows up at a half-size picture of the scene's distance, which one small
   program (`d1fe98c3afb7b576`) makes of the depth buffer. With the near plane at 0.1 m a step of that depth is 4 m at 2.6 km, where the cliffs

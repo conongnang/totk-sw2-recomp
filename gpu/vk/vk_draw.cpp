@@ -138,6 +138,7 @@ extern std::atomic<uint32_t> g_table_check_unchecked;
 #include "compute_gate.h"
 #include "intel_compiles.h"   // (intel_prepare_workers: the preparation's threads where Intel's compiler takes them side by side)
 #include "compute_pin.h"
+#include "fragment_pin.h"         // (which fragment stages are held to 32 lanes)
 #include "mesh_conv.h"   // (RX_VK_MESH_CONV: the indirect mesh draws' ring slots and the batch at the game's barriers)
 #include "tex_desc_memo.h"   // (RX_VK_TEX_DESC_MEMO: per-thread 2-way memo for sampled texture descriptors)
 #include "pipe_fast.h"       // (RX_VK_PIPE_FAST: EDS3-aware 256x2 L1 pipeline cache & direct key computation)
@@ -318,6 +319,13 @@ void compute_describe(const Program& p, const Stage& st) {
 void pin_compute(VkPipelineShaderStageCreateInfo& st, const Program& p) {
     if (compute_pin_needed(p)) pin_subgroup(st, p.workgroup[0], uint64_t(p.workgroup[0]) * p.workgroup[1] * p.workgroup[2]);
     compute_describe(p, p.stages[0]);
+}
+
+/// (TotK NS2E, issue 21) A graphics stage: held to 32 lanes where the GPU can, but for a fragment stage that cannot tell its
+/// lanes where the policy leaves those to the driver (fragment_pin.h)
+void pin_graphics(VkPipelineShaderStageCreateInfo& si, const Stage& st) {
+    if (fragment_pin::needed(dev.policy.fragment_pin_lanes, st.vk_stage == VK_SHADER_STAGE_FRAGMENT_BIT, compute_stage_uses(st, 0)))
+        pin_subgroup(si);
 }
 
 // ---- environment switches, read once ----
@@ -4167,7 +4175,7 @@ VkPipeline build_graphics(const Program& p, const NvnState& s, const Targets& at
         si.module = st.module;
         if (rt_xfb_vertex && st.vk_stage == VK_SHADER_STAGE_VERTEX_BIT) si.module = rt_xfb_vertex;   // (rt_xfb_pipeline)
         si.pName = "main";
-        pin_subgroup(si);
+        pin_graphics(si, st);
         stages.push_back(si);
     }
     // vertex input: the attributes the vertex stage reads; those without a stream read zeros (binding 15)

@@ -4,6 +4,8 @@ The report (v0.6.1, RX 7900 XTX, driver 26.12.1 (LLPC), 3840x2160): "pixilated" 
 and darker places. The pictures show squares of 8x8 pixels in purple and other colours no ground layer has, and dotted lines along
 the terrain's triangle edges.
 
+**The second round, with v0.7.0's pictures and another suspect: [branch-ground21.md](branch-ground21.md).**
+
 **State: a cause that fits the pictures is shown by a probe on this PC's card, but the game does not show the fault here even when
 the driver may compress (below). Issue 21 is not known to be fixed.**
 
