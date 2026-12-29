@@ -19,7 +19,8 @@ finding a later agent needs.
 
 - **The Linux release is made: an AppImage and a zip for RecompLauncher** (2026-12-29, v0.7.0, issue 24): [linux-release.md](linux-release.md). The game
   builds, sets up, updates and plays from both files on an RX 9070 XT. Not tried: a Steam Deck, NVIDIA or Intel cards on Linux, RecompLauncher
-  itself. **Next there**: the 48 checks of `tests/run_all.py` that fail on Linux (they did before too), the mouse in the game's own menus.
+  itself. `tests/run_all.py` passes there (1041 passed, 21 skipped): the 48 that failed were faults of the checks, not the game's
+  ([why](linux-release.md#the-48-checks)). **Next there**: the mouse in the game's own menus.
 - **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
   v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).

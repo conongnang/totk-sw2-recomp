@@ -26,7 +26,7 @@ Done 2026-12-29 on a Linux PC (Bazzite, Fedora 45, RX 9070 XT, Mesa 26.3.3, KDE 
   Not from RecompLauncher itself.
 - The AppImage mounted and with `--appimage-extract-and-run`; its window on Wayland, and on X11 in a session of its own; the setup from choosing
   the folder to playing; a second start; an update of a game marked as older; the two terminal commands of the player's page.
-- `tests/run_all.py` on Linux: 987 pass, 48 fail, 26 skipped. **The same 48 fail on `d74a57a`**, before this work, and were not looked into.
+- `tests/run_all.py` on Linux: **1041 pass, none fail, 21 skipped**. 48 failed at the release, as they had before that work: [The 48 checks](#the-48-checks).
 
 ## Not tried
 
@@ -39,6 +39,26 @@ Done 2026-12-29 on a Linux PC (Bazzite, Fedora 45, RX 9070 XT, Mesa 26.3.3, KDE 
 - The mouse does not point in the game's own menus: that code is Windows' alone (`#ifdef _WIN32`).
 - On Wayland the setup's window has the desktop's stand-in icon.
 - Mesa 25.2.8 lost the GPU on an RX 9070 XT while the game started; 26.3 does not.
+
+## The 48 checks
+
+`tests/run_all.py` failed 48 checks here (987 passed, 26 skipped). None of them had found a fault in the game's code:
+
+| Checks | Why they failed | Now |
+|---|---|---|
+| 23: the SPIR-V fixtures (`global_load_16`, `native_suatom`, `f2i_immediate`), most of the shader and texture checks, `test_cloth_*`, `test_scene_distance`, `test_thinlto_tls`, `test_left_out`, `test_no_stutter` | No `clang++` on this PC: they did not start, or were built with GCC 13, which refuses code the game's clang takes | `run_all.py` gives the checks `tools/llvm`'s clang, as `clang` and `clang++`, where PATH has none. Seven checks skipped for the same reason run too |
+| `test_target_retention` | It asked for `g++` by name | Takes the runner's C++ compiler |
+| 8: `test_dev_ab`, `test_dev_game_tests`, `test_parity_gates`, `test_routes`, `test_guide_screenshots`, `test_no_game_title`, `test_pipeline_state_sources`, `test_ship_state_list` | They want Longshot's saves, state lists and guide pictures, which this fork leaves out | The tools are checked with a made-up save; what reads Longshot's own files is skipped, with the reason, while there are none |
+| 7: `test_crash_lines`, `test_nvn_dlss_hdr`, `test_fsr4_memory`, `test_totk_camera`, `test_totk_distance`, `test_totk_heap`, `test_totk_prompts` | Built as on Windows: no `windows.h`, no `-lm`, or GCC's warnings on `win32_posix.c` | Built with `host/posix`, as the game is on Linux |
+| `test_push_words_bulk`, `test_vk_draw_overhead_lean` | The program and a folder beside it had one name (Windows adds `.exe`) | The program is always `.exe` |
+| `test_dlss_actor`, `test_gfx_world` | They took PATH's glslang (15.1), not the pinned one (16.6), which writes other words for the same shader | The pinned one first |
+| `test_program_cache_store_record`, `test_nonuniform_image_arrays`, `test_sandbox_windows` | Older than the code: Longshot's cache folder on Linux, no `native_depth`, an earlier spelling of a call | Follow the code |
+| `test_xinput_thread` | The guide button is read in code for Windows alone | Checks that code as Windows compiles it |
+| `test_native_zstd` | Python 3.12 has no zstd | Skipped without `zstandard` or Python 3.14's own; passes with Python 3.15 |
+
+- **With `CXX=g++`, 17 of the 48 still fail**: GCC 13 refuses the shader recompiler's `common/assert.h` and `tex_btree_get_fast.h`, warns where clang does
+  not, and has no `-flto=thin`. The game is built with clang on both systems, so this was left.
+- The changed checks were not run on Windows.
 
 ## Working on Linux
 
