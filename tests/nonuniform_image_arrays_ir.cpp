@@ -51,7 +51,7 @@ enum VkShaderFloatControlsIndependence { VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_3
                                          VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL = 1, VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE = 2 };
 struct {
     uint32_t subgroup_max = 32, driver_id = 0;
-    bool float_atomic_add = false;
+    bool float_atomic_add = false, native_depth = false;   // (native_depth: the vertex stage converts the depth, as where the GPU cannot)
     struct {
         bool shaderFloat16 = true;
         VkBool32 shaderBufferInt64Atomics = 1;

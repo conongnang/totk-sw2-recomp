@@ -6,7 +6,7 @@ Since #2629 / #2632 longshot-builder prepares in a store of its own and names it
 shader store" and started it over: every prepared program of the build gone. The real disk_init (cut from
 vk_progcache.cpp from its globals to its end, built with tests/program_cache_store_record_test.cpp) runs once a case, in a
 folder of its own, with the default store made where the game looks for it (Windows: LOCALAPPDATA; Linux: HOME, no
-XDG_CACHE_HOME, so ~/.cache/longshot/shaders) and the build's store elsewhere:
+XDG_CACHE_HOME, so ~/.cache/totk-ns2e/shaders) and the build's store elsewhere:
 
 - no variable, the cache's longshot_shader_store_ref.txt naming the build's store: that store opened, every key kept;
 - no variable and no record (every folder prepared before the record): as main, the file starts over against the store this
@@ -159,7 +159,7 @@ class Case:
             self.default = self.home / "local" / "TotK NS2E" / "shaders"
         else:
             self.env["HOME"] = str(self.home / "user")
-            self.default = self.home / "user" / ".cache" / "longshot" / "shaders"
+            self.default = self.home / "user" / ".cache" / "totk-ns2e" / "shaders"
         self.built = self.home / "builder" / "shader-store"
         self.ids = set()
 
@@ -486,7 +486,7 @@ def run_cases(exe, tmp):
         c = Case(exe, tmp, "default-dot")
         xdg = c.home / "xdg"
         c.env["XDG_CACHE_HOME"] = str(xdg) + "/."
-        dflt = xdg / "longshot" / "shaders"
+        dflt = xdg / "totk-ns2e" / "shaders"
         b = c.store(dflt)
         cache_file(c.cache / "longshot_programs.bin", b)
         c.start()   # (the record written by the game, through that spelling)
@@ -503,13 +503,13 @@ def run_cases(exe, tmp):
                 real.mkdir()
                 os.symlink(real, c.home / "xdg-link")
                 c.env["XDG_CACHE_HOME"] = str(c.home / "xdg-link")
-                dflt = c.home / "xdg-link" / "longshot" / "shaders"
+                dflt = c.home / "xdg-link" / "totk-ns2e" / "shaders"
                 b = c.store(dflt)
                 cache_file(c.cache / "longshot_programs.bin", b)
                 c.start()
             else:
                 c.env["XDG_CACHE_HOME"] = str(c.home / "xdg2")
-                dflt = c.home / "xdg2" / "longshot" / "shaders"
+                dflt = c.home / "xdg2" / "totk-ns2e" / "shaders"
                 b = c.store(dflt)
                 cache_file(c.cache / "longshot_programs.bin", b)
                 c.write_record(b, spell(dflt))
