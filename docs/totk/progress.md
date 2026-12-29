@@ -17,6 +17,8 @@ finding a later agent needs.
 
 ## Now
 
+- **Next: a Linux release, as an AppImage and for RecompLauncher** (the maintainer, 2026-12-29), worked on from a Linux PC:
+  [linux-release.md](linux-release.md) has what is there, what is missing, the order and the traps.
 - **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
   v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
