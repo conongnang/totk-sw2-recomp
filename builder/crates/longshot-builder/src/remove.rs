@@ -296,7 +296,7 @@ pub fn plan(w: &Where) -> Result<Plan, String> {
     }
     let mut setup = Tree::default();
     let marker = home.join(build_core::portable::MARKER);
-    for f in [home.join(home::OPTIONS), marker].into_iter().filter(|f| f.is_file()) {
+    for f in [home.join(home::OPTIONS), home.join(home::ICON), marker].into_iter().filter(|f| f.is_file()) {
         setup.add(tree::walk(&f));
     }
     setup.add(tree::walk(&home.join(home::program_name())));
@@ -441,6 +441,7 @@ pub mod tests {
         put(&home.join("game.nup"), "dump");
         put(&home.join(home::program_name()), "setup");
         put(&home.join(home::OPTIONS), "@start");
+        put(&home.join(home::ICON), "icon");
         let game = std::path::absolute(&b).unwrap();
         put(&cache.join("work/default-1").join(layout::GAME_NOTE), &game.display().to_string());
         put(&cache.join("work/default-1/build/a.o"), "object");

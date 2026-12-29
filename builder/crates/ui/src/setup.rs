@@ -235,6 +235,7 @@ pub(crate) fn open(p: &SetupWindow, setup: &Setup, host: &SetupHost, tx: mpsc::S
         .collect();
     let modules = Rc::new(slint::VecModel::from(items));
     p.set_options(setup.options);
+    p.set_linux(cfg!(not(windows)));
     p.set_modules(modules.clone().into());
     p.set_place(if setup.blocked.is_empty() { &setup.place.0 } else { &setup.blocked }.as_str().into());
     p.set_place_short(setup.place.1 || !setup.blocked.is_empty());

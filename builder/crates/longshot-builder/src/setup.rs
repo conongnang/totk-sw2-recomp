@@ -366,7 +366,7 @@ pub fn shortcuts(home: &Path, wanted: (bool, bool)) -> Vec<String> {
     let mut failed = Vec::new();
     for (on, at) in [(wanted.0, Known::Desktop), (wanted.1, Known::Programs)] {
         let Some(dir) = shell::known(at) else { continue };
-        let link = dir.join(format!("{}.lnk", home::NAME));
+        let link = dir.join(shell::shortcut_name(home::NAME));
         if !on {
             shell::remove_shortcut(&link, &program);
             continue;
@@ -391,7 +391,7 @@ pub fn shortcuts(home: &Path, wanted: (bool, bool)) -> Vec<String> {
 pub fn shortcuts_there(home: &Path) -> (bool, bool) {
     let program = home.join(home::program_name());
     let there = |at| {
-        let link = shell::known(at).map(|d| d.join(format!("{}.lnk", home::NAME)));
+        let link = shell::known(at).map(|d| d.join(shell::shortcut_name(home::NAME)));
         link.and_then(|l| shell::shortcut_target(&l)).is_some_and(|t| home::same(&t, &program))
     };
     (there(Known::Desktop), there(Known::Programs))
@@ -472,7 +472,9 @@ fn leave(own: &Path, home: &Path, place: &Path) {
 /// process's child, as the game it starts is.
 fn run_there(program: &Path, args: &[String]) -> i32 {
     let mut c = std::process::Command::new(program);
-    c.args(["--output", "user"]).args(args).current_dir(program.parent().unwrap_or(Path::new(".")));
+    // (a command of the program's, `setup`, is its first word)
+    let (command, rest) = args.split_at(usize::from(args.first().is_some_and(|a| a == "setup")));
+    c.args(command).args(["--output", "user"]).args(rest).current_dir(program.parent().unwrap_or(Path::new(".")));
     match c.status() {
         Ok(s) => s.code().unwrap_or(crate::play::FAILED),
         Err(e) => {
@@ -502,7 +504,7 @@ pub fn before(s: &Start, options: bool) -> Next {
         let cache = layout::cache_root(build_driver::env_os);
         let old = kept.folder.clone().filter(|f| home::is_home(f)).or_else(|| home::earlier(&cache));
         if let Some(old) = old
-            && let Some(next) = elsewhere(s, &old, &mut kept)
+            && let Some(next) = elsewhere(s, &old, &mut kept, options)
         {
             return next;
         }
@@ -708,11 +710,17 @@ fn done(s: &Start, c: &Chosen, start: bool, marked: bool, kept: Kept, rebuild: b
 const NEWS: &str = "What's new";
 
 /// The game is set up in `old`, not here: played or updated there, or none when the player wants another folder.
-fn elsewhere(s: &Start, old: &Path, kept: &mut Kept) -> Option<Next> {
+fn elsewhere(s: &Start, old: &Path, kept: &mut Kept, options: bool) -> Option<Next> {
     let me = s.release.unwrap_or_default();
     let built = home::release_in(old).unwrap_or_default();
     let theirs = old.join(home::program_name());
     let older = home::newer(&built, me) && theirs.is_file();
+    // (the setup options asked of this program are the game's there)
+    let args: Vec<String> = options.then(|| "setup".to_string()).into_iter().chain(s.args.iter().cloned()).collect();
+    // (an AppImage is started for every play, and is no folder of a game's: the game it set up, at once)
+    if built == me && theirs.is_file() && home::appimage(s.exe, &|k| std::env::var_os(k)).is_some() {
+        return Some(Next::Stop(run_there(&theirs, &args)));
+    }
     let at = old.display();
     let (text, first) = if older {
         (format!("The game in {at} is of a newer version ({built}) than this program ({me})."), "Play the newer one")
@@ -757,7 +765,7 @@ fn elsewhere(s: &Start, old: &Path, kept: &mut Kept) -> Option<Next> {
                     kept.folder = Some(old.to_path_buf());
                     kept.write(old);
                 }
-                return Some(Next::Stop(run_there(&p, s.args)));
+                return Some(Next::Stop(run_there(&p, &args)));
             }
             Err(why) => {
                 if ask("TotK NS2E: the game was not updated", &why, &["Try again", "Cancel"]) == 1 {

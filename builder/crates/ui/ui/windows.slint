@@ -920,6 +920,7 @@ component Soft inherits Text {
 // there. Its middle scrolls when the screen is too small for it; its buttons stay in view.
 export component SetupWindow inherits Window {
     in property <bool> options;
+    in property <bool> linux;
     in-out property <string> path;
     // (what the game file is: 0 nothing said, 1 being checked, 2 the right one, 3 not)
     in-out property <int> state;
@@ -1252,7 +1253,7 @@ export component SetupWindow inherits Window {
                                     clicked => { root.desktop = !root.desktop; }
                                 }
                                 CheckRow {
-                                    text: "Shortcut in the Start menu";
+                                    text: root.linux ? "Shortcut in the applications menu" : "Shortcut in the Start menu";
                                     on: root.menu;
                                     usable: !root.busy;
                                     clicked => { root.menu = !root.menu; }

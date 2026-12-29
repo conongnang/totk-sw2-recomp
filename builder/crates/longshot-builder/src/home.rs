@@ -13,6 +13,10 @@ use ui::FolderSaid;
 pub const NAME: &str = "TotK NS2E";
 /// What opens the setup options, beside the program.
 pub const OPTIONS: &str = "TotK NS2E Setup options.cmd";
+/// The icon of a desktop entry, beside the program (Linux: build_core::shell::make_shortcut looks for it there).
+pub const ICON: &str = "TotK NS2E.png";
+/// A whole path, for the player who wrote less.
+const EXAMPLE: &str = if cfg!(windows) { "D:\\Games\\TotK NS2E" } else { "/home/you/Games/TotK NS2E" };
 /// The room asked for in all (docs/user/requirements.md); less is a warning, less than a build's own needs a refusal.
 const ROOM: u64 = 30 * GB;
 const GB: u64 = 1 << 30;
@@ -78,6 +82,14 @@ fn others(dir: &Path) -> Vec<String> {
     names.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !ours(n)).collect()
 }
 
+/// The folder an AppImage's files are in while it runs, when `exe` is in one: the runtime's mount (or the copy it
+/// unpacked), read only, elsewhere at every start and gone after it. `get`: the environment.
+pub fn appimage(exe: &Path, get: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let dir = PathBuf::from(get("APPDIR")?);
+    // (a program an AppImage started, a desktop or a launcher of its own, inherits its variables)
+    (get("APPIMAGE").is_some() && dir.is_absolute() && exe.starts_with(&dir)).then_some(dir)
+}
+
 /// Folders of this PC a game should not go in, or not without a word.
 #[derive(Clone, Debug, Default)]
 pub struct Pc {
@@ -100,7 +112,9 @@ impl Pc {
         };
         Pc {
             system: of(&["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "SystemRoot"]),
-            temp: vec![std::env::temp_dir()],
+            temp: std::iter::once(std::env::temp_dir())
+                .chain(appimage(&std::env::current_exe().unwrap_or_default(), &|k| std::env::var_os(k)))
+                .collect(),
             passing: [Known::Downloads, Known::Desktop].into_iter().filter_map(shell::known).collect(),
             clouds: of(&["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]),
             user: of(&[if cfg!(windows) { "USERPROFILE" } else { "HOME" }]).pop(),
@@ -162,13 +176,13 @@ pub fn judge(dir: &Path, own: bool, portable: bool, pc: &Pc, l: &Look, me: Optio
     let bad = |t: &str| FolderSaid::Bad(t.into());
     let gb = |b: u64| b / GB;
     if !dir.is_absolute() {
-        return bad("Write the folder's whole path, such as D:\\Games\\TotK NS2E.");
+        return bad(&format!("Write the folder's whole path, such as {EXAMPLE}."));
     }
     if l.file {
         return bad("This is a file. Choose a folder.");
     }
     if dir.parent().is_none() {
-        return bad("Choose a folder on this drive, not the drive itself: D:\\Games\\TotK NS2E, for one.");
+        return bad(&format!("Choose a folder on this drive, not the drive itself: {EXAMPLE}, for one."));
     }
     let Some(text) = dir.to_str() else { return bad("This folder's name can't be read. Choose another.") };
     // (measured with the compiler the program brings: its linker makes `%` part of a pattern and splits options at `,`)
@@ -176,14 +190,15 @@ pub fn judge(dir: &Path, own: bool, portable: bool, pc: &Pc, l: &Look, me: Optio
         return bad(&format!("The compiler can't work in a folder with \"{c}\" in its path. Choose another."));
     }
     let most = if portable { LONGEST.1 } else { LONGEST.0 };
-    if text.chars().count() > most {
+    if cfg!(windows) && text.chars().count() > most {
         return bad(&format!("This path is too long for Windows: choose one of at most {most} characters."));
     }
     if pc.system.iter().any(|s| under(dir, s)) {
         return bad("Windows protects this folder: the game could not be written there. Choose one outside it.");
     }
     if pc.temp.iter().any(|t| under(dir, t)) {
-        return bad("Windows empties this folder from time to time. Choose another.");
+        let who = if cfg!(windows) { "Windows" } else { "The system" };
+        return bad(&format!("{who} empties this folder from time to time. Choose another."));
     }
     if l.drive.0 == DriveKind::Disc {
         return bad("This is a disc. Choose a folder on a drive.");
@@ -325,6 +340,8 @@ pub fn install(exe: &Path, dir: &Path) -> Result<PathBuf, String> {
     if cfg!(windows) {
         let line = format!("@start \"\" \"%~dp0{}\" setup --output user\r\n", program_name());
         let _ = build_core::fsx::write_if_changed(&dir.join(OPTIONS), line.as_bytes());
+    } else {
+        let _ = build_core::fsx::write_if_changed(&dir.join(ICON), include_bytes!("../../../../assets/longshot.png"));
     }
     Ok(to)
 }
@@ -428,6 +445,29 @@ pub(crate) mod tests {
         assert!(warn("D:\\x", &there("0.10.0")), "a newer one's");
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn an_appimage_s_mount_is_never_the_game_s_folder() {
+        let mount = Path::new("/run/user/1000/.mount_TotKab12");
+        let exe = mount.join("usr/bin/TotK-NS2E");
+        let vars = |k: &str| match k {
+            "APPDIR" => Some(mount.as_os_str().to_owned()),
+            "APPIMAGE" => Some("/home/p/Downloads/TotK.AppImage".into()),
+            _ => None,
+        };
+        assert_eq!(appimage(&exe, &vars).as_deref(), Some(mount));
+        assert_eq!(appimage(Path::new("/home/p/Games/TotK NS2E/TotK-NS2E"), &vars), None, "the one it put there");
+        assert_eq!(appimage(&exe, &|_| None), None);
+        // (whatever TMPDIR its runtime mounted it in)
+        let pc = Pc { temp: vec![mount.into()], user: Some("/home/p".into()), ..Pc::default() };
+        assert_eq!(offered(&exe, &pc), Path::new("/home/p/Games").join(NAME));
+        let good = Look { free: Some(200 * GB), ..Look::default() };
+        let said = |d: &Path| judge(d, false, false, &pc, &good, Some("0.7.0"));
+        assert!(matches!(said(&mount.join("usr/bin")), FolderSaid::Bad(_)));
+        let long = PathBuf::from(format!("/home/p/{}", "a".repeat(200)));
+        assert!(matches!(said(&long), FolderSaid::Good(_)), "only Windows' paths are short");
+    }
+
     #[test]
     fn releases_compare_by_their_numbers() {
         assert!(newer("v0.10.0", "0.9.9") && !newer("0.5.2", "0.5.2") && !newer("dev 0.1.0 1 2", "0.5.2"));
@@ -458,7 +498,7 @@ pub(crate) mod tests {
         assert!(install(&d.join("missing.exe"), &home).is_err());
         assert_eq!(std::fs::read_to_string(home.join(program_name())).unwrap(), "new program");
         let left: Vec<_> = tree(&home).into_iter().map(|(p, _)| p).filter(|p| p.parent() == Some(&*home)).collect();
-        assert!(left.len() <= 2, "no part file is left: {left:?}");
+        assert!(left.len() <= 2, "the program and its options or icon, no part file: {left:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

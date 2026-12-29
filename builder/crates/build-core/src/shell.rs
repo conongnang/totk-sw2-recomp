@@ -1,6 +1,7 @@
 //! What the setup asks of Windows about the player's folders and drives, and its shortcuts: the folders Windows names
 //! (the desktop may be redirected, to OneDrive or another drive), what kind of drive a path is on, and `.lnk` files
-//! made, read back and removed. Elsewhere nothing is known and no shortcut is made.
+//! made, read back and removed. On Linux the same folders by the XDG rules, and desktop entries (`.desktop`) for the
+//! shortcuts: the applications menu's in `$XDG_DATA_HOME/applications`.
 
 use std::path::{Path, PathBuf};
 
@@ -52,7 +53,14 @@ pub fn drive(path: &Path) -> (DriveKind, String) {
     imp::drive(path)
 }
 
-/// A shortcut made at `link` (a `.lnk`) to `program`, started in its folder, with its icon and `about` as its tip.
+/// The file name of a shortcut called `name`: Windows' `.lnk`, else a desktop entry.
+pub fn shortcut_name(name: &str) -> String {
+    format!("{name}.{}", if cfg!(windows) { "lnk" } else { "desktop" })
+}
+
+/// A shortcut made at `link` ([`shortcut_name`]'s) to `program`, started in its folder, with its icon and `about` as
+/// its tip. (Linux: the icon is the one `.png` of the link's name beside the program, when there is one, and the entry
+/// has the setup options as an action.)
 pub fn make_shortcut(link: &Path, program: &Path, about: &str) -> std::io::Result<()> {
     imp::make_shortcut(link, program, about)
 }
@@ -104,6 +112,7 @@ pub fn remove_shortcut(link: &Path, program: &Path) -> bool {
 #[cfg(not(windows))]
 mod imp {
     use super::{DriveKind, Known, Progress};
+    use std::io::Error;
     use std::path::{Path, PathBuf};
 
     pub(super) struct Taskbar;
@@ -114,17 +123,108 @@ mod imp {
         pub(super) fn show(&self, _: isize, _: Progress) {}
     }
     pub(super) fn chime() {}
-    pub(super) fn known(_: Known) -> Option<PathBuf> {
-        None
+
+    pub(super) fn known(which: Known) -> Option<PathBuf> {
+        let whole = |k: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute());
+        let home = whole("HOME")?;
+        let key = match which {
+            Known::Programs => {
+                return Some(whole("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share")).join("applications"));
+            }
+            Known::Desktop => "XDG_DESKTOP_DIR",
+            Known::Downloads => "XDG_DOWNLOAD_DIR",
+            Known::Documents => "XDG_DOCUMENTS_DIR",
+        };
+        let config = whole("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let said = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+        user_dir(&said, key, &home)
     }
+
+    /// The folder `key` names in `user-dirs.dirs`' text: a whole path or one from `$HOME`. The home folder itself is
+    /// how that file says there is none.
+    pub(super) fn user_dir(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
+        let value = text.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))?.trim().trim_matches('"');
+        let dir = match value.strip_prefix("$HOME") {
+            Some(rest) => home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(value),
+        };
+        (dir.is_absolute() && dir != home).then_some(dir)
+    }
+
     pub(super) fn drive(_: &Path) -> (DriveKind, String) {
         (DriveKind::Fixed, String::new())
     }
-    pub(super) fn make_shortcut(_: &Path, _: &Path, _: &str) -> std::io::Result<()> {
-        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+
+    /// `text` as a desktop entry's string value has it.
+    fn value(text: &str) -> String {
+        text.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
     }
-    pub(super) fn shortcut_target(_: &Path) -> Option<PathBuf> {
-        None
+
+    /// `program` as an entry's `Exec` names it: quoted, `%` doubled, then a string value.
+    fn exec(program: &str) -> String {
+        let mut quoted = String::from("\"");
+        for c in program.chars() {
+            match c {
+                '"' | '`' | '$' | '\\' => quoted.extend(['\\', c]),
+                '%' => quoted.push_str("%%"),
+                c => quoted.push(c),
+            }
+        }
+        value(&(quoted + "\""))
+    }
+
+    /// The program of an `Exec` [`exec`] wrote.
+    fn program_of(exec: &str) -> Option<String> {
+        // (the string value first, then the quotes)
+        let mut plain = String::new();
+        let mut it = exec.chars();
+        while let Some(c) = it.next() {
+            plain.push(match c {
+                '\\' => match it.next()? {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    c => c,
+                },
+                c => c,
+            });
+        }
+        let mut it = plain.strip_prefix('"')?.chars();
+        let mut program = String::new();
+        loop {
+            match it.next()? {
+                '"' => return Some(program),
+                '\\' => program.push(it.next()?),
+                '%' => program.push(it.next().filter(|c| *c == '%')?),
+                c => program.push(c),
+            }
+        }
+    }
+
+    pub(super) fn make_shortcut(link: &Path, program: &Path, about: &str) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let text = |p: &Path| p.to_str().map(String::from).ok_or_else(|| Error::other("its path is not Unicode"));
+        let name = link.file_stem().and_then(|n| n.to_str()).unwrap_or("TotK NS2E");
+        let folder = program.parent().unwrap_or(Path::new("/"));
+        let icon = folder.join(format!("{name}.png"));
+        let icon = if icon.is_file() { format!("Icon={}\n", value(&text(&icon)?)) } else { String::new() };
+        let run = exec(&text(program)?);
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec={run} --output user\nPath={}\n{icon}\
+             Terminal=false\nCategories=Game;\nActions=setup;\n\n\
+             [Desktop Action setup]\nName=Setup options\nExec={run} setup --output user\n",
+            value(name),
+            value(about),
+            value(&text(folder)?),
+        );
+        crate::fsx::write_if_changed(link, entry.as_bytes()).map_err(|e| Error::other(e.to_string()))?;
+        // (a desktop asks before it starts an entry that is no program)
+        std::fs::set_permissions(link, std::fs::Permissions::from_mode(0o755))
+    }
+
+    pub(super) fn shortcut_target(link: &Path) -> Option<PathBuf> {
+        let text = std::fs::read_to_string(link).ok()?;
+        text.lines().find_map(|l| l.strip_prefix("Exec=")).and_then(program_of).map(PathBuf::from)
     }
 }
 
@@ -307,5 +407,38 @@ mod tests {
     fn a_drive_says_its_kind_and_file_system() {
         let (kind, fs) = drive(&std::env::temp_dir());
         assert!(kind == DriveKind::Fixed && !fs.is_empty(), "{kind:?} {fs}");
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod linux_tests {
+    use super::*;
+
+    #[test]
+    fn a_desktop_entry_names_its_program_and_only_its_own_is_removed() {
+        let d = std::env::temp_dir().join(format!("totk-shortcut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for folder in ["TotK NS2E", "a \"b\" $c `d` 100% \\ é"] {
+            let home = d.join(folder);
+            std::fs::create_dir_all(&home).unwrap();
+            let (program, link) = (home.join("TotK-NS2E"), d.join(shortcut_name("TotK NS2E")));
+            std::fs::write(home.join("TotK NS2E.png"), b"").unwrap();
+            make_shortcut(&link, &program, "The game").unwrap();
+            assert_eq!(shortcut_target(&link).as_deref(), Some(program.as_path()));
+            assert!(std::fs::read_to_string(&link).unwrap().contains("\nIcon=/"));
+            assert!(!remove_shortcut(&link, &d.join("other")) && link.is_file(), "another program's stays");
+            assert!(remove_shortcut(&link, &program) && !link.exists());
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_player_s_folders_are_read_as_xdg_user_dirs_writes_them() {
+        let text = "# made\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\n";
+        let of = |key| imp::user_dir(text, key, Path::new("/home/p"));
+        assert_eq!(of("XDG_DESKTOP_DIR"), Some("/home/p/Bureau".into()));
+        assert_eq!(of("XDG_DOWNLOAD_DIR"), Some("/data/dl".into()));
+        assert_eq!(of("XDG_DOCUMENTS_DIR"), None, "the home folder: none");
+        assert_eq!(of("XDG_MUSIC_DIR"), None);
     }
 }
