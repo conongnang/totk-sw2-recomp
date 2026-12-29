@@ -3,6 +3,16 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <new>
+
+static size_t made = 0;   // (memory asked for so far)
+[[gnu::noinline]] void* operator new(size_t n) {   // (kept whole: GCC takes the pair, inlined, for a mismatch)
+    made++;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    std::abort();
+}
+[[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 using namespace totk_motion;
 namespace {
@@ -112,6 +122,25 @@ int main() {
             need((got[i].found == Found::New) == (want[i] < 0), "a pair that says New, or no pair that does not");
         }
     }
+    // the ledge the opening jump starts from: 5,500 draws that write the scene's depth, nearly all of them standing still. All have
+    // room, and what stands still asks for no memory of its own: only for lists as long as the frame, at most a few dozen times
+    Frame turn[2];
+    size_t still = 0, asked = 0;
+    for (int frame = 1; frame <= 4; frame++) {
+        Frame &now = turn[frame & 1], &then = turn[~frame & 1];
+        const size_t before = made;
+        now.begin((uint64_t)frame);
+        for (int k = 0; k < 5500 && now.shots.size() < kFrameShots; k++) draw(now, 1000 + (uint64_t)k, (float)k, 0, 0);
+        still = 0;
+        for (const Pair& q : pair_frames(now, then, 1.0f)) still += q.found == Found::Still;
+        asked = made - before;
+    }
+    std::fprintf(stderr, "of 5500 draws that stand still %zu seen to, memory asked for %zu times a frame\n", still, asked);
+    const bool room = still == 5500, lean = asked < 64;
+    if (!room) std::fprintf(stderr, "draws of the opening's ledge are left out for room\n");
+    if (!lean) std::fprintf(stderr, "memory is asked for by the draw, though nothing moves\n");
+    need(room && lean, "a frame of many draws that stand still");
+
     Frame none;
     none.begin(1);
     need(pair_frames(none, a, 1.0f).empty() && pair_frames(b, none, 1.0f)[0].found == Found::New, "a frame of no draws");

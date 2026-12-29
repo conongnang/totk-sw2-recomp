@@ -1,6 +1,7 @@
 """TotK's per-object motion, which draw of the frame before a draw is (gpu/vk/totk_motion.h): gpu/vk/tests/totk_motion_test.cpp
 checks that copies pair by place whatever order they are drawn in, that what stands still, has jumped or was not there keeps the
-camera's motion, and the limits on what a frame keeps. No game, GPU or Vulkan.
+camera's motion, the limits on what a frame keeps, and that a frame of thousands of draws that stand still has room for them all
+and asks for no memory a draw. No game, GPU or Vulkan.
 
 python -I -B tests/test_totk_motion.py [--cxx g++]
 """
