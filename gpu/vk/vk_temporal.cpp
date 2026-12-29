@@ -160,6 +160,13 @@ int temporal_mode() {
 bool temporal_wanted() { return temporal_mode() != ur::GAME; }
 bool temporal_spatial() { return (temporal_row() == ur::OFF || temporal_row() == ur::MAKO) && temporal_mode() == ur::GAME; }
 bool temporal_full_scale() { return ur::full_scale(temporal_mode()); }
+int temporal_frame_mode() {
+    static thread_local uint64_t frame = ~0ull;
+    static thread_local int mode = ur::GAME;
+    if (const uint64_t now = texture_frame_no(); frame != now) frame = now, mode = temporal_mode();
+    return mode;
+}
+bool temporal_frame_wanted() { return temporal_frame_mode() != ur::GAME; }
 
 /// (TotK NS2E, fix/taa) The game is TotK (its build id, totk_taa.h), and RX_VK_TOTK_TAA is not 0: the chain then runs before
 /// TotK's bloom (totk_taa.h has why and what differs). Read once
@@ -1256,8 +1263,8 @@ int totk_phases(const State& s) {
 bool totk_jitter_now(State& s, uint64_t now) {
     const uint64_t last = s.last_frame.load(std::memory_order_relaxed);
     if (!last || now - last > 2 || s.totk_pre_frame.load(std::memory_order_relaxed) == now) return false;
-    return totk_taa::pre_bloom_mode(temporal_mode()) &&
-           !s.engines[slot_of(temporal_mode())].failed.load(std::memory_order_relaxed);
+    const int mode = temporal_frame_mode();
+    return totk_taa::pre_bloom_mode(mode) && !s.engines[slot_of(mode)].failed.load(std::memory_order_relaxed);
 }
 }  // namespace
 
@@ -1269,14 +1276,14 @@ bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {
     int i = s.totk_cam[0].load(std::memory_order_relaxed) == addr ? 0 : s.totk_cam[1].load(std::memory_order_relaxed) == addr ? 1 : -1;
     if (i < 0 || s.totk_cam_frame[i].load(std::memory_order_relaxed) >= now || !totk_jitter_now(s, now)) return false;
     // (asked for each draw that reads the block: a frame's offset is worked out once a thread for the scene's size)
-    static thread_local struct { uint64_t frame = ~0ull; uint32_t w = 0, h = 0; int phases = 0; float clip[2]{}; } known;
+    static thread_local struct { uint64_t frame = ~0ull; uint32_t w = 0, h = 0, pw = 0, ph = 0; float clip[2]{}; } known;
     const uint32_t w = s.totk_w.load(std::memory_order_relaxed), h = s.totk_h.load(std::memory_order_relaxed);
-    const int phases = totk_phases(s);
-    if (known.frame != now || known.w != w || known.h != h || known.phases != phases) {
+    const uint32_t pw = s.totk_pic_w.load(std::memory_order_relaxed), ph = s.totk_pic_h.load(std::memory_order_relaxed);
+    if (known.frame != now || known.w != w || known.h != h || known.pw != pw || known.ph != ph) {
         float px[2];
-        totk_taa::jitter_pixels(now, phases, px);
+        totk_taa::jitter_pixels(now, totk_phases(s), px);
         totk_taa::clip_from_pixels(px, w, h, known.clip);
-        known.frame = now, known.w = w, known.h = h, known.phases = phases;
+        known.frame = now, known.w = w, known.h = h, known.pw = pw, known.ph = ph;
     }
     clip[0] = known.clip[0], clip[1] = known.clip[1];
     return true;

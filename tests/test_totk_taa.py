@@ -65,7 +65,7 @@ def check_sources():
     need(jit, ["totk_jitter_mode() != 2", "s.totk_depth[0]", "totk_jitter_now(s, now)", "totk_taa::jitter_pixels(now, totk_phases(s), px);"],
          "temporal_totk_viewport_jitter")
     now_ = between(chain, "bool totk_jitter_now(State& s, uint64_t now) {", "\n}\n")
-    need(now_, ["s.totk_pre_frame.load", "totk_taa::pre_bloom_mode(temporal_mode())"], "totk_jitter_now")
+    need(now_, ["s.totk_pre_frame.load", "totk_taa::pre_bloom_mode(mode)"], "totk_jitter_now")
     cam = between(chain, "bool temporal_totk_camera_jitter(uint64_t addr, float clip[2]) {", "\n}\n")
     need(cam, ["totk_jitter_mode() != 1", "s.totk_cam_frame[i].load(std::memory_order_relaxed) >= now", "totk_jitter_now(s, now)",
                "totk_taa::clip_from_pixels("], "temporal_totk_camera_jitter")
@@ -75,8 +75,7 @@ def check_sources():
         raise SystemExit("temporal_note_scene_draw: a block taken this frame would read as jittered in it")
     ub = between(draw, "VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_t index) {", "\n}\n")
     need(ub, ["if (index == 3 + totk_taa::kCameraBinding) [[unlikely]] {", "temporal_totk_camera_jitter(u.addr, jitter_clip)",
-              "if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);",
-              "if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);"], "uniform_range")
+              "totk_taa::jittered_copy((uint8_t*)cur->mapped + at, raw.data(), n, jitter_clip);"], "uniform_range")
     # (one jittered copy a recording for each block, contents and jitter: a copy for each draw filled the streams and
     # split every frame into a dozen recordings, 22 fps at FSR 3.1. The copy is found before a new one is made)
     # (issue 29: and it is found without reading the block, which every draw did, hashing it too)
@@ -86,7 +85,7 @@ def check_sources():
               "k.updates = updates, k.view = view;", "if (!ub_read(u.addr, raw.data(), n))"], "uniform_range")
     if not ub.index(stamps) < ub.index(stands) < ub.index("ub_read(u.addr, raw.data()"):
         raise SystemExit("uniform_range: TotK's camera block is read before the recording's copy is asked whether it stands")
-    if ub.index("ub_read(u.addr, raw.data(), k.n)") > ub.index("stream_alloc(n, align);\n                    if (at == UINT64_MAX) return bi;\n                    std::memcpy(cur->mapped + at, raw.data(), n);"):
+    if ub.index("ub_read(u.addr, raw.data(), k.n)") > ub.index("stream_alloc(n, align);\n                    if (at == UINT64_MAX) return bi;\n                    totk_taa::jittered_copy("):
         raise SystemExit("uniform_range: TotK's camera copy is made before the recording's earlier copy is looked for")
     need(draw, ["r.totk_cam[0].on = r.totk_cam[1].on = false, r.totk_cam_next = 0;"], "vk_draw.cpp")
     engine = between(chain, "bool draw_engine(VkCommandBuffer cmd", "\n}  // namespace")

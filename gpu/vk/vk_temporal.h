@@ -35,6 +35,10 @@ bool temporal_colour_pair(VkFormat input, VkFormat output);
 /// upscaler too
 bool temporal_sharpen_pair(VkFormat input, VkFormat output);
 bool temporal_wanted();       // (temporal_mode() != GAME)
+/// The same two as they were at the calling thread's first ask in this frame: for what asks at every draw, thousands of times a
+/// frame, and has all of a frame's draws agree
+int temporal_frame_mode();
+bool temporal_frame_wanted();
 /// (longshot) No engine (temporal_mode() is GAME: the game's own upscaler, the Upscaler's Off or MAKO Scaler) and AMD FSR 3.1's frame
 /// interpolation asked for (vk_fsr3fi.h frames_wanted): the chain still takes the scene's camera and skinned draws, and makes
 /// the motion at the gameplay upscale's dispatch for that interpolation (actor motion in it), leaving the picture to the

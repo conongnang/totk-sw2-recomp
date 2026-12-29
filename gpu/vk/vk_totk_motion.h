@@ -22,7 +22,7 @@ struct TotkMotionDraw {
     VkCullModeFlags cull = VK_CULL_MODE_NONE;
     VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     float near_z = 0.0f, far_z = 1.0f;   // (the viewport's depth range)
-    VkFormat attribute[16]{};            // (each as the pipeline takes it; UNDEFINED: not set)
+    VkFormat attribute[16]{};            // (each as the game has it, vk_draw.h vertex_format_taken not asked yet; UNDEFINED: not set)
 };
 /// A draw into the scene's depth (indexed triangles, whole viewport), for the log line's counts: whether it tests and writes the
 /// depth, without which it is not looked at

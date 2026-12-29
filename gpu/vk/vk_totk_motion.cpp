@@ -384,7 +384,7 @@ static PipeWant pipe_want(const NvnState& s, const TotkMotionDraw& m, const Shap
     for (uint32_t i = 0; i < 16; i++) {
         if (!(shape.inputs >> i & 1)) continue;
         const nvn_va_st at = *reinterpret_cast<const nvn_va_st*>(&s.vattr[i]);
-        want.attributes.push_back({i, at.stream, m.attribute[i], (uint32_t)(at.offset & 0x3FFF)});
+        want.attributes.push_back({i, at.stream, vertex_format_taken(m.attribute[i]), (uint32_t)(at.offset & 0x3FFF)});
     }
     for (uint32_t b = 0; b < 15; b++) {
         if (!(streams >> b & 1)) continue;

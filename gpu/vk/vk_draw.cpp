@@ -5613,10 +5613,7 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
                 if (stream_reserve(n, align)) {
                     const uint64_t at = stream_alloc(n, align);
                     if (at == UINT64_MAX) return bi;
-                    std::memcpy(cur->mapped + at, raw.data(), n);
-                    float* m = reinterpret_cast<float*>(cur->mapped + at);
-                    if (n >= 0x70) totk_taa::jitter_matrix(m + 0x30 / 4, jitter_clip);
-                    if (n >= 0xb0) totk_taa::jitter_matrix(m + 0x70 / 4, jitter_clip);
+                    totk_taa::jittered_copy((uint8_t*)cur->mapped + at, raw.data(), n, jitter_clip);
                     auto& k = cur->totk_cam[cur->totk_cam_next];
                     cur->totk_cam_next ^= 1;
                     k.addr = u.addr, k.n = n, k.at = at, k.buf = cur->stream, k.updates = updates, k.view = view;
@@ -11551,6 +11548,8 @@ static void dlss_trace_draw(const NvnState& s, const Program& p, const DrawArgs&
     logf("%s", line);
 }
 
+VkFormat vertex_format_taken(VkFormat f) { return supported_vertex_format(f); }
+
 /// (TotK NS2E) A solid draw of TotK's scene, for its per-object motion (vk_totk_motion.cpp): indexed triangles over the whole of the
 /// scene's targets, one sample, the depth tested and written. What tests or writes no depth is an effect, a decal or a screen
 /// pass, whose motion would land on the surface behind it
@@ -11558,7 +11557,7 @@ static void totk_motion_check(const NvnState& s, const Program& p, const DrawArg
     if (d.mesh || !d.indexed || d.indirect || d.count <= 0 || d.prim == NVN_DRAW_PRIMITIVE_QUADS || !at.n || !at.depth ||
         at.depth_format != VK_FORMAT_D32_SFLOAT || at.samples != VK_SAMPLE_COUNT_1_BIT ||
         s.raster_discard || (d.itype == 0 && !dev.index_uint8) || !temporal_scene_size(at.width, at.height) ||
-        !totk_taa::whole_viewport(s.viewport[0], at.width, at.height) || (!temporal_wanted() && !(totk_fg_inputs_on() && temporal_fg_inputs())))
+        !totk_taa::whole_viewport(s.viewport[0], at.width, at.height) || (!temporal_frame_wanted() && !(totk_fg_inputs_on() && temporal_fg_inputs())))
         return;
     const bool solid = s.ds.dt && s.ds.dw;
     totk_motion_seen(solid);
@@ -11575,11 +11574,8 @@ static void totk_motion_check(const NvnState& s, const Program& p, const DrawArg
            : s.poly.cull == NVN_FACE_FRONT_AND_BACK ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE;
     m.front = s.poly.front == NVN_FRONT_FACE_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
     m.near_z = std::clamp(s.depth_near, 0.0f, 1.0f), m.far_z = std::clamp(s.depth_far, 0.0f, 1.0f);
-    for (uint32_t i = 0; i < 16 && (int)i < s.nvattr; i++) {
-        if (!(inputs >> i & 1)) continue;
-        const VkFormat f = vertex_format(reinterpret_cast<const nvn_va_st*>(&s.vattr[i])->fmt);
-        if (f != VK_FORMAT_UNDEFINED) m.attribute[i] = supported_vertex_format(f);
-    }
+    for (uint32_t i = 0; i < 16 && (int)i < s.nvattr; i++)
+        if (inputs >> i & 1) m.attribute[i] = vertex_format(reinterpret_cast<const nvn_va_st*>(&s.vattr[i])->fmt);
     totk_motion_note(s, p, d, m, wants);
 }
 
@@ -11593,7 +11589,7 @@ static void skin_check(const NvnState& s, const Program& p, const DrawArgs& d, c
     k = SkinnedDraw{};
     if (d.mesh || !d.indexed || d.indirect || d.instances != 1 || !at.n || !at.color[0] || !at.depth ||
         !temporal_scene_size(at.width, at.height) || !temporal_scene_format(at.color_format[0]) || s.nvattr < 7 ||
-        (!temporal_wanted() && !temporal_fg_inputs()))   // (longshot: and for frame generation's inputs alone)
+        (!temporal_frame_wanted() && !temporal_fg_inputs()))   // (longshot: and for frame generation's inputs alone)
         return;
     const auto attr = [&](int i) { return *reinterpret_cast<const nvn_va_st*>(&s.vattr[i]); };
     const nvn_va_st pos = attr(0);

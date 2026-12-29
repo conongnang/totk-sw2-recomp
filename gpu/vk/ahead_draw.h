@@ -55,6 +55,7 @@ static uint64_t next = 1;            // (the render thread's place in the ring)
 static uint64_t sig_now = 0, sig_serial = ~0ull;
 static const void* sig_state = nullptr;
 static uint64_t desc_seq = 0, vb_seq = 0, over_prev = 0;
+static VkDescriptorBufferInfo over_was[kMaxW];   // (what the draw before pushed for each bit of over_prev)
 static bool vb_ours = false;
 // (the textures first used in this submission by packets that were not drawn: the helper named them there alone, so the next
 // packet drawn with one of them touches it. Touched at once they were uploaded for draws that never came: 2,977 MB on the
@@ -530,7 +531,14 @@ static void bind_desc(VkCommandBuffer cmd, const Program& p, Pkt& k, const NvnSt
     const bool chain = !k.full && ps.cmd == cmd && ps.layout == p.layout && ps.n == ~(size_t)0 && desc_seq == k.desc_prev && !(over_prev & ~over);
     VkWriteDescriptorSet w[kMaxW * 2];
     uint32_t n = 0;
+    // (of the buffers in `over`, those that are not in the set already. The scene camera's copy is the same from draw to draw)
     uint64_t rest = over, special = 0;
+    if (chain)
+        for (uint64_t left = over & over_prev; left; left &= left - 1) {
+            const uint32_t wi = (uint32_t)std::countr_zero(left);
+            const VkDescriptorBufferInfo &a = patched[wi], &b = over_was[wi];
+            if (a.buffer == b.buffer && a.offset == b.offset && a.range == b.range) rest &= ~(1ull << wi);
+        }
     for (int i = 0; i < k.n_special; i++) special |= 1ull << k.special[i].w;
     auto add = [&](uint32_t wi, uint32_t kind, uint32_t count, const Info* in) {
         VkWriteDescriptorSet& o = w[n++];
@@ -562,6 +570,7 @@ static void bind_desc(VkCommandBuffer cmd, const Program& p, Pkt& k, const NvnSt
     if (n) vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, n, w);
     ps.cmd = cmd, ps.layout = p.layout, ps.n = ~(size_t)0;
     desc_seq = k.seq, over_prev = over;
+    for (uint64_t left = over; left; left &= left - 1) over_was[std::countr_zero(left)] = patched[std::countr_zero(left)];
     c.desc++, c.full += !chain, c.delta_w += n, c.over += over != 0;
 }
 static void bind_vb(VkCommandBuffer cmd, CmdBound& cb, Pkt& k) {

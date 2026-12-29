@@ -259,6 +259,24 @@ inline void jitter_matrix(float m[16], const float clip[2]) {
     }
 }
 
+/// A camera block's first n bytes given the frame's jitter (the view-projection at 0x30 and the projection at 0x70, where n holds
+/// them) and written to `to`, once and in order. `to` is only written: it is the card's own memory, where each word the CPU reads
+/// is a trip over PCIe (the matrices changed in place there took 0.8 ms of a frame, for 31 copies)
+inline void jittered_copy(uint8_t* to, const uint8_t* block, uint64_t n, const float clip[2]) {
+    uint8_t head[0xb0];
+    const uint64_t h = n < sizeof head ? n : sizeof head;
+    std::memcpy(head, block, h);
+    for (const uint32_t at : {0x30u, 0x70u}) {
+        if (h < at + 64) continue;
+        float m[16];
+        std::memcpy(m, head + at, sizeof m);
+        jitter_matrix(m, clip);
+        std::memcpy(head + at, m, sizeof m);
+    }
+    std::memcpy(to, head, h);
+    if (n > h) std::memcpy(to + h, block + h, n - h);
+}
+
 /// A recording's jittered copy of a camera block (vk_draw.cpp uniform_range), for every draw that reads it. The scene's draws,
 /// thousands a frame, each ask for it, at the vertex and the fragment stage: whether it stands is told from what a block's
 /// contents can change with, without reading the block (read and hashed for each: 2.4 ms of a frame at FSR 3.1)
