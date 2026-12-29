@@ -79,7 +79,42 @@ some 1,200 passes a frame. Same PC and settings as the Linux table above; one ru
 | Draws noted; left out for room | 4,096; 1,082 | 5,170; 0 |
 | Draws drawn again | 51 | 49 to 51 |
 
-- What is left of object motion's cost (off: 88 to 90 fps) is mostly reading each draw's blocks, which is how a movement is seen.
+- What is left of object motion's cost is mostly reading each draw's blocks, which is how a movement is seen.
+- **FSR's other work per draw, fixed after that** (2026-12-29, `tests/test_fsr_draw_cost.py`, `tests/test_draw_ahead.py`):
+  - the scene camera's copy with the jitter in was changed where it lies, in the card's memory, and each word read back there is a trip over PCIe:
+    31 copies a frame took about 0.8 ms (`totk_taa.h` `jittered_copy` only writes there now);
+  - which engine runs and the jitter's phases were asked for at every draw, 16,202 and 8,101 times for 8,101 draws: once a frame now, so a change of
+    the Upscaler row reaches the draws at the next frame;
+  - the camera's copy was pushed again for every draw (`ahead_draw.h` `bind_desc`): only when it changed now;
+  - each noted draw asked under a lock which vertex formats the card has: only a pipeline made for a draw does now.
+
+  FSR 3.1 at 100 %, the camera straight down, all on one day, the renderer the only difference between the second and third line:
+
+| At the ledge | fps | Render thread in submits, ms a frame | GPU, ms a frame |
+|---|---|---|---|
+| v0.7.0 (one run) | 76.8 | 9.4 | 7.9 |
+| Object motion's fix (three runs: 82.2, 83.2, 81.8) | 82.4 | 8.8 | 7.8 to 8.1 |
+| This too (two runs: 89.3, 90.7) | 90.0 | 7.6 | 7.6 |
+| This, `RX_VK_TOTK_OBJ_MOTION=0` (one run) | 98.0 | 6.1 | |
+| This, no upscaler (`dlss=6`; one run) | 118.6 | 5.8 | 6.1 |
+
+  Looking at the horizon from there, one run each: 85.4 to 89.0. The picture is right standing there and with Link swimming in the pond as the camera turns.
+- **What is left between 90 and 118 fps** is no single thing: 1.5 ms of it the GPU's own (the upscale), about 1.4 ms object motion on the render thread.
+- **How TotK Recomp and Longshot do it**, read for a ready fix (2026-12-29; TotK Recomp's `origin/dev`, Longshot's `2b898498`): there is none to take.
+  Longshot's jitter and motion are Ocarina of Time's own, and its recent FSR work is of the shaders, the GPU's time. TotK Recomp puts the jitter
+  into the game's own camera, so no draw needs a copy; the copies cost next to nothing here now. It also leaves terrain and grass out of object motion (a position that
+  reads only c14 to c16). Tried here: nothing to see beyond the runs' spread, as those draws are few at the ledge.
+- **Tried, and not kept:**
+  - telling what stands still by the memory pages' write stamps, without reading the blocks: true for 75 % of the draws, and no faster (89.2 fps);
+  - **a frame ahead of the GPU** (`RX_VK_TOTK_FRAME_AHEAD`, TotK Recomp's default). With its guards off it gave 117 to 124 fps, which is not to be had: at that
+    wait the frame's own submission is still stopped at an event the game's CPU signals, so the game went on while its frame was not recorded yet. Made to wait for
+    the recording first, as the rule says, it gives nothing (86.7 fps): the recording is the limit, not the GPU, and the game's readbacks then wait
+    1.2 ms each. The switch stays off. **It has a hole**: with no read of guest memory in place since the last, it goes ahead while the frame is stopped and not recorded
+    (it did so in some frames here). Before anyone uses it, it must wait until no stopped submission is as old as the asked value.
+- **What could still gain much there** is recording a frame's draws on several threads (TotK Recomp has it, `TOTK_REPLAY_WORKERS`, off by default). It is a large
+  change to the replay, not begun.
+- A run whose camera press comes while the save still loads looks at the horizon, with nearly the same count of draws: look at the picture before
+  believing a number.
 
 ## Issue 24, Linux: two files did not compile
 

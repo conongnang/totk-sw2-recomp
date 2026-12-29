@@ -46,6 +46,9 @@ GPU. What it does not have of TotK Recomp's guards: the depth query patch `qstam
 the game: its shrine lamps' reflections flickered), the second copy of the grass cut map, and the wait for a small target drawn
 once.
 
+**Run since** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md), "Tried, and not kept"): it refuses nearly every frame at the opening jump's ledge, gives
+nothing once it waits for the whole recording, and can go ahead of a frame whose submission is stopped and not recorded. Leave it off.
+
 ## What a run should look for
 
 - **1**: `vk: whole-target clears recorded as their pass's load op: N` in the log. The picture unchanged: sky, shadows, menus, map,
