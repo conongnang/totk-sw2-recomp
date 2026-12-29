@@ -77,7 +77,7 @@ except ImportError:   # (Python 3.14's own compression.zstd, as much of python-z
                 return c.compress(data, _zstd.ZstdCompressor.FLUSH_FRAME)
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}"]
-RUN_ALL_MODULES = []   # (python-zstandard, or Python 3.14's compression.zstd in its place)
+RUN_ALL_MODULES = ["zstandard|compression.zstd"]   # (python-zstandard, or Python 3.14's own in its place)
 
 ROOT = Path(__file__).resolve().parents[1]
 ZSTD = ROOT / "third_party/zstd/lib"

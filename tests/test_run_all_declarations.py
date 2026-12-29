@@ -68,6 +68,13 @@ class Reader(unittest.TestCase):
         self.assertEqual(d["modules"], ["zstandard"])
         self.assertEqual(d["skip"], {"linux": "needs a Vulkan device", "windows": "needs a Vulkan device"})
 
+    def test_either_module(self):
+        def missing(*modules):
+            decl = {"args": [], "modules": list(modules), "skip": {}, "alone": False, "unparsed": None}
+            return run_all.python_check("tests/test_x.py", decl, TOOLS, 1)[1]
+        self.assertEqual(missing("json", "no_such_module|json", "no_such.module|xml.dom"), [])
+        self.assertEqual(missing("no_such_module|no_such.module"), ["no_such_module|no_such.module"])
+
     def test_annotated_and_concatenated(self):
         d = self.read('RUN_ALL_SKIP: dict = {"windows": "a long reason"\n                               " in two parts"}\n')
         self.assertEqual(d["skip"], {"windows": "a long reason in two parts"})

@@ -24,7 +24,7 @@ no arguments and its own defaults.
 
     RUN_ALL_ARGS = ["--cxx", "{cxx}", "--headers", "{vulkan_headers}"]   # its command-line arguments
     RUN_ALL_ARGS = {"linux": ["--cc", "gcc"], "windows": ["--cargo", "{cargo}"]}  # or per OS
-    RUN_ALL_MODULES = ["zstandard"]                                       # Python packages it imports
+    RUN_ALL_MODULES = ["zstandard|compression.zstd"]                      # Python packages it imports (a|b: either)
     RUN_ALL_SKIP = {"windows": "needs spirv-val: checked on Linux"}       # OS ("linux", "windows") -> why it is skipped
     RUN_ALL_ALONE = True                                                  # it measures time or CPU: run alone, after
                                                                           # the others, one at a time
@@ -160,6 +160,27 @@ def bundled_mingw():
     here = os.path.join(ROOT, "tools", "llvm-mingw")   # (mise run tools)
     if os.path.isfile(os.path.join(here, "bin", "clang.exe")):
         os.environ["LONGSHOT_MINGW"] = here
+
+
+def bundled_clang():
+    """(Linux) The checkout's tools/llvm (mise run tools), the clang the game is built with, as clang and clang++ at the end
+    of the checks' PATH: a PC without a clang of its own has one, and one on PATH already still wins. CI's image installs
+    clang++; without any, the C++ checks fell back to g++, which refuses code the game's compiler takes, or did not start. It
+    ships as `clang` alone, and clang is the C++ driver by the name it is started with. The links stay in work/ (not a
+    temporary folder: the compile cache's keys hold the compiler's path)"""
+    clang = os.path.join(ROOT, "tools", "llvm", "bin", "clang")
+    if not sys.platform.startswith("linux") or not os.access(clang, os.X_OK):
+        return
+    links = os.path.join(ROOT, "work", "checks-clang")
+    os.makedirs(links, exist_ok=True)
+    for name in ("clang", "clang++"):
+        link = os.path.join(links, name)
+        if os.path.islink(link) and os.readlink(link) == clang:
+            continue
+        fresh = "%s.%d" % (link, os.getpid())   # (put in place whole: another run may be starting a compiler through it)
+        os.symlink(clang, fresh)
+        os.replace(fresh, link)
+    os.environ["PATH"] = os.pathsep.join(p for p in (os.environ.get("PATH", ""), links) if p)
 
 
 def find_tools():
@@ -311,6 +332,13 @@ def stale_tables():
     return out
 
 
+def has_module(name):
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:   # (a dotted name whose package is not here)
+        return False
+
+
 def python_check(rel, decl, tools, timeout):
     args, missing = [], []
     for a in decl["args"]:
@@ -331,7 +359,7 @@ def python_check(rel, decl, tools, timeout):
                 continue
             if not command or not which(command[0]):
                 missing.append(args[i + 1])
-    missing += [m for m in decl["modules"] if importlib.util.find_spec(m) is None]
+    missing += [m for m in decl["modules"] if not any(has_module(name) for name in m.split("|"))]
 
     def run():
         boot = [BOOT] if cache_root() else []
@@ -756,6 +784,7 @@ def main():
         p.error("--changed picks the checks itself: no names, no --write-times")
     times = load_times()
     bundled_mingw()
+    bundled_clang()
     tools = find_tools()
     # (the checks read Longshot's compiled shaders, which nothing checks in: made here first, a no-op when
     # gen/shaders/STAMP says they are current; builder/crates/gen-shaders)
