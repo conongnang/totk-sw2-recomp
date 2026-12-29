@@ -116,6 +116,27 @@ some 1,200 passes a frame. Same PC and settings as the Linux table above; one ru
 - A run whose camera press comes while the save still loads looks at the horizon, with nearly the same count of draws: look at the picture before
   believing a number.
 
+## Issue 31's second report: the Purah Pad camera's aim "always off-center" for the Compendium
+
+Not shown here, and no fault of ours found (2026-12-29, RX 9070 XT, RADV; the reporter's card, screen and settings are not known). What was looked at:
+
+- **What the detector reads** (`b71d1329e133f13c`, then `749bbb4374cd9bf3` three times): a grid of 64x64 cells over the photo's frame, 4x4 texels of
+  the ID picture a cell. Fitted from the raw pictures of a frame, its middle is the ID picture's middle within half a pixel, in the game's own 2560x1440 and at
+  4K with the Render resolution at 50 %.
+- **Where the objects are drawn in the ID picture**: on the object as the screen shows it, in those two and at 1080p with the resolution on Auto.
+  At 4K (100 %) and in ultrawide the ID picture was too large for the dump; at 4K a sweep across a thrown sword picked it over a like stretch as at 1440p.
+- **The photo**: the same framing at 4K, 1440p and 1080p, in the album and in the Compendium's `temp_Detail.jpg`. **In ultrawide (3440x1440) the photo is
+  the whole wide picture squeezed into 16:9**: centred, but narrow. Not fixed.
+- **The vote itself** gives here, to the last count, what the native code read by hand gives. The three steps read exactly on texel borders, and take the
+  upper texel, on RADV and llvmpipe alike. Coordinates low by a millionth of the picture would move the aim by 11 of the 64 cells to one side: a card
+  that does so would show just this report. None is known to, and there was no other card to ask.
+- **Nintendo's code can miss what is dead in the middle.** The first sample of an object is noted but never made the best, so a lone vote counts for
+  nothing. A small object in the middle is cut in four, one vote to each quarter, and is not picked; to the side it can be. A block of 8 of the 64 cells
+  (about 105 pixels at 1440p) is missed dead centre, one of 10 is picked. It is so in the native code, so most likely on the console too: left as it is. Zooming in
+  helps. 4K picks thin things a little less often than 1440p (82 % against 90 % for a sword in the middle, replayed from one picture).
+
+Wanted from the reporter: the card, the screen's shape, the resolution row, a screenshot with the object in the circle.
+
 ## Issue 24, Linux: two files did not compile
 
 `host/prompts_totk.c` used Windows calls that `host/posix/windows.h` does not have, and `vk_memory.cpp`'s verify walk gave `std::max` two types.

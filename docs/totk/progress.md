@@ -21,6 +21,8 @@ finding a later agent needs.
   builds, sets up, updates and plays from both files on an RX 9070 XT. Not tried: a Steam Deck, NVIDIA or Intel cards on Linux, RecompLauncher
   itself. `tests/run_all.py` passes there (1041 passed, 21 skipped): the 48 that failed were faults of the checks, not the game's
   ([why](linux-release.md#the-48-checks)). **Next there**: the mouse in the game's own menus.
+- **Issue 31's camera report (the Compendium photo's aim off-center): not shown here** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The detector, the
+  ID picture and the photo are centred where measured; the game's own vote can miss a small object dead in the middle. Open: ultrawide photos are squeezed into 16:9.
 - **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
   v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
   whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
