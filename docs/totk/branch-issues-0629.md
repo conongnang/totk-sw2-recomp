@@ -45,6 +45,30 @@ The reporter's exact ledge was not found: their pictures show no coordinates or 
 - The scene: the profile `work\profile-skyisland`, whose save loads there, run by `work\ub-sky.ps1` (neither is tracked). The logs are in
   `work\issues-0629\`.
 
+### The ledge the opening jump starts from: FSR's work per draw is the limit
+
+Found by the maintainer (2026-12-29): x 373, height 2333, z 1563, the camera straight down on the whole of Great Sky Island. 8,050 to 8,130 draws and
+some 1,200 passes a frame. Same PC and settings as the Linux table above; one run a line, the frame rate of its last 360 frames, but for the A/Bs.
+
+| v0.7.0 at the ledge | fps | Render thread in submits, ms a frame |
+|---|---|---|
+| FSR 3.1 at 100 % (four A/B runs' normal side: 74.7 to 75.6) | 75 | 9.6 to 9.8 |
+| The same, FSR's Performance resolution | 77 to 83 | 9.7 |
+| The same, `RX_VK_TOTK_OBJ_MOTION=0` | 88 to 90 | 7.2 |
+| The same, `RX_VK_TOTK_OBJ_MOTION=0 RX_VK_TOTK_JITTER=0` (a test: FSR needs the jitter) | 96 | 6.1 |
+| The game's own anti-aliasing (`dlss=0`) | 106 to 110 | 6.1 |
+| No upscaler (`dlss=6`) | 117 | 5.9 |
+| Shadow distance 100 % for 400 % (7,490 draws) | 74 to 77 | 9.1 |
+| v0.4.2, FSR 3.1 at 100 % | 61 to 63 | 11.2 |
+
+- The GPU is not the limit: 8 to 10 ms of a 13.3 ms frame. The game's main thread spends 67 % of its samples in `wait_inner`.
+- `HOS_AB` within one run: `RX_VK_UB_INDEX=0` 75.6 to 67.5 fps. `RX_VK_TOTK_FRAME_AHEAD=1` and `RX_VK_SELF_READ_PASS=0`: no difference shown. (How many
+  frames the first let go ahead is not known: its count is logged every 3,000, and the run had fewer.)
+- Object motion here: 5,500 draws that write the scene's depth, 4,096 noted (`totk_motion.h` `kFrameShots`), 1,080 left out for room; 4,027 of the noted
+  stood still and 55 were drawn again. So nearly all of its cost (1.2 ms noting, 0.5 ms drawing) is spent on things that do not move, and what
+  moves among the draws left out gets the camera's motion alone. **To do**: keep what is known to stand still from being copied and compared
+  each frame, and raise the limit.
+
 ## Issue 24, Linux: two files did not compile
 
 `host/prompts_totk.c` used Windows calls that `host/posix/windows.h` does not have, and `vk_memory.cpp`'s verify walk gave `std::max` two types.
