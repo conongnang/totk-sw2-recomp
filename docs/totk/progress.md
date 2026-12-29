@@ -17,6 +17,20 @@ finding a later agent needs.
 
 ## Now
 
+- **Issue 29, low GPU use at high settings: the main cause found and fixed** (2026-12-29, [branch-issues-0629.md](branch-issues-0629.md)). The fix in
+  v0.6.2 (below) was not it. TotK changes small uniform blocks 500 to 800 times a frame in heavy places, and nearly every draw then walked the
+  whole list of pending changes on the render thread. They are found by address now (`gpu/vk/ub_index.h`, `RX_VK_UB_INDEX=0`: as before).
+  Great Sky Island, flipped every 3 s in one run on an RX 9070 XT: **124.3 to 174.2 fps**, p99 10.1 to 6.7 ms. 151 million lookups compared
+  with the old walk in the game, none differed. **Not known: the gain on the reporter's RTX 5090.** Ask for a new log of the same spot.
+- **Issue 24, Linux: the two files that did not compile are fixed**, with a check that reads the host's files for Windows-only names. Not built
+  on Linux here.
+- **Issue 31, a Blood Moon at every tower launch: not reproduced, no cause shown, nothing to fix yet** (2026-12-29,
+  [branch-bloodmoon31.md](branch-bloodmoon31.md)). Launches at Lookout Landing with every distance raised have about 150 MB to spare. The log now says
+  why each Blood Moon came and which settings were on. The next step is the reporter's log.
+- **Issue 30, a crash at the start: cause unknown**, as the issue holds no report. The crash window's link said the report was there when it was
+  only on the clipboard; the issue it opens names the crash and its stack now, and asks for the report.
+- **Issue 21, squares on an RX 7900 XTX**: an RX 9070 XT does not show the fault either ([branch-floor21.md](branch-floor21.md)). v0.6.2 has the
+  likely fix, the reporter ran v0.6.1: it waits for them.
 - **Shadows on far mountains flickered while the camera moved: found and fixed** (2026-12-28; the user's report, the first save, plainest with
   the fog cleared; older builds have it too). TotK looks far shadows up at a half-size picture of the scene's distance, which one small
   program (`d1fe98c3afb7b576`) makes of the depth buffer. With the near plane at 0.1 m a step of that depth is 4 m at 2.6 km, where the cliffs
@@ -55,9 +69,8 @@ finding a later agent needs.
   it: the rows' help in 13 languages, another tag taken while the game holds one, and no tag at the reader at a start (the saved choice is a
   place in the list, which a new file shifts). Run in the game with two made-up tags: the first tag gives items, a second one chosen while the
   game waits is taken, Remove tag works, and after a restart the saved tag is there only once Tap tag is pressed (`nfc28-a3`, `nfc28-b3`).
-- **Issue 24, Linux**: the build script was there; the README's part for players names it now.
-- **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): a cause found and
-  fixed, not yet confirmed by the reporter** (2026-12-28). It is not NVIDIA's alone: with an upscaler on (seen with FSR 3.1 at 100 %, its native
+- **Issue 29, dips to 50 fps with the GPU at 25 to 30 % (a 9800X3D and an RTX 5090, 4K DLAA, settings near their maximum): a first cause
+  fixed in v0.6.2, not the main one (above)** (2026-12-28). It is not NVIDIA's alone: with an upscaler on (seen with FSR 3.1 at 100 %, its native
   AA), every draw that reads the scene camera's block had the whole block read and hashed byte by byte (2.3 KB, some 3,700 times a frame), to
   find the recording's copy with the frame's jitter in it (`vk_draw.cpp` `uniform_range`). DLSS, DLAA, FSR 4 and XeSS take the same path; none of
   them was run here. The copy now stands while nothing it was read from has changed (`totk_taa.h` `CamCopy`; checked in the game: 7.5 million
