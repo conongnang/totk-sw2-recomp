@@ -418,7 +418,8 @@ turns it into weak rumble or none gets the plain motor rumble with the line `HOS
 [`totk_ns2e_env.txt`](advanced.md#switches-totk_ns2e_envtxt).
 
 **Motion for a controller without its own (XInput):** Windows gives a controller in Xbox (XInput) mode no gyroscope. If the
-controller has a Nintendo (Switch) mode, use that: an 8BitDo Ultimate 2's gyroscope works there on its cable. If another
+controller has a Nintendo (Switch) or PlayStation mode, use that: on a cable, an 8BitDo Ultimate 2's gyroscope works in its
+Nintendo mode and a GameSir Cyclone 2's in its PlayStation mode. If another
 program or a phone app sends its motion over DSU (also called Cemuhook), turn on **Motion from a DSU server** on the Motion
 page. The address is 127.0.0.1:26760 for a program on this PC; for a phone, type the address its app shows. The line under
 the row says whether the server answers. The buttons and the vibration stay with the controller, and a connected controller
