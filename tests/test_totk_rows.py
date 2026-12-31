@@ -119,6 +119,7 @@ ACTS = {
     "hdr": {
         "host/nn_vi.c": "hdr hdr_paper_white hdr_peak_brightness",
         "gpu/vk/vk_framegen.cpp": "hdr_contrast",
+        "game/mods/hdr/src/lib.rs": "hdr_totk_tone_mapper",
     },
     "interface": {
         "host/nn_applet.c": "game_language",
