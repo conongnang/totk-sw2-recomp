@@ -3,7 +3,8 @@
 The build's list (totk.bin), a layout archive, a message archive, two font archives and a size table are made here, small and
 of the same shapes. Checked: what each face and each set of controls puts where; that nothing is served for the Switch's face
 on the default controls; that the font archive names its new font, its old bytes kept, and the size table grows by as much, or
-the archive is not served; that a mod's file is left alone and its size table gets the entries; that a place which holds
+the archive is not served; that a mod's file which is none of the game's is left alone and its size table gets the entries; that a mod's font archive with the
+game's button font, and its message archive with the game's letters at other places, get the prompts too; that a place which holds
 anything else than the build read is left alone; that a file is made once per face and controls; and that a damaged totk.bin
 serves nothing.
 
@@ -76,6 +77,38 @@ def font_archive(font, more):
     node = len(b)
     b += struct.pack('<IIII', 1, 0x1000000, 0, len(font))
     return b.ljust(data, b'\0') + font + bytes(range(more)), node, data
+
+
+def msbt(texts):
+    """a message file of these labels and UTF-16 texts, and each text's place in it"""
+    lbl = struct.pack('<III', 1, len(texts), 12) + b''.join(bytes([len(k)]) + k.encode() + struct.pack('<I', i) for i, k in enumerate(texts))
+    at, body, starts = 4 + 4 * len(texts), b'', []
+    for t in texts.values():
+        starts.append(at + len(body))
+        body += t.encode('utf-16-le') + b'\0\0'
+    txt = struct.pack(f'<{1 + len(texts)}I', len(texts), *starts) + body
+    out = b'MsgStdBn' + struct.pack('<HHBBHHI10x', 0xFEFF, 0, 1, 3, 2, 0, 0)
+    places = {}
+    for magic, part in ((b'LBL1', lbl), (b'TXT2', txt)):
+        if magic == b'TXT2':
+            places = {k: len(out) + 16 + s for k, s in zip(texts, starts)}
+        out += struct.pack('<4sI8x', magic, len(part)) + part
+        out += b'\xab' * (-len(out) % 16)
+    return out, places
+
+
+def sarc(files):
+    """a SARC of these files, and each file's place in it"""
+    names, nodes, at, body, places = b'', b'', 0, b'', {}
+    for n, b in files.items():
+        nodes += struct.pack('<IIII', 0, 0x1000000 | len(names) // 4, len(body), len(body) + len(b))
+        names += n.encode().ljust(len(n) // 4 * 4 + 4, b'\0')
+        places[n] = len(body)
+        body += b.ljust((len(b) + 15) // 16 * 16, b'\0')
+    data = (0x20 + len(nodes) + 8 + len(names) + 15) // 16 * 16
+    head = struct.pack('<4sHHIIHH', b'SARC', 0x14, 0xFEFF, data + len(body), data, 0x100, 0)
+    head += struct.pack('<4sHHI', b'SFAT', 12, len(files), 0x65) + nodes + struct.pack('<4sHH', b'SFNT', 8, 0) + names
+    return head.ljust(data, b'\0') + body, {n: data + p for n, p in places.items()}
 
 
 def action_prompt():
@@ -243,6 +276,51 @@ def main():
         check(run(1, LABELS, FONTS[0].lower(), f'mod:{TABLE.lower()}={mod}')[1] != '-' and
               table_of((d / 'made/rsizetable.zs').read_bytes())[zlib.crc32(b'Other/File')] == 77, "a mod's table asked after a font")
         check(run(1, LABELS, f'entry:{FONTS[1]}=2000', 'entry:Other/File.zs=5') == [str(2000 + want[1]), '5'], 'the entry asked')
+
+        # a mod's archives with the game's button font and letters in them, at other places
+        texts = {'Dash': 'Dash', 'A': 'A', 'Y': 'Y'}
+        game_words, at_words = sarc({'LayoutMsg/DoCommand_00.msbt': msbt(texts)[0], 'LayoutMsg/Z.msbt': msbt({'0': 'z'})[0]})
+        letters = [at_words['LayoutMsg/DoCommand_00.msbt'] + msbt(texts)[1][k] for k in 'AY']
+        (d / WORDS).write_bytes(game_words)
+        old = name(WORDS) + struct.pack('<IIIIII', len(words), 2, 10, 0, 12, 3)
+        assert plan.count(old) == 1
+        (d / 'prompts/totk.bin').write_bytes(plan.replace(
+            old, name(WORDS) + struct.pack('<IIIIII', len(game_words), 2, letters[0], 0, letters[1], 3)))
+        mine = {'Y': 'Y', 'Dash': 'Przyspieszaj', 'A': 'A'}
+        mod_words, at_mine = sarc({'LayoutMsg/A.msbt': msbt({'0': 'x' * 40})[0], 'LayoutMsg/DoCommand_00.msbt': msbt(mine)[0]})
+        places = [at_mine['LayoutMsg/DoCommand_00.msbt'] + msbt(mine)[1][k] for k in 'AY']
+        old_font = fonts[0][0][fonts[0][2]:fonts[0][2] + 24]
+        mod_font, at_font = sarc({'scft/A.bfotf': b'a larger font' * 90, 'scft/External.bfotf': old_font})
+        mods = {FONTS[0]: mod_font, WORDS: mod_words}
+        for rel, b in mods.items():
+            (d / 'mods' / rel).parent.mkdir(parents=True)
+            (d / 'mods' / rel).write_bytes(b)
+        ask = [f'mod:{rel.lower()}={d / "mods" / rel}' for rel in mods]
+        f, w, t = run(1, LABELS, *ask, TABLE.lower())
+        f, w, t = bytes_of(f), bytes_of(w), table_of(bytes_of(t))
+        place = (len(mod_font) + 255) // 256 * 256
+        check(len(f) == place + len(new_font) and struct.unpack_from('<I', f, 8)[0] == len(f), "a mod's font archive grows by the font")
+        check(struct.unpack_from('<II', f, 0x20 + 16 + 8) == tuple(v - struct.unpack_from('<I', f, 12)[0] for v in (place, len(f))),
+              'its button font is the build\'s')
+        check(f[at_font['scft/A.bfotf']:len(mod_font)] == mod_font[at_font['scft/A.bfotf']:], "the mod's other fonts are its own")
+        check(t[zlib.crc32(FONTS[0][:-3].encode())] >= 1000 + len(f) - len(fonts[0][0]), 'the entry has room for both')
+        check([struct.unpack_from('<H', w, p)[0] for p in places] == [0x4000 + 17, 0x4000 + 17 + 3], "a mod's texts: the letters")
+        check(sum(a != b for a, b in zip(w, mod_words)) <= 4 and len(w) == len(mod_words), 'its words stay')
+        run(1, LABELS, *ask, fresh=False)
+        check(run.log.count('as made before') == 2, "a mod's: made once: " + run.log)
+        a = run(1, LABELS, *ask, 'live:Ae040', live='1')
+        check(a[2:] == [f'{0xF700 + 32:x}'], f"a mod's font with the build's icons: they change while the game runs: {a}")
+        # another button font, letters the mod reworded: as the mod has them
+        (d / 'mods' / FONTS[0]).write_bytes(mod_font.replace(old_font, old_font[::-1]))
+        (d / 'mods' / WORDS).write_bytes(sarc({'LayoutMsg/DoCommand_00.msbt': msbt({'A': 'AA', 'Y': 'X'})[0]})[0])
+        check(run(1, LABELS, *ask) == ['-', '-'], "a mod's own icons and letters stay")
+        for cut in range(0, len(mod_words), 37):
+            (d / 'mods' / WORDS).write_bytes(mod_words[:cut])
+            run(1, LABELS, ask[1])   # (a damaged one is read safely)
+        for rel in mods:
+            (d / 'mods' / rel).unlink()
+        (d / WORDS).write_bytes(words)
+        (d / 'prompts/totk.bin').write_bytes(plan)
 
         # ---- changed while the game runs
         def controls(binds, keys_=KEYS, move=WASD):

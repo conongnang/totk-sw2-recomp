@@ -156,3 +156,44 @@ fn a_pins_folder_names_its_pin() {
     assert_eq!(pin_wanted(true, Some("1"), Some("h")), None);
     assert_eq!(pin_wanted(false, Some(""), Some("h")), None);
 }
+
+/// Atmosphere's layout of a mod whose code module sends the game to a folder of the mod's own name: the folder is a
+/// RomFS mod, the module is no code of anyone's. A folder of mods named as RomFS folders is not one.
+#[test]
+fn a_consoles_data_folder_is_a_romfs_mod_and_its_module_is_left_out() {
+    let d = scratch("data-folder");
+    let title = "pack/atmosphere/contents/0100F2C0115B6000";
+    put(&d, &format!("{title}/exefs/subsdk9"), b"NSO0");
+    put(&d, &format!("{title}/exefs/main.npdm"), b"META");
+    put(&d, &format!("{title}/Words/Font/a.bfarc.zs"), b"x");
+    put(&d, &format!("{title}/Words/Mals/USen.sarc.zs"), b"x");
+    put(&d, &format!("{title}/notes/readme.txt"), b"x");
+    put(&d, "bare/Mals/USen.sarc.zs", b"x");
+    put(&d, "UI/Font/romfs/a", b"x"); // (mods in folders named as the RomFS's)
+    put(&d, "mixed/Mals/a", b"x");
+    put(&d, "mixed/Other/a", b"x");
+    put(&d, "patched/exefs/e0.ips", b"P");
+    put(&d, "patched/exefs/subsdk9", b"NSO0");
+    put(&d, "patched/_off/Mals/a", b"x");
+    let mut got: Vec<(String, What)> = walk(&Fs, &d, "", 0).into_iter().map(|s| (s.rel, s.what)).collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let what =
+        |romfs, exefs, data| What::Folder { manifest: false, romfs, exefs, cheats: false, patch_set: false, data };
+    assert_eq!(
+        got,
+        [
+            ("UI/Font".to_owned(), what(true, false, false)),
+            ("bare".to_owned(), what(true, false, true)),
+            (format!("{title}/Words"), what(true, false, true)),
+            ("patched".to_owned(), what(false, true, false)),
+            ("patched/_off".to_owned(), What::Off),
+        ]
+    );
+    let words = d.join(title).join("Words");
+    assert_eq!(romfs_of(&Fs, &words), Some(words.clone()));
+    assert_eq!(romfs_of(&Fs, &d.join("UI/Font")), Some(d.join("UI/Font/romfs")));
+    assert_eq!(romfs_of(&Fs, &d.join("mixed")), None);
+    assert_eq!(redirector(&Fs, &words), ["subsdk9"]);
+    assert!(redirector(&Fs, &d.join("bare")).is_empty());
+    std::fs::remove_dir_all(&d).unwrap();
+}

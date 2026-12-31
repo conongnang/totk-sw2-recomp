@@ -4,8 +4,12 @@
 //! Switch 2 copy of every platform file: the Switch 1 name's `.Nin_NX_NVN.` becomes `.Nin_Ounce_NVN2.` (the heap table,
 //! the resource size table, the UI layout archives, the shader archives, the effects), and the game reads the Switch 2
 //! copy. A 1.4.3 mod that ships a Switch 1 platform file has it served at its Switch 1 path, where the game never looks:
-//! [`report`] says so, a line a mod, naming the Switch 2 file the game reads instead. Nothing is moved to the Switch 2
-//! name: the two copies differ (layouts and fonts rebuilt, shaders and effects built for NVN 2).
+//! [`report`] says so, a line a mod, naming the Switch 2 file the game reads instead. Such a file is not moved to the
+//! Switch 2 name: the two copies differ (layouts rebuilt, shaders and effects built for NVN 2).
+//!
+//! **The shared ones.** Of the game's 1,614 such pairs 17 are one file under two names: the fonts (`Font/Font`), one
+//! layout (`Boot`) and 15 effects. A mod's Switch 1 copy of one of those is a Switch 2 copy as well: [`serve_shared`]
+//! serves it at both names. A translation with letters the game's fonts lack brings its fonts this way.
 //!
 //! **The texture heap.** HD texture packs made for emulators grow `TextureHeap` and its parent in their own Switch 1
 //! heap table (`System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs`): 1.4.3's is 506,880 KiB, too little for their
@@ -14,7 +18,8 @@
 //! needs growing: [`report`] compares the two and says when a pack would want more.
 
 use crate::byml::{Document, Node};
-use crate::layers::Table;
+use crate::layers::{self, Builder, Table};
+use crate::merge::Rom;
 use crate::restbl::SizeHost;
 
 /// The Switch 1 platform files' part of a name.
@@ -49,18 +54,58 @@ pub fn heap_kib(heapdef: &[u8], name: &str) -> Option<i64> {
     }
 }
 
+/// Each file the layers have at a Switch 1 platform path served at the Switch 2 path too, where the game's own two files
+/// are the same bytes: what each layer has at the Switch 1 path becomes its copy at the Switch 2 one, unless it has a
+/// file of its own there. The pairs (as they are spelled) that gained a copy.
+pub fn serve_shared(b: &mut Builder<'_>, rom: &dyn Rom) -> Vec<(String, String)> {
+    let pairs: Vec<(String, String)> = b
+        .table()
+        .iter()
+        .filter(|(_, e)| !e.is_dir() && e.top().is_some())
+        .filter_map(|(_, e)| Some((e.rel().to_owned(), ounce_name(e.rel())?)))
+        .collect();
+    let mut out = Vec::new();
+    for (nx, ounce) in pairs {
+        // (their stored sizes first: nearly every pair differs there, and nothing is read)
+        let size = rom.game_size(&nx);
+        if size.is_none() || size != rom.game_size(&ounce) {
+            continue;
+        }
+        let game = rom.game(&nx);
+        if game.is_some() && game == rom.game(&ounce) && b.share(&layers::key(&nx), &layers::key(&ounce), &ounce) > 0 {
+            out.push((nx, ounce));
+        }
+    }
+    out
+}
+
 /// The lines said of the files the layers serve at a Switch 1 platform path whose Switch 2 copy the game has, a line a
 /// mod (its folder, how many, the first few with the file the game reads instead), and of a Switch 1 heap table's
-/// texture heap against the game's own. Each is logged too.
+/// texture heap against the game's own, and of a text archive the game has none of (a translation for another version of
+/// the game). Each is logged too.
 pub fn report(table: &Table, host: &dyn SizeHost) -> Vec<String> {
     // (by mod: its folder, the files)
     let mut by_mod: Vec<(String, Vec<(String, String)>)> = Vec::new();
     let mut lines = Vec::new();
     for (_, e) in table.iter() {
         let (Some(top), false) = (e.top(), e.is_dir()) else { continue };
+        let folder = mod_folder(&top.host.to_string_lossy(), e.rel());
+        if is_texts(e.rel()) && host.game_file(e.rel()).is_none() {
+            lines.push(format!(
+                "mods: {folder}: {}: the game has no text file of this name: the mod's text is for another version of the \
+                 game, or a language it does not have, and is not shown",
+                e.rel()
+            ));
+            continue;
+        }
         let Some(ounce) = ounce_name(e.rel()) else { continue };
         let Some((ounce, _)) = host.game_file(&ounce) else { continue };
-        let folder = mod_folder(&top.host.to_string_lossy());
+        if table.find(&layers::key(&ounce)).and_then(|o| o.top()).is_some_and(|o| o.host == top.host) {
+            continue; // (served there too: serve_shared)
+        }
+        if crate::restbl::is_size_table(&layers::key(e.rel())) {
+            continue; // (used: the size table's fit raises the game's entries to it)
+        }
         match by_mod.iter_mut().find(|(f, _)| *f == folder) {
             Some((_, files)) => files.push((e.rel().to_owned(), ounce)),
             None => by_mod.push((folder, vec![(e.rel().to_owned(), ounce)])),
@@ -107,13 +152,19 @@ fn texture_heap(host: &dyn SizeHost, served: Option<&std::path::Path>) -> Option
     })
 }
 
-/// A mod's folder from one of its files' host path: the part before its `romfs` folder.
-fn mod_folder(host: &str) -> String {
+/// Whether a RomFS path is a text archive's (`Mals/<language>.Product.<n>.sarc.zs`).
+#[must_use]
+pub fn is_texts(rel: &str) -> bool {
+    let k = layers::key(rel);
+    k.starts_with("mals/") && k.ends_with(".sarc.zs")
+}
+
+/// A mod's folder from one of its files' host path: the part before its `romfs` folder, or before the file's RomFS path
+/// (a data folder has no `romfs`).
+fn mod_folder(host: &str, rel: &str) -> String {
     let lower = host.to_ascii_lowercase().replace('\\', "/");
-    match lower.rfind("/romfs/") {
-        Some(at) => host[..at].to_owned(),
-        None => host.to_owned(),
-    }
+    let end = lower.rfind("/romfs/").or_else(|| lower.strip_suffix(&layers::key(rel))?.strip_suffix('/').map(str::len));
+    end.map_or_else(|| host.to_owned(), |at| host[..at].to_owned())
 }
 
 #[cfg(test)]
@@ -144,14 +195,43 @@ mod tests {
     }
 
     #[test]
+    fn a_mods_folder_is_named_with_and_without_a_romfs() {
+        assert_eq!(mod_folder("/p/mods/hd/romfs/UI/a.zs", "UI/a.zs"), "/p/mods/hd");
+        assert_eq!(mod_folder("D:\\p\\mods\\Words\\Mals\\USen.sarc.zs", "Mals/USen.sarc.zs"), "D:\\p\\mods\\Words");
+    }
+
+    #[test]
+    fn texts_for_another_version_are_said() {
+        host_sys::fake::reset();
+        let h = FakeSizes::default();
+        let layers = Box::new(Layers::new());
+        let mut b = layers.builder();
+        let rel = "Mals/USen.Product.110.sarc.zs";
+        b.add(
+            &crate::layers::key(rel),
+            Path::new("/p/mods/pl/romfs/Mals/USen.Product.110.sarc.zs"),
+            rel,
+            1,
+            0,
+            false,
+            1,
+        );
+        let lines = report(b.table(), &h);
+        assert!(lines.len() == 1 && lines[0].starts_with("mods: /p/mods/pl: Mals/USen.Product.110"), "{lines:?}");
+    }
+
+    #[test]
     fn a_switch_1_platform_file_is_said_with_the_texture_heap() {
         host_sys::fake::reset();
         let mut h = FakeSizes::default();
         h.game.insert(HEAPDEF_OUNCE.into(), heapdef(4_587_520));
         h.game.insert("UI/LayoutArchive/Common.Product.143.Nin_Ounce_NVN2.blarc.zs".into(), vec![0; 4]);
+        h.game.insert("System/Resource/ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs".into(), vec![0; 4]);
         let layers = Box::new(Layers::new());
         let mut b = layers.builder();
-        let files: [(&str, Vec<u8>); 3] = [
+        let files: [(&str, Vec<u8>); 4] = [
+            // (the size table's fit takes it: not said)
+            ("System/Resource/ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable.zs", vec![0; 4]),
             (HEAPDEF_NX, heapdef(3_900_000)),
             ("UI/LayoutArchive/Common.Product.143.Nin_NX_NVN.blarc.zs", vec![0; 4]),
             ("Shader/Only.Product.143.Nin_NX_NVN.bfsha", vec![0; 4]), // (no Switch 2 copy: not said)

@@ -62,7 +62,11 @@ int hos_romfs_list(const char *rel, HosRomfsVisit fn, void *arg) {
     fn(arg, "ResourceSizeTable.Product.143.Nin_Ounce_NVN2.rsizetable.zs", 0, 1);
     return 2;
 }
-int hos_mods_file(const char *rel, char *out, size_t cap) { (void)rel, (void)out, (void)cap; return 0; }
+/* (a mod's file: `mods/<path>` in the folder, where a test made one) */
+int hos_mods_file(const char *rel, char *out, size_t cap) {
+    snprintf(out, cap, "%s/mods/%s", root, rel);
+    return GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;
+}
 int hos_prompts_asset(const char *file, char *out, size_t cap) {
     snprintf(out, cap, "%s/prompts/%s", root, file);
     return GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;

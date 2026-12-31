@@ -323,6 +323,19 @@ fn the_prompts_font_archives_are_raised_by_their_growth() {
     assert_eq!(out.get(key(PROMPTS_FONT_ARCHIVES[1])), None, "one the game's table lacks is not added");
 }
 
+/// A mod's font archive, larger than the game's, gets the prompts' font put in too: its entry has room for both.
+#[test]
+fn a_mods_font_archive_has_room_for_the_prompts_font_too() {
+    let mut h = FakeSizes::default();
+    let font = PROMPTS_FONT_ARCHIVES[0];
+    game(&mut h, &[(key(font), 1000)]);
+    h.game.insert(font.to_owned(), vec![0; 900]);
+    h.archive_growth = 640;
+    let t = layered(&mut h, &[(font, "/m0/romfs/Font/a.zs", 0, vec![0; 1800])]);
+    let out = Restbl::parse(&fit(&t, &h).unwrap().unwrap().table.unwrap()).unwrap();
+    assert_eq!(out.get(key(font)), Some(2016 + 640 + 256), "twice the size in 32s, and the prompts' growth");
+}
+
 #[test]
 fn nothing_to_fit_and_no_game_table() {
     let mut h = FakeSizes::default();

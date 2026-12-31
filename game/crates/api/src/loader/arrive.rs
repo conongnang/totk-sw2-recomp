@@ -421,7 +421,10 @@ impl Loader {
                     // (a mod of data alone: files that arrive rebuild the layers. Another's, or textures, that arrive in
                     // its folder later are a look at it again)
                     if data {
-                        self.watch.content(&path, false);
+                        // (a data folder's files are anywhere in it)
+                        let whole = matches!(self.rows[i].kind, RowKind::Files { .. })
+                            && self.cfg.disk.kind(&path.join("romfs")).is_none();
+                        self.watch.content(&path, whole);
                     } else {
                         self.watch.bare(&path);
                     }

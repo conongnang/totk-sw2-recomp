@@ -69,6 +69,8 @@ const LINES: usize = 32;
 /// The first line of the record beside an archive made of several mods' copies. A new line makes the old records
 /// (and the cache files named from them) unused, so a file made before the size and hash were kept is made again.
 const ARCHIVE_RECORD: &str = "longshot archive merge 2";
+/// The first line of the record beside a text archive the game's texts were put into ([`crate::text::complete`]).
+const TEXTS_RECORD: &str = "longshot text completion 1";
 /// Members several mods changed that the log names, an archive.
 const CLASH_LINES: usize = 16;
 /// Bytes of a clash's member name the log and the record keep.
@@ -893,6 +895,77 @@ impl Step<'_, '_, '_> {
         }
     }
 
+    /// The mods' text archives ([`crate::switch1::is_texts`]): one that lacks texts the game has is served with the game's
+    /// in their place ([`crate::text::complete`]). What each came to is kept in a record, so a start after the first
+    /// reads neither archive.
+    fn texts(&mut self) {
+        let all: Vec<(String, usize)> = self
+            .b
+            .table()
+            .iter()
+            .filter(|(_, e)| is_text_copy(e))
+            .filter_map(|(_, e)| Some((e.rel().to_owned(), e.top()?.layer)))
+            .collect();
+        for (rel, layer) in all {
+            let Some(game_size) = self.rom.game_size(&rel) else { continue };
+            let key =
+                mix(mix(mix_str(SEED, TEXTS_RECORD), &game_size.to_le_bytes()), &self.identity(&rel).to_le_bytes());
+            let path = self.made_path(&rel, key);
+            let record = record_path(&path);
+            // (files, texts, the made file's size and hash: 0 when none was made)
+            let kept = self.rom.host(&record, false).and_then(|t| {
+                let t = String::from_utf8(t).ok()?;
+                let mut w = t.strip_prefix(TEXTS_RECORD)?.split_whitespace().map(str::parse::<u64>);
+                match (w.next(), w.next(), w.next(), w.next(), w.next()) {
+                    (Some(Ok(files)), Some(Ok(texts)), Some(Ok(size)), Some(Ok(hash)), None) => {
+                        Some((files, texts, size, hash))
+                    }
+                    _ => None,
+                }
+            });
+            let kept = kept.filter(|&(_, _, size, hash)| size == 0 || self.rom.host_hash(&path) == Some((size, hash)));
+            let (files, texts, size) = if let Some((files, texts, size, _)) = kept {
+                (files, texts, size)
+            } else {
+                let (Some(game), Some((mine, _))) = (self.rom.game(&rel), self.served(&rel)) else { continue };
+                let done = crate::text::complete(&game, &mine);
+                if done.unwritten > 0 {
+                    let line = format!(
+                        "{rel}: {}'s text file lacks texts of the game's that could not be put in ({} files inside it)",
+                        (self.names)(layer),
+                        done.unwritten
+                    );
+                    self.say(&line);
+                }
+                let (mut size, mut hash) = (0, 0);
+                if let Some(arc) = &done.archive {
+                    let made = self.rom.write(&path, arc, is_zs(&rel)).then(|| self.rom.host_hash(&path)).flatten();
+                    let Some(of) = made else {
+                        host_sys::log::warn(&format!(
+                            "mods: cannot write {}: {rel} is served without the texts it lacks",
+                            path.display()
+                        ));
+                        continue;
+                    };
+                    self.out.written += 1;
+                    (size, hash) = of;
+                }
+                let (files, texts) = (done.files as u64, done.texts as u64);
+                self.rom.write(&record, format!("{TEXTS_RECORD}\n{files} {texts} {size} {hash}\n").as_bytes(), false);
+                (files, texts, size)
+            };
+            self.out.used.insert(record);
+            if size > 0 {
+                self.serve_made(&rel, &path);
+                let line = format!(
+                    "{rel}: {}'s text file lacks {files} files and {texts} texts the game has: the game's own are shown",
+                    (self.names)(layer)
+                );
+                self.say(&line);
+            }
+        }
+    }
+
     /// The member files: each member's last layer's file into the archive it names (added there when it lacks it) and
     /// into every game pack that carries it.
     fn members(&mut self, parts: &Parts) {
@@ -1603,6 +1676,11 @@ fn several_copies(e: &layers::Entry) -> bool {
     !e.is_dir() && e.made().is_none() && e.copies().len() > 1 && is_zs(e.rel())
 }
 
+/// Whether an entry is a mod's own copy of a text archive.
+fn is_text_copy(e: &layers::Entry) -> bool {
+    !e.is_dir() && e.top().is_some() && crate::switch1::is_texts(e.rel())
+}
+
 /// The patches applied with nothing said (a pack after the first that carries a member).
 fn apply_quiet(base: &[u8], reads: &[&Read], parts: &Parts, names: &dyn Fn(usize) -> String) -> Option<Vec<u8>> {
     let mut uses: Vec<PatchUse<'_>> = reads
@@ -1860,7 +1938,7 @@ pub fn merge(
     cache_dir: &Path,
     names: &dyn Fn(usize) -> String,
 ) -> Merged {
-    if parts.is_empty() && !b.table().iter().any(|(_, e)| several_copies(e)) {
+    if parts.is_empty() && !b.table().iter().any(|(_, e)| several_copies(e) || is_text_copy(e)) {
         return Merged::default();
     }
     let t0 = host_sys::time::now_ns();
@@ -1884,6 +1962,7 @@ pub fn merge(
         step.b.made_from(host);
     }
     step.archives();
+    step.texts();
     step.members(parts);
     step.patches(parts);
     step.write_packs();
@@ -2245,6 +2324,59 @@ mod tests {
             |label: &[u8]| crate::text::tags::tagged_text(&file.get(label).unwrap().text, file.encoding, Tags::game());
         assert_eq!(text(b"Boots_Name"), "Bottes de fer");
         assert_eq!(text(b"Boots_Caption"), "Heavy.", "the labels it does not name are the game's");
+    }
+
+    /// A mod's whole text archive with a text of the game's missing: made once with it, found made at the next start; one
+    /// that lacks nothing is served as it is.
+    #[test]
+    fn a_mods_text_archive_gets_the_texts_it_lacks() {
+        let mals = "Mals/USen.Product.1.sarc.zs";
+        let arc = |texts: &[(&str, &str)]| {
+            let mut m = Msbt::new(Encoding::Utf16);
+            for (l, t) in texts {
+                m.set(l, t, Tags::game()).unwrap();
+            }
+            sarc::build(&[("LayoutMsg/Title_00.msbt", &m.write().unwrap())]).unwrap()
+        };
+        let mut rom = MemRom::default();
+        rom.game.insert(mals.into(), arc(&[("0000", "New Game"), ("0004", "Added later")]));
+        rom.put("/mods/old/t", &arc(&[("0000", "Nowa gra")]));
+        rom.put("/mods/full/t", &arc(&[("0000", "Nowa gra"), ("0004", "Nowe")]));
+        for _ in 0..2 {
+            let served = run(&rom, &Parts::default(), &[(mals, 1, "/mods/old/t")], &[mals]);
+            let file =
+                Msbt::read(sarc::find(served[0].as_ref().unwrap(), b"LayoutMsg/Title_00.msbt").unwrap()[0]).unwrap();
+            let text =
+                |l: &[u8]| crate::text::tags::tagged_text(&file.get(l).unwrap().text, file.encoding, Tags::game());
+            assert_eq!((text(b"0000").as_str(), text(b"0004").as_str()), ("Nowa gra", "Added later"));
+        }
+        assert_eq!(run(&rom, &Parts::default(), &[(mals, 1, "/mods/full/t")], &[mals]), [None]);
+    }
+
+    /// A Switch 1 platform file is served at the Switch 2 name when the game's own two are one file, never over a
+    /// mod's own Switch 2 copy.
+    #[test]
+    fn a_file_the_two_platforms_share_is_served_at_both_names() {
+        let (nx, ounce) = ("Font/Font.Nin_NX_NVN.bfarc.zs", "Font/Font.Nin_Ounce_NVN2.bfarc.zs");
+        let (lnx, lounce) = ("UI/A.Nin_NX_NVN.blarc.zs", "UI/A.Nin_Ounce_NVN2.blarc.zs");
+        let mut rom = MemRom::default();
+        for (rel, d) in [(nx, "font"), (ounce, "font"), (lnx, "one"), (lounce, "two")] {
+            rom.game.insert(rel.into(), d.as_bytes().to_vec());
+        }
+        let layers = Layers::new();
+        let mut b = layers.builder();
+        for (rel, layer, host) in
+            [(nx, 1, "/1/nx"), (nx, 3, "/3/nx"), (ounce, 3, "/3/o"), (nx, 2, "/2/nx"), (lnx, 1, "/1/l")]
+        {
+            b.add(&layers::key(rel), Path::new(host), rel, 1, 1, false, layer);
+        }
+        let shared = crate::switch1::serve_shared(&mut b, &rom);
+        assert_eq!(shared, [(nx.to_owned(), ounce.to_owned())]);
+        let hosts: Vec<&Path> =
+            b.find(&layers::key(ounce)).unwrap().copies().iter().map(|c| c.host.as_path()).collect();
+        assert_eq!(hosts, [Path::new("/1/nx"), Path::new("/2/nx"), Path::new("/3/o")]);
+        assert!(b.find(&layers::key(lounce)).is_none(), "the two layouts differ: not moved");
+        assert!(crate::switch1::serve_shared(&mut b, &rom).is_empty());
     }
 
     #[test]

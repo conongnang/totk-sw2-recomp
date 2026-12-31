@@ -1283,6 +1283,39 @@ fn the_starts_layers_follow_the_list_and_leave_out_links() {
     assert!(table.find("ui").unwrap().is_dir());
 }
 
+/// A console mod whose module sends the game to a folder of its own name, unpacked into `mods` as it came: a files mod
+/// alone, switched like any, its fonts at the name the game reads, nothing waiting for a build.
+#[test]
+fn a_console_mods_data_folder_is_served_without_its_module() {
+    let disk = Arc::new(MemDisk::new());
+    let title = "/p/mods/atmosphere/contents/0100F2C0115B6000";
+    disk.put(format!("{title}/exefs/subsdk9"), "NSO0");
+    disk.put(format!("{title}/exefs/main.npdm"), "META");
+    disk.put(format!("{title}/Words/Font/Font.Nin_NX_NVN.bfarc.zs"), "theirs");
+    disk.put(format!("{title}/Words/UI/x.bin"), "x");
+    let id = "local/atmosphere/contents/0100F2C0115B6000/Words";
+    disk.put("/p/profile.json", format!("{{\"mods\":[{{\"id\":\"{id}\"}}]}}"));
+    let mut game = std::collections::BTreeMap::new();
+    for name in ["Font/Font.Nin_NX_NVN.bfarc.zs", "Font/Font.Nin_Ounce_NVN2.bfarc.zs"] {
+        game.insert(name.to_owned(), b"the game's".to_vec());
+    }
+    let rom = DiskRom { disk: Arc::clone(&disk), game };
+    let mut l = Loader::new(config(&disk, &[]));
+    l.scan();
+    let ids: Vec<&str> = l.rows().iter().filter(|r| !r.system).map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, [id]);
+    let (detail, note) = l.texts(0, None);
+    assert_eq!(detail, "A mod of the emulators' layout: RomFS files.");
+    assert!(!note.contains("mod import"), "{note}");
+    let layers = content::layers::Layers::new();
+    assert_eq!(l.publish_layers(&layers, Some(&rom), None), 2);
+    let table = layers.live();
+    let served = |rel: &str| table.find(&content::layers::key(rel)).and_then(|e| e.served().map(Path::to_owned));
+    let font = PathBuf::from(format!("{title}/Words/Font/Font.Nin_NX_NVN.bfarc.zs"));
+    assert_eq!(served("Font/Font.Nin_Ounce_NVN2.bfarc.zs"), Some(font));
+    assert_eq!(served("UI/x.bin"), Some(PathBuf::from(format!("{title}/Words/UI/x.bin"))));
+}
+
 #[test]
 fn the_mods_tab_says_an_archive_is_served_as_one() {
     let disk = Arc::new(MemDisk::new());

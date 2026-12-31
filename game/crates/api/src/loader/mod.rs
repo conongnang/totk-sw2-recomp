@@ -64,7 +64,7 @@ use crate::system::{self, SystemTable};
 use crate::watch::{Due, Mode, Reason, Watch};
 pub use exefs::{
     Exefs, MODULES_LIST, ModuleBuilt, ModuleState, code_hash, exefs_note, fnv32, folder_code_files, is_code_file,
-    modules_note,
+    modules_note, romfs_of,
 };
 pub use hot::LayersHost;
 use list::ModsList;
@@ -1500,7 +1500,7 @@ impl Loader {
             self.find_pins();
             if self.rows.is_empty() {
                 log(&format!(
-                    "mods: none in {} (a mod: <name>/romfs, <name>/exefs, <name>/cheats, or a folder or package with mod.toml)",
+                    "mods: none in {} (a mod: <name>/romfs, <name>/exefs, <name>/cheats, a folder of RomFS folders, or a folder or package with mod.toml)",
                     dir.display()
                 ));
             } else {
@@ -1571,11 +1571,25 @@ impl Loader {
                 code_mods::What::Package => {
                     // (a package: a manifest mod when it holds mod.toml at its root; a plain .zip without one is no row)
                     let id = self.read_found(dir, rel, true);
-                    if !id.is_empty() {
+                    if id.is_empty() {
+                        const WHY: &str = "a .zip with no mod.toml is not read from here: add it with \"Add a mod...\" in \
+                                           the setup options, or unpack it";
+                        log(&format!("mods: {rel}: {WHY}"));
+                        self.skipped.push((s.rel.clone(), WHY.to_owned()));
+                    } else {
                         self.rows.push(Row::new(id, s.path.clone(), RowKind::Manifest { package: true }, false));
                     }
                 }
-                code_mods::What::Folder { manifest: has_manifest, romfs, exefs, cheats, patch_set } => {
+                code_mods::What::Folder { manifest: has_manifest, romfs, exefs, cheats, patch_set, data } => {
+                    // (a console mod whose module sends the game to this folder: the layers serve its files)
+                    let modules = if data { code_mods::redirector(&exefs::DiskTree(&*disk), dir) } else { Vec::new() };
+                    if !modules.is_empty() {
+                        log(&format!(
+                            "mods: {rel}: its files are served from this folder; the code module beside it (exefs/{}) is \
+                             left out: on a console it sends the game to these files, which this game does itself",
+                            modules.join(", exefs/")
+                        ));
+                    }
                     let mut id = if has_manifest { Some(self.read_found(dir, rel, false)) } else { None };
                     if let Some(found_id) = &id {
                         // (a folder with a manifest brings no code by the emulator path: a manifest mod's code is the
@@ -2749,7 +2763,10 @@ impl Loader {
                 continue;
             }
             let package = r.chosen.is_some_and(|c| self.found[c].package);
-            let module = self.manifest(&r.id).is_some_and(|m| m.content.is_some());
+            // (a data folder's files are anywhere in it, as a content module's sources are)
+            let module = self.manifest(&r.id).is_some_and(|m| m.content.is_some())
+                || matches!(r.kind, RowKind::Files { romfs: true, .. })
+                    && self.cfg.disk.kind(&r.path.join("romfs")).is_none();
             if !package && !self.pinned(&r.path) && (r.files || switched || module) {
                 self.watch.content(&r.path, module);
             }
@@ -3667,7 +3684,7 @@ fn build_layers(
             continue;
         }
         let LayerSource { id, content: out, base, .. } = source;
-        let romfs = base.as_ref().map(|b| b.join("romfs")).filter(|d| disk.kind(d) == Some(EntryKind::Dir));
+        let romfs = base.as_ref().and_then(|b| code_mods::romfs_of(&exefs::DiskTree(disk), b));
         let patches = base.as_ref().map(|b| b.join("patches")).filter(|d| disk.kind(d) == Some(EntryKind::Dir));
         // (the game language the run is played in, when this mod adds it: its texts' folder)
         let language = source
@@ -3747,6 +3764,12 @@ fn build_layers(
     if layer > 0 {
         match rom {
             Some(rom) => {
+                let shared = content::switch1::serve_shared(b, rom);
+                if !again {
+                    for (nx, ounce) in shared {
+                        log(&format!("mods: {nx}: served as {ounce} too: the game's own two files are the same"));
+                    }
+                }
                 let name = |l: usize| names.get(l).cloned().unwrap_or_default();
                 merged = Some(content::merge::merge(b, &parts, rom, cache_dir, &name));
             }

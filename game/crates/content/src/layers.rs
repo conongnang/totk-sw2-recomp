@@ -332,6 +332,26 @@ impl Builder<'_> {
         taken
     }
 
+    /// Each copy of the path `from` (a file) added as its layer's copy of `rel` (its key `key`) too, unless that layer
+    /// has one of its own there: how many were added.
+    pub fn share(&mut self, from: &str, key: &str, rel: &str) -> usize {
+        let Some(e) = self.table.find(from).filter(|e| !e.is_dir()) else { return 0 };
+        let copies = e.copies.clone();
+        let p = self.table.paths.entry(key.to_owned()).or_insert_with(|| Entry::new(rel));
+        if p.is_dir {
+            return 0;
+        }
+        let mut n = 0;
+        for c in copies {
+            if !p.copies.iter().any(|have| have.layer == c.layer) {
+                p.copies.push(c);
+                n += 1;
+            }
+        }
+        p.copies.sort_by_key(|c| c.layer);
+        n
+    }
+
     /// The path of a key in the table being built.
     #[must_use]
     pub fn find(&self, key: &str) -> Option<&Entry> {

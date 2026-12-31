@@ -81,11 +81,68 @@ hold:
   work too, such as `mods/contents/<title id>/<name>/romfs`. One with an `exefs` folder is imported first
   ([below](#mods-that-change-the-games-code)).
 
-Or let TotK NS2E copy it in: `TotK-NS2E.exe mod add <file.lsmod | folder>` for a TotK NS2E mod and `TotK-NS2E.exe mod import <folder | file.zip>` for
+Or let TotK NS2E copy it in. **With a window:** open the [setup options](getting-started.md#changing-something-later) (start
+`TotK NS2E Setup options.cmd`, beside the program), press **Add a mod...** and choose the `.zip` or the folder. It says what it
+did with it. **With a command:** `TotK-NS2E.exe mod add <file.lsmod | folder>` for a TotK NS2E mod and `TotK-NS2E.exe mod import <folder | file.zip>` for
 an emulator mod. `TotK-NS2E.exe mod emulators` lists the emulators on this PC and their mods for this game.
 
 An update of the game keeps your profile and its `mods` folder. A mod made for an older version of the game files may
 need an update of its own.
+
+## Mods for the first Switch's version
+
+The Switch 2 Edition is version 1.4.3 of the same game with its own graphics files, so many mods made for the first Switch
+(or for emulators of it) work: texts, fonts, models, textures, sounds, and the game's data. A mod that came for a console
+with Atmosphere has a folder `atmosphere` with `contents\0100F2C0115B6000` in it. You can add that folder, or the `.zip` it
+came in, just as it is.
+
+Some of these mods keep their files in a folder of their own name, beside an `exefs` folder with a file `subsdk9`:
+
+```text
+atmosphere/
+  contents/
+    0100F2C0115B6000/
+      exefs/        (sends the console's game to the files below)
+      SomeName/
+        Font/
+        Mals/
+```
+
+TotK NS2E takes `SomeName` as the mod. It leaves the `exefs` part out and says so: a console needs it to find the files,
+this game does not.
+
+### Install a translation, step by step
+
+This is for a fan translation such as the Polish one, which puts its text in the place of the game's English.
+
+1. Close the game. If the translation is a `.7z` or `.rar` file, unpack it. A `.zip` can stay as it is.
+2. Start `TotK NS2E Setup options.cmd`, beside the program (or hold <kbd>Shift</kbd> while you start TotK NS2E): its setup
+   options open.
+3. Under **Your game and saves**, press **Add a mod...**. Choose **A .zip or .lsmod file**, or **A folder** for the unpacked
+   `atmosphere` folder, then **Choose...**, and pick it.
+4. Read what it says: which mod was added, what was left out, and which language's text it replaces.
+5. Start the game. Press <kbd>F1</kbd> and set **Game language** (in the **Gameplay** tab) to the language it replaces: for this
+   translation, **English (US)** or **English (UK)**. Restart the game if you changed it.
+
+Without the setup options: unpack the translation into your profile's `mods` folder, so that there is
+`mods\atmosphere\contents\0100F2C0115B6000\...`, start the game, switch the mod on in the **Mods** tab if it is off, and restart.
+
+Letters the game's own fonts lack come with the translation's font file, and your controller's button icons stay. If a
+text of the Switch 2 Edition is missing in the translation, the game shows it in English. To go back to the
+game's own text, switch the mod off in the **Mods** tab and restart.
+
+### What can't work
+
+- **Code modules** (`exefs\subsdk9`): code written for the first Switch's program, which is another one than the Switch 2
+  Edition's. Where a module only sends the game to files, the files work without it. A mod that is nothing but such a
+  module does nothing here.
+- **Code patches** (`.ips`, `.pchtxt`) for the first Switch's version, for the same reason. They are left out, and the Mods tab
+  says so. Cheats for that version don't apply either.
+- **Menu layouts, effects and shaders** (files with `.Nin_NX_NVN.` in their names): the Switch 2 Edition has its own
+  (`.Nin_Ounce_NVN2.`), built differently, and never reads the others. The rest of such a mod works; the log names the
+  files that are not used. The fonts are the same file on both, so those work.
+- **Text for an older version of the game**, whose files have another number than the game's (`Mals\USen.Product.142.sarc.zs`):
+  the log says so. Look for the translation's version for 1.4.3.
 
 ## Turn a mod off
 
@@ -152,6 +209,9 @@ Open `builds\default\diagnostics\logs\totk_ns2e_log.txt` after a start:
 | `mods: the list (the order and the switches) is ...` | Which `profile.json` this start read |
 | `mods: 01-hd-textures: 154 RomFS files (...)` | That mod is on, with this many files |
 | `mods: ... <- ...` | The game read that file from a mod |
+| `mods: ...: the code module beside it (...) is left out: ...` | A console mod's files are used, its module is not needed |
+| `mods: ... Switch 1 platform files the Switch 2 Edition does not read ...` | Files for the first Switch only: that part of the mod does nothing |
+| `mods: ....zip: a .zip with no mod.toml is not read from here ...` | Add it with **Add a mod...**, or unpack it |
 | `mods: none in ...` | A `mods` folder with no mod in it: check that each mod has its `romfs` folder |
 | `mods: ...: off (the Mods tab)` | A mod you switched off on the tab |
 | `mods: ... is off (its name starts with _)` | A folder you turned off by its name |

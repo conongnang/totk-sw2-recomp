@@ -143,6 +143,8 @@ pub const USAGE: &str = "usage: Longshot.exe [--profile DIR] [--output text|json
 
   folder: the mod's folder, with mod.toml (default: here).";
 
+pub use cmd::install::add_chosen;
+
 /// Runs `mod <args>`: the command named first, with the rest. What it says goes to stdout (one JSON document with
 /// `--output json`), a failure also to stderr; the exit status is 0, 1 (a failure), 2 (a usage error) or 77 (a tool
 /// it needs is not installed).

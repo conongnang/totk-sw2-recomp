@@ -117,6 +117,8 @@ pub enum Tool {
     Move,
     /// A save of another program's brought in.
     Bring,
+    /// A mod the player chooses put into the profile.
+    AddMod,
     /// The upscalers' files taken from these ZIPs or files.
     Import(Vec<PathBuf>),
 }
@@ -208,6 +210,11 @@ fn typed(path: &str) -> PathBuf {
 /// The folder the player chooses in Windows' own window, for a tool; none when they left it.
 pub fn choose_folder(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).pick_folder()
+}
+
+/// The file the player chooses, of one kind (`what`, its extensions), for a tool; none when they left it.
+pub fn choose_file(title: &str, what: &str, extensions: &[&str]) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(title).add_filter(what, extensions).pick_file()
 }
 
 // (what a thread's answer runs once it is back on the UI thread: a closure of that thread's own can't travel)
@@ -526,6 +533,7 @@ fn tools(p: &SetupWindow, host: &SetupHost, end: Rc<dyn Fn(SetupEnd)>) -> Run {
         "game" => r(Tool::GameFolder, ""),
         "saves" => r(Tool::Saves, ""),
         "bring" => r(Tool::Bring, "Looking for saves..."),
+        "add-mod" => r(Tool::AddMod, "Adding the mod..."),
         "move" => r(Tool::Move, ""),
         "remove" => r(Tool::Remove, "Listing the game's files..."),
         _ => r(Tool::Log, ""),

@@ -939,7 +939,14 @@ pub fn fit(table: &Table, host: &dyn SizeHost) -> Result<Option<Fit>, FitError> 
                 None => continue,
             };
             let was = if zs { host.game_zs_size(&game) } else { game_size };
-            grow_by(by, &k, entry, was, now)
+            let want = grow_by(by, &k, entry, was, now);
+            // (a mod's font archive takes the prompts' font too: what that adds, on top of what the mod's grew, and
+            // the bytes before it, up to 255: its place is a multiple of 256)
+            let font = PROMPTS_FONT_ARCHIVES.iter().find(|a| key(a).eq_ignore_ascii_case(&k));
+            match font.map(|a| host.prompts_archive_entry(a, want)) {
+                Some(more) if more > want => more.saturating_add(256),
+                _ => want,
+            }
         } else {
             // (a file the game has not: a hashed entry of the game's with its CRC is another file's, so it gets a
             // named entry of its own; else one a mod's table gave stands)

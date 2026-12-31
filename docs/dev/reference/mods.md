@@ -35,10 +35,28 @@ game plays). A mod made for emulators keeps **their layout** (bare `romfs/`, `ex
 | [`builder/crates/game-files/src/patches.rs`](../../../builder/crates/game-files/src/patches.rs) | Reads the code mods' ExeFS patches at build time (build-driver's `clashes.rs` refuses those that would stop a hook site); the image (`builder/crates/image`'s `build`) writes them into `main` before it is relocated and lifted |
 | `game/mods/mods-tab` | The Insert menu's Mods tab, a TypeScript system mod over `longshot/mods-host` (`game/crates/longshot-game/src/mods_host.rs`): the loader's rows, its edits by id |
 
+## Mods for the Switch 1 game
+
+`content::switch1` and `content::text::complete`, over the start's layers:
+
+- **A platform file** (`.Nin_NX_NVN.` in its name) is one the game reads at its Switch 2 name (`.Nin_Ounce_NVN2.`). Where
+  the game's own two files are the same bytes (the fonts, `Boot`'s layout, 15 effects) a mod's is served at both names
+  (`serve_shared`; a mod's own Switch 2 file wins). Of the others the log says that the game does not read them.
+- **A text archive** (`Mals/<language>.Product.<n>.sarc.zs`) that lacks message files or labels the game's has is served with
+  the game's added (made in `modcache/files/`, kept with a record). One whose name the game does not have is said in the log.
+- **The size table** at the Switch 1 name is a floor for its own mod's files.
+- **The button prompts** (`host/prompts_totk.c`) go into a mod's font archive that still has the game's button font, and into
+  a mod's text archive at the texts of the same labels.
+
 ## What a mod is (the game's loader, the emulators' layout)
 
 For the game's loader, a folder holding a `romfs`, `exefs` or `cheats` folder, or a patch set (`exefs_patches/<name>/`
-with `.ips` or `.pchtxt` in the folder). Files under `romfs` replace or add to
+with `.ips` or `.pchtxt` in the folder), or a **data folder** (`code_mods::is_data_folder`): one that holds RomFS folders
+themselves (`Font/`, `Mals/`...: each folder in it is named as one at the root of the game's RomFS, and none is a mod). A
+console mod has one at `contents/<title id>/<its name>/`, beside an `exefs/` whose `subsdk*` sends the game's file opens
+there. The data folder is the mod, RomFS files alone (`code_mods::romfs_of`); the module is no code of any mod
+(`code_mods::redirector`), as the layers serve the files, and the log says it is left out. Patch files or cheats beside it
+stay a mod of the title's folder. `mod import` makes a data folder a manifest mod with a `romfs/`. Files under `romfs` replace or add to
 the game's RomFS; the game still has to understand them. The loader reads no manifest and checks no format or file
 type, and no host code runs from a mod.
 

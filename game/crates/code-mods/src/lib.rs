@@ -13,6 +13,11 @@
 //!   ([`patch_set_files`]) are the `.ips` and `.pchtxt` directly in that folder, named `exefs/<file>`: the same names
 //!   import writes, so the set and its converted copy have one [`patch_hash`] (the game's loader tells an imported set
 //!   by it);
+//!   **A data folder** ([`is_data_folder`]) is one more of that layout: RomFS folders (`Font`, `Mals`...) right under a
+//!   folder of the mod's own name, with no `romfs`. A console mod ships one beside a code module that sends the game's
+//!   file opens there (`contents/<title id>/exefs/subsdk9` and `contents/<title id>/<name>/Mals/...`). The folder is
+//!   the mod, a RomFS mod; the module is left out ([`redirector`]): the layers serve the files, so nothing has to send
+//!   the game to them, and it is the Switch 1 game's code;
 //! - **packages** there (`.lsmod`, a `.zip` with `mod.toml` at its root), read whole from the file (never from the
 //!   unpacked copy in `modcache/`, which the game may write);
 //! - **pins**: `profile.json`'s entries with a `"version"` and a `"hash"` and no `"path"` ([`pin_wanted`]), read in
@@ -159,6 +164,8 @@ pub enum What {
         cheats: bool,
         /// A patch set: a folder in `exefs_patches` holding patch files, none of the above.
         patch_set: bool,
+        /// `romfs` is the folder itself: a data folder ([`is_data_folder`]).
+        data: bool,
     },
     /// A package file (`.lsmod`, `.zip`).
     Package,
@@ -188,13 +195,163 @@ pub fn walk(tree: &dyn Tree, dir: &Path, rel: &str, depth: usize) -> Vec<Spot> {
     out
 }
 
+/// The folders at the root of the game's RomFS (Tears of the Kingdom's), in lower case.
+const ROMFS_ROOTS: [&str; 52] = [
+    "ai",
+    "aischedule",
+    "as",
+    "actorsystem",
+    "animationevent",
+    "bsa",
+    "bake",
+    "banc",
+    "cameraanimation",
+    "cave",
+    "cavebounding",
+    "chemical",
+    "component",
+    "cooking",
+    "cull",
+    "elink2",
+    "ecosystem",
+    "effect",
+    "env",
+    "event",
+    "font",
+    "forest",
+    "game",
+    "gamebalance",
+    "gamedata",
+    "gameparameter",
+    "grassstats",
+    "lib",
+    "life",
+    "logic",
+    "mals",
+    "model",
+    "pack",
+    "perception",
+    "phive",
+    "preload",
+    "prequelsavedata",
+    "rsdb",
+    "rumble",
+    "slink2",
+    "scene",
+    "sequence",
+    "shader",
+    "sound",
+    "system",
+    "terrainarc",
+    "textogo",
+    "ui",
+    "umii",
+    "voice",
+    "volumestats",
+    "worldmgr",
+];
+
+/// Whether `dir` holds RomFS folders themselves, in place of a `romfs` folder with them in it: it has folders, each
+/// named as one at the root of the game's RomFS (any case), and is no mod of another kind. A folder of mods whose names
+/// happen to be such (`mods/UI/romfs`...) is not one: no folder in it may be a mod.
+#[must_use]
+pub fn is_data_folder(tree: &dyn Tree, dir: &Path) -> bool {
+    const MARKS: [&str; 5] = [mod_manifest::NAME, "romfs", "exefs", "cheats", "patches"];
+    let marked = |d: &Path| MARKS.iter().any(|m| tree.kind(&d.join(m)).is_some());
+    if marked(dir) {
+        return false;
+    }
+    let mut any = false;
+    for (name, kind) in tree.list(dir) {
+        if kind != Kind::Dir || name.starts_with('.') {
+            continue;
+        }
+        if !ROMFS_ROOTS.contains(&name.to_ascii_lowercase().as_str()) {
+            return false;
+        }
+        let sub = dir.join(&name);
+        if marked(&sub) || tree.list(&sub).iter().any(|(n, k)| *k == Kind::Dir && marked(&sub.join(n))) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+/// The folder a mod at `dir` serves RomFS files from: its `romfs`, or itself when it is a data folder.
+#[must_use]
+pub fn romfs_of(tree: &dyn Tree, dir: &Path) -> Option<PathBuf> {
+    let romfs = dir.join("romfs");
+    match tree.kind(&romfs) {
+        Some(Kind::Dir) => Some(romfs),
+        _ => is_data_folder(tree, dir).then(|| dir.to_path_buf()),
+    }
+}
+
+/// The names of the data folders in `dir`, a folder with an `exefs` and no `romfs` or `mod.toml` (what Atmosphere has
+/// for a title), in the order of the names' bytes; none for any other folder.
+#[must_use]
+pub fn data_folders(tree: &dyn Tree, dir: &Path) -> Vec<String> {
+    if tree.kind(&dir.join("exefs")) != Some(Kind::Dir)
+        || tree.kind(&dir.join("romfs")).is_some()
+        || tree.kind(&dir.join(mod_manifest::NAME)).is_some()
+    {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = tree
+        .list(dir)
+        .into_iter()
+        .filter(|(n, k)| *k == Kind::Dir && !n.starts_with('.') && is_data_folder(tree, &dir.join(n)))
+        .map(|(n, _)| n)
+        .collect();
+    out.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    out
+}
+
+/// The code modules (`exefs/subsdk*`, by name) beside the data folder `dir`: what sends the console's game to its files,
+/// left out here. Empty for a folder that is no data folder of a title's.
+#[must_use]
+pub fn redirector(tree: &dyn Tree, dir: &Path) -> Vec<String> {
+    let (Some(title), Some(name)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) else { return Vec::new() };
+    if !data_folders(tree, title).iter().any(|d| d == name) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = tree
+        .list(&title.join("exefs"))
+        .into_iter()
+        .filter(|(n, k)| *k == Kind::File && MODULE_NAMES.contains(&n.as_str()))
+        .map(|(n, _)| n)
+        .collect();
+    out.sort();
+    out
+}
+
 fn walk_into(tree: &dyn Tree, dir: &Path, rel: &str, depth: usize, out: &mut Vec<Spot>) {
     let is_dir = |name: &str| tree.kind(&dir.join(name)) == Some(Kind::Dir);
     let manifest = depth > 0 && tree.kind(&dir.join(mod_manifest::NAME)) == Some(Kind::File);
     let (romfs, exefs, cheats) = (is_dir("romfs"), is_dir("exefs"), is_dir("cheats"));
     let patch_set = depth > 0 && !romfs && !exefs && !cheats && !manifest && is_patch_set(tree, dir);
-    if depth > 0 && (manifest || romfs || exefs || cheats || patch_set) {
-        let what = What::Folder { manifest, romfs, exefs, cheats, patch_set };
+    let data = if depth > 0 && exefs { data_folders(tree, dir) } else { Vec::new() };
+    if !data.is_empty() {
+        // (its patch files and cheats are a mod of their own; its modules only send the game to the data folders)
+        let exefs = tree.list(&dir.join("exefs")).iter().any(|(n, k)| *k == Kind::File && patch_name(n));
+        if exefs || cheats {
+            let what = What::Folder { manifest: false, romfs: false, exefs, cheats, patch_set: false, data: false };
+            out.push(Spot { rel: rel.to_owned(), path: dir.to_path_buf(), what });
+        }
+        for name in data {
+            let what = if name.starts_with(['-', '_']) {
+                What::Off
+            } else {
+                What::Folder { manifest: false, romfs: true, exefs: false, cheats: false, patch_set: false, data: true }
+            };
+            out.push(Spot { rel: format!("{rel}/{name}"), path: dir.join(&name), what });
+        }
+        return;
+    }
+    let data = depth > 0 && !(manifest || romfs || exefs || cheats || patch_set) && is_data_folder(tree, dir);
+    if depth > 0 && (manifest || romfs || exefs || cheats || patch_set || data) {
+        let what = What::Folder { manifest, romfs: romfs || data, exefs, cheats, patch_set, data };
         out.push(Spot { rel: rel.to_owned(), path: dir.to_path_buf(), what });
         return;
     }

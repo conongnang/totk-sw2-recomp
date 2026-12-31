@@ -33,6 +33,51 @@ pub(crate) enum Op {
     Gc,
 }
 
+/// A mod the player chose in the setup's window, a folder or a `.zip` or `.lsmod` file, put into the profile and switched
+/// on: one with a `mod.toml` as `mod add --replace` does it, any other as `mod import`. What came of it, for the window.
+pub fn add_chosen(cx: &BuilderCx<'_>, path: &std::path::Path) -> std::result::Result<String, String> {
+    let arg = |plan| ops::PathArgs {
+        path: path.to_string_lossy().into_owned(),
+        plan,
+        replace: !plan,
+        ..ops::PathArgs::default()
+    };
+    let added = match perform(cx, ops::Op::AddFile(arg(true))) {
+        Ok(_) => perform(cx, ops::Op::AddFile(arg(false))),
+        // (no mod.toml, or a bad one: said when it is no emulator mod either)
+        Err(why) => perform(cx, ops::Op::Import(arg(false))).map_err(|e| {
+            let manifest = path.join(api::manifest::file::NAME).is_file()
+                || path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lsmod"));
+            if manifest { why } else { e }
+        }),
+    };
+    let added = added.map_err(|e| e.to_string())?;
+    let mods = added.as_array().cloned().unwrap_or_else(|| vec![added.clone()]);
+    Ok(mods.iter().map(chosen_text).collect::<Vec<_>>().join("\n\n"))
+}
+
+/// One mod's result in [`add_chosen`]'s words.
+fn chosen_text(m: &Value) -> String {
+    let name = m["name"].as_str().or(m["id"].as_str()).unwrap_or("?");
+    let mut t = format!("{name} is added and switched on. The next start of the game has it.");
+    if m["replaced"] == true {
+        t.push_str(" It took the place of the one you had.");
+    }
+    if m["code"] == true {
+        t.push_str(" It has code for the game: the game's Mods tab asks you before that is built in.");
+    }
+    for note in m["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        t.push(' ');
+        t.push_str(note);
+    }
+    let left: Vec<&str> = m["left_out"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !left.is_empty() {
+        let more = if left.len() > 3 { format!(" and {} more", left.len() - 3) } else { String::new() };
+        t.push_str(&format!(" Left out, as the game does not use it: {}{more}.", left[..left.len().min(3)].join(", ")));
+    }
+    t
+}
+
 /// Performs an op for the command line: its progress on stderr in text mode (each step once).
 pub(crate) fn perform(cx: &BuilderCx<'_>, op: ops::Op) -> Result<Value> {
     let last = std::cell::RefCell::new(String::new());
@@ -244,7 +289,11 @@ pub(crate) fn run(op: Op, args: &[OsString], cx: &BuilderCx<'_>, out: &mut Out) 
                 let replaced = if m["replaced"] == true { ", replacing the profile's mod of that id" } else { "" };
                 out.line(format!("added {} ({}){replaced}", s(&m, "id"), s(&m, "sha256")));
                 if let Some(l) = m["left_out"].as_array().filter(|l| !l.is_empty()) {
-                    out.line(format!("  left out: {} (a manifest mod does not run cheats)", Value::Array(l.clone())));
+                    let cheats = if l.iter().any(|x| x == "cheats") { " (cheats are not run)" } else { "" };
+                    out.line(format!("  left out: {}{cheats}", Value::Array(l.clone())));
+                }
+                for note in m["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    out.line(format!("  {note}"));
                 }
             }
             out.result(r);

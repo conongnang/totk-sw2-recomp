@@ -36,6 +36,71 @@ pub fn tagged_check(s: &str) -> Result<(), TagError> {
     tags::check_with(s, Tags::game())
 }
 
+/// What [`complete`] put back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Completed {
+    /// The archive with the game's texts put in, `None` when nothing was missing (or nothing could be put in).
+    pub archive: Option<Vec<u8>>,
+    /// The message files it lacked.
+    pub files: usize,
+    /// The texts its message files lacked.
+    pub texts: usize,
+    /// Message files that lack texts and could not be written.
+    pub unwritten: usize,
+}
+
+/// A mod's text archive `arc` with what it lacks of the game's (`game`): each message file, and each labelled text of a
+/// message file both have, taken from the game's. A translation made for another version of the game (the Switch 1 one,
+/// or an older one) is a whole archive of that version's texts: without this, a text the newer game added would be
+/// missing. What the mod has stays as it is. Nothing when either is not an archive.
+#[must_use]
+pub fn complete(game: &[u8], arc: &[u8]) -> Completed {
+    let mut out = Completed::default();
+    let (Ok(game), Ok(have)) = (sarc::members(game), sarc::members(arc)) else { return out };
+    let have: std::collections::BTreeMap<&[u8], &[u8]> = have.iter().map(|m| (m.name, m.data)).collect();
+    // (each member to put: its name, its bytes, and how many texts that adds; `None` a whole file)
+    let mut puts: Vec<(&str, std::borrow::Cow<'_, [u8]>, Option<usize>)> = Vec::new();
+    for g in &game {
+        let Some(name) = g.name_str() else { continue };
+        let Some(&mine) = have.get(g.name) else {
+            puts.push((name, g.data.into(), None));
+            continue;
+        };
+        if mine == g.data {
+            continue;
+        }
+        let (Ok(theirs), Ok(mut file)) = (Msbt::read(g.data), Msbt::read(mine)) else { continue };
+        let labels: std::collections::BTreeSet<Vec<u8>> = file.entries.iter().filter_map(|e| e.label.clone()).collect();
+        let missing: Vec<msbt::Entry> =
+            theirs.entries.into_iter().filter(|e| e.label.as_ref().is_some_and(|l| !labels.contains(l))).collect();
+        if missing.is_empty() {
+            continue;
+        }
+        let n = missing.len();
+        // (the texts' bytes are in the file's encoding, so both files' must be one)
+        let same = theirs.encoding == file.encoding;
+        file.entries.extend(missing);
+        match file.write() {
+            Ok(bytes) if same => puts.push((name, bytes.into(), Some(n))),
+            _ => out.unwritten += 1,
+        }
+    }
+    let list: Vec<Put<'_>> = puts.iter().map(|(name, data, _)| Put { name, data, only_replace: false }).collect();
+    if let Ok(put) = sarc::put(arc, &list, ARCHIVE_MAX) {
+        for ((_, _, texts), status) in puts.iter().zip(&put.status) {
+            match (status, texts) {
+                (PutStatus::Not, _) => out.unwritten += 1,
+                (_, Some(n)) => out.texts += n,
+                (_, None) => out.files += 1,
+            }
+        }
+        out.archive = put.archive;
+    } else {
+        out.unwritten += list.len();
+    }
+    out
+}
+
 /// What [`apply`] did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Applied {
@@ -280,5 +345,38 @@ mod tests {
     fn checks_with_the_game_table() {
         assert!(tagged_check("{icon:A} to jump").is_ok());
         assert_eq!(tagged_check("{name}").unwrap_err().code(), "text.tag_not_in_build");
+    }
+
+    /// A mod's archive of an older version keeps its own texts and gets the game's it lacks: a whole file, a label.
+    #[test]
+    fn a_text_archive_that_lacks_texts_gets_the_games() {
+        let msbt = |texts: &[(&str, &str)]| {
+            let mut m = Msbt::new(Encoding::Utf16);
+            for (l, t) in texts {
+                m.set(l, t, Tags::game()).unwrap();
+            }
+            m.write().unwrap()
+        };
+        let game = sarc::build(&[
+            ("LayoutMsg/New.msbt", &msbt(&[("0000", "New screen")])),
+            ("LayoutMsg/Title_00.msbt", &msbt(&[("0000", "New Game"), ("0004", "ZELDA NOTES Setting")])),
+        ])
+        .unwrap();
+        let mine =
+            sarc::build(&[("LayoutMsg/Title_00.msbt", &msbt(&[("0000", "Nowa gra"), ("0009", "Mine")]))]).unwrap();
+        let done = complete(&game, &mine);
+        assert_eq!((done.files, done.texts, done.unwritten), (1, 1, 0));
+        let arc = done.archive.unwrap();
+        let text = |file: &[u8], label: &[u8]| {
+            let m = Msbt::read(sarc::find(&arc, file).unwrap()[0]).unwrap();
+            tags::tagged_text(&m.get(label).unwrap().text, m.encoding, Tags::game())
+        };
+        assert_eq!(text(b"LayoutMsg/New.msbt", b"0000"), "New screen");
+        assert_eq!(text(b"LayoutMsg/Title_00.msbt", b"0000"), "Nowa gra");
+        assert_eq!(text(b"LayoutMsg/Title_00.msbt", b"0004"), "ZELDA NOTES Setting");
+        assert_eq!(text(b"LayoutMsg/Title_00.msbt", b"0009"), "Mine");
+        // (whole, or no archive at all: left as it is)
+        assert_eq!(complete(&game, &arc), Completed::default());
+        assert_eq!(complete(&game, b"x"), Completed::default());
     }
 }

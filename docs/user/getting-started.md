@@ -60,6 +60,7 @@ program or your copy changed.
 copy of the game, upscalers added or taken out (a few minutes, not the whole build), shortcuts, the game's and the saves'
 folders, the last build's log, **Repair** for a damaged game, and **Clear builder files** for room on the drive. Also:
 
+- **Add a mod** puts a mod you downloaded, a `.zip` or a folder, into your profile: [mods](using-mods.md).
 - **Bring a save** copies one from an emulator, TotK Recomp or a folder. The program it comes from keeps it as it is, and
   the save you had here goes to `profile\save-backups\`.
 - **Move** takes the game to another folder or drive. It copies everything, checks each copy, and only then removes the

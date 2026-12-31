@@ -184,7 +184,7 @@ fn content_json(st: &ModsState, r: &Row) -> Value {
     if r.path.as_os_str().is_empty() {
         return json!({"romfs_files": 0, "romfs_more": false, "cheats": 0, "exefs_patches": 0, "modules": 0});
     }
-    let (romfs, more) = count_files(&*st.disk, &r.path.join("romfs"));
+    let (romfs, more) = count_files(&*st.disk, &api::loader::romfs_of(&*st.disk, &r.path));
     let cheats = if matches!(r.kind, RowKind::Files { cheats: true, .. }) {
         count_cheats(&*st.disk, &r.path.join("cheats"))
     } else {

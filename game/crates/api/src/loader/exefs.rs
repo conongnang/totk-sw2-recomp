@@ -169,6 +169,13 @@ impl code_mods::Tree for DiskTree<'_> {
     }
 }
 
+/// The folder a mod's folder `dir` serves RomFS files from (`code_mods::romfs_of`): its `romfs`, or itself when it is
+/// a data folder; `dir/romfs` for a mod with neither.
+#[must_use]
+pub fn romfs_of(disk: &dyn Disk, dir: &Path) -> std::path::PathBuf {
+    code_mods::romfs_of(&DiskTree(disk), dir).unwrap_or_else(|| dir.join("romfs"))
+}
+
 fn kind(k: EntryKind) -> code_mods::Kind {
     match k {
         EntryKind::File => code_mods::Kind::File,

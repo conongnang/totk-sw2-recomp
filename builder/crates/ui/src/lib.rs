@@ -23,7 +23,9 @@ mod log;
 mod setup;
 mod taskbar;
 pub use log::{Details, LogText};
-pub use setup::{Chosen, FolderSaid, Held, Module, PcFound, Setup, SetupEnd, SetupHost, Tool, ToolEnd, choose_folder};
+pub use setup::{
+    Chosen, FolderSaid, Held, Module, PcFound, Setup, SetupEnd, SetupHost, Tool, ToolEnd, choose_file, choose_folder,
+};
 
 /// The windows ui/windows.slint makes (compiled by build.rs).
 #[allow(missing_docs, clippy::all)]

@@ -222,6 +222,12 @@ pub fn serve(
         .map_err(|e| crate::channel::OpError::new(&e.code, e.text))
 }
 
+/// A mod the player chose in the setup's window (a folder, a `.zip` or a `.lsmod`) put into the profile of `cx`
+/// (`modtool::cmd::install::add_chosen`): what is said of it.
+pub fn add_chosen(path: &Path, cx: &BuilderCx) -> Result<String, String> {
+    with_modtool(cx, |m| modtool::add_chosen(m, path))
+}
+
 /// The profiles this run of the builder has built, played or run `mod` for ([`note_profile`]): what the storage
 /// budget's mod store keeps the pins of, beside the profile next to the program (a launcher's `--profile` and
 /// `--cache` are never the default layout's).

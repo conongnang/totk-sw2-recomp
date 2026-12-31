@@ -1169,6 +1169,16 @@ export component SetupWindow inherits Window {
                                         clicked => { root.tool("bring"); }
                                     }
                                     SecondaryButton {
+                                        text: "Add a mod...";
+                                        enabled: !root.busy;
+                                        clicked => { root.tool("add-mod"); }
+                                    }
+                                }
+                                // (a row of its own: four of these are wider than the card)
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    SecondaryButton {
                                         text: "Move...";
                                         enabled: !root.busy;
                                         clicked => { root.tool("move"); }

@@ -206,6 +206,59 @@ pub fn bring(profile: &Path) -> String {
     }
 }
 
+/// A mod the player chooses, a folder or an archive, put into `profile` and switched on, and what came of it on a page.
+pub fn add_mod(version: &Path, profile: &Path) {
+    let mut said = String::new();
+    let mut file = true;
+    loop {
+        let row =
+            |text: &str, detail: &str, on| Row { text: text.into(), detail: detail.into(), place: String::new(), on };
+        let rows = [
+            row(
+                "A .zip or .lsmod file",
+                "As it was downloaded. Unpack a .7z or .rar file first and choose its folder.",
+                file,
+            ),
+            row(
+                "A folder",
+                "The mod's own folder, or one with it inside, such as the atmosphere folder a mod for the console comes in.",
+                !file,
+            ),
+        ];
+        let first = if said.is_empty() {
+            "Mods for this game, and mods for the first Switch's version that only change the game's files (texts, \
+             fonts, models, textures), are copied into your profile. Nothing you choose is changed."
+        } else {
+            &said
+        };
+        let asked = Confirm {
+            title: "TotK NS2E: add a mod",
+            lines: &[first],
+            facts: &[],
+            accept: "Choose...",
+            decline: "Cancel",
+        };
+        let Ok(Some(on)) = crate::after::ui().confirm_rows(&asked, &rows, true) else { return };
+        file = on.first() == Some(&true);
+        let chosen = if file {
+            ui::choose_file("Choose the mod's file", "Mods", &["zip", "lsmod"])
+        } else {
+            ui::choose_folder("Choose the mod's folder")
+        };
+        let Some(path) = chosen else { continue };
+        let cache = build_driver::layout::cache_root(build_driver::env_os);
+        // (adding a mod plays nothing and grants nothing)
+        let play = |_: build_driver::modhook::PlayRequest| std::process::ExitCode::FAILURE;
+        let confirm = |_: &build_driver::modhook::Confirmation| false;
+        let out = build_driver::modhook::Output::User;
+        let cx = build_driver::modhook::BuilderCx::resolve(version, Some(profile), cache, out, &play, &confirm);
+        match build_driver::modhook::add_chosen(&path, &cx) {
+            Ok(text) => return ended("TotK NS2E: the mod is added", &text, "", &profile.join("mods")),
+            Err(why) => said = format!("This could not be added: {why}"),
+        }
+    }
+}
+
 /// What is new in this version, from the release's notes: their own text, without its marks.
 pub fn news() -> String {
     const NOTES: &str = include_str!("../../../../.github/release-notes.md");

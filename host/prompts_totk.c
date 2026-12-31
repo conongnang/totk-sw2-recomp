@@ -8,7 +8,9 @@
    - the resource size table: the font archives' entries raised by what they grew, or the game stops as it loads one.
    What goes where is prompts/totk.bin (builder/crates/build-assets/src/prompts/totk.rs Plan::bytes: the format), with what
    the game has in each place: a place that holds anything else is left alone, so another version or dump keeps the game's icons.
-   A mod's own font, layout or message archive is served as it is. The files made go to cache/prompts/, kept until the face, the
+   A mod's own font or message archive gets the same (arc_* below: found in it by what it holds, as its places are its own), when
+   it still has the game's button font, or the game's four letters: a translation brings both. One that has not, and a mod's
+   layout archive, is served as it is. The files made go to cache/prompts/, kept until the face, the
    controls or the build change. Nothing changes with the Switch's face on the default controls, or without totk.bin.
 
    A new face or new controls while the game runs: host/totk_prompts_live.c changes what the game has loaded. With it
@@ -360,6 +362,118 @@ static int font_put(const Font *f, uint8_t *d, const uint8_t *font, uint32_t nfo
     return 1;
 }
 
+/* ---- a mod's archive: the same file with other things in it, so its places are looked for */
+
+typedef struct { const uint8_t *node, *data; const char *name; uint32_t len; } Member;
+/* a SARC's member i (0: past the last, or not one this reads) */
+static int arc_member(const uint8_t *d, size_t n, uint32_t i, Member *m) {
+    if (n < 0x20 || memcmp(d, "SARC", 4) || memcmp(d + 0x14, "SFAT", 4)) return 0;
+    const uint32_t count = d[0x1a] | d[0x1b] << 8, data = rd32le(d + 12);
+    const size_t names = 0x20 + 16 * (size_t)count + 8;
+    if (i >= count || names > n || data > n) return 0;
+    m->node = d + 0x20 + 16 * (size_t)i;
+    const uint32_t start = rd32le(m->node + 8), end = rd32le(m->node + 12);
+    const size_t at = names + 4 * (size_t)(rd32le(m->node + 4) & 0xffffff);
+    if (end < start || end > n - data || at >= n || !memchr(d + at, 0, n - at)) return 0;
+    m->data = d + data + start, m->len = end - start, m->name = (const char *)d + at;
+    return 1;
+}
+
+/* the font archive f of the game's as a mod has it (d, n bytes): where the game's own button font is in it; 0 when it has another */
+static int font_in(const Font *f, const uint8_t *d, size_t n, Font *in) {
+    Member m;
+    for (uint32_t i = 0; arc_member(d, n, i, &m); i++) {
+        if (m.len != f->len || fnv(FNV, m.data, m.len) != f->hash) continue;
+        *in = *f, in->size = (uint32_t)n, in->node = (uint32_t)(m.node - d), in->at = (uint32_t)(m.data - d);
+        return 1;
+    }
+    return 0;
+}
+
+/* a message file's section by its magic: its bytes and size; NULL without it */
+static const uint8_t *msbt_part(const uint8_t *d, uint32_t n, const char *magic, uint32_t *size) {
+    if (n < 0x20 || memcmp(d, "MsgStdBn", 8)) return NULL;
+    uint32_t at = 0x20;
+    for (int left = d[14] | d[15] << 8; left > 0 && at + 16 <= n; left--) {
+        *size = rd32le(d + at + 4);
+        if (*size > n - at - 16) return NULL;
+        if (!memcmp(d + at, magic, 4)) return d + at + 16;
+        at += (16 + *size + 15) & ~15u;
+    }
+    return NULL;
+}
+/* text i of a TXT2 section: its bytes, its length; NULL past the last */
+static const uint8_t *msbt_text(const uint8_t *t, uint32_t size, uint32_t i, uint32_t *len) {
+    const uint32_t count = size >= 4 ? rd32le(t) : 0;
+    if (i >= count || count > (size - 4) / 4) return NULL;
+    const uint32_t a = rd32le(t + 4 + 4 * i), b = i + 1 < count ? rd32le(t + 8 + 4 * i) : size;
+    if (a > b || b > size) return NULL;
+    *len = b - a;
+    return t + a;
+}
+/* the label (its length byte first) of text i in an LBL1 section, or (i NONE_TEXT) the text the label `want` names, into *found */
+#define NONE_TEXT 0xffffffffu
+static const uint8_t *msbt_label(const uint8_t *l, uint32_t size, uint32_t i, const uint8_t *want, uint32_t *found) {
+    const uint32_t slots = size >= 4 ? rd32le(l) : 0;
+    if (slots > (size - 4) / 8) return NULL;
+    for (uint32_t s = 0; s < slots; s++) {
+        uint32_t at = rd32le(l + 8 + 8 * s);
+        for (uint32_t k = rd32le(l + 4 + 8 * s); k; k--) {
+            if (at >= size || size - at < l[at] + 5u) return NULL;
+            const uint32_t text = rd32le(l + at + 1 + l[at]);
+            if (i == NONE_TEXT ? l[at] == want[0] && !memcmp(l + at, want, 1u + want[0]) : text == i) {
+                if (found) *found = text;
+                return l + at;
+            }
+            at += l[at] + 5u;
+        }
+    }
+    return NULL;
+}
+
+/* the place in a mod's message archive (d, n bytes) of what the game's (g, gn bytes) has at `at`: the text of the same label in the
+   same file, when it is the game's; 0 when it is not there */
+static uint32_t text_place(const uint8_t *g, size_t gn, const uint8_t *d, size_t n, uint32_t at) {
+    Member a, b;
+    for (uint32_t i = 0; arc_member(g, gn, i, &a); i++) {
+        if (g + at < a.data || g + at >= a.data + a.len) continue;
+        for (uint32_t k = 0; arc_member(d, n, k, &b); k++) {
+            if (strcmp(a.name, b.name)) continue;
+            uint32_t gt = 0, gl = 0, dt = 0, dl = 0, len = 0, theirs = 0, text = 0;
+            const uint8_t *gtxt = msbt_part(a.data, a.len, "TXT2", &gt), *glbl = msbt_part(a.data, a.len, "LBL1", &gl);
+            const uint8_t *dtxt = msbt_part(b.data, b.len, "TXT2", &dt), *dlbl = msbt_part(b.data, b.len, "LBL1", &dl);
+            if (!gtxt || !glbl || !dtxt || !dlbl) return 0;
+            const uint8_t *t;
+            for (uint32_t j = 0; (t = msbt_text(gtxt, gt, j, &len)); j++) {
+                if (g + at < t || g + at >= t + len) continue;
+                const uint8_t *label = msbt_label(glbl, gl, j, NULL, NULL);
+                if (!label || !msbt_label(dlbl, dl, NONE_TEXT, label, &text)) return 0;
+                const uint8_t *mine = msbt_text(dtxt, dt, text, &theirs);
+                return mine && theirs == len && !memcmp(mine, t, len) ? (uint32_t)(mine - d) + (uint32_t)(g + at - t) : 0;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* the letters of a mod's message archive (m: the game's own) made this face's; how many */
+static int put_letters_mod(const Messages *m, uint8_t *d, size_t n) {
+    char rel[256];
+    size_t gn = 0;
+    snprintf(rel, sizeof rel, "%.*s", (int)m->name.len, m->name.rel);
+    uint8_t *g = hos_zs_read_romfs(rel, &gn, LARGEST), *at = malloc(8 * (size_t)m->nletters + 1);
+    uint32_t count = 0;
+    for (uint32_t i = 0; g && at && gn == m->size && i < m->nletters; i++) {
+        const uint32_t to = text_place(g, gn, d, n, rd32le(m->letters + 8 * i));
+        if (to) wr32le(at + 8 * count, to), memcpy(at + 8 * count++ + 4, m->letters + 8 * i + 4, 4);
+    }
+    const int done = at ? put_letters(&now.plan, now.face, now.bind, d, n, at, count) : 0;
+    free(g), free(at);
+    return done;
+}
+
 /* ---- served */
 
 /* cache/prompts/<rel's file name> into out; its key's path into key. 0 when they are too long: cut, the key's could be the
@@ -386,6 +500,44 @@ static int made_write(const char *path, const char *key, uint64_t hash, const ui
     FILE *f = fopen(key, "w");
     if (f) fprintf(f, "%016llx", (unsigned long long)hash), fclose(f);   /* (without it: made again at the next start) */
     return 1;
+}
+
+/* A mod's archive (the host file mod) with the prompts in it, made into cache/prompts/mod-<its name>: a font archive's button font
+   (f) or a message archive's letters (m) as the game's own have them. 0 when it has not the game's, or cannot be made: it is
+   served as it is */
+static int make_mod(const Font *f, const Messages *m, const char *mod, char *out, size_t cap) {
+    const Name nm = f ? f->name : m->name;
+    char rel[256], file[256 + 8], key[MAX_PATH];
+    snprintf(rel, sizeof rel, "%.*s", (int)nm.len, nm.rel);
+    const char *leaf = strrchr(rel, '/');
+    snprintf(file, sizeof file, "/mod-%s", leaf ? leaf + 1 : rel);
+    const uint64_t size = hos_zs_content_size(mod);
+    if (!size || size > LARGEST || !made_paths(file, out, cap, key, sizeof key)) return 0;
+    size_t zn = 0, n = 0;
+    uint8_t *z = file_read(mod, &zn), *d = NULL;
+    if (!z) return 0;
+    const uint64_t hash = fnv(fnv(now.hash, rel, strlen(rel)), z, zn);   /* (its bytes: a mod updated in place has the same path) */
+    Font in = {0};
+    in.size = (uint32_t)size;
+    const uint64_t made = f ? font_size(&in, now.nfont) : size;
+    if (made_already(out, key, hash, made)) return free(z), hos_log("prompts: %s: the mod's, as made before", rel), 1;
+    d = hos_zs_decode(z, zn, &n, LARGEST);
+    free(z);
+    int done = 0;
+    if (d && n == size) {
+        if (m) {
+            done = put_letters_mod(m, d, n);
+        } else if (font_in(f, d, n, &in)) {
+            uint8_t *more = realloc(d, (size_t)made);
+            if (more) d = more, done = font_put(&in, d, now.font, now.nfont);
+        }
+    }
+    const int ok = done > 0 && made_write(out, key, hash, d, (size_t)made);
+    free(d);
+    hos_log("prompts: %s: the mod's: %s", rel, ok ? f ? "its button font replaced" : "the action prompt's letters changed"
+            : done > 0 ? "could not be written: served as it is" : f ? "its button font is not the game's: served as it is"
+            : "without the game's letters: served as it is");
+    return ok;
 }
 
 enum { COMMON, MESSAGES, FONT };
@@ -469,6 +621,9 @@ static void table_make(const char *key, const char *mod) {
         restbl_key(font, fkey, sizeof fkey);
         if (!restbl_get(game, fkey, &entry)) continue;
         uint32_t theirs = 0;
+        char file[MAX_PATH];
+        const uint64_t size = hos_mods_file(font, file, sizeof file) ? hos_zs_content_size(file) : 0;   /* (a mod's, larger) */
+        if (size > f->size && size <= LARGEST) entry += ((uint32_t)size - f->size + 0xff + 31) & ~31u;   /* (font_size's padding) */
         const uint32_t need = hos_totk_prompts_entry(font, entry);
         raised += restbl_get(t, fkey, &theirs) && theirs >= need ? 1 : restbl_raise(t, fkey, need);
     }
@@ -501,16 +656,15 @@ uint32_t hos_totk_prompts_entry(const char *rel, uint32_t entry) {
 }
 
 /* prompts.c's hos_prompts_romfs in this game: the file served for a RomFS path (key: lower case), 1 with one in out. mod: a mod's
-   file for it, or NULL: it is served as it is, but for the size table */
+   file for it, or NULL: a font or message archive of a mod's gets the prompts too where it can (make_mod) */
 int hos_totk_prompts_romfs(const char *key, const char *mod, char *out, size_t cap) {
     static char fonts[FONTS_MAX][MAX_PATH], messages[MESSAGES_MAX][MAX_PATH];
     static char font_state[FONTS_MAX], message_state[MESSAGES_MAX];   /* 0 not made, 1 made, 2 cannot be */
+    /* (a mod's: the file last made of, and what came of it: another mod's may take its place while the game runs) */
+    static char mod_of[FONTS_MAX + MESSAGES_MAX][MAX_PATH], mod_made[FONTS_MAX + MESSAGES_MAX][MAX_PATH], mod_state[FONTS_MAX + MESSAGES_MAX];
     const size_t n = strlen(key);
     const int table = !strncmp(key, TABLE_PATH, sizeof TABLE_PATH - 1) && n > 14 && !strcmp(key + n - 14, ".rsizetable.zs");
-    if (!table && mod && !strncmp(key, "font/", 5) && on())   /* (its button font has none of the build's icons) */
-        for (uint32_t i = 0; i < now.plan.nfonts; i++)
-            if (same(now.plan.fonts[i].name, key)) hos_totk_prompts_live_font(0);
-    if (!table && (mod || (strncmp(key, "font/", 5) && strncmp(key, "mals/", 5)))) return 0;
+    if (!table && strncmp(key, "font/", 5) && strncmp(key, "mals/", 5)) return 0;
     if (!on()) return 0;
     const char *path = NULL;
     AcquireSRWLockExclusive(&files_lock);
@@ -522,6 +676,13 @@ int hos_totk_prompts_romfs(const char *key, const char *mod, char *out, size_t c
         const Font *f = &now.plan.fonts[i];
         if (!same(f->name, key)) continue;
         if (!table_state) table_make(NULL, NULL);
+        if (mod) {   /* (its button font, when it is not replaced, has none of the build's icons) */
+            if (table_state == 1 && (!mod_state[i] || strcmp(mod_of[i], mod)))
+                mod_state[i] = make_mod(f, NULL, mod, mod_made[i], MAX_PATH) ? 1 : 2, snprintf(mod_of[i], MAX_PATH, "%s", mod);
+            if (table_state == 1 && mod_state[i] == 1) path = mod_made[i];
+            hos_totk_prompts_live_font(path != NULL);
+            break;
+        }
         if (table_state == 1 && !font_state[i])
             font_state[i] = make(FONT, f, f->name, f->size, font_size(f, now.nfont), fonts[i], MAX_PATH) ? 1 : 2;
         if (font_state[i] == 1) path = fonts[i];
@@ -530,6 +691,13 @@ int hos_totk_prompts_romfs(const char *key, const char *mod, char *out, size_t c
     for (uint32_t i = 0; !table && !path && i < now.plan.nmessages; i++) {
         const Messages *m = &now.plan.messages[i];
         if (!same(m->name, key)) continue;
+        if (mod) {
+            const uint32_t k = FONTS_MAX + i;
+            if (!mod_state[k] || strcmp(mod_of[k], mod))
+                mod_state[k] = make_mod(NULL, m, mod, mod_made[k], MAX_PATH) ? 1 : 2, snprintf(mod_of[k], MAX_PATH, "%s", mod);
+            if (mod_state[k] == 1) path = mod_made[k];
+            break;
+        }
         if (!message_state[i]) message_state[i] = make(MESSAGES, m, m->name, m->size, m->size, messages[i], MAX_PATH) ? 1 : 2;
         if (message_state[i] == 1) path = messages[i];
     }

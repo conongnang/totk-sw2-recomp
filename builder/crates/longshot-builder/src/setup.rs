@@ -280,7 +280,9 @@ fn tool(t: Tool, version: &Path, profile: &Path, rebuild: &AtomicBool, say: &dyn
         ToolEnd::Note(if there { String::new() } else { "This folder is not there yet.".into() })
     };
     // (what changes files: never under a running game or build)
-    if matches!(t, Tool::Repair | Tool::Clear | Tool::Remove | Tool::Move | Tool::Bring) && ProfileLock::held(profile) {
+    if matches!(t, Tool::Repair | Tool::Clear | Tool::Remove | Tool::Move | Tool::Bring | Tool::AddMod)
+        && ProfileLock::held(profile)
+    {
         return ToolEnd::Note("The game is running or being built. Close it first.".into());
     }
     ToolEnd::Note(match t {
@@ -323,6 +325,10 @@ fn tool(t: Tool, version: &Path, profile: &Path, rebuild: &AtomicBool, say: &dyn
             }
         }
         Tool::Bring => crate::tools::bring(profile),
+        Tool::AddMod => {
+            crate::tools::add_mod(version, profile);
+            String::new()
+        }
         Tool::Repair => repair(version, profile, rebuild).unwrap_or_else(|e| e.to_string()),
         Tool::Import(files) => {
             let cache = layout::cache_root(build_driver::env_os);

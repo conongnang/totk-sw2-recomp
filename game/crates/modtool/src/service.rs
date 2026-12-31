@@ -1585,7 +1585,9 @@ fn import(a: &PathArgs, env: &Env<'_, '_>) -> Result<Value, OpError> {
         {
             return Err(OpError::new("bad_args", format!("{n:?} is not a mod's name")));
         }
-        let zip_name = |d: &Path| (unpacked.is_some() && d == root).then(|| stem.clone()).flatten();
+        // (nor has a title's folder, `contents/0100F2C0115B6000`, a name a player knows)
+        let title = |d: &Path| d.file_name().and_then(|n| n.to_str()).is_some_and(crate::import::is_title_id);
+        let zip_name = |d: &Path| (unpacked.is_some() && (d == root || title(d))).then(|| stem.clone()).flatten();
         import_found(env, &found, |d| a.name.clone().or_else(|| zip_name(d)))
     });
     if let Some(u) = &unpacked {
@@ -1653,7 +1655,7 @@ fn import_found(
         code |= made.exefs;
         // (code: ExeFS patches, which the next start builds in; restart: the game running must restart for it;
         // replaced: it took the place of the profile's mod of its id, an earlier import or the folder itself)
-        out.push(json!({"id": made.id, "sha256": sha256, "left_out": made.left_out, "code": made.exefs,
+        out.push(json!({"id": made.id, "name": made.name, "sha256": sha256, "left_out": made.left_out, "notes": made.notes, "code": made.exefs,
                         "restart": made.exefs, "replaced": replaced}));
     }
     (env.events)(Event::ProfileChanged { code_changed: code });

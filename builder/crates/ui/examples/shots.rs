@@ -508,6 +508,37 @@ fn rows(dir: &Path) {
         &["Continue", "Cancel"],
     );
     page(
+        "mod",
+        "Add a mod",
+        "Mods for this game, and mods for the first Switch's version that only change the game's files (texts, fonts, \
+         models, textures), are copied into your profile. Nothing you choose is changed.",
+        "",
+        &[
+            (
+                "A .zip or .lsmod file",
+                "As it was downloaded. Unpack a .7z or .rar file first and choose its folder.",
+                true,
+            ),
+            (
+                "A folder",
+                "The mod's own folder, or one with it inside, such as the atmosphere folder a mod for the console comes in.",
+                false,
+            ),
+        ],
+        &["Choose...", "Cancel"],
+    );
+    page(
+        "mod-added",
+        "The mod is added",
+        "Words PL is added and switched on. The next start of the game has it. Its code module (exefs/subsdk9) is left \
+         out: on a console it sends the game to the mod's files, which this game does itself. It replaces the game's text \
+         in English (UK) and English (US). Its text is shown only while the game plays in one of these: set Game language \
+         to that.",
+        "",
+        &[],
+        &["Open the folder", "Close"],
+    );
+    page(
         "update",
         "The game is already set up",
         "The game is set up in D:\\Games\\TotK NS2E. This program updates it to version 0.6.0. Your saves, settings, mods \
