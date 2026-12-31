@@ -254,6 +254,9 @@ mod tests {
         for s in m.settings.iter() {
             assert!(matches!(s.store, api::settings::Store::Options), "{}", s.key);
         }
+        // (HDR off, and RenoDX in TotK once a player picks Native)
+        let default = |key: &str| m.settings.iter().find(|s| s.key == key).map(|s| i64::of_value(&s.default));
+        assert_eq!((default(HDR), default(TONE_MAPPER), default(TOTK_TONE_MAPPER)), (Some(0), Some(0), Some(RENODX)));
     }
 
     #[test]

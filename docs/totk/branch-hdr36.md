@@ -1,10 +1,12 @@
 # Branch fix/hdr36: RenoDX's tone map with Native HDR (issue 36)
 
 Written 2026-12-31. A player asks for the HDR look of RenoDX's TotK mod, which the Switch 1 port (TotK Recomp) has.
-The HDR page has it now as **HDR tone mapper: Vanilla / RenoDX**, shown in TotK alone while HDR is Native. Vanilla is the
-default, and with it, with Expanded and with HDR off the renderer is asked for nothing and draws what it drew.
+The HDR page has it now as **HDR tone mapper: Vanilla / RenoDX**, shown in TotK alone while HDR is Native. RenoDX is the
+default since v0.8.0 (Vanilla before). With Vanilla, with Expanded and with HDR off, which stays the default of HDR itself, the renderer is asked for
+nothing and draws what it drew.
 
-**Nobody has seen it on an HDR screen.** This PC's display has Windows' HDR off. All of it was checked by numbers.
+All of it was checked by numbers first, on a display with Windows' HDR off. **Then the maintainer looked at it on an LG TV in HDR (2026-12-31)**, the
+highlights on the surface and a fire in the Depths, and found RenoDX the better one; a fire alone changes little.
 
 ## How TotK makes its picture
 
@@ -87,7 +89,7 @@ three curves offline from the same texels and compares the drawn picture (R11G11
 
 ## Left
 
-- **To be seen on an HDR screen.** Look at: the sun, lamps and the sky (bright, not flat, still coloured); caves and night
+- **Seen on one HDR screen so far.** Where to look: the sun, lamps and the sky (bright, not flat, still coloured); caves and night
   (dark, not lost); fire and the title's green glow (no change of hue); the HUD and the text (as bright as with Vanilla);
   a slider dragged with RenoDX on (the look follows after half a second; a hitch or a flash there).
 - **Vanilla's own limit is not touched.** It could be lifted for plain Native too (the frame object's `+0x212`), but the

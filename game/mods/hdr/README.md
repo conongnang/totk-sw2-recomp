@@ -7,7 +7,7 @@ HDR (#2434; it was the renderer's Tone mapper row and its `scene_tonemap_pass.h`
 
 Its `mod.toml` declares the HDR section's rows with their keys in `longshot_options.ini` as players' files hold them
 (`tests/test_menu_ini_keys.py`'s FROZEN): `hdr`, `hdr_paper_white`, `hdr_peak_brightness`, `hdr_contrast` and
-`hdr_tone_mapper`; and TotK's own `hdr_totk_tone_mapper` (Vanilla, RenoDX; shown in TotK alone). The first four are the renderer's values (`"abi"`: the settings snapshot): the HDR10 swapchain, the
+`hdr_tone_mapper`; and TotK's own `hdr_totk_tone_mapper` (Vanilla, RenoDX, the default; shown in TotK alone). The first four are the renderer's values (`"abi"`: the settings snapshot): the HDR10 swapchain, the
 paper white and peak the game is told, the Expanded picture's grade. The menu system mod draws the rows in the HDR section,
 with the HDR row's hint of why HDR stays SDR.
 

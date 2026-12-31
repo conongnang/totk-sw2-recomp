@@ -53,8 +53,8 @@ Keep **Game frame rate cap** at 60 on every PC.
   cut the added delay.
 - **Ultrawide, 16:10 and 4:3:** leave **Aspect ratio** on your monitor's shape (the default): the 3D, the HUD and the menus
   are laid out for it.
-- **HDR:** turn on **HDR** (Expanded or Native), then set **HDR peak brightness** to your monitor's. With Native, **HDR tone mapper** on RenoDX
-  gives brighter, more colourful highlights.
+- **HDR:** turn on **HDR** (Expanded or Native), then set **HDR peak brightness** to your monitor's. Native has
+  RenoDX's look, with brighter, more colourful highlights; **HDR tone mapper** on Vanilla gives the game's own.
 
 ## Every setting
 
@@ -102,7 +102,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | HDR paper white | 80 to 400 nits, in steps of 10 (while HDR is on) | 200 nits |
 | | HDR peak brightness | 400 to 4000 nits, in steps of 100 (while HDR is on) | 1000 nits |
 | | HDR contrast | 50% to 200% around mid grey, in steps of 5 (while HDR is on) | 100% |
-| | HDR tone mapper | Vanilla (the game's own curve, up to 700 nits), RenoDX (the tone map of the RenoDX mod, up to your peak brightness; while HDR is Native) | Vanilla |
+| | HDR tone mapper | Vanilla (the game's own curve, up to 700 nits), RenoDX (the tone map of the RenoDX mod, up to your peak brightness; while HDR is Native) | RenoDX |
 | | ReShade preset | Off, a built-in preset, or User (your own): applied to the game's picture before the HUD. Twenty Clarity looks, depth effects and an HDR preset are built in. See [ReShade FX presets](reshade-presets.md) | Off |
 | | User preset file | A ReShade INI from the profile's `reshade/presets` folder (with User selected). | No preset |
 | | Rescan ReShade presets | Refreshes the user preset list and reloads the selected file (with User selected). | — |

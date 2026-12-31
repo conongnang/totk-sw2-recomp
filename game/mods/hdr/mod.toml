@@ -93,6 +93,7 @@ id = "hdr_totk_tone_mapper"
 hideWhen = "!game.totk"   # (RenoDX's tone map for Tears of the Kingdom's programs)
 type = "choice"
 options = ["Vanilla", "RenoDX"]
+default = 1   # (RenoDX: the maintainer's choice, seen on an HDR TV, 2026-12-31; HDR itself is off until a player turns it on)
 label = "HDR tone mapper"
 help = "With Native, how the game's scene meets the peak brightness. Vanilla: the game's own curve, up to 700 nits. RenoDX: the tone map of the RenoDX mod, with highlights that keep their light and colour and roll off into the peak brightness set above, and deeper shadows."
 store = "options"
