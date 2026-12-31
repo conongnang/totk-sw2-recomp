@@ -130,6 +130,7 @@ void watch_tex(const Texture*, const char*) {}
 void drawn_writeback_note(Texture*) {}
 void drawn_cpu_note(const Texture&, const char*) {}   // (RX_VK_LOG_DRAWN_CPU's log line, off by default: none here)
 void note_drawn_storage(Texture*) {}
+void shared_page_note(Texture&, uint64_t) {}   // (its memory copied for a later write-back, gpu/vk/shared_page.h: none here)
 struct nvn_tex;
 void reuse_released(const nvn_tex*) {}   // (decoded ASTC used again, gpu/vk/astc_reuse.h: none here)
 void pack_detach(Texture&, const char*) {}   // (texture packs, gpu/vk/texture_pack.h: none here)

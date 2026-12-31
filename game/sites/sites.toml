@@ -5059,7 +5059,7 @@ doc = "The Purah Pad camera loads its pick record's first word (ldr x20, [x9]): 
 at = "replace"
 shape = "data"
 thread = "worker"
-args = ["x9:ptr:record"]
+args = ["x9:ptr:record", "x19:ptr:camera", "x23:ptr:block"]
 signature_offset = 0x370
 signature = "f9014feb f90153ea f9400134 92400289 f100029f fa401920"   # (str x11, [sp, #0x298]; str x10, [sp, #0x2a0]; ldr x20, [x9]; and x9, x20, #1; cmp x20, #0; ccmp x9, #0, #0, ne)
 builds.6fc84352 = { fn = "f_821ffa9c", offset = 0x378 }

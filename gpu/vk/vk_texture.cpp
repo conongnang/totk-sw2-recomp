@@ -78,6 +78,7 @@
 #include "astc_reuse.h"
 #include "texture_pack.h"   // (longshot: texture packs replaced at upload)
 #include "drawn_writeback.h"
+#include "shared_page.h"
 #include "totk_taa.h"   // (TotK NS2E: is_totk)
 #include "vram_compact.h"
 #include "commit_room.h"
@@ -6689,6 +6690,19 @@ bool flush_finish(Flush& f, bool gpu_ok) {
     // (not for the grass cut map: its pages are written by its own last write-back, which this would take for the CPU's;
     // only_untouched's check knows its own texels there)
     if (ok && t.gpu < (1ull << 40) && !t.writeback_each) memory_written_runs(t.gpu, t.guest_size, t.gpu_gen, cpu_runs);
+    // (TotK NS2E, issue #37) a texture smaller than a page: the CPU wrote its page, but where the texture's bytes are as they
+    // were at the drawing it wrote beside them (shared_page.h)
+    if (!cpu_runs.empty() && t.drawn_over.size() == t.guest_size) {
+        std::vector<uint8_t> now(t.drawn_over.size());
+        if (host->gpu_read(t.gpu, now.data(), now.size())) {
+            const uint64_t freed = shared_page::narrow(cpu_runs, t.drawn_over.data(), now.data(), now.size());
+            static int logged;
+            if (freed && logged++ < 12)
+                logf("vk: write-back of #%u %#llx %ux%u NVN %#x: the CPU wrote its page beside it, %llu of its %llu bytes go in",
+                     t.id, (unsigned long long)t.gpu, t.width, t.height, t.nvn_format, (unsigned long long)freed,
+                     (unsigned long long)t.guest_size);
+        }
+    }
     uint64_t kept_cpu = 0;
     // (and only into the pages being remapped: those are what the texture's content would be lost from. The rest of it stays where
     // the game may have put other things since. The watch above does not catch all of those: the game's SceneLowPriority crash, walking
@@ -7123,6 +7137,16 @@ static void drawn_cpu_note(const Texture& t, const char* what) {
          linear ? "linear" : "tiled", t.width, t.height, t.layers, t.levels, t.nvn_format, (unsigned long long)t.guest_size,
          (unsigned long long)t.gpu, (unsigned long long)frame_no);
 }
+/// (TotK NS2E, issue #37) A drawing into a texture smaller than a page is recorded: what its memory holds now, for its
+/// write-back to tell the CPU's writes into it from those beside it on the same page (shared_page.h). gen: the generation the
+/// drawing is noted with. RX_VK_SHARED_PAGE=0: not, by the page alone as before
+static void shared_page_note(Texture& t, uint64_t gen) {
+    if (!shared_page::watched(t.gpu, t.guest_size) || (t.gpu_written && t.gpu_gen == gen)) return;
+    static const bool on = env_on_or("RX_VK_SHARED_PAGE", 1);
+    if (!on) return;
+    t.drawn_over.resize((size_t)t.guest_size);
+    if (!host->gpu_read(t.gpu, t.drawn_over.data(), t.drawn_over.size())) t.drawn_over.clear();
+}
 void texture_written(Texture* tex, const char* why) {
     if (!tex) return;
     if (!tex->gpu_written) drawn_cpu_note(*tex, "drawn");
@@ -7148,8 +7172,10 @@ void texture_written(Texture* tex, const char* why) {
     tex->last_written = frame_no;
     tex->write_seq++;   // (TotK NS2E: its depth twin is copied again)
     if (tex->pack) pack_detach(*tex, why ? why : "the GPU wrote it");   // (longshot: the GPU's texels are its content now)
+    const uint64_t gen = memory_generation();
+    shared_page_note(*tex, gen);
     tex->gpu_written = true;
-    tex->gpu_gen = memory_generation();
+    tex->gpu_gen = gen;
     tex->released = false;
     tex->uploaded = true;
 }

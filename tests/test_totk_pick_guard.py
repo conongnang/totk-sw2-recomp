@@ -134,7 +134,7 @@ def check_rows():
         assert len(rows) == 1, f"one {name} row"
         row = rows[0]
         assert row["at"] == "replace" and row["engine"] == callback and row["thread"] == "worker", row
-        assert row["args"] == [f"x{rec}:ptr:record"], row
+        assert row["args"][0] == f"x{rec}:ptr:record", row   # (the camera's takes what its log line reads too)
         builds = row["builds"]
         assert list(builds) == ["6fc84352"], "TotK's build alone"
         assert builds["6fc84352"] == {"fn": fn, "offset": offset}, builds

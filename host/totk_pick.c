@@ -90,6 +90,30 @@ static uint64_t pick_target(uint64_t record, const char *who) {
     return word;
 }
 
+/* HOS_TOTK_PICK_LOG=1: every 31st read of the camera's pick (the read-back targets are two sets in turn: an odd step shows
+   both), what decides whether the subject is named: the pick's screen box (the block x23 +0x10: left, top, right, bottom
+   in parts of the picture), and the viewfinder's (`[camera+0x210]`): its frame (+0x98), the smallest part of the frame's
+   area the subject's box must fill to be named (+0x168, below 0 for the default of 170 points each way), how long it has
+   not (+0x178, named under 15 frames), whether it is (+0x165) and its name (+0x110). */
+static void pick_log_box(uint64_t camera, uint64_t block) {
+    static uint64_t calls;
+    if (calls++ % 31) return;
+    if (!hos_mem_region(block, 0x20) || !hos_mem_region(camera + 0x210, 8)) return;
+    const uint64_t view = pick_u64(camera + 0x210);
+    if (!view || !hos_mem_region(view, 0x180)) return;
+    float box[4], frame[4], least, away;
+    char name[65] = "";
+    memcpy(box, GP(block + 0x10), sizeof box);
+    memcpy(frame, GP(view + 0x98), sizeof frame);
+    memcpy(&least, GP(view + 0x168), 4);
+    memcpy(&away, GP(view + 0x178), 4);
+    const uint64_t text = pick_u64(view + 0x110);
+    if (text && hos_mem_region(text, 64)) memcpy(name, GP(text), 64);
+    hos_log("totk: pick: box %.4f %.4f %.4f %.4f; the viewfinder's frame %.1f %.1f %.1f %.1f, least part %.4f, away for "
+            "%.1f frames, named %u, '%s'", box[0], box[1], box[2], box[3], frame[0], frame[1], frame[2], frame[3], least, away,
+            pick_u32(view + 0x164) >> 8 & 0xff, name);
+}
+
 /* (the site totk.pickTargetCamera, f_821ffa9c at `ldr x20, [x9]`: x9 the pick record, x20 its word) The Purah Pad
    camera's target, the load of issue #4's crash. A worker's site. */
 int hos_site_totk_pick_camera(Ctx *c) {
@@ -106,6 +130,7 @@ int hos_site_totk_pick_camera(Ctx *c) {
         hos_log("totk: pick: the camera's target: record %#llx word %#llx", (unsigned long long)last_record,
                 (unsigned long long)last_word);
     }
+    if (log) pick_log_box(c->x[19], c->x[23]);
     return 0;
 }
 

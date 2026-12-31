@@ -74,6 +74,7 @@ struct Texture {
     bool only_cleared = false; // (longshot) all the GPU did was clear it: what the CPU writes after still counts (a font cache's glyphs)
     bool image_empty = false;  // (RX_VK_ASTC_BC1, RX_VK_ASTC_BC5) its image made again holds nothing: the next upload is whole
     uint64_t gpu_gen = 0;     // (the memory generation when the GPU last wrote it: CPU writes after it are taken)
+    std::vector<uint8_t> drawn_over;   // (its memory as the GPU last wrote it, for a texture smaller than a page: shared_page.h)
     bool released = false;    // its texture was finalized after the GPU wrote it: CPU writes count again
     uint64_t release_gen = 0;
     uint64_t gpu_draw_value = 0;   // (last recording that wrote the image, for byte-exact storage invalidation)
