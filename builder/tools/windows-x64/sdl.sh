@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2034   # (PACK and VERSION: make.sh reads them)
 # windows-x64/sdl (builder/tools/make.sh): SDL3.dll and SDL2.dll (sdl2-compat), libsdl's own win32-x64 releases at the
 # versions third_party/sdl2/VERSION.txt names, put beside the game for its controllers. Only the DLLs: third_party/sdl2's
-# notices are the repository's.
+# notices are the repository's. (TotK NS2E's tools.lock names another archive for now, with an SDL3.dll built by sdl.ps1 from
+# the same version's source and third_party/sdl2/flydigi.patch.)
 grep -q "sdl2-compat $SDL2_COMPAT_VER" third_party/sdl2/VERSION.txt && grep -q "SDL $SDL3_VER" third_party/sdl2/VERSION.txt ||
     { echo "windows-x64/sdl: third_party/sdl2/VERSION.txt names other SDL versions: change it with these"; exit 1; }
 fetch "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VER/SDL3-$SDL3_VER-win32-x64.zip" sdl3-win.zip "$SDL3_SHA256"

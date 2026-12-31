@@ -20,6 +20,7 @@ import unittest
 RUN_ALL_SKIP = {"windows": "runs the script's bash function with find, sort and sha256sum: checked on Linux"}
 
 ROOT = Path(__file__).resolve().parents[1]
+FORK = "https://github.com/conongnang/totk-sw2-recomp/releases/download/"
 TOOLS = ROOT / "builder" / "tools"
 LIB = (TOOLS / "lib.sh").read_text(encoding="utf-8")
 PINS = (TOOLS / "pins.sh").read_text(encoding="utf-8")
@@ -144,16 +145,28 @@ class RecipeTests(unittest.TestCase):
         make = (TOOLS / "make.sh").read_text(encoding="utf-8")
         listed = re.search(r'^ALL="([^"]+)"$', make, re.M).group(1).split()
         lock = (ROOT / "tools.lock").read_text(encoding="utf-8").splitlines()
-        # (an archive of ours is a line of Longshot's store; upstream's, Rust's and glslang's, need no recipe. The headers are
-        # one archive, both systems': linux-x64's recipe)
+        # (an archive of ours is a line of Longshot's store, or of this fork's releases; upstream's, Rust's and glslang's, need
+        # no recipe. The headers are one archive, both systems': linux-x64's recipe)
         ours = {"%s/%s" % (w[3], w[1]) for w in (l.split() for l in lock)
-                if w and w[0] == "tool" and w[8].startswith("https://git-cdn.magicbean.dev/")}
+                if w and w[0] == "tool" and w[8].startswith(("https://git-cdn.magicbean.dev/", FORK))}
         self.assertEqual(set(listed), ours - {"windows-x64/headers"}, "make.sh's ALL is tools.lock's archives of ours")
         for t in listed:
             with self.subTest(t):
                 recipe = (TOOLS / (t + ".sh")).read_text(encoding="utf-8")
                 self.assertRegex(recipe, r"(?m)^PACK=")
                 self.assertRegex(recipe, r"(?m)^VERSION=")
+
+    def test_this_fork_s_sdl_is_the_pinned_versions(self):
+        """tools.lock's SDL for Windows, built by sdl.ps1 with the Flydigi patch, is of the versions pins.sh and VERSION.txt name"""
+        lock = (ROOT / "tools.lock").read_text(encoding="utf-8")
+        version, url = re.search(r"^tool sdl (\S+) windows-x64 .* (\S+)$", lock, re.M).groups()
+        sdl, compat = (re.search(r"^%s_VER=(\S+)$" % n, PINS, re.M).group(1) for n in ("SDL3", "SDL2_COMPAT"))
+        self.assertEqual(version, "%s-flydigi-compat-%s" % (sdl, compat))
+        self.assertEqual(url, "%sbuild-tools/sdl-windows-x64-%s.tar.zst" % (FORK, version))
+        shipped = (ROOT / "third_party/sdl2/VERSION.txt").read_text(encoding="utf-8")
+        for words in ("SDL %s " % sdl, "sdl2-compat %s " % compat, "flydigi.patch"):
+            self.assertIn(words, shipped)
+        self.assertTrue((ROOT / "third_party/sdl2/flydigi.patch").is_file())
 
     def test_no_download_is_left_without_a_check(self):
         """Every fetch names its SHA-256, or the lines after it check the file or what it unpacks to"""

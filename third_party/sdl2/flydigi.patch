@@ -1,0 +1,227 @@
+--- a/src/joystick/hidapi/SDL_hidapi_flydigi.c
++++ b/src/joystick/hidapi/SDL_hidapi_flydigi.c
+@@ -67,6 +67,16 @@
+ 
+ #define FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME  1000 * 30
+ 
++// (TotK NS2E) The three changes of this file, after SDL's own later ones (03d2d4224, 5bd067cf1 and b733aef37, 2026-12):
++// - the controller is released and acquired again only when it has sent no input for a second, and at most every two seconds.
++//   It was done at each status reply that said it was free: the release made the controller say so once more, and an Apex 6 went
++//   round like that for good, sending no input at all;
++// - rumble goes out at most every 50 ms, since input stalls while the controller takes in a change;
++// - the Apex 6 Pro's ZZZ edition is known by its number, and an edition whose number is not known by its name, "APEX 6".
++#define FLYDIGI_REACQUIRE_TIMEOUT_MS    1000
++#define FLYDIGI_REACQUIRE_INTERVAL_MS   2000
++#define FLYDIGI_RUMBLE_INTERVAL_MS      50
++
+ #define FLYDIGI_V1_CMD_REPORT_ID        0x05
+ #define FLYDIGI_V1_HAPTIC_COMMAND       0x0F
+ #define FLYDIGI_V1_GET_INFO_COMMAND     0xEC
+@@ -106,8 +116,11 @@
+     float gyroScale[3];
+     Uint64 next_heartbeat;
+     Uint64 next_status_request;
+-    Uint64 last_packet;
+-    bool acquired;
++    Uint64 last_input;
++    Uint64 next_reacquire;
++    Uint8 rumble_sent[4], rumble_top[4];   // (low, high, left and right trigger: as sent, and the strongest since)
++    bool rumble_pending;
++    Uint64 next_rumble;
+     Uint8 low_frequency_rumble;
+     Uint8 high_frequency_rumble;
+     Uint8 left_trigger_rumble;
+@@ -199,6 +212,7 @@
+     case 149: //Apex6
+     case 150: //Apex6 Pro
+     case 152: //Apex 6 Pro Phantom Blade Zero
++    case 153: //Apex 6 Pro ZZZ (0x99 by its owner's word, not tried)
+         controller_type = SDL_FLYDIGI_APEX6;
+         break;
+     default:
+@@ -222,7 +236,7 @@
+                 controller_type = SDL_FLYDIGI_APEX4;
+             } else if (SDL_strstr(device->name, "APEX5") != NULL) {
+                 controller_type = SDL_FLYDIGI_APEX5;
+-            } else if (SDL_strstr(device->name, "APEX6") != NULL) {
++            } else if (SDL_strstr(device->name, "APEX6") != NULL || SDL_strstr(device->name, "APEX 6") != NULL) {
+                 controller_type = SDL_FLYDIGI_APEX6;
+             }
+         }
+@@ -557,17 +571,8 @@
+ 
+ static void HIDAPI_DriverFlydigi_HandleStatusResponse(SDL_HIDAPI_Device *device, Uint8 *data, int size)
+ {
+-    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
+-
+     if (data[9] == 1) {
+         HIDAPI_DriverFlydigi_SetAvailable(device, true);
+-
+-        // The Space Station service can stop input while third party apps are still allowed,
+-        // so release and re-acquire the controller if it looks like we should be able to.
+-        if (device->num_joysticks > 0 && ctx->acquired && data[6] == 0) {
+-            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, false);
+-            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true);
+-        }
+     } else {
+         // Click "Allow third-party apps to take over mappings" in the FlyDigi Space Station app
+         HIDAPI_DriverFlydigi_SetAvailable(device, false);
+@@ -699,6 +704,10 @@
+     ctx->high_frequency_rumble = 0;
+     ctx->left_trigger_rumble = 0;
+     ctx->right_trigger_rumble = 0;
++    ctx->rumble_pending = false;
++    ctx->next_rumble = 0;
++    ctx->last_input = SDL_GetTicks();
++    ctx->next_reacquire = 0;
+ 
+     // Initialize the joystick capabilities
+     joystick->nbuttons = SDL_GAMEPAD_NUM_BASE_FLYDIGI_BUTTONS;
+@@ -726,38 +735,20 @@
+     return true;
+ }
+ 
+-static bool HIDAPI_DriverFlydigi_SendRumbleV2(SDL_DriverFlydigi_Context *ctx)
++static bool HIDAPI_DriverFlydigi_SendRumble(SDL_DriverFlydigi_Context *ctx, const Uint8 rumble[4])
+ {
+     SDL_HIDAPI_Device *device = ctx->device;
+-    Uint8 rumble_packet[] = { FLYDIGI_V2_CMD_REPORT_ID, FLYDIGI_V2_MAGIC1, FLYDIGI_V2_MAGIC2, FLYDIGI_V2_HAPTIC_COMMAND, 6, 0, 0, 0, 0, 0 };
+-    rumble_packet[5] = ctx->low_frequency_rumble;
+-    rumble_packet[6] = ctx->high_frequency_rumble;
+-    rumble_packet[7] = ctx->left_trigger_rumble;
+-    rumble_packet[8] = ctx->right_trigger_rumble;
+-    if (HIDAPI_DriverFlydigi_UsesUnnumberedReports(device)) {
+-        rumble_packet[0] = 0;
+-    }
+-
+-    if (SDL_HIDAPI_SendRumble(device, rumble_packet, sizeof(rumble_packet)) != sizeof(rumble_packet)) {
+-        return SDL_SetError("Couldn't send rumble packet");
+-    }
+-    return true;
+-}
+-
+-static bool HIDAPI_DriverFlydigi_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
+-{
+     if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+         Uint8 rumble_packet[] = { FLYDIGI_V1_CMD_REPORT_ID, FLYDIGI_V1_HAPTIC_COMMAND, 0x00, 0x00 };
+-        rumble_packet[2] = low_frequency_rumble >> 8;
+-        rumble_packet[3] = high_frequency_rumble >> 8;
++        rumble_packet[2] = rumble[0];
++        rumble_packet[3] = rumble[1];
+ 
+         if (SDL_HIDAPI_SendRumble(device, rumble_packet, sizeof(rumble_packet)) != sizeof(rumble_packet)) {
+             return SDL_SetError("Couldn't send rumble packet");
+         }
+     } else {
+         Uint8 rumble_packet[] = { FLYDIGI_V2_CMD_REPORT_ID, FLYDIGI_V2_MAGIC1, FLYDIGI_V2_MAGIC2, FLYDIGI_V2_HAPTIC_COMMAND, 6, 0, 0, 0, 0, 0 };
+-        rumble_packet[5] = low_frequency_rumble >> 8;
+-        rumble_packet[6] = high_frequency_rumble >> 8;
++        SDL_memcpy(&rumble_packet[5], rumble, 4);
+         if (HIDAPI_DriverFlydigi_UsesUnnumberedReports(device)) {
+             rumble_packet[0] = 0;
+         }
+@@ -769,6 +760,41 @@
+     return true;
+ }
+ 
++static bool HIDAPI_DriverFlydigi_UpdateRumble(SDL_DriverFlydigi_Context *ctx)
++{
++    const Uint64 now = SDL_GetTicks();
++    const Uint8 wanted[4] = { ctx->low_frequency_rumble, ctx->high_frequency_rumble, ctx->left_trigger_rumble, ctx->right_trigger_rumble };
++
++    if (!ctx->rumble_pending || now < ctx->next_rumble) {
++        return true;
++    }
++    ctx->next_rumble = now + FLYDIGI_RUMBLE_INTERVAL_MS;
++    SDL_memcpy(ctx->rumble_sent, ctx->rumble_top, sizeof(ctx->rumble_sent));
++    SDL_memcpy(ctx->rumble_top, wanted, sizeof(ctx->rumble_top));
++    ctx->rumble_pending = (SDL_memcmp(ctx->rumble_sent, wanted, sizeof(wanted)) != 0);   // (then what is wanted now)
++    return HIDAPI_DriverFlydigi_SendRumble(ctx, ctx->rumble_sent);
++}
++
++static bool HIDAPI_DriverFlydigi_SetRumble(SDL_DriverFlydigi_Context *ctx)
++{
++    const Uint8 wanted[4] = { ctx->low_frequency_rumble, ctx->high_frequency_rumble, ctx->left_trigger_rumble, ctx->right_trigger_rumble };
++
++    for (int i = 0; i < 4; ++i) {   // (the strongest asked for until it can be sent)
++        ctx->rumble_top[i] = ctx->rumble_pending ? SDL_max(ctx->rumble_top[i], wanted[i]) : wanted[i];
++    }
++    ctx->rumble_pending = true;
++    return HIDAPI_DriverFlydigi_UpdateRumble(ctx);
++}
++
++static bool HIDAPI_DriverFlydigi_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
++{
++    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
++
++    ctx->low_frequency_rumble = low_frequency_rumble >> 8;
++    ctx->high_frequency_rumble = high_frequency_rumble >> 8;
++    return HIDAPI_DriverFlydigi_SetRumble(ctx);
++}
++
+ static bool HIDAPI_DriverFlydigi_RumbleJoystickTriggers(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
+ {
+     SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
+@@ -779,7 +805,7 @@
+ 
+     ctx->left_trigger_rumble = left_rumble >> 8;
+     ctx->right_trigger_rumble = right_rumble >> 8;
+-    return HIDAPI_DriverFlydigi_SendRumbleV2(ctx);
++    return HIDAPI_DriverFlydigi_SetRumble(ctx);
+ }
+ 
+ static Uint32 HIDAPI_DriverFlydigi_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
+@@ -1143,15 +1169,10 @@
+     if (device->vendor_id == USB_VENDOR_FLYDIGI_V2) {
+         if (joystick) {
+             if (!ctx->next_heartbeat || now >= ctx->next_heartbeat) {
+-                if (SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true)) {
+-                    ctx->acquired = true;
+-                }
++                SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true);
+                 SDL_HIDAPI_Flydigi_SendInfoRequest(device);
+                 SDL_HIDAPI_Flydigi_SendStatusRequest(device);
+                 ctx->next_heartbeat = now + FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME;
+-
+-                // Time the input timeout from the heartbeat so we don't send it again before the replies arrive
+-                ctx->last_packet = now;
+             }
+         } else if (device->num_joysticks == 0) {
+             // We don't know yet whether we can use the controller, and the status reply might have been lost
+@@ -1167,7 +1188,12 @@
+ #ifdef DEBUG_FLYDIGI_PROTOCOL
+         HIDAPI_DumpPacket("Flydigi packet: size = %d", data, size);
+ #endif
+-        ctx->last_packet = now;
++        {
++            const Uint8 *report = (data[0] != FLYDIGI_V2_MAGIC1) ? data + 1 : data;   // (past a report number)
++            if (report[0] == FLYDIGI_V2_MAGIC1 && report[1] == FLYDIGI_V2_MAGIC2 && report[2] == FLYDIGI_V2_INPUT_REPORT) {
++                ctx->last_input = now;
++            }
++        }
+ 
+         if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+             HIDAPI_DriverFlydigi_HandlePacketV1(joystick, ctx, data, size);
+@@ -1176,11 +1202,17 @@
+         }
+     }
+ 
+-    if (device->vendor_id == USB_VENDOR_FLYDIGI_V2) {
+-        // If we haven't gotten a packet in a while, check to make sure we can still acquire it
+-        const int INPUT_TIMEOUT_MS = 100;
+-        if (now >= (ctx->last_packet + INPUT_TIMEOUT_MS)) {
+-            ctx->next_heartbeat = now;
++    if (joystick) {
++        HIDAPI_DriverFlydigi_UpdateRumble(ctx);
++    }
++
++    if (device->vendor_id == USB_VENDOR_FLYDIGI_V2 && joystick) {
++        // The Space Station service can stop input while third party apps are still allowed,
++        // and acquiring again doesn't restore it, so release and re-acquire the controller.
++        if (now >= (ctx->last_input + FLYDIGI_REACQUIRE_TIMEOUT_MS) && now >= ctx->next_reacquire) {
++            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, false);
++            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true);
++            ctx->next_reacquire = now + FLYDIGI_REACQUIRE_INTERVAL_MS;
+         }
+     }
+ 

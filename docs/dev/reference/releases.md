@@ -399,7 +399,9 @@ is the archive's folder that is the tool (`-`: the whole archive); `dest` is whe
 **What each may be downloaded from** (build-tools' `lock.rs` `hosts`; another URL is refused when the list is read):
 Longshot's package store (`git-cdn.magicbean.dev`, Cloudflare's edge, then `git.magicbean.dev`) for every tool, the
 project's own releases for two: `rust` from `https://static.rust-lang.org/dist/`, `glslang` from
-`https://github.com/KhronosGroup/glslang/releases/download/`. The first URL that gives the line's bytes is taken, so a
+`https://github.com/KhronosGroup/glslang/releases/download/`, and this fork's pre-release `build-tools` for `sdl`:
+Windows' `SDL3.dll` is built by `builder/tools/windows-x64/sdl.ps1` from SDL's source with `third_party/sdl2/flydigi.patch`
+(a new one: run it, upload the archive under a new name, put the line it prints in `tools.lock`). The first URL that gives the line's bytes is taken, so a
 copy in the store can follow an upstream URL. https only; GitHub redirects a release's file to its storage host, which
 is followed over https. **What this changes about trust:** nothing a host sends is used unless it is the line's size and
 SHA-256, so an upstream host can make a download fail but cannot change a tool; it does see the address of a PC that

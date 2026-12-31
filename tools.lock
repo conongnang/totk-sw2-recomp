@@ -8,7 +8,7 @@
 # folder <prefix> (- for all of it) at <dest>. A tool of several archives has a line for each, one after another. The
 # first URL that gives those bytes is taken; each is https and a place this line's tool may come from (build-tools'
 # lock.rs): Longshot's package store (Cloudflare's edge, then the server), or for rust and glslang their own project's
-# releases. Two kinds of tool, by their dest:
+# releases, and for this fork's own SDL this fork's (the release build-tools). Two kinds of tool, by their dest:
 #
 #   tools/<name>: the game's build. A release's longshot-builder carries them; a player's PC downloads none.
 #     llvm (linux-x64)          LLVM 23.1.5 built from source for x86 alone (builder/tools/llvm-from-source): clang, lld
@@ -17,7 +17,8 @@
 #     llvm-mingw (windows-x64)  llvm-mingw 20261104 (UCRT) trimmed to the x86-64 target
 #     headers                   the Vulkan, SPIR-V and VMA headers: one archive, both systems'
 #     ffmpeg                    FFmpeg 9.0.2 with dav1d 1.5.4, static
-#     sdl                       SDL 2.32.10 (linux-x64); SDL3.dll 3.4.20 and SDL2.dll, sdl2-compat 2.32.74 (windows-x64)
+#     sdl                       SDL 2.32.10 (linux-x64); SDL3.dll 3.4.20 with third_party/sdl2/flydigi.patch, built by
+#                               builder/tools/windows-x64/sdl.ps1, and SDL2.dll, sdl2-compat 2.32.74 (windows-x64)
 #   toolchain/<name>: what compiles a builder from source, and a checkout's. No builder carries them.
 #     rust                      rustc, cargo and the standard library (mise.toml's rust is the same version)
 #     glslang                   compiles the tree's own shaders (builder/crates/gen-shaders)
@@ -39,7 +40,7 @@ tool shaderc 0.10.1 linux-x64 4455abe5b4dc38bdb704444972d975eb0e2d27262d224b5732
 tool llvm-ar 23.1.5 linux-x64 89099c5a84728575efcac509e8a4a6c8654dc71192f82f54937f41f4eccaa8fc 6322067 toolchain/llvm-ar - https://git-cdn.magicbean.dev/api/packages/MagicBeanDev/generic/llvm-ar-linux-x64/23.1.5/89099c5a84728575efcac509e8a4a6c8654dc71192f82f54937f41f4eccaa8fc-llvm-ar.tar.zst https://git.magicbean.dev/api/packages/MagicBeanDev/generic/llvm-ar-linux-x64/23.1.5/89099c5a84728575efcac509e8a4a6c8654dc71192f82f54937f41f4eccaa8fc-llvm-ar.tar.zst
 tool llvm-mingw 20261104-x64-2 windows-x64 3921fc3af9963c1f3d8bbf149972bc43b33bed498f1d75d2ad1a8c3c548d3aab 49866068 tools/llvm-mingw - https://git-cdn.magicbean.dev/api/packages/MagicBeanDev/generic/llvm-mingw-windows-x64/20261104-x64-2/3921fc3af9963c1f3d8bbf149972bc43b33bed498f1d75d2ad1a8c3c548d3aab-llvm-mingw.tar.zst https://git.magicbean.dev/api/packages/MagicBeanDev/generic/llvm-mingw-windows-x64/20261104-x64-2/3921fc3af9963c1f3d8bbf149972bc43b33bed498f1d75d2ad1a8c3c548d3aab-llvm-mingw.tar.zst
 tool ffmpeg 9.0.2-dav1d-1.5.4 windows-x64 d321d7379d5c0675ade707d210da289f11204bdec8b86efefd0d2d24dde4a092 5731081 tools/ffmpeg - https://git-cdn.magicbean.dev/api/packages/MagicBeanDev/generic/ffmpeg-windows-x64/9.0.2-dav1d-1.5.4/d321d7379d5c0675ade707d210da289f11204bdec8b86efefd0d2d24dde4a092-ffmpeg.tar.zst https://git.magicbean.dev/api/packages/MagicBeanDev/generic/ffmpeg-windows-x64/9.0.2-dav1d-1.5.4/d321d7379d5c0675ade707d210da289f11204bdec8b86efefd0d2d24dde4a092-ffmpeg.tar.zst
-tool sdl 3.4.20-compat-2.32.74 windows-x64 ea35e9e0e648bd1a3d7401f869bc0aca6292df00b40ba78cb49d9aa255e0514a 1085230 tools/sdl - https://git-cdn.magicbean.dev/api/packages/MagicBeanDev/generic/sdl-windows-x64/3.4.20-compat-2.32.74/ea35e9e0e648bd1a3d7401f869bc0aca6292df00b40ba78cb49d9aa255e0514a-sdl.tar.zst https://git.magicbean.dev/api/packages/MagicBeanDev/generic/sdl-windows-x64/3.4.20-compat-2.32.74/ea35e9e0e648bd1a3d7401f869bc0aca6292df00b40ba78cb49d9aa255e0514a-sdl.tar.zst
+tool sdl 3.4.20-flydigi-compat-2.32.74 windows-x64 66e4ca519fbbc47dda9acb0503c4dd9a3fcf4035d2666e741912eaeda7f08786 1161856 tools/sdl - https://github.com/conongnang/totk-sw2-recomp/releases/download/build-tools/sdl-windows-x64-3.4.20-flydigi-compat-2.32.74.tar.zst
 tool headers v1.4.345-vulkan-sdk-1.4.341.0-v3.3.0 windows-x64 5e930ba18fb34fc4f046d95d8ec874e20e845ef9215fbc14efe4ae61abb630bb 1355730 tools/headers - https://git-cdn.magicbean.dev/api/packages/MagicBeanDev/generic/cpm-linux-x64/v1.4.345-vulkan-sdk-1.4.341.0-v3.3.0/5e930ba18fb34fc4f046d95d8ec874e20e845ef9215fbc14efe4ae61abb630bb-cpm.tar.zst https://git.magicbean.dev/api/packages/MagicBeanDev/generic/cpm-linux-x64/v1.4.345-vulkan-sdk-1.4.341.0-v3.3.0/5e930ba18fb34fc4f046d95d8ec874e20e845ef9215fbc14efe4ae61abb630bb-cpm.tar.zst
 tool rust 1.99.1 windows-x64 00eb55f0c1fd330a0f7b82d288b32648b867bd523e55039d69c5914804dd7ad5 89015764 toolchain/rust rustc-1.99.1-x86_64-pc-windows-gnullvm/rustc https://static.rust-lang.org/dist/rustc-1.99.1-x86_64-pc-windows-gnullvm.tar.xz
 tool rust 1.99.1 windows-x64 44753601667a1b201c9e2e4233d8311e2e7d3321273d6041a07e3d4e7966025b 9810636 toolchain/rust cargo-1.99.1-x86_64-pc-windows-gnullvm/cargo https://static.rust-lang.org/dist/cargo-1.99.1-x86_64-pc-windows-gnullvm.tar.xz

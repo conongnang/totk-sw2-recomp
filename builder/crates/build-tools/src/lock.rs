@@ -12,7 +12,8 @@
 //! `toolchain/<name>` what compiles a builder from source, carried by none.
 //!
 //! The first URL that gives the bytes the line names is taken; every URL is https and on the line's allowlist
-//! ([`hosts`]): Longshot's package store, or the one place upstream a tool of that name is published at.
+//! ([`hosts`]): Longshot's package store, or the one place upstream (for `sdl`, this fork's releases) a tool of that name is
+//! published at.
 
 use crate::paths::relative_ok;
 use std::path::Path;
@@ -35,9 +36,11 @@ pub const EXT: &str = ".tar.zst";
 /// The archives a line may name.
 pub const EXTS: [&str; 4] = [EXT, ".tar.xz", ".tar.gz", ".zip"];
 /// Where upstream publishes a tool as it is taken, immutable and versioned, by the tool's name.
-const UPSTREAM: [(&str, &str); 2] = [
+const UPSTREAM: [(&str, &str); 3] = [
     ("rust", "https://static.rust-lang.org/dist/"),
     ("glslang", "https://github.com/KhronosGroup/glslang/releases/download/"),
+    // (this fork's own SDL3.dll, builder/tools/windows-x64/sdl.ps1: Longshot's store takes nothing of ours)
+    ("sdl", "https://github.com/conongnang/totk-sw2-recomp/releases/download/"),
 ];
 
 /// What a URL of the tool `name` may start with: Longshot's store (its edge, then its own address), then upstream's
@@ -349,9 +352,12 @@ pub(crate) mod tests {
         let of = |name: &str, url: &str| parse(&format!("tool {name} 1 linux-x64 {sha} 7 toolchain/{name} - {url}"));
         let gl = "https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang.tar.gz";
         let rust = "https://static.rust-lang.org/dist/rustc-1.tar.xz";
-        assert!(of("glslang", gl).is_ok() && of("rust", rust).is_ok());
+        let sdl = "https://github.com/conongnang/totk-sw2-recomp/releases/download/build-tools/sdl.tar.zst";
+        assert!(of("glslang", gl).is_ok() && of("rust", rust).is_ok() && of("sdl", sdl).is_ok());
         for (name, url) in [
             ("llvm", gl),
+            ("ffmpeg", sdl),
+            ("sdl", "https://github.com/someone/totk-sw2-recomp/releases/download/build-tools/sdl.tar.zst"),
             ("glslang", rust),
             ("glslang", "https://github.com/someone/glslang/releases/download/16.6.0/glslang.tar.gz"),
             ("glslang", "https://github.com/KhronosGroup/glslang/releases/download/../../../x/y/z.tar.gz"),

@@ -30,11 +30,13 @@ finding a later agent needs.
 - **A Flydigi Apex 6 Pro's own gyroscope, with SDL's driver** (2026-12-31, the maintainer's pad; the rest is in [branch-dsu38.md](branch-dsu38.md)). With Space Station's "Allow third-party apps to take over
   mappings" on, SDL 3.4.20 takes the pad and its gyroscope works in the game, and the pad's XInput side stops. But SDL's driver goes round in a loop there: at each status that says the pad is free it lets go of it
   and takes it again, which makes the pad say so once more. The pad then sent 257 status messages a second and no input at all. SDL mended it on 2026-12-29 (03d2d4224), after 3.4.22, so no release has it.
-  With that change and the one for rumble (5bd067cf1) put into 3.4.20, the pad sends 480 to 500 readings a second; the shipped DLL, run between, none. `tools\sdl\SDL3.dll` is still the shipped one: the mended
-  build and its patch are in `work\issues-1231\i38\` (`sdl-out\`, `flydigi.patch`, `build-sdl.ps1`). **To decide: ship it, or wait for SDL's release.** Our own limit on the rumble (`rumble_spaced`) is in either way.
+  With that change and the one for rumble (5bd067cf1) put into 3.4.20, the pad sends 480 to 500 readings a second; the shipped DLL, run between, none. **Shipped since 2026-12-31** (the maintainer's decision): tools.lock's `sdl` for
+  Windows is that build, made by `builder/tools/windows-x64/sdl.ps1` with `third_party/sdl2/flydigi.patch`, on GitHub in the pre-release `build-tools`. The patch also knows the ZZZ edition's
+  number, 153, which its owner gave in issue 38 and SDL doesn't know (an unknown number gets no gyroscope): not tried on one. Back to SDL's own DLL with its first release that has the changes. Our own limit on the rumble (`rumble_spaced`) is in either way.
   With the mended DLL the maintainer played with it: at once, no reading lost, but up and down swapped with left and right. That is the pad's firmware: SDL's issue 16596 measured it on this model
   (raising the front reads -Z, a turn to the left -X), and was told on 2026-11-03 that a firmware update mends it. So no axis is changed here: it would be wrong again after the update.
   Two programs that take the pad take it from each other: test runs leave it alone (`totk_run.ps1`).
+  The maintainer has also played with a GameSir Cyclone 2, which works, and an (8BitDo) Ultimate 2, whose gyroscope works (which modes, and whether the motion came from the pad or a DSU server, is not noted).
 - **Issues come in through forms, and a script reads their logs** (2026-12-30, on GitHub since then; the program's links come with the next release). `.github/ISSUE_TEMPLATE/`
   has four forms (crash, game problem, setup problem, idea), no issue without one, and the log is a file GitHub asks for. The crash window and the Insert menu's
   Bug report open their form filled in (`names.rs`, `bug_report.rs`; `tests/test_issue_forms.py` keeps both sides together): the crash window's

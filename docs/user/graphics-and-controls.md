@@ -423,6 +423,12 @@ page. The address is 127.0.0.1:26760 for a program on this PC; for a phone, type
 the row says whether the server answers. The buttons and the vibration stay with the controller, and a connected controller
 that has a gyroscope of its own is used before the server.
 
+**Flydigi Apex 6 and Apex 6 Pro:** on Windows the game can read the controller's own gyroscope, with no other program. In
+Flydigi Space Station turn on **Allow third-party apps to take over mappings**, and update the controller's firmware there:
+with older firmware up and down are swapped with left and right. The game then takes the whole controller and sends it the
+rumble itself, so Flydigi's X-Haptics, which works from XInput, may do nothing meanwhile. To keep X-Haptics, leave that
+setting off and use a DSU server, as above. Close other programs that take the controller, such as Steam.
+
 **The Switch 2 Pro Controller over USB or Bluetooth:** the game reads it itself, with its motion
 sensor and rumble. Choose its own Layout preset for its buttons and icons; its Home button opens this menu (**Controller
 menu button**). Close Steam and any bridge program first: only one program can have the controller. Over Bluetooth
