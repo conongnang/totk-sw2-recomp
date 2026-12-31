@@ -89,6 +89,20 @@ song playing back) and in the Insert menu. While the director has R2 its effect 
 loses life and has some left (the director's impact, counted by `game_core::triggers::Hits`). The
 effects are on the physical R2, whatever it is bound to. The game's input is never changed.
 
+**The bow and the shield in TotK** (`totk_dualsense_triggers=`, off by default, under HD Haptics;
+[`host/totk_triggers.c`](../../../host/totk_triggers.c)) use the same director. While a DualSense asks, the game's thread
+reads Link's five action verbs and the open screens (`hos_totk_menu_open`) at each read of the pad and leaves the answer for
+the pads' thread. A bow drawn (verbs 58, 59, 205) is RenHDrum's bow on R2. The first verb becoming 160, 151 or 162, a blow on
+the shield, is its knock on L2 (50 ms; 0.6 for 160, else 1). Both triggers are let go, the vibration's kicks too
+(`RhGame.mute`), with a menu, the map, a strip, the Purah Pad's camera or a dialogue box open, in the scope, while Link talks,
+with no Link, while the window is not in front or the Insert menu is open, in Pause in background, and when the game has not
+read its pad for 500 ms. A Vibration strength below 100 % makes the director's effects weaker (`effect_soften`). With the row
+off the triggers are as before it. `HOS_TOTK_TRIGGER_LOG=1` logs each change and the effects, without a DualSense too.
+
+**A game that crashed or was ended** leaves a DualSense's triggers as they were. The builder, which has the pads, keeps
+which of them has an effect (`triggers_after` in
+[`build_core::pads`](../../../builder/crates/build-core/src/pads.rs)) and sends Off to both when the game's session ends.
+
 **The controller speaker over Bluetooth:** with HD Haptics on, a Bluetooth DualSense's report `0x36` carries the
 [Controller speaker](switches.md)'s sounds too: `host/pad_speaker.c` hands its mono mix to RenHDrum
 (`rh_bt_speaker_write`, `renhdrum_game_audio_push`), which filters, limits and Opus-encodes it. The speaker's volume
@@ -421,6 +435,7 @@ controller and the reports they send (opened for reading alone), and with `--sdl
 | Check | Covers |
 |---|---|
 | `tests/test_stick_rest.py`, `tests/test_stick_inversion_rest.py`, `tests/test_stick_dead_zone.py` | Rest detection, inversion and dead zones |
+| `tests/test_totk_triggers.py` | TotK's bow and shield on a DualSense's triggers, in the bytes sent; both let go on every way out |
 | `tests/test_trigger_rest.py` | A trigger presses only once seen let go; one held for good never does |
 | `tests/test_stick_range.py` | The Stick range row and its scaling, its option number against the enums' values |
 | `tests/test_display_pointer.py` | Pointer sampling and consumption on both hosts, DPI ratios, concurrent samples |

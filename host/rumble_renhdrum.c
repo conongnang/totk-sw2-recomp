@@ -134,6 +134,7 @@ typedef struct {
     int holds[2];       /* (its effect is on L2, R2: the reactive trigger waits there) */
     uint8_t sent[2][11];
     int hits;           /* (the game's count of Link's hits, as last seen) */
+    int knocks;         /* (and of the blows his shield took, 0 not told) */
 } Aim;
 static void aim_drop(Aim *a) {   /* (lk held) */
     if (a->d) rh.trigger_director_destroy(a->d);
@@ -372,6 +373,22 @@ int rh_usb_speaker(int want, int gain) {
     ReleaseSRWLockExclusive(&life);
     return sent;
 }
+/* A trigger effect at a share of its strength: the 3 bits each of the ten zones has (feedback, vibration), or the one
+   strength of a weapon's; each stays at least the weakest there is */
+static void effect_soften(uint8_t e[11], int percent) {
+    if (e[0] == 0x25) {
+        const int v = ((e[3] & 7) + 1) * percent / 100;
+        e[3] = (uint8_t)(v > 1 ? v - 1 : 0);
+    } else if (e[0] == 0x21 || e[0] == 0x26) {
+        uint32_t all = (uint32_t)e[3] | (uint32_t)e[4] << 8 | (uint32_t)e[5] << 16 | (uint32_t)e[6] << 24, out = 0;
+        for (int z = 0; z < 10; z++) {
+            if (!((e[1] | e[2] << 8) >> z & 1)) continue;
+            const int v = ((int)(all >> 3 * z & 7) + 1) * percent / 100;
+            out |= (uint32_t)(v > 1 ? v - 1 : 0) << 3 * z;
+        }
+        for (int i = 0; i < 4; i++) e[3 + i] = (uint8_t)(out >> 8 * i);
+    }
+}
 /* (lk held) Both triggers as the director has them: R2 for what Link holds on ZR, L2 a pulse as he is hit. A bit per side
    (1 L2, 2 R2) for each whose 11 bytes in effect changed. a->holds says whether a trigger is still the director's (the
    reactive trigger's effects are then left out there). Without a game (game->aware 0: the row off), nothing, and each
@@ -390,6 +407,7 @@ static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_
         if (!a->d) return 0;
         for (int s = 0; s < 2; s++) memcpy(a->sent[s], off, sizeof off);
         a->hits = game->hits;
+        a->knocks = game->knocks;
     }
     if (game->quiet != a->quiet) {   /* (a menu, a load, the ocarina: both triggers let go; items again after) */
         for (int s = 0; s < 2; s++)
@@ -406,6 +424,11 @@ static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_
         a->hits = game->hits;
         if (!game->quiet) rh.trigger_director_intent(a->d, 0, RENHDRUM_INTENT_IMPACT, 1.0f, ms);
     }
+    if (game->knocks != a->knocks) {   /* (a count that starts or ends, 0 on one side, is no blow) */
+        if (game->knocks && a->knocks && !game->quiet)
+            rh.trigger_director_intent(a->d, 0, RENHDRUM_INTENT_KNOCK, (float)game->knock / 100.0f, ms);
+        a->knocks = game->knocks;
+    }
     rh.trigger_director_item(a->d, 1, (uint8_t)game->item);
     rh.trigger_director_ammo(a->d, 1, game->ammo);
     rh.trigger_director_pull(a->d, 1, (float)depth / 255.0f, ms);
@@ -414,7 +437,10 @@ static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_
         uint8_t out[11];
         if (rh.trigger_director_tick(a->d, (uint8_t)s, ms, out) != 1) continue;   /* (nothing new: held, or never had it) */
         a->holds[s] = out[0] != off[0];
-        if (!memcmp(out, a->sent[s], sizeof out)) continue;
+        if (game->strength > 0 && game->strength < 100) effect_soften(out, game->strength);
+        /* (the director says Off again after 100 and 250 ms, in case the first was lost: passed on where the vibration's
+           kicks are let go too, so it cuts none short) */
+        if (!memcmp(out, a->sent[s], sizeof out) && !(game->mute && !a->holds[s])) continue;
         memcpy(a->sent[s], out, sizeof out);
         memcpy(effect[s], out, sizeof out);
         changed |= 1 << s;
@@ -431,16 +457,13 @@ static void trigger_put(Link *l, int usb, int side, const uint8_t effect[11], ui
         memcpy(l->state + at, effect, 11);
     }
 }
-void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game) {
-    if (!rh_ok || !pad || !hd_on) return;
-    Link *l = link_of(cable, pad);
-    const int usb = l != NULL;
-    if (!l) l = link_of(air, pad);
-    if (!l) return;
+/* One DualSense's triggers at this poll: the effects blocks to send now (a cable's), how many */
+static int triggers_next(Link *l, int usb, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game,
+                         uint8_t send[4][RH_EFFECTS]) {
     const uint32_t ms = (uint32_t)(now / 1000000);
     const int depth[2] = {left_depth < 0 ? 0 : left_depth > 255 ? 255 : left_depth,
                           right_depth < 0 ? 0 : right_depth > 255 ? 255 : right_depth};
-    uint8_t send[4][RH_EFFECTS];
+    const int mute = game && game->mute;
     int sends = 0;
     AcquireSRWLockExclusive(&lk);
     uint8_t aimed[2][11];
@@ -454,15 +477,43 @@ void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int
         const bool fresh = fed[s] != l->seen[s];
         l->seen[s] = fed[s];
         uint8_t effect[11];
-        /* (the reactive trigger runs on while the director has this one, so it is current when it is its own again) */
-        if (rh.tri_trigger_update(l->tri[s], ms, (uint8_t)depth[s], last[s][0], last[s][1], last[s][2], last[s][3], fresh,
-                                  effect) != 1)
+        /* (the reactive trigger runs on while the director has this one, so it is current when it is its own again; muted,
+           it is told of no pull and no vibration, and lets go) */
+        if (rh.tri_trigger_update(l->tri[s], ms, mute ? 0 : (uint8_t)depth[s], mute ? 0.0f : last[s][0], last[s][1],
+                                  mute ? 0.0f : last[s][2], last[s][3], fresh, effect) != 1)
             continue;
         if (l->aim.holds[s] || held_before[s]) continue;
         trigger_put(l, usb, s, effect, send, &sends);
     }
     ReleaseSRWLockExclusive(&lk);
+    return sends;
+}
+void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game) {
+    if (!rh_ok || !pad || !hd_on) return;
+    Link *l = link_of(cable, pad);
+    const int usb = l != NULL;
+    if (!l) l = link_of(air, pad);
+    if (!l) return;
+    uint8_t send[4][RH_EFFECTS];
+    const int sends = triggers_next(l, usb, now, left_depth, right_depth, other_held, game, send);
     for (int i = 0; i < sends; i++) send_effects(pad, send[i]);
+}
+void rh_ds_triggers_said(int64_t now, int left_depth, int right_depth, const RhGame *game) {
+    static Link nobody;
+    if (!rh_load()) return;
+    if (!nobody.tri[0]) {
+        AcquireSRWLockExclusive(&lk);
+        tri_pair(nobody.tri, 1);
+        ReleaseSRWLockExclusive(&lk);
+    }
+    uint8_t send[4][RH_EFFECTS];
+    const int sends = triggers_next(&nobody, 1, now, left_depth, right_depth, 0, game, send);
+    for (int i = 0; i < sends; i++) {
+        const int r2 = send[i][0] & 0x04;
+        const uint8_t *e = send[i] + (r2 ? 10 : 21);
+        hos_log("dualsense triggers: %s %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x", r2 ? "R2" : "L2", e[0], e[1],
+                e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10]);
+    }
 }
 
 /* ---- a DualSense on a cable: its sound card's third and fourth channels are the voice coils ---- */

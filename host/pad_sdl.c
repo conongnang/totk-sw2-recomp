@@ -30,6 +30,7 @@
 #include "vibration.h"
 #include "prompts_parts.h"   /* (hos_prompts_face_of_type) */
 #include "rumble_renhdrum.h"
+#include "totk_triggers.h"   /* (a DualSense's triggers in TotK) */
 #include "../third_party/renhdrum/include/renhdrum.h"   /* (RENHDRUM_ITEM_*) */
 #include "pad_speaker.h"
 #include "hos_motion.h"
@@ -1002,6 +1003,14 @@ static void pads_poll(void) {
                 hos_log_at(HOS_LOG_DEBUG, "vibration: R2: RenHDrum item %d on ZR, ammunition %d", aim.item, aim.ammo);
             }
         }
+        /* (totk) the row "DualSense triggers: bow and shield" (host/totk_triggers.c), and its log for a run without one */
+        const int totk_triggers = HOS_SETTING(totk_dualsense_triggers, 0) != 0 && HOS_SETTING(dualsense_hd_haptics, 1) != 0;
+        if (totk_triggers && hos_totk_trigger_log()) {
+            RhGame said = aim;
+            int depth[2];
+            hos_totk_trigger_depths(depth);
+            if (hos_totk_triggers(now, paused, strength, &said)) rh_ds_triggers_said(now, depth[0], depth[1], &said);
+        }
         rumble_strength(testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_low,
                         testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_high, strength, motors);
         uint8_t side[3][4];   /* (the HD rumble pads': each side's bytes, then both merged for a single Joy-Con) */
@@ -1133,6 +1142,7 @@ static void pads_poll(void) {
                 /* (HD Haptics' triggers: how far each is pulled, 0 to 255, and whether another button is held) */
                 const int lt = pull[0], rt = pull[1];
                 aim.hits = hits;
+                if (totk_triggers) hos_totk_triggers(now, paused, strength, &aim);
                 rh_ds_triggers(gc, now, lt > 0 ? lt * 255 / 32767 : 0, rt > 0 ? rt * 255 / 32767 : 0,
                                (sig & 0xFFFFFFFFULL) != 0, &aim);
                 continue;

@@ -434,6 +434,20 @@ abi = ["host"]
 place = { tab = "controls", section = "controller", order = 95 }
 
 [[settings]]
+id = "totk_dualsense_triggers"
+hideWhen = "!game.totk"   # (host/totk_triggers.c reads the bow and the shield from TotK alone)
+switch = "HOS_TOTK_DUALSENSE_TRIGGERS"
+type = "toggle"
+default = false
+label = "DualSense triggers: bow and shield"
+help = "R2 gets heavier as you draw the bow, and L2 knocks back when your shield takes a hit. Both let go in menus, on the map, in dialogue and when you leave the game. Vibration strength below 100% makes them lighter. Off: L2 and R2 follow the vibration alone."
+shownIf = "dualsense_hd_haptics"
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "controls", section = "controller", order = 94 }
+
+[[settings]]
 id = "dualsense_light_bar"
 hideWhen = "game.totk"   # (Link's hearts are read from Ocarina of Time alone)
 type = "toggle"

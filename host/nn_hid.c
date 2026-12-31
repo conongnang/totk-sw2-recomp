@@ -57,6 +57,7 @@ _Static_assert(sizeof(HosMotionState) == sizeof(((MovieMotion *)0)->v), "a motio
 #include "../third_party/renhdrum/include/renhdrum.h"   /* (RENHDRUM_ITEM_*: game_trigger_state's item on ZR) */
 #include "pad_mods.h"   /* (the mods' controller: hos_pad_hook, hos_pointer_held) */
 #include "totk_menu.h"   /* (the mouse in TotK's own menus) */
+void hos_totk_triggers_read(int counts, uint64_t buttons);   /* (totk_triggers.c: a DualSense's triggers) */
 #include "game_settings.h"   /* the game's settings snapshot */
 /* Controller in background (system/controls), off while Pause in background (system/gameplay) is on: a held game is not
    played from behind (host/background_pause.c) */
@@ -1843,6 +1844,7 @@ static void npad_states(Ctx *c) {
     }
     if (connected) oc_track(word);   /* (the note buttons of the try, for the songs: game-core's ocarina) */
     game_menu_input(word);
+    if (connected) hos_totk_triggers_read(input_in_front && !hos_input_held(), word);
     if (connected) __atomic_store_n(&hos_hid_given, word, __ATOMIC_RELAXED);   /* (read as an AtomicU64: host-sys's buttons_given) */
     int64_t s = ++sampling;
     for (int i = 0; i < count; i++) {

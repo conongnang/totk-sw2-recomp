@@ -171,6 +171,8 @@
  "Controller only": "仅手柄",
  "Controller sounds": "手柄声音",
  "DualSense game-aware triggers": "DualSense 游戏联动扳机",
+ "DualSense triggers: bow and shield": "DualSense 扳机：弓与盾",
+ "R2 gets heavier as you draw the bow, and L2 knocks back when your shield takes a hit. Both let go in menus, on the map, in dialogue and when you leave the game. Vibration strength below 100% makes them lighter. Off: L2 and R2 follow the vibration alone.": "拉弓越满，R2 越重；盾牌挡下攻击时，L2 会回弹。在菜单、地图、对话中以及离开游戏时，两者都会松开。振动强度低于 100% 时力度更轻。关闭：L2 和 R2 只跟随振动。",
  "DualSense light bar and mic light": "DualSense 光条与麦克风灯",
  "Swap": "互换",
  "Swap A/B": "A/B互换",

@@ -130,6 +130,7 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "drs_min_scale": "&opts.drs_min_scale",
     "dualsense_hd_haptics": "&opts.ds_hd_haptics",
     "dualsense_hd_triggers": "&opts.ds_hd_triggers",
+    "totk_dualsense_triggers": "&opts.totk_dualsense_triggers",
     "dualsense_light_bar": "&opts.dualsense_light_bar",
     "touchpad_map_pause": "&opts.touchpad_map_pause",
     "hookshot_deep_fire": "&opts.hookshot_deep_fire",

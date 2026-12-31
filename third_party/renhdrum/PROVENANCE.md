@@ -9,7 +9,9 @@ These are the files of <https://github.com/trzz1214/RenHDrum> at the **v0.7.1** 
 `3ac5751ad5e033efb13e1f30433df767f19f992f`) that the library is built from, unmodified: `Cargo.toml`, `Cargo.lock` (no
 dependency the library links; one build dependency, the `cc` crate, with the two it needs), `build.rs`, `src/`,
 `include/renhdrum.h` (the C ABI `host/rumble_renhdrum.c` calls; `RENHDRUM_VERSION 0x000701`), the licences and the notice. Its tests, examples, documentation and integrations are left out, and so are the
-repository's GPL-3.0-or-later parts (`integrations/brontide`, `integrations/recomp-c/reference`).
+repository's GPL-3.0-or-later parts (`integrations/brontide`, and in `integrations/recomp-c/reference` the patches for
+Longshot, DKB Recomp and Hookshot). The TotK Recomp patch in that folder is under TotK Recomp's MIT licence, as
+`integrations/recomp-c/README.md` says; `host/totk_triggers.c` takes which of the game's action verbs mean what from it.
 
 `vendor/opus/` (libopus 1.5.2, BSD 3-clause, which `build.rs` compiles for the DualSense's Bluetooth speaker) is left
 out: the game already compiles the same release from `third_party/opus` (licence `third_party/opus/COPYING`), and its

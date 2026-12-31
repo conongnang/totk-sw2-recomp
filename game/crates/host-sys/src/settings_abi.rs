@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x01e0ba2336ab0dd0;
+pub const LAYOUT: u64 = 0x8339144dcea19b0b;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -53,6 +53,7 @@ pub struct LsSettings {
     pub rumble_strength: i32,
     pub dualsense_hd_haptics: i32,
     pub dualsense_hd_triggers: i32,
+    pub totk_dualsense_triggers: i32,
     pub dualsense_light_bar: i32,
     pub touchpad_map_pause: i32,
     pub hookshot_deep_fire: i32,
@@ -350,7 +351,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub static SETTINGS: [(&str, &str, &[&str], bool); 324] = [
+pub static SETTINGS: [(&str, &str, &[&str], bool); 325] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -384,6 +385,7 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 324] = [
     ("rumble_strength", "int", &["host"], false),
     ("dualsense_hd_haptics", "int", &["host"], false),
     ("dualsense_hd_triggers", "int", &["host"], false),
+    ("totk_dualsense_triggers", "int", &["host"], false),
     ("dualsense_light_bar", "int", &["host"], false),
     ("touchpad_map_pause", "int", &["host"], false),
     ("hookshot_deep_fire", "int", &["host"], false),
@@ -721,6 +723,7 @@ impl LsSettings {
             rumble_strength: 0,
             dualsense_hd_haptics: 0,
             dualsense_hd_triggers: 0,
+            totk_dualsense_triggers: 0,
             dualsense_light_bar: 0,
             touchpad_map_pause: 0,
             hookshot_deep_fire: 0,
@@ -1055,6 +1058,7 @@ impl LsSettings {
             "rumble_strength" => self.rumble_strength = v,
             "dualsense_hd_haptics" => self.dualsense_hd_haptics = v,
             "dualsense_hd_triggers" => self.dualsense_hd_triggers = v,
+            "totk_dualsense_triggers" => self.totk_dualsense_triggers = v,
             "dualsense_light_bar" => self.dualsense_light_bar = v,
             "touchpad_map_pause" => self.touchpad_map_pause = v,
             "hookshot_deep_fire" => self.hookshot_deep_fire = v,
@@ -1387,6 +1391,7 @@ impl LsSettings {
             "rumble_strength" => self.rumble_strength,
             "dualsense_hd_haptics" => self.dualsense_hd_haptics,
             "dualsense_hd_triggers" => self.dualsense_hd_triggers,
+            "totk_dualsense_triggers" => self.totk_dualsense_triggers,
             "dualsense_light_bar" => self.dualsense_light_bar,
             "touchpad_map_pause" => self.touchpad_map_pause,
             "hookshot_deep_fire" => self.hookshot_deep_fire,

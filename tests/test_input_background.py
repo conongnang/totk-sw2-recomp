@@ -183,6 +183,7 @@ void hos_totk_aim_buttons(int held) { (void)held; }   /* (host/totk_camera.c: ZR
 enum { HOS_TOTK_MENU_NONE, HOS_TOTK_MENU_POINTER, HOS_TOTK_MENU_MAP, HOS_TOTK_MENU_TALK };
 static int totk_menu, totk_menu_kbm, totk_menu_used;
 static uint64_t totk_menu_taps;
+void hos_totk_triggers_read(int counts, uint64_t given) { (void)counts; (void)given; }   /* (host/totk_triggers.c) */
 static int64_t mouse_hand;
 int64_t hos_mouse_hand_ns(void) { return mouse_hand; }   /* (display.c) */
 int hos_totk_menu_read(int used, int kbm, int script, uint64_t *taps, int32_t stick[4]) {

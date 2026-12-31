@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x01e0ba2336ab0dd0ull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0x8339144dcea19b0bull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -49,6 +49,7 @@ typedef struct LsSettings {
     int32_t rumble_strength;                 /* rumble_strength (controls: host) */
     int32_t dualsense_hd_haptics;            /* dualsense_hd_haptics (controls: host) */
     int32_t dualsense_hd_triggers;           /* dualsense_hd_triggers (controls: host) */
+    int32_t totk_dualsense_triggers;         /* totk_dualsense_triggers (controls: host) */
     int32_t dualsense_light_bar;             /* dualsense_light_bar (controls: host) */
     int32_t touchpad_map_pause;              /* touchpad_map_pause (controls: host) */
     int32_t hookshot_deep_fire;              /* hookshot_deep_fire (controls: host) */
@@ -378,6 +379,7 @@ typedef struct LsSettings {
     X(rumble_strength, "rumble_strength") \
     X(dualsense_hd_haptics, "dualsense_hd_haptics") \
     X(dualsense_hd_triggers, "dualsense_hd_triggers") \
+    X(totk_dualsense_triggers, "totk_dualsense_triggers") \
     X(dualsense_light_bar, "dualsense_light_bar") \
     X(touchpad_map_pause, "touchpad_map_pause") \
     X(hookshot_deep_fire, "hookshot_deep_fire") \

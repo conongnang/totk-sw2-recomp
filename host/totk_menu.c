@@ -719,6 +719,23 @@ int hos_totk_menu_read(int used, int kbm, int script, uint64_t *taps, int32_t st
     return state;
 }
 
+/* (host/totk_triggers.c) 1 while one of the game's screens has the player: the map, a dialogue box, the Purah Pad's camera, a
+   quick strip, or any screen with the focus box. Read as often as the menus' mouse reads them, whatever its rows say */
+int hos_totk_menu_open(void) {
+    static Screens at;   /* (menu_lock) */
+    static int64_t scanned;
+    static int open;
+    AcquireSRWLockExclusive(&menu_lock);
+    const int64_t now = hos_now_ns();
+    if (!scanned || now - scanned >= SCAN_NS) {
+        scanned = now, scan(&at);
+        open = at.map || at.strip || at.camera || at.talk || focus_now().screen;
+    }
+    const int is = open;
+    ReleaseSRWLockExclusive(&menu_lock);
+    return is;
+}
+
 /* (prompts.c hos_prompts_live) The keys the button pictures show, one a Switch button in HOS_SW_*'s order, where the mouse has
    the menu: its buttons as they are there (pictures_of), not what they do in play */
 void hos_totk_menu_keys(int *key) {

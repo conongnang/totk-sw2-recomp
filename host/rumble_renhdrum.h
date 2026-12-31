@@ -26,8 +26,15 @@ typedef struct {
     int item;    /* RenHDrum's RENHDRUM_ITEM_* for what Link holds on ZR */
     int ammo;    /* its ammunition, -1 when it has none or it is not known */
     int hits;    /* how many times Link has been hit so far: L2 pulses as it grows */
+    /* (TotK's, host/totk_triggers.c; all 0 without them) */
+    int mute;    /* the kicks from the vibration are let go too */
+    int knocks;  /* how many blows the shield has taken, from 1 (0: not told): L2 knocks back as it grows */
+    int knock;   /* how hard the last was, percent */
+    int strength;   /* below 100, how hard the director's effects push, percent (the Vibration strength); 0: as made */
 } RhGame;
 void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game);
+/* (HOS_TOTK_TRIGGER_LOG) the same for a DualSense that is not there: what one on a cable would be sent, in the log */
+void rh_ds_triggers_said(int64_t now, int left_depth, int right_depth, const RhGame *game);
 
 /* the player's other choices, each poll */
 typedef struct {

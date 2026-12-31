@@ -8,6 +8,7 @@ enum { HOS_TOTK_MENU_NONE, HOS_TOTK_MENU_POINTER, HOS_TOTK_MENU_MAP, HOS_TOTK_ME
 int hos_totk_menu_read(int used, int kbm, int script, uint64_t *taps, int32_t stick[4]);
 void hos_totk_menu_clicks(int state, int counts[2], uint64_t *taps);
 void hos_totk_menu_keys(int *key);
+int hos_totk_menu_open(void);   /* 1 while a menu, the map, a strip, the Purah Pad's camera or a dialogue box is open */
 int hos_totk_quickload_running(void);                                  /* (totk_quicksave.c) */
 /* (nn_hid.c) the input script's pointer: 1 with a place (PX=, PY=, the picture as 1920x1080), the buttons held
    (HOS_MOUSE_*) and the wheel's notches since the last call */

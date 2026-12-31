@@ -33,6 +33,7 @@ the details and what changed.
 | `host/swkbd_window.c`, `host/swkbd_field.h` | `runtime/swkbd_win.c`, `runtime/swkbd_sdl.c` | after them, written anew; the copyright line in `swkbd_window.c` |
 | `host/totk_camera.c` | `runtime/mouse_direct.c`, patch set `mouse_direct`; `runtime/freecam.c`, patch set `freecam` | adapted; the copyright line in its header |
 | `host/totk_menu.c` | `runtime/menu_cursor.c`, the wheel and clicks of `runtime/input.c` (`dec303ba`), the former itself from [Weeping of the Empire](https://github.com/daniel-madrid-07/weeping-of-the-empire) `engine/runtime/totk_menu_cursor.cpp` (`df0586cd`; MIT, Copyright (c) 2026 daniel-madrid-07) | adapted; both copyright lines and the MIT text in its header |
+| `host/totk_triggers.c` | `runtime/totk_trigger.c` and `input_player_verbs` of `runtime/input.c`, which are not in TotK Recomp itself but in [RenHDrum](https://github.com/trzz1214/RenHDrum)'s patch for it (`integrations/recomp-c/reference/totk-reference.patch`, `v0.7.1`, MIT as TotK Recomp) | the verbs' meanings and the read; written anew; the copyright line in its header |
 | `host/totk_display.c` | `runtime/resolution.c`, patch sets `output`, `scene`, `aspect`, `fov`, `mapview` | its method, written anew |
 | `host/totk_layout.c` | `tools/ultrawide_layout.py` | a C port |
 | `host/totk_dynres.c` | `runtime/resolution.c` `res_dynres_live`, patch set `fixres` | its method, written anew; the copyright line in its header |

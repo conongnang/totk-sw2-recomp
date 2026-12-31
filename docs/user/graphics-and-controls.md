@@ -146,6 +146,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | Vibration strength | 25% to 200%, in steps of 25 | 100% |
 | | Test vibration | an action: Confirm buzzes the controller used last; the value says what plays it | Motors |
 | | DualSense HD Haptics | Off, On | On |
+| | DualSense triggers: bow and shield | Off, On (with DualSense HD Haptics on) | Off |
 | | Touchpad opens Map and Pause | Off, On | Off |
 | | Motion | Opens the Motion page: Motion controls (Off, On; On), Motion sensitivity X (10% to 600%) and Y (10% to 300%, in steps of 10; 100%), Invert motion X and Y (Off, On; Off), Motion deadzone (Low, Standard, High; Standard), Motion from a DSU server (Off, On; Off), and while it is on DSU server address (127.0.0.1:26760) and DSU server controller (Auto, 1 to 4; Auto) | |
 | | DualSense: accent each note | Off, On | On |
@@ -351,6 +352,10 @@ pages of the Mods tab.
   grips, still experimental; any other its two motors); Basic plays the two motors on every controller.
   **Test vibration** says what plays the controller you used last. **DualSense HD Haptics** (on) adds the DualSense's
   speaker and its L2/R2 to that: soft taps from the speaker, and a kick in a trigger you hold when something hits.
+- **DualSense triggers: bow and shield** (off): R2 gets heavier the further you draw the bow and lets go on the shot, and L2
+  knocks back once when your shield takes a hit, harder for a heavy one. Both let go in menus, on the map, in dialogue, in
+  the scope and the camera, and when another window is in front or the game closes. A **Vibration strength** below 100% makes
+  them lighter. It works on a cable and over Bluetooth, and does nothing on other controllers.
 - **Touchpad opens Map and Pause** (off): the left half of a DualSense or DualShock 4 touchpad presses Minus, the right
   half Plus, and the touchpad no longer opens the menu.
 - **Lift weak rumble** makes faint vibration easier to feel, and **Xbox direct rumble** (off) mixes the game's vibration

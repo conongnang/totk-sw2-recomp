@@ -105,6 +105,10 @@ the wheel and dialogue clicks of its `runtime/input.c` @ `dec303ba` (github.com/
 Changed: the addresses and offsets read in the Switch 2 main, the code's words and the BoxCursorMgr checked before
 anything is written, a list that does not hold together refused, Longshot's window pointer, the input script's pointer,
 the middle button. The notice is in the file.
+`totk_triggers.c` (a DualSense's triggers for the bow and the shield) takes which action verbs mean what, and the way to
+them in the game's memory, from `runtime/totk_trigger.c` and `input_player_verbs` in RenHDrum's `integrations/recomp-c/reference/totk-reference.patch` @ `v0.7.1`
+(github.com/trzz1214/RenHDrum), a change for TotK Recomp that RenHDrum's README puts under TotK Recomp's licence (MIT,
+Copyright (c) 2026 Valiantsin Dzerakh); the addresses were found in the Switch 2 main, the code is written anew.
 `totk_display.c` (TotK's picture at the Output resolution and the screen's shape, the camera's aspect ratio and field
 of view with Vert+, the full map's view bounds) follows the method of TotK Recomp's `runtime/resolution.c` and its patch
 sets `output`, `scene`, `aspect`, `fov` and `mapview` (github.com/valentderah/totk-pc-recomp; MIT, Copyright (c) 2026

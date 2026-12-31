@@ -386,6 +386,30 @@ impl Out {
     }
 }
 
+/// A DualSense's effects block that lets both triggers go (its flags name the two; mode 5 is no effect).
+const TRIGGERS_OFF: [u8; DS5_EFFECTS] = {
+    let mut b = [0; DS5_EFFECTS];
+    b[0] = 0x0c;
+    b[10] = 5;
+    b[21] = 5;
+    b
+};
+
+/// Which of a DualSense's triggers have an effect on them after this output (1 R2, 2 L2), `held` before it: its effects
+/// block, alone or in the Bluetooth report 0x36, says so for each trigger its first byte names.
+fn triggers_after(held: u8, o: &Out) -> u8 {
+    let block = match o.op {
+        op::EFFECT if o.data.len() == DS5_EFFECTS => &o.data[..],
+        op::HID_WRITE if o.data.len() == 398 && o.data[0] == 0x36 => &o.data[13..],
+        _ => return held,
+    };
+    [(0x04, 10, 1), (0x08, 21, 2)].iter().fold(held, |h, &(flag, at, bit)| match block[0] & flag {
+        0 => h,
+        _ if matches!(block[at], 0 | 5) => h & !bit,
+        _ => h | bit,
+    })
+}
+
 /// What kind of pad one is, kept from when it was opened: SDL's type and its USB ids.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kind {
@@ -607,6 +631,8 @@ pub struct Session<'a, D: Devices> {
     kinds: [Kind; PADS_MAX],
     enabled: [u32; PADS_MAX],
     virtual_pad: [bool; PADS_MAX],
+    /// A DualSense's triggers the game left an effect on ([`triggers_after`]).
+    held: [u8; PADS_MAX],
     scan: Option<u64>,
     open_failures: OpenFailures,
     holds: bool,
@@ -627,6 +653,7 @@ impl<'a, D: Devices> Session<'a, D> {
             pads: [None; PADS_MAX],
             kinds: [Kind::default(); PADS_MAX],
             enabled: [0; PADS_MAX],
+            held: [0; PADS_MAX],
             virtual_pad: [false; PADS_MAX],
             scan: None,
             open_failures: OpenFailures::default(),
@@ -669,7 +696,7 @@ impl<'a, D: Devices> Session<'a, D> {
             if let Some(p) = self.pads[i]
                 && !dev.connected(p)
             {
-                Self::let_go(dev, p);
+                Self::let_go(dev, p, std::mem::take(&mut self.held[i]));
                 self.pads[i] = None;
                 self.enabled[i] = 0;
             }
@@ -777,10 +804,14 @@ impl<'a, D: Devices> Session<'a, D> {
         (OK, snapshot(&out, motion, dev.server(req.server)))
     }
 
-    /// A pad closed, its HID handle and jack reader first (SDL may give its address to the next pad).
-    fn let_go(dev: &D, p: usize) {
+    /// A pad closed, its HID handle and jack reader first (SDL may give its address to the next pad). A DualSense keeps
+    /// its last trigger effect until it is told another: one a game that crashed or was ended left on (`held`) goes off.
+    fn let_go(dev: &D, p: usize, held: u8) {
         dev.hid_close(p);
         dev.jack_close(p);
+        if held != 0 {
+            dev.effect(p, &TRIGGERS_OFF);
+        }
         dev.close(p);
     }
 
@@ -801,6 +832,7 @@ impl<'a, D: Devices> Session<'a, D> {
             return (crate::files_rules::result::POLICY, Vec::new());
         }
         let done = |ok: bool| (if ok { OK } else { FAILED }, Vec::new());
+        self.held[i] = triggers_after(self.held[i], &o);
         match o.op {
             op::EFFECT => done(dev.effect(p, &o.data)),
             op::TRIGGERS => done(dev.rumble_triggers(p, o.a as u16, o.b as u16, o.c)),
@@ -821,8 +853,10 @@ impl<'a, D: Devices> Session<'a, D> {
 
 impl<D: Devices> Drop for Session<'_, D> {
     fn drop(&mut self) {
-        for p in self.pads.iter().flatten() {
-            Self::let_go(self.dev, *p);
+        for (p, held) in self.pads.iter().zip(self.held) {
+            if let Some(p) = p {
+                Self::let_go(self.dev, *p, held);
+            }
         }
         if self.holds {
             self.dev.motion_end();
@@ -2307,6 +2341,55 @@ mod tests {
         }
         let closed: Vec<(usize, &str)> = fake.outs.borrow().iter().map(|(p, w, _)| (*p, *w)).collect();
         assert_eq!(closed.len(), 6, "the session's end lets go of every pad's handle and reader: {closed:?}");
+    }
+
+    #[test]
+    fn a_dualsense_s_triggers_are_let_go_when_the_game_is_gone() {
+        let _one = serial();
+        // (flags, R2's mode, L2's mode), on the cable and in the Bluetooth report
+        let block = |flags: u8, r2: u8, l2: u8| {
+            let mut b = [0u8; 47];
+            (b[0], b[10], b[21]) = (flags, r2, l2);
+            b
+        };
+        let bluetooth = |b: [u8; 47]| {
+            let mut r = report(0x36, 398);
+            r[13..60].copy_from_slice(&b);
+            r
+        };
+        let effect = |b: [u8; 47]| out(1, op::EFFECT, &b);
+        let write = |b: [u8; 47]| out(1, op::HID_WRITE, &bluetooth(b));
+        let cases: [(&str, Vec<Out>, bool); 8] = [
+            ("nothing was sent", vec![], false),
+            ("a bow drawn", vec![effect(block(4, 0x21, 0))], true),
+            ("a bow let go", vec![effect(block(4, 0x21, 0)), effect(block(4, 5, 0))], false),
+            ("L2 let go, R2 not", vec![effect(block(12, 0x21, 0x21)), effect(block(8, 0, 5))], true),
+            ("the light bar's block names no trigger", vec![effect(block(4, 0x21, 0)), effect(block(0, 0, 0))], true),
+            ("over Bluetooth", vec![write(block(12, 0x21, 5))], true),
+            ("over Bluetooth, let go", vec![write(block(12, 0x21, 5)), write(block(12, 5, 5))], false),
+            ("the plain Bluetooth report", vec![out(1, op::HID_WRITE, &report(0x32, 142))], false),
+        ];
+        for (what, outs, held) in cases {
+            for unplugged in [false, true] {
+                let fake = Fake::default();
+                fake.present.borrow_mut().push(0);
+                fake.kinds.borrow_mut().insert(0, Kind { ty: 6, vendor: 0x054c, product: 0x0ce6 });
+                let mut s = Session::new(&fake);
+                s.serve(&Request::default().put(), 1);
+                for o in &outs {
+                    assert_eq!(s.out(&o.put()).0, OK, "{what}");
+                }
+                fake.outs.borrow_mut().clear();
+                if unplugged {
+                    fake.present.borrow_mut().clear();
+                    s.serve(&Request::default().put(), 2);
+                }
+                drop(s);
+                let sent: Vec<_> = fake.outs.borrow().iter().filter(|o| o.1 == "effect").map(|o| o.2.clone()).collect();
+                let off = block(12, 5, 5).to_vec();
+                assert_eq!(sent, if held { vec![off] } else { vec![] }, "{what}, unplugged {unplugged}");
+            }
+        }
     }
 
     #[test]
