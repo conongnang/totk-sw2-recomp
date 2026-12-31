@@ -180,7 +180,7 @@ struct Eval {
         case IR::Opcode::GetAttribute: r = scene[int(n->Arg(0).Attribute()) - int(IR::Attribute::Generic0X)]; break;
         case IR::Opcode::GetCbufF32: {
             const u32 at = n->Arg(1).U32();
-            r = at == kGain ? gain : at == kGain + 4 ? other_gain : at == kPeak ? peak : throw std::runtime_error("cbuf");
+            r = at == kGain || at == 0 ? gain : at == 16 ? peak : at == kGain + 4 ? other_gain : at == kPeak ? peak : throw std::runtime_error("cbuf");
             break;
         }
         case IR::Opcode::FPAdd32: r = a(0) + a(1); break;
@@ -194,6 +194,7 @@ struct Eval {
         case IR::Opcode::FPLog2: r = std::log2(a(0)); break;
         case IR::Opcode::FPExp2: r = std::exp2(a(0)); break;
         case IR::Opcode::FPSqrt: r = std::sqrt(a(0)); break;
+        case IR::Opcode::FPClamp32: r = std::fmin(a(2), std::fmax(a(1), a(0))); break;
         case IR::Opcode::FPSaturate32: r = std::fmin(1.0f, std::fmax(0.0f, a(0))); break;
         case IR::Opcode::SelectF32: r = a(0) != 0.0f ? a(1) : a(2); break;
         case IR::Opcode::FPOrdGreaterThan32: r = a(0) > a(1); break;
@@ -206,7 +207,126 @@ struct Eval {
     }
 };
 
+// ---- the exponential shape, and the limit's
+
+constexpr float kExponent = -1.44269502162933349609375f;
+
+enum class Tone { Game, NoWord, SecondBank, NoLuminance, EarlyWrite };
+
+/// 1 - e^-x by channel and by luminance, x two textures' light added, then a branch with a colour written on either side
+/// (a tone map with an HDR part behind a threshold). Its blocks: entry -> (low, high)
+void build_tone(Built& b, Tone shape, std::vector<IR::Inst*>& writes) {
+    IR::Block *entry = b.blocks.Create(b.insts), *low = b.blocks.Create(b.insts), *high = b.blocks.Create(b.insts);
+    for (IR::Block* x : {entry, low, high}) b.program.blocks.push_back(x), b.program.post_order_blocks.push_back(x);
+    entry->AddBranch(low), entry->AddBranch(high);
+    b.program.stage = Stage::Fragment;
+    IR::IREmitter ir{*entry};
+    if (shape == Tone::EarlyWrite) ir.SetFragColor(0, 0, ir.Imm32(0.0f));
+    std::array<IR::F32, 3> x, curved;
+    for (const int c : {1, 0, 2})
+        x[c] = ir.FPAdd(ir.GetAttribute(IR::Attribute(int(IR::Attribute::Generic0X) + c)), ir.Imm32(0.25f));
+    const auto curve = [&](const IR::F32& v) {
+        return IR::F32{ir.FPAdd(ir.FPNeg(IR::F32{ir.FPExp2(ir.FPMul(v, ir.Imm32(kExponent)))}), ir.Imm32(1.0f))};
+    };
+    for (const int c : {0, 1, 2}) curved[c] = curve(x[c]);
+    const float w1 = shape == Tone::NoLuminance ? 0.7f : 0.586600005626678466796875f;
+    const IR::F32 luminance = ir.FPFma(x[2], ir.Imm32(0.1143999993801116943359375f),
+                                       ir.FPFma(x[0], ir.Imm32(0.29890000820159912109375f), ir.FPMul(x[1], ir.Imm32(w1))));
+    const IR::F32 y = curve(luminance);
+    const IR::F32 grade = ir.GetFloatCbuf(ir.Imm32(kBank), ir.Imm32(0));
+    const auto colour = [&](IR::IREmitter& at, const IR::F32& k) {
+        for (u32 c = 0; c < 3; c++) at.SetFragColor(0, c, at.FPMul(at.FPMul(curved[c], y), k));
+    };
+    IR::IREmitter a{*low}, z{*high};
+    colour(a, grade);
+    colour(z, shape == Tone::NoWord ? grade
+                                    : a.GetFloatCbuf(a.Imm32(shape == Tone::SecondBank ? kBank + 1 : kBank), a.Imm32(16)));
+    for (IR::Block* block : b.program.blocks)
+        for (IR::Inst& inst : block->Instructions())
+            if (inst.GetOpcode() == IR::Opcode::SetFragColor) writes.push_back(&inst);
+}
+
+// (the colour: r * word 0, g + word 4, max(b, exposure): the exposure and the peak are 1)
+const uint32_t kWordOps[][4] = {
+    {O::kCurveWord, 0, 0, 0}, {O::kCurveWord, 4, 0, 0}, {O::kCurveMul, 0, 5, 0}, {O::kCurveAdd, 1, 6, 0}, {O::kCurveMax, 2, 3, 0},
+};
+
+O::CurveSpec tone_spec() {
+    O::CurveSpec c = spec(kExponent, 0.29890000820159912109375f);
+    c.shape = O::kCurveShapeExponential;
+    c.ops = &kWordOps[0][0], c.count = 5;
+    return c;
+}
+
+void tones() {
+    {
+        Built b;
+        std::vector<IR::Inst*> writes;
+        build_tone(b, Tone::Game, writes);
+        const char* why = O::CurvePass(b.program, tone_spec());
+        if (why) std::fprintf(stderr, "the exponential shape refused: %s\n", why);
+        CHECK(why == nullptr && writes.size() == 6);
+        // (both paths' colours, the channels told by the luminance: word 0 is the evaluator's gain, word 4 its peak)
+        std::unordered_map<const IR::Inst*, size_t> at;
+        size_t i = 0;
+        for (IR::Block* block : b.program.blocks)
+            for (const IR::Inst& inst : block->Instructions()) at[&inst] = i++;
+        for (const IR::Inst* w : writes) {
+            Eval e{{0.5f, 2.0f, 0.1f}, 0.75f, 0.0f, 5.0f, {}};
+            const float want[3] = {(0.5f + 0.25f) * 0.75f, 2.25f + 5.0f, 1.0f};
+            CHECK(std::fabs(float(e(w->Arg(2))) - want[w->Arg(1).U32()]) < 1e-5f);
+            CHECK(at[w->Arg(2).InstRecursive()] < at[w]);
+        }
+        CHECK(defined_before_use(*b.program.blocks[0]));
+        std::printf("the exponential shape: the curve on every path, its words the program's\n");
+    }
+    for (const Tone shape : {Tone::NoWord, Tone::SecondBank, Tone::NoLuminance, Tone::EarlyWrite}) {
+        Built b;
+        std::vector<IR::Inst*> writes;
+        build_tone(b, shape, writes);
+        std::vector<IR::Value> before;
+        for (const IR::Inst* w : writes) before.push_back(w->Arg(2));
+        const char* why = O::CurvePass(b.program, tone_spec());
+        CHECK(why != nullptr);
+        for (size_t i = 0; i < writes.size(); i++) CHECK(writes[i]->Arg(2) == before[i]);
+        std::printf("not the exponential shape: left as it is (%s)\n", why);
+    }
+    for (const int limits : {3, 2}) {
+        // (three values limited and times 3.5; another limit of the program's own is times something else)
+        Built b;
+        IR::Block* block = b.blocks.Create(b.insts);
+        b.program.blocks.push_back(block);
+        b.program.stage = Stage::Fragment;
+        IR::IREmitter ir{*block};
+        const IR::F32 own = ir.FPSaturate(ir.GetAttribute(IR::Attribute::Generic0X));
+        for (int c = 0; c < 3; c++) {
+            const IR::F32 x = ir.FPMul(ir.GetAttribute(IR::Attribute(int(IR::Attribute::Generic0X) + c)), ir.Imm32(0.5f));
+            const IR::F32 l = c == 1 ? IR::F32{ir.FPClamp(x, ir.Imm32(0.0f), ir.Imm32(1.0f))} : IR::F32{ir.FPSaturate(x)};
+            ir.SetFragColor(0, c, ir.FPAdd(ir.FPMul(c < limits ? l : x, ir.Imm32(3.5f)), ir.FPMul(own, ir.Imm32(0.0f))));
+        }
+        for (IR::Inst& inst : block->Instructions())
+            if (inst.GetOpcode() == IR::Opcode::SetFragColor) b.writes[inst.Arg(1).U32()] = &inst;
+        // (between 0 and 2 in the limit's place)
+        const uint32_t ops[][4] = {{O::kCurveImm, 0, 0, 0}, {O::kCurveImm, 0x40000000u, 0, 0}, {O::kCurveMax, 0, 5, 0},
+                                   {O::kCurveMin, 7, 6, 0}, {O::kCurveMin, 7, 6, 0}, {O::kCurveMin, 7, 6, 0}};
+        O::CurveSpec c = spec(3.5f, 1.0f / 3.5f);
+        c.shape = O::kCurveShapeLimit, c.ops = &ops[0][0], c.count = 6;
+        const char* why = O::CurvePass(b.program, c);
+        CHECK((why == nullptr) == (limits == 3));
+        if (why) {
+            std::printf("not three limits: left as it is (%s)\n", why);
+            continue;
+        }
+        Eval e{{3.0f, -1.0f, 9.0f}, 0.0f, 0.0f, 0.0f, {}};
+        const float want[3] = {1.5f * 3.5f, 0.0f, 2.0f * 3.5f};
+        for (int i = 0; i < 3; i++) CHECK(std::fabs(float(e(b.writes[i]->Arg(2))) - want[i]) < 1e-5f);
+        CHECK(defined_before_use(*block));
+        std::printf("the limit's shape: the curve in the limit's place\n");
+    }
+}
+
 int main() {
+    tones();
     {
         Built b;
         build(b, Shape::Game);

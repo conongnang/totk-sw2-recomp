@@ -12,8 +12,16 @@
 //! knowing neither. And it asks for the scene buffer in RGBA16F (`game_core::render::want_scene_rgba16f`, the hook site
 //! `render.sceneFormat`), for the curve's highlights past 1; the host takes it with Native HDR alone, and the
 //! upscalers take that scene. Vanilla keeps the game's own fit and its R11G11B10F scene.
+//!
+//! **TotK's HDR tone mapper** (`hdr_totk_tone_mapper`): the same with TotK's program and RenoDX's tone map for that game
+//! ([`renodx_totk`]). TotK draws its own HDR10 (Native): this takes the place of the curve in it, so the HUD, the text and
+//! the menus stay at the paper white, and the game's own encoding, menus and movies stay as they are. Two more patches
+//! lift the limit its scaler puts on the picture (700 nits at a paper white of 200) to the display's peak. TotK's scene
+//! needs no other format. The peak and the paper white are in the patches: a change of either makes them again, once the
+//! slider has rested ([`SETTLE`]), as each makes the renderer translate the programs again.
 
 pub mod psychov35;
+pub mod renodx_totk;
 
 use api::journal::Live;
 use api::mods::{Mod, ModCx, ModError};
@@ -27,6 +35,16 @@ pub const ID: &str = "system/hdr";
 pub const HDR: &str = "hdr";
 /// The tone mapper's key: 0 Vanilla, 1 PsychoV35.
 pub const TONE_MAPPER: &str = "hdr_tone_mapper";
+/// TotK's tone mapper's key: 0 Vanilla, 1 RenoDX.
+pub const TOTK_TONE_MAPPER: &str = "hdr_totk_tone_mapper";
+/// The peak's key, nits.
+pub const PEAK: &str = "hdr_peak_brightness";
+/// The paper white's key, nits.
+pub const PAPER_WHITE: &str = "hdr_paper_white";
+/// TotK's tone mapper's RenoDX.
+pub const RENODX: i64 = 1;
+/// The frames the peak and the paper white must rest before RenoDX's patches are made again for them.
+pub const SETTLE: u32 = 30;
 /// HDR's Native.
 pub const NATIVE: i64 = 2;
 /// The tone mapper's PsychoV35.
@@ -35,6 +53,9 @@ pub const PSYCHOV35: i64 = 1;
 /// constants and channels). Another game's programs may hold the same fit for some other use, so the patch is asked
 /// for in this build alone.
 pub const BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+
+/// TotK's build (the Switch 2 Edition, 1.4.3), which RenoDX's tone map for it was made for.
+pub const TOTK_BUILD: &str = "6fc84352f8ff29908d3e708f11be183a9593c8e6";
 
 /// Whether the curve patch and its RGBA16F scene belong to the game build `build_id` (hex): [`BUILD`] alone.
 #[must_use]
@@ -49,6 +70,8 @@ pub struct Plan {
     pub curve: bool,
     /// The scene buffer RGBA16F.
     pub rgba16f_scene: bool,
+    /// RenoDX's tone map in TotK's programs, for this peak and paper white (nits).
+    pub renodx: Option<(i64, i64)>,
 }
 
 impl Plan {
@@ -58,20 +81,53 @@ impl Plan {
     #[must_use]
     pub fn of(hdr: i64, tone: i64, display_hdr: bool, patch_build: bool) -> Plan {
         let on = hdr == NATIVE && tone == PSYCHOV35 && display_hdr && patch_build;
-        Plan { curve: on, rgba16f_scene: on }
+        Plan { curve: on, rgba16f_scene: on, renodx: None }
+    }
+
+    /// The plan in TotK, for HDR `hdr`, its tone mapper `tone`, whether the display is HDR and the sliders' `nits` (the
+    /// peak, the paper white).
+    #[must_use]
+    pub fn of_totk(hdr: i64, tone: i64, display_hdr: bool, nits: (i64, i64)) -> Plan {
+        let on = hdr == NATIVE && tone == RENODX && display_hdr;
+        Plan { renodx: on.then_some(nits), ..Plan::default() }
+    }
+
+    /// The patches it asks for.
+    fn patches(self) -> Vec<api::services::gfx_programs::CurvePatch> {
+        let mut v = Vec::new();
+        if self.curve {
+            v.push(psychov35::patch());
+        }
+        if let Some((peak, white)) = self.renodx {
+            v.extend(renodx_totk::patches(peak, white));
+        }
+        v
+    }
+
+    /// Whether `to` differs from this in RenoDX's nits alone: a slider on the move, which may rest first.
+    fn only_nits(self, to: Plan) -> bool {
+        self.renodx.is_some() && to.renodx.is_some() && self != to
     }
 }
 
 /// HDR, as a native system mod.
 #[derive(Debug, Default)]
 pub struct Hdr {
-    hook: Option<Handle>,
+    hooks: Vec<Handle>,
     /// Whether the game is [`BUILD`] (read at the start).
     patch_build: bool,
+    /// Whether it is [`TOTK_BUILD`].
+    totk: bool,
     applied: Option<Plan>,
+    /// The plan waited for while a slider moves, and the frames it has rested.
+    waiting: Option<(Plan, u32)>,
     /// HDR and the tone mapper as last read: at the start and when either changes, not each frame.
     hdr: i64,
     tone: i64,
+    /// The peak and the paper white, nits.
+    nits: (i64, i64),
+    /// `HOS_VI_HDR_REPORT=1`: the game is told HDR10 on any display (host/nn_vi.c), so its tone map is to be seen there too.
+    reported: bool,
 }
 
 fn setting_i64(cx: &mut ModCx<'_>, key: &str) -> i64 {
@@ -87,25 +143,41 @@ impl Hdr {
     /// The two settings read again (at the start and when one changed).
     fn read(&mut self, cx: &mut ModCx<'_>) {
         self.hdr = setting_i64(cx, HDR);
-        self.tone = setting_i64(cx, TONE_MAPPER);
+        self.tone = setting_i64(cx, if self.totk { TOTK_TONE_MAPPER } else { TONE_MAPPER });
+        self.nits = (setting_i64(cx, PEAK), setting_i64(cx, PAPER_WHITE));
     }
 
     /// The plan of the settings and the renderer now, applied when it changed.
     fn follow(&mut self, cx: &mut ModCx<'_>) {
         let display_hdr = cx.api.gfx().renderer().hdr;
-        let plan = Plan::of(self.hdr, self.tone, display_hdr, self.patch_build);
+        let plan = if self.totk {
+            Plan::of_totk(self.hdr, self.tone, display_hdr || self.reported, self.nits)
+        } else {
+            Plan::of(self.hdr, self.tone, display_hdr, self.patch_build)
+        };
         if self.applied == Some(plan) {
+            self.waiting = None;
             return;
         }
-        if plan.curve && self.hook.is_none() {
-            match cx.api.gfx().patch_curve(&psychov35::patch()) {
-                Ok(h) => self.hook = Some(h),
-                Err(e) => cx.api.log(api::services::LogLevel::Warn, &format!("hdr: PsychoV35's curve patch: {e}")),
+        if self.applied.is_some_and(|a| a.only_nits(plan)) {
+            let rested = match self.waiting {
+                Some((p, n)) if p == plan => n + 1,
+                _ => 0,
+            };
+            self.waiting = Some((plan, rested));
+            if rested < SETTLE {
+                return;
             }
-        } else if !plan.curve
-            && let Some(h) = self.hook.take()
-        {
+        }
+        self.waiting = None;
+        for h in self.hooks.drain(..) {
             cx.api.gfx().release_hook(h);
+        }
+        for p in plan.patches() {
+            match cx.api.gfx().patch_curve(&p) {
+                Ok(h) => self.hooks.push(h),
+                Err(e) => cx.api.log(api::services::LogLevel::Warn, &format!("hdr: the tone map's curve patch: {e}")),
+            }
         }
         want_scene(plan.rgba16f_scene);
         self.applied = Some(plan);
@@ -117,7 +189,9 @@ impl Mod for Hdr {
         cx.journal()
             .live(Live { what: "the RGBA16F scene asked for".to_owned(), undo: Box::new(|_, _| want_scene(false)) });
         self.patch_build = patches_in(&cx.api.build_id());
-        if !self.patch_build {
+        self.totk = cx.api.build_id().eq_ignore_ascii_case(TOTK_BUILD);
+        self.reported = std::env::var("HOS_VI_HDR_REPORT").is_ok_and(|v| v == "1");
+        if !self.patch_build && !self.totk {
             cx.api.log(
                 api::services::LogLevel::Info,
                 "hdr: the PsychoV35 tone mapper is not applied: its curve patch is made for another game build",
@@ -135,7 +209,7 @@ impl Mod for Hdr {
     }
 
     fn setting_changed(&mut self, cx: &mut ModCx<'_>, key: &str) {
-        if key == HDR || key == TONE_MAPPER {
+        if [HDR, TONE_MAPPER, TOTK_TONE_MAPPER, PEAK, PAPER_WHITE].contains(&key) {
             self.read(cx);
             self.follow(cx);
         }
@@ -143,15 +217,18 @@ impl Mod for Hdr {
 
     fn stop(&mut self, _cx: &mut ModCx<'_>) {
         // (the journal releases the curve patch and takes the RGBA16F scene back after this)
-        self.hook = None;
+        self.hooks.clear();
+        self.waiting = None;
         self.applied = None;
     }
 }
 
-api::native_mod!(Hdr::default(), keys: [HDR, TONE_MAPPER]);
+api::native_mod!(Hdr::default(), keys: [HDR, TONE_MAPPER, TOTK_TONE_MAPPER, PEAK, PAPER_WHITE]);
 
 #[cfg(test)]
 mod reference;
+#[cfg(test)]
+mod renodx_totk_reference;
 
 #[cfg(test)]
 mod tests {
@@ -163,7 +240,17 @@ mod tests {
         assert_eq!(m.id, ID);
         assert_eq!(m.permissions.as_ref(), ["gfx.curve"]);
         let keys: Vec<&str> = m.settings.iter().map(|s| s.key.as_ref()).collect();
-        assert_eq!(keys, ["hdr", "hdr_paper_white", "hdr_peak_brightness", "hdr_contrast", "hdr_tone_mapper"]);
+        assert_eq!(
+            keys,
+            [
+                "hdr",
+                "hdr_paper_white",
+                "hdr_peak_brightness",
+                "hdr_contrast",
+                "hdr_tone_mapper",
+                "hdr_totk_tone_mapper"
+            ]
+        );
         for s in m.settings.iter() {
             assert!(matches!(s.store, api::settings::Store::Options), "{}", s.key);
         }
@@ -179,12 +266,36 @@ mod tests {
                         let on = hdr == 2 && tone == 1 && display && build;
                         assert_eq!(
                             p,
-                            Plan { curve: on, rgba16f_scene: on },
+                            Plan { curve: on, rgba16f_scene: on, renodx: None },
                             "hdr {hdr}, tone {tone}, display {display}, build {build}"
                         );
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn renodx_is_totks_with_native_hdr_on_an_hdr_display_alone() {
+        for hdr in 0..=2 {
+            for tone in 0..=1 {
+                for display in [false, true] {
+                    let p = Plan::of_totk(hdr, tone, display, (1000, 200));
+                    let on = hdr == 2 && tone == 1 && display;
+                    assert_eq!(p.renodx, on.then_some((1000, 200)), "hdr {hdr}, tone {tone}, display {display}");
+                    // (nothing asked of the renderer or the host otherwise: each other choice stays as it was)
+                    assert_eq!(p.patches().len(), if on { 3 } else { 0 });
+                    assert!(!p.curve && !p.rgba16f_scene);
+                }
+            }
+        }
+        let at = |peak, white| Plan::of_totk(2, 1, true, (peak, white));
+        assert!(at(1000, 200).only_nits(at(1100, 200)) && at(1000, 200).only_nits(at(1000, 210)));
+        assert!(!at(1000, 200).only_nits(at(1000, 200)) && !at(1000, 200).only_nits(Plan::default()));
+        assert!(!Plan::default().only_nits(at(1000, 200)));
+        assert_ne!(at(1000, 200).patches(), at(1100, 200).patches());
+        for p in at(1000, 200).patches() {
+            assert!(api::services::gfx_programs::curve_hook(&p).is_ok());
         }
     }
 
@@ -218,7 +329,10 @@ mod tests {
     fn the_patch_is_one_the_renderer_takes() {
         let p = psychov35::patch();
         let k = api::services::gfx_programs::curve_hook(&p).unwrap();
-        let api::services::host::ProgramHookKind::Curve { find, weights, ops } = k else { panic!("not a curve") };
+        let api::services::host::ProgramHookKind::Curve { shape, find, weights, ops } = k else {
+            panic!("not a curve")
+        };
+        assert_eq!(shape, api::services::curve::CurveShape::Fit);
         assert_eq!(&*find, &psychov35::FIT);
         assert_eq!(weights, psychov35::CHANNEL_WEIGHTS);
         assert_eq!(ops.len(), p.ops.len() * 4);

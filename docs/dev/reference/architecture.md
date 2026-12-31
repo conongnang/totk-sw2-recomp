@@ -906,9 +906,12 @@ The game side keeps the hooks (`api::services::gfx_programs`) and publishes them
    Translation of a candidate runs
    `ir_opt/curve_pass.h`, which finds the fit's shape in the IR (the scene times a constant-buffer exposure, the fit's
    FMA, the channels by their weights, target 0 under a peak of the exposure's bank) and emits the curve there, or
-   leaves the program as it is and logs why. A change of the curves (the table's `curves_hash`) drops the programs
-   picked before it. The renderer knows no fit and no curve: the hdr system mod's PsychoV35 is one
-   (`game/mods/hdr`).
+   leaves the program as it is and logs why. A hook's `curve_shape` names two more shapes: an exponential tone map (each
+   channel and their luminance to `exp2(x * k)`; the curve reads the program's own uniform words, `GAME_CURVE_WORD`, and
+   goes to every write of target 0), and three values limited to 0..1 and scaled back, whose limit the curve replaces. A
+   change of the curves (the table's `curves_hash`) drops the programs
+   picked before it. The renderer knows no fit and no curve: the hdr system mod's PsychoV35 is one,
+   and its RenoDX tone map for TotK three (`game/mods/hdr`).
 5. **The scene buffer's format is the host's.** A mod asks for the RGBA16F scene (`game_core::render::want_scene_rgba16f`);
    the host takes it with Native HDR alone (`hos_scene_rgba16f`, the site `render.sceneFormat`), and the renderer asks
    the host (`MkwVkHost.scene_rgba16f`, version 73) where the upscalers decide which scene they take

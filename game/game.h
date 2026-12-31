@@ -281,6 +281,23 @@ struct MkwUiOutput;
 // Both bools.
 #define GAME_CURVE_AND 18
 
+// The float word `a` (its operand, an index and no value) of the uniform buffer the shape reads: one the program reads
+// itself.
+#define GAME_CURVE_WORD 19
+
+// A CURVE hook's shape (`curve_shape`), what the curve takes the place of: a tone map fit whose multiply-add is
+// `x * curve_find[0] + curve_find[1]`, the scene times an exposure under a peak.
+#define GAME_CURVE_SHAPE_FIT 0
+
+// An exponential tone map: each channel, and the channels' luminance, to exp2(x * `curve_find[0]`). The inputs are x
+// itself, then 1 and 1 (no exposure, no peak: its words are the curve's to read), the curve every colour target 0
+// takes.
+#define GAME_CURVE_SHAPE_EXPONENTIAL 1
+
+// Three values limited to 0..1, then times `curve_find[0]`: the curve's first output, its inputs all the value before
+// the limit, in the limit's place, each value on its own.
+#define GAME_CURVE_SHAPE_LIMIT 2
+
 // The ints a `bind` holds: each Switch button's pad input, then its first key, then the movement keys' first keys.
 #define GAME_PROMPTS_BINDS 36
 
@@ -437,6 +454,7 @@ typedef struct GameProgramHook {
     float curve_weights[3];
     const uint32_t *curve_ops;
     uint32_t curve_op_count;
+    uint32_t curve_shape;
     uint32_t buffer;
     uint32_t word;
     float factor;

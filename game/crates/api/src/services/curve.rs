@@ -17,6 +17,21 @@ pub const FIND_MIN: usize = 2;
 /// At most.
 pub const FIND_MAX: usize = 16;
 
+/// What a patch's curve takes the place of (`GAME_CURVE_SHAPE_*`). A script's patch is a [`CurveShape::Fit`]; the others
+/// are the system mods'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CurveShape {
+    /// A tone map fit: its multiply-add's constants are the first two to find, the scene times an exposure under a peak.
+    #[default]
+    Fit,
+    /// An exponential tone map, `1 - e^-x` by channel and by luminance: each to `exp2(x * find[0])`. The inputs are x,
+    /// then 1 and 1; what else the curve needs it reads from the program's own words ([`CurveOp::Word`]).
+    Exponential,
+    /// Three values limited to 0..1 and then times `find[0]`: the curve's first output in the limit's place, its inputs
+    /// all the value before the limit.
+    Limit,
+}
+
 /// One operation: its operands are values (inputs, or earlier operations).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CurveOp {
@@ -56,6 +71,8 @@ pub enum CurveOp {
     Eq(u32, u32),
     /// Both bools.
     And(u32, u32),
+    /// A float word of the uniform buffer the shape reads, one the program reads itself (a system mod's curve).
+    Word(u32),
 }
 
 /// The operations' names, in `GAME_CURVE_*` order from 1 (a script's `["fma", a, b, c]`).
@@ -87,6 +104,7 @@ impl CurveOp {
             Lt(a, b) => (16, [a, b, 0]),
             Eq(a, b) => (17, [a, b, 0]),
             And(a, b) => (18, [a, b, 0]),
+            Word(n) => (19, [n, 0, 0]),
         }
     }
 
@@ -100,7 +118,7 @@ impl CurveOp {
     fn operands(self) -> Vec<(u32, bool)> {
         use CurveOp::*;
         match self {
-            Imm(_) => vec![],
+            Imm(_) | Word(_) => vec![],
             Neg(a) | Abs(a) | Sqrt(a) | Log2(a) | Exp2(a) => vec![(a, false)],
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Min(a, b) | Max(a, b) | Gt(a, b) | Lt(a, b) | Eq(a, b) => {
                 vec![(a, false), (b, false)]
@@ -161,6 +179,12 @@ pub fn encode(ops: &[CurveOp]) -> Vec<u32> {
 /// The curve run on floats, as the renderer emits it (`a / b` as `a * (1 / b)`): the colour from the inputs.
 #[must_use]
 pub fn evaluate(ops: &[CurveOp], inputs: [f32; 5]) -> [f32; 3] {
+    evaluate_with(ops, inputs, |_| f32::NAN)
+}
+
+/// [`evaluate`] with the uniform buffer's words the curve reads ([`CurveOp::Word`]).
+#[must_use]
+pub fn evaluate_with(ops: &[CurveOp], inputs: [f32; 5], word: impl Fn(u32) -> f32) -> [f32; 3] {
     #[derive(Clone, Copy)]
     enum V {
         F(f32),
@@ -193,6 +217,7 @@ pub fn evaluate(ops: &[CurveOp], inputs: [f32; 5]) -> [f32; 3] {
             Lt(x, y) => V::B(f(&v, x) < f(&v, y)),
             Eq(x, y) => V::B(f(&v, x) == f(&v, y)),
             And(x, y) => V::B(b(&v, x) && b(&v, y)),
+            Word(n) => V::F(word(n)),
         };
         v.push(r);
     }
@@ -300,6 +325,10 @@ impl CurveBuilder {
     /// a && b.
     pub fn and(&mut self, a: B, b: B) -> B {
         B(self.push(CurveOp::And(a.0, b.0)))
+    }
+    /// Word `n` of the uniform buffer the shape reads.
+    pub fn word(&mut self, n: u32) -> F {
+        F(self.push(CurveOp::Word(n)))
     }
     /// The operations, the colour `out` last (each copied to the end as `out + 0`, unless it is the end already).
     #[must_use]

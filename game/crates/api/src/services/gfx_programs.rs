@@ -167,6 +167,8 @@ pub fn pipeline_of(v: &serde_json::Value) -> ApiResult<ProgramHookKind> {
 /// A curve patch (`patchCurve`'s options, or a system mod's): what programs it takes and the curve.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurvePatch {
+    /// What the curve takes the place of (a script's: a fit).
+    pub shape: curve::CurveShape,
     /// The constants each program it takes holds in its code, 2 to 16; the first two each channel's fit's multiply-add
     /// (`x * find[0] + find[1]`).
     pub find: Vec<f32>,
@@ -190,7 +192,12 @@ pub fn curve_hook(p: &CurvePatch) -> ApiResult<ProgramHookKind> {
         return Err(ApiError::argument("options.weights is three different finite numbers: red, green, blue"));
     }
     curve::check(&p.ops).map_err(|e| ApiError::argument(format!("options.curve: {e}")))?;
-    Ok(ProgramHookKind::Curve { find: p.find.as_slice().into(), weights: p.weights, ops: curve::encode(&p.ops).into() })
+    Ok(ProgramHookKind::Curve {
+        shape: p.shape,
+        find: p.find.as_slice().into(),
+        weights: p.weights,
+        ops: curve::encode(&p.ops).into(),
+    })
 }
 
 /// `patchCurve`'s options as a patch.
@@ -215,7 +222,7 @@ pub fn curve_of(v: &serde_json::Value) -> ApiResult<CurvePatch> {
     let weights: [f32; 3] =
         w.try_into().map_err(|_| ApiError::argument("options.weights is three numbers: red, green, blue"))?;
     let ops = curve::of_json(o.get("curve").unwrap_or(&serde_json::Value::Null))?;
-    Ok(CurvePatch { find, weights, ops })
+    Ok(CurvePatch { shape: curve::CurveShape::Fit, find, weights, ops })
 }
 
 /// `scaleConstant`'s options as a hook.
@@ -544,7 +551,10 @@ mod tests {
                         "curve": [["imm", 2], ["mul", 0, 5], ["mul", 1, 5], ["mul", 2, 5]] });
         let p = curve_of(&o).unwrap();
         assert_eq!(p.find, vec![2.51, 0.03, 2.43]);
-        let ProgramHookKind::Curve { find, weights, ops } = curve_hook(&p).unwrap() else { panic!("not a curve") };
+        let ProgramHookKind::Curve { shape: curve::CurveShape::Fit, find, weights, ops } = curve_hook(&p).unwrap()
+        else {
+            panic!("not a curve")
+        };
         assert_eq!((find.len(), weights, ops.len()), (3, [0.3, 0.59, 0.11], 16));
         for bad in [
             json!({ "find": [2.51], "weights": [0.3, 0.59, 0.11], "curve": [["imm", 1], ["imm", 1], ["imm", 1]] }),

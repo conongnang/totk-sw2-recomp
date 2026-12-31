@@ -354,5 +354,10 @@ pub fn curve() -> Vec<CurveOp> {
 /// place of their fit.
 #[must_use]
 pub fn patch() -> api::services::gfx_programs::CurvePatch {
-    api::services::gfx_programs::CurvePatch { find: FIT.to_vec(), weights: CHANNEL_WEIGHTS, ops: curve() }
+    api::services::gfx_programs::CurvePatch {
+        shape: curve::CurveShape::Fit,
+        find: FIT.to_vec(),
+        weights: CHANNEL_WEIGHTS,
+        ops: curve(),
+    }
 }

@@ -8,6 +8,15 @@
 // a shared exp2 adjustment; that through a fit whose first FMA is x * fit_a + fit_b; each channel's fit meeting its
 // luminance weight first; the colour written to target 0 under a peak, a word of the exposure's bank. Only target 0's
 // colour is replaced: the curve of the scene before the exposure, the exposure and the peak (at least 1).
+//
+// Two more shapes, which the hook names (CurveSpec::shape):
+//  - an exponential tone map (kCurveShapeExponential): each channel x, and the channels' luminance, to exp2(x * fit_a).
+//    The channel is told by the weight x takes in the luminance. Every write of target 0's colour, on any path, takes
+//    the curve of the three x.
+//  - a limit (kCurveShapeLimit): three values limited to 0..1 and then times fit_a (a sharpening or scaling pass that
+//    works on a picture brought under 1). Each limit takes the curve's first output of the value before it.
+// Both may read words (kCurveWord) of the one constant buffer the program reads; a program that does not read such a word
+// itself is not one the curve is for.
 
 #pragma once
 
@@ -30,12 +39,16 @@ struct CurveSpec {
     float weights[3]{};
     const uint32_t* ops = nullptr;
     uint32_t count = 0;
+    uint32_t shape = 0;   // (kCurveShape*)
 };
 /// GAME_CURVE_* (vk_shader.cpp asserts they are game.h's)
 enum CurveOp : uint32_t {
     kCurveImm = 1, kCurveAdd, kCurveSub, kCurveMul, kCurveFma, kCurveDiv, kCurveNeg, kCurveAbs, kCurveMin, kCurveMax,
-    kCurveSqrt, kCurveLog2, kCurveExp2, kCurveSelect, kCurveGt, kCurveLt, kCurveEq, kCurveAnd
+    kCurveSqrt, kCurveLog2, kCurveExp2, kCurveSelect, kCurveGt, kCurveLt, kCurveEq, kCurveAnd,
+    kCurveWord
 };
+/// GAME_CURVE_SHAPE_*
+enum CurveShape : uint32_t { kCurveShapeFit = 0, kCurveShapeExponential, kCurveShapeLimit };
 constexpr uint32_t kCurveInputs = 5;
 
 namespace curve_detail {
@@ -82,8 +95,10 @@ inline bool MadeOf(const IR::Value& value, const IR::Inst* to) {
     return false;
 }
 
-/// The curve's operations emitted at ir over inputs (the scene's three channels, the exposure, the peak): the colour
-inline std::array<IR::F32, 3> EmitCurve(IR::IREmitter& ir, const CurveSpec& c, const std::array<IR::F32, 5>& in) {
+/// The curve's operations emitted at ir over inputs (the scene's three channels, the exposure, the peak): the colour. Its
+/// words are bank's
+inline std::array<IR::F32, 3> EmitCurve(IR::IREmitter& ir, const CurveSpec& c, const std::array<IR::F32, 5>& in,
+                                       u32 bank) {
     std::vector<IR::Value> v(in.begin(), in.end());
     v.reserve(kCurveInputs + c.count);
     const auto f = [&](uint32_t i) { return IR::F32{v[i]}; };
@@ -110,12 +125,157 @@ inline std::array<IR::F32, 3> EmitCurve(IR::IREmitter& ir, const CurveSpec& c, c
         case kCurveLt: r = ir.FPLessThan(f(o[1]), f(o[2])); break;
         case kCurveEq: r = ir.FPEqual(f(o[1]), f(o[2])); break;
         case kCurveAnd: r = ir.LogicalAnd(b(o[1]), b(o[2])); break;
+        case kCurveWord: r = ir.GetFloatCbuf(ir.Imm32(bank), ir.Imm32(o[1] * 4)); break;
         default: r = ir.Imm32(0.0f); break;   // (refused before: never)
         }
         v.push_back(r);
     }
     const size_t n = v.size();
     return {f(uint32_t(n - 3)), f(uint32_t(n - 2)), f(uint32_t(n - 1))};
+}
+
+/// Why the curve's words are not the program's to give (null: they are): the program reads one constant buffer (bank: which,
+/// when asked), and each word the curve reads is one the program reads
+inline const char* WordsRefuse(IR::Program& program, const CurveSpec& c, u32* bank) {
+    bool wanted = false;
+    for (uint32_t i = 0; i < c.count; i++) wanted |= c.ops[4 * i] == kCurveWord;
+    if (!wanted) return nullptr;
+    std::unordered_set<u32> read;
+    u32 one = ~0u;
+    for (IR::Block* block : program.blocks) {
+        for (IR::Inst& inst : block->Instructions()) {
+            if (inst.GetOpcode() != IR::Opcode::GetCbufF32 && inst.GetOpcode() != IR::Opcode::GetCbufU32) continue;
+            if (!inst.Arg(0).IsImmediate() || !inst.Arg(1).IsImmediate()) return "it reads its constants by an index";
+            if (one != ~0u && one != inst.Arg(0).U32()) return "it reads more than one constant buffer";
+            one = inst.Arg(0).U32();
+            read.insert(inst.Arg(1).U32());
+        }
+    }
+    for (uint32_t i = 0; i < c.count; i++)
+        if (c.ops[4 * i] == kCurveWord && !read.contains(c.ops[4 * i + 1] * 4)) return "it does not read a word the curve reads";
+    if (bank) *bank = one;
+    return nullptr;
+}
+
+/// Whether every path from the program's first block to block to passes through by
+inline bool Dominates(IR::Program& program, const IR::Block* by, const IR::Block* to) {
+    if (by == to || program.blocks.empty()) return by == to;
+    std::vector<const IR::Block*> stack;
+    std::unordered_set<const IR::Block*> seen;
+    if (program.blocks.front() != by) stack.push_back(program.blocks.front());
+    while (!stack.empty()) {
+        const IR::Block* block{stack.back()};
+        stack.pop_back();
+        if (block == to) return false;
+        if (!seen.insert(block).second) continue;
+        for (const IR::Block* next : block->ImmSuccessors())
+            if (next != by) stack.push_back(next);
+    }
+    return true;
+}
+
+/// CurvePass for kCurveShapeExponential
+inline const char* ExponentialPass(IR::Program& program, const CurveSpec& spec) {
+    u32 bank = 0;
+    if (const char* why = WordsRefuse(program, spec, &bank)) return why;
+    // (the values that meet the exponent's factor, and of those the ones that meet a luminance weight: the channels)
+    std::unordered_set<const IR::Inst*> scaled;
+    std::vector<std::pair<IR::Block*, IR::Inst*>> writes;
+    std::array<bool, 3> written{};
+    const auto factor_of = [&](const IR::Inst& inst) -> const IR::Inst* {
+        if (inst.GetOpcode() != IR::Opcode::FPMul32) return nullptr;
+        for (size_t side = 0; side < 2; side++)
+            if (IsImm(inst.Arg(side), spec.fit_a) && !inst.Arg(1 - side).IsImmediate()) return inst.Arg(1 - side).InstRecursive();
+        return nullptr;
+    };
+    size_t exponents = 0;
+    for (IR::Block* block : program.blocks)
+        for (IR::Inst& inst : block->Instructions()) {
+            if (const IR::Inst* x = factor_of(inst)) scaled.insert(x);
+            if (inst.GetOpcode() == IR::Opcode::FPExp2 && !inst.Arg(0).IsImmediate() && factor_of(*inst.Arg(0).InstRecursive()))
+                exponents++;
+            if (inst.GetOpcode() == IR::Opcode::SetFragColor && inst.Arg(0).IsImmediate() && inst.Arg(0).U32() == 0 &&
+                inst.Arg(1).IsImmediate() && inst.Arg(1).U32() < 3) {
+                writes.push_back({block, &inst});
+                written[inst.Arg(1).U32()] = true;
+            }
+        }
+    if (scaled.size() != 4 || exponents != 4) return "not three channels and their luminance through the exponent";
+    if (!written[0] || !written[1] || !written[2]) return "target 0's colour not written";
+    std::array<IR::Inst*, 3> channel{};
+    for (IR::Block* block : program.blocks)
+        for (IR::Inst& inst : block->Instructions()) {
+            if (inst.GetOpcode() != IR::Opcode::FPMul32 && inst.GetOpcode() != IR::Opcode::FPFma32) continue;
+            for (size_t side = 0; side < 2; side++)
+                for (int c = 0; c < 3; c++) {
+                    if (!IsImm(inst.Arg(side), spec.weights[c]) || inst.Arg(1 - side).IsImmediate()) continue;
+                    IR::Inst* x{inst.Arg(1 - side).InstRecursive()};
+                    if (!scaled.contains(x)) continue;
+                    if (channel[c] && channel[c] != x) return "two channels of one luminance weight";
+                    channel[c] = x;
+                }
+        }
+    if (!channel[0] || !channel[1] || !channel[2]) return "a channel not found by the luminance";
+    if (channel[0] == channel[1] || channel[1] == channel[2] || channel[0] == channel[2]) return "two weights of one channel";
+    // (the place: right after the last of the three channels, in one block every write's path goes through)
+    IR::Block* home = nullptr;
+    IR::Inst* last = nullptr;
+    for (IR::Block* block : program.blocks)
+        for (IR::Inst& inst : block->Instructions())
+            if (&inst == channel[0] || &inst == channel[1] || &inst == channel[2]) {
+                if (home && home != block) return "the channels made apart";
+                home = block, last = &inst;
+            }
+    if (!home) return "the channels not made in the program";
+    for (const auto& [block, write] : writes)
+        if (!Dominates(program, home, block)) return "a colour written on a path without the channels";
+    bool before = false;
+    for (IR::Inst& inst : home->Instructions()) {
+        if (&inst == last) before = true;
+        if (!before && inst.GetOpcode() == IR::Opcode::SetFragColor) return "a colour written before the channels";
+    }
+    auto at{home->Instructions().iterator_to(*last)};
+    IR::IREmitter ir{*home, ++at};
+    const IR::F32 one{ir.Imm32(1.0f)};
+    const auto out = EmitCurve(ir, spec, {IR::F32{IR::Value{channel[0]}}, IR::F32{IR::Value{channel[1]}},
+                                          IR::F32{IR::Value{channel[2]}}, one, one}, bank);
+    for (const auto& [block, write] : writes) write->SetArg(2, out[write->Arg(1).U32()]);
+    return nullptr;
+}
+
+/// CurvePass for kCurveShapeLimit
+inline const char* LimitPass(IR::Program& program, const CurveSpec& spec) {
+    u32 bank = 0;
+    if (const char* why = WordsRefuse(program, spec, &bank)) return why;
+    // (x limited to 0..1: FPSaturate, or FPClamp between the two)
+    const auto limit = [](const IR::Value& v) -> IR::Inst* {
+        if (v.IsImmediate()) return nullptr;
+        IR::Inst* inst{v.InstRecursive()};
+        const bool is = inst->GetOpcode() == IR::Opcode::FPSaturate32 ||
+                        (inst->GetOpcode() == IR::Opcode::FPClamp32 && IsImm(inst->Arg(1), 0.0f) && IsImm(inst->Arg(2), 1.0f));
+        return is && !inst->Arg(0).IsImmediate() ? inst : nullptr;
+    };
+    struct Found {
+        IR::Block* block;
+        IR::Inst* mul;
+        size_t side;
+        IR::Value x;
+    };
+    std::vector<Found> found;
+    for (IR::Block* block : program.blocks)
+        for (IR::Inst& inst : block->Instructions()) {
+            if (inst.GetOpcode() != IR::Opcode::FPMul32) continue;
+            for (size_t side = 0; side < 2; side++)
+                if (IsImm(inst.Arg(side), spec.fit_a))
+                    if (IR::Inst* l = limit(inst.Arg(1 - side))) found.push_back({block, &inst, 1 - side, l->Arg(0)});
+        }
+    if (found.size() != 3) return "not three limited values";
+    for (const Found& f : found) {   // (the curve just before the product that reads the limit)
+        IR::IREmitter ir{*f.block, f.block->Instructions().iterator_to(*f.mul)};
+        const IR::F32 x{f.x}, one{ir.Imm32(1.0f)};
+        f.mul->SetArg(f.side, EmitCurve(ir, spec, {x, x, x, one, one}, bank)[0]);
+    }
+    return nullptr;
 }
 
 } // namespace curve_detail
@@ -125,6 +285,9 @@ inline const char* CurvePass(IR::Program& program, const CurveSpec& spec) {
     using namespace curve_detail;
     if (!spec.ops || spec.count < 3) return "no curve";
     if (program.stage != Stage::Fragment) return "not a fragment program";
+    if (spec.shape == kCurveShapeExponential) return ExponentialPass(program, spec);
+    if (spec.shape == kCurveShapeLimit) return LimitPass(program, spec);
+    if (const char* why = WordsRefuse(program, spec, nullptr)) return why;
     std::unordered_map<const IR::Inst*, std::vector<IR::Inst*>> users;
     std::vector<IR::Inst*> fits;
     std::array<IR::Inst*, 3> writes{};
@@ -243,7 +406,7 @@ inline const char* CurvePass(IR::Program& program, const CurveSpec& spec) {
     if (adapted) gain = ir.FPMul(gain, IR::F32{adaptation});
     // (a peak under the paper white, or none: the SDR range)
     const IR::F32 safe_peak{ir.FPMax(peak, ir.Imm32(1.0f))};
-    const auto out = EmitCurve(ir, spec, {scene[0], scene[1], scene[2], gain, safe_peak});
+    const auto out = EmitCurve(ir, spec, {scene[0], scene[1], scene[2], gain, safe_peak}, bank);
     for (int c = 0; c < 3; c++) {
         if (writes[c] != last) {
             list.erase(list.iterator_to(*writes[c]));

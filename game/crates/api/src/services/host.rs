@@ -482,6 +482,8 @@ pub enum ProgramHookKind {
     /// A curve in place of a tone map fit's, in every fragment program of the fit's shape whose code holds the `find`
     /// constants (`gfx.programs.patchCurve`; [`super::curve`]).
     Curve {
+        /// What the curve takes the place of.
+        shape: super::curve::CurveShape,
         /// The constants each program it takes holds; the first two each channel's fit's multiply-add.
         find: Arc<[f32]>,
         /// The luminance weights that tell the channels apart: red, green, blue.

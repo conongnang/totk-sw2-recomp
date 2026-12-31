@@ -99,6 +99,7 @@ private:
 struct Curve {
     uint64_t id = 0;
     std::vector<float> find;   // (find[0] and find[1]: each channel's fit's FMA)
+    uint32_t shape = GAME_CURVE_SHAPE_FIT;
     float weights[3]{};
     std::vector<uint32_t> ops;   // (GAME_CURVE_*, 4 words each)
     uint64_t hash = 0;           // (of find, weights and ops: in the key of every program it takes)
@@ -141,7 +142,7 @@ inline bool curve_op_bool(uint32_t op) { return op == GAME_CURVE_GT || op == GAM
 inline int curve_op_args(uint32_t op) {
     switch (op) {
     case GAME_CURVE_IMM: case GAME_CURVE_NEG: case GAME_CURVE_ABS: case GAME_CURVE_SQRT: case GAME_CURVE_LOG2:
-    case GAME_CURVE_EXP2: return 1;
+    case GAME_CURVE_EXP2: case GAME_CURVE_WORD: return 1;
     case GAME_CURVE_ADD: case GAME_CURVE_SUB: case GAME_CURVE_MUL: case GAME_CURVE_DIV: case GAME_CURVE_MIN:
     case GAME_CURVE_MAX: case GAME_CURVE_GT: case GAME_CURVE_LT: case GAME_CURVE_EQ: case GAME_CURVE_AND: return 2;
     case GAME_CURVE_FMA: case GAME_CURVE_SELECT: return 3;
@@ -162,6 +163,8 @@ inline const char* curve_ops_refuse(const uint32_t* ops, uint32_t n) {
             float f;
             std::memcpy(&f, &o[1], 4);
             if (!std::isfinite(f)) return "its curve has a constant that is not a number";
+        } else if (o[0] == GAME_CURVE_WORD) {
+            if (o[1] >= 16384) return "its curve reads a word past a uniform buffer's";
         } else {
             for (int a = 0; a < args; a++) {
                 if (o[1 + a] >= GAME_CURVE_INPUTS + i) return "its curve uses a value before it is made";
@@ -296,6 +299,7 @@ inline const char* refuse(const GameProgramHook& h) {
         if (h.curve_weights[0] == h.curve_weights[1] || h.curve_weights[1] == h.curve_weights[2] ||
             h.curve_weights[0] == h.curve_weights[2])
             return "its curve's channel weights do not tell the channels apart";
+        if (h.curve_shape > GAME_CURVE_SHAPE_LIMIT) return "its curve takes the place of a shape the renderer does not know";
         return curve_ops_refuse(h.curve_ops, h.curve_op_count);
     case GAME_HOOK_CONSTANT:
         if (!h.program) return "it names no program";
@@ -335,6 +339,7 @@ inline std::shared_ptr<const Table> take(const GameProgramHookList* l) {
         case GAME_HOOK_CURVE: {
             auto c = std::make_shared<Curve>();
             c->id = h.id;
+            c->shape = h.curve_shape;
             c->find.assign(h.curve_find, h.curve_find + h.curve_find_count);
             std::memcpy(c->weights, h.curve_weights, sizeof c->weights);
             c->ops.assign(h.curve_ops, h.curve_ops + 4 * size_t(h.curve_op_count));
@@ -342,6 +347,7 @@ inline std::shared_ptr<const Table> take(const GameProgramHookList* l) {
             k = hash_on(c->find.data(), c->find.size() * 4, k);
             k = hash_on(c->weights, sizeof c->weights, k);
             k = hash_on(c->ops.data(), c->ops.size() * 4, k);
+            if (c->shape != GAME_CURVE_SHAPE_FIT) k = hash_on(&c->shape, sizeof c->shape, k);   // (a fit's key as it always was)
             c->hash = k ? k : 1;
             t->curves_hash = hash_on(&c->hash, 8, t->curves_hash ? t->curves_hash : hash_start);
             t->curves.push_back(std::move(c));

@@ -1397,7 +1397,9 @@ void written_types(const Code* fs, const uint8_t color_types[8], uint8_t out[8])
 /// its code holds the hook's constants. In its key, so a hook's change translates only the programs it may take, and
 /// every other program keeps its key and its cache
 static_assert(Shader::Optimization::kCurveImm == GAME_CURVE_IMM && Shader::Optimization::kCurveSelect == GAME_CURVE_SELECT &&
-                  Shader::Optimization::kCurveAnd == GAME_CURVE_AND && Shader::Optimization::kCurveInputs == GAME_CURVE_INPUTS,
+                  Shader::Optimization::kCurveAnd == GAME_CURVE_AND && Shader::Optimization::kCurveWord == GAME_CURVE_WORD &&
+                  Shader::Optimization::kCurveShapeExponential == GAME_CURVE_SHAPE_EXPONENTIAL &&
+                  Shader::Optimization::kCurveShapeLimit == GAME_CURVE_SHAPE_LIMIT && Shader::Optimization::kCurveInputs == GAME_CURVE_INPUTS,
               "ir_opt/curve_pass.h's operations are game/game.h's");
 std::shared_ptr<const program_hooks::Curve> curve_for(const Code* fs) {
     if (!fs || !fs->has_words) return nullptr;
@@ -1977,7 +1979,7 @@ void translate_into(Program& p, const NvnState& s, const Code* vsc, const Code* 
                 if (p.curve && p.curve->find.size() >= 2) {   // (a mod's CURVE hook; before the NaN guard, which then guards it)
                     const program_hooks::Curve& c = *p.curve;
                     Shader::Optimization::CurveSpec spec;
-                    spec.fit_a = c.find[0], spec.fit_b = c.find[1];
+                    spec.fit_a = c.find[0], spec.fit_b = c.find[1], spec.shape = c.shape;
                     std::memcpy(spec.weights, c.weights, sizeof spec.weights);
                     spec.ops = c.ops.data(), spec.count = (uint32_t)(c.ops.size() / 4);
                     const char* why = Shader::Optimization::CurvePass(fs->program, spec);

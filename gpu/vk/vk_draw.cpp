@@ -10007,7 +10007,7 @@ void record_draw(const NvnState& s, const Program& p, const DrawArgs& d, const T
 void probe_draw(const NvnState& s, const Program& p, int pass_draws);
 /// (RX_VK_DUMP_ARGS=<key>[,<key>...] (hex; 1: every draw): in a dump, each draw of those programs logged with its
 /// arguments, its indirect arguments as guest memory holds them, its vertex buffers and the first words of the vertex
-/// stage's uniform buffers)
+/// stage's uniform buffers, and the fragment stage's)
 void log_dump_draw(const NvnState& s, const Program& p, const DrawArgs& d) {
     static const std::vector<uint64_t> want = [] {
         std::vector<uint64_t> v;
@@ -10090,6 +10090,19 @@ void log_dump_draw(const NvnState& s, const Program& p, const DrawArgs& d) {
         n += snprintf(line + n, sizeof line - n, "]");
     }
     logf("%s", line);
+    n = 0;
+    for (int i = 0; i < 16 && n < 3000; i++) {   // (a line of its own: the fragment stage's uniform buffers, their first 84 words)
+        const nvn_p_bind_buf& u = s.ubo[1][i];
+        if (!u.addr) continue;
+        float f[84] = {};
+        const size_t bytes = std::min<size_t>(sizeof f, u.size);
+        const bool upd = ub_overlay(u.addr, bytes, (uint8_t*)f, [](uint64_t, uint64_t) { return (uint64_t)0; }, 0) != UINT64_MAX;
+        if (!upd) host->gpu_read(u.addr, f, bytes);
+        n += snprintf(line + n, sizeof line - n, " c%d%s [", i + 3, upd ? "*" : "");
+        for (size_t k = 0; k < bytes / 4 && n < 3900; k++) n += snprintf(line + n, sizeof line - n, k ? " %.7g" : "%.7g", f[k]);
+        n += snprintf(line + n, sizeof line - n, "]");
+    }
+    if (n) logf("vk: dump-draw %03d prog %016llx fragment%s", dump_seq(), (unsigned long long)p.key, line);
 }
 extern int64_t presents_now;   // (vk_replay.cpp)
 uint32_t stage_cbuf_word(const NvnState& s, const Stage& st, uint32_t index, uint32_t offset);   // (vk_shader.cpp)

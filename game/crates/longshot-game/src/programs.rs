@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use api::services::curve::CurveShape;
 use api::services::host::{PipelineMatch, ProgramHook, ProgramHookKind, ProgramSink};
 
 /// A hook's kind (`GameProgramHook.kind`): its program's draws watched (`game_programs_seen`).
@@ -63,6 +64,19 @@ pub const GAME_CURVE_LT: u32 = 16;
 pub const GAME_CURVE_EQ: u32 = 17;
 /// Both bools.
 pub const GAME_CURVE_AND: u32 = 18;
+/// The float word `a` (its operand, an index and no value) of the uniform buffer the shape reads: one the program reads
+/// itself.
+pub const GAME_CURVE_WORD: u32 = 19;
+/// A CURVE hook's shape (`curve_shape`), what the curve takes the place of: a tone map fit whose multiply-add is
+/// `x * curve_find[0] + curve_find[1]`, the scene times an exposure under a peak.
+pub const GAME_CURVE_SHAPE_FIT: u32 = 0;
+/// An exponential tone map: each channel, and the channels' luminance, to exp2(x * `curve_find[0]`). The inputs are x
+/// itself, then 1 and 1 (no exposure, no peak: its words are the curve's to read), the curve every colour target 0
+/// takes.
+pub const GAME_CURVE_SHAPE_EXPONENTIAL: u32 = 1;
+/// Three values limited to 0..1, then times `curve_find[0]`: the curve's first output, its inputs all the value before
+/// the limit, in the limit's place, each value on its own.
+pub const GAME_CURVE_SHAPE_LIMIT: u32 = 2;
 
 /// `GameTargetShape` of `game.h`.
 #[repr(C)]
@@ -96,6 +110,7 @@ pub struct GameProgramHook {
     curve_weights: [f32; 3],
     curve_ops: *const u32,
     curve_op_count: u32,
+    curve_shape: u32,
     buffer: u32,
     word: u32,
     factor: f32,
@@ -149,6 +164,7 @@ fn entry(h: &ProgramHook, owner: *const c_char) -> GameProgramHook {
         curve_weights: [0.0; 3],
         curve_ops: core::ptr::null(),
         curve_op_count: 0,
+        curve_shape: GAME_CURVE_SHAPE_FIT,
         buffer: 0,
         word: 0,
         factor: 1.0,
@@ -178,8 +194,13 @@ fn entry(h: &ProgramHook, owner: *const c_char) -> GameProgramHook {
             (e.bias_constant, e.bias_slope, e.bias_clamp, e.bias_replace) =
                 (*constant, *slope, *clamp, u32::from(*replace));
         }
-        ProgramHookKind::Curve { find, weights, ops } => {
+        ProgramHookKind::Curve { shape, find, weights, ops } => {
             e.kind = GAME_HOOK_CURVE;
+            e.curve_shape = match shape {
+                CurveShape::Fit => GAME_CURVE_SHAPE_FIT,
+                CurveShape::Exponential => GAME_CURVE_SHAPE_EXPONENTIAL,
+                CurveShape::Limit => GAME_CURVE_SHAPE_LIMIT,
+            };
             e.curve_find = find.as_ptr();
             e.curve_find_count = u32::try_from(find.len()).unwrap_or(0);
             e.curve_weights = *weights;
@@ -337,7 +358,12 @@ mod tests {
                 ),
                 hook(
                     3,
-                    ProgramHookKind::Curve { find: Arc::clone(&find), weights: [0.3, 0.6, 0.1], ops: Arc::clone(&ops) },
+                    ProgramHookKind::Curve {
+                        shape: CurveShape::Limit,
+                        find: Arc::clone(&find),
+                        weights: [0.3, 0.6, 0.1],
+                        ops: Arc::clone(&ops),
+                    },
                 ),
                 hook(4, ProgramHookKind::Constant { program: 9, buffer: 3, word: 46, factor: 2.0, power: -1 }),
             ],
@@ -354,6 +380,7 @@ mod tests {
         assert_eq!((e[1].shape.max_side, e[1].bias_constant, e[1].bias_replace), (768, 5.0, 1));
         assert_eq!((e[2].kind, e[2].curve_find, e[2].curve_find_count), (GAME_HOOK_CURVE, find.as_ptr(), 2));
         assert_eq!((e[2].curve_weights, e[2].curve_ops, e[2].curve_op_count), ([0.3, 0.6, 0.1], ops.as_ptr(), 3));
+        assert_eq!(e[2].curve_shape, GAME_CURVE_SHAPE_LIMIT);
         assert_eq!((e[3].kind, e[3].buffer, e[3].word, e[3].factor, e[3].power), (GAME_HOOK_CONSTANT, 3, 46, 2.0, -1));
     }
 

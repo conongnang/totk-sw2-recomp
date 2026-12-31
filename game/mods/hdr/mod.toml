@@ -2,7 +2,7 @@
 id = "system/hdr"
 name = "HDR"
 version = "1.0.0"
-description = "HDR10 out on an HDR display: the HDR settings, and RenoDX's PsychoV35 tone map for the game's own HDR (Native)."
+description = "HDR10 out on an HDR display: the HDR settings, and RenoDX's tone map for the game's own HDR (Native)."
 author = "Longshot"
 license = "GPL-3.0-or-later"
 api = "0.1"
@@ -84,6 +84,19 @@ help = "With Native, how the game's scene meets the peak brightness. Vanilla: th
 store = "options"
 presetExempt = true
 abi = ["renderer"]
+shownIf = "hdr"
+shownIn = [2]
+place = { tab = "graphics", section = "hdr", order = 50 }
+
+[[settings]]
+id = "hdr_totk_tone_mapper"
+hideWhen = "!game.totk"   # (RenoDX's tone map for Tears of the Kingdom's programs)
+type = "choice"
+options = ["Vanilla", "RenoDX"]
+label = "HDR tone mapper"
+help = "With Native, how the game's scene meets the peak brightness. Vanilla: the game's own curve, up to 700 nits. RenoDX: the tone map of the RenoDX mod, with highlights that keep their light and colour and roll off into the peak brightness set above, and deeper shadows."
+store = "options"
+presetExempt = true
 shownIf = "hdr"
 shownIn = [2]
 place = { tab = "graphics", section = "hdr", order = 50 }
