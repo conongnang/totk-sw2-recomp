@@ -147,6 +147,7 @@ extern std::atomic<uint32_t> g_table_check_unchecked;
 #include "xess_rules.h"      // (xess_rules::env_mode for temporal scene gating)
 #include "null_attach.h"          // (an empty colour slot's dummy attachment: AMD's LLPC compiler)
 #include "depth_range.h"          // (NVN's -1..1 depth given to the viewport as it is)
+#include "last_work.h"            // (the passes and dispatches recorded last, for a lost device's log)
 #include "self_read.h"            // (draws that sample a target they write: which are recorded depth first)
 #include "draw_overhead_lean.h"   // (RX_VK_DRAW_OVERHEAD_LEAN: inline draw/descriptor/pass lean guards)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
@@ -7683,6 +7684,12 @@ void buffer_markers_report() {
 }
 } // namespace
 
+// (TotK NS2E, issue 33: last_work.h) the ring, and its report as a device is lost: device_lost's, before what asks the driver
+namespace { last_work::Ring last_work_ring; }
+void last_work_report(uint64_t done, uint64_t sent, bool known) {
+    last_work_ring.report(done, sent, known, [](const char* s) { logf("vk: last work: %s", s); });
+}
+
 void draw_records_log(uint64_t lo, uint64_t hi);
 void checkpoints_report() {
     static bool done;
@@ -7768,6 +7775,18 @@ struct Pass {
     bool start_depth = false, start_stencil = false;
     VkRenderingAttachmentInfo start_color[8]{}, start_da{}, start_sa{};
 };
+// (last_work.h: a pass as it ends, a dispatch as its constants are pushed)
+void last_work_pass(const Pass& ps) {
+    last_work::Item i;
+    i.value = vk_retirement_value(), i.frame = texture_frame_no(), i.first = ps.first_prog, i.last = ps.prog;
+    i.width = std::max(ps.width, 1u), i.height = ps.height, i.draws = (uint32_t)ps.draws, i.colours = (uint8_t)ps.n, i.depth = ps.depth != VK_NULL_HANDLE;
+    last_work_ring.note(i);
+}
+void last_work_dispatch(const Program& p) {
+    last_work::Item i;
+    i.value = vk_retirement_value(), i.frame = texture_frame_no(), i.first = p.key;
+    last_work_ring.note(i);
+}
 static_assert(null_attach::kMax <= 32);
 TLS_OBJECT(pass, Pass)
 /// (vk_replay.cpp maybe_split) whether this thread's command buffer is inside a render pass: a part that ends with none open
@@ -8234,6 +8253,7 @@ thread_local uint64_t fallback_indirect_input = 0;
 
 void push_constants(VkCommandBuffer cmd, const Program& p, const Targets* at, uint32_t fallback_first = 0) {
     checkpoint(cmd, p, at ? 'd' : 'c');
+    if (!at) last_work_dispatch(p);
     {   // (frame overlap, vk_replay.cpp: each draw and dispatch counted here, where every one comes by whatever it pushes.
         // A dispatch, the mesh fallback's compute stages, and a draw whose program follows pointers through the page table
         // (a pool never bound has no mirror there) read the game's memory at the GPU's time as far as the replay knows)
@@ -9537,6 +9557,7 @@ void end_pass(VkCommandBuffer cmd) {
     if (!ps.open) return;
     pass_commit(cmd);   // (a pass of clears alone: its begin is not recorded yet)
     vkCmdEndRendering(cmd);
+    last_work_pass(ps);
     ps.open = false;
     ps.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (ps.has_block_images) {

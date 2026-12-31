@@ -227,6 +227,7 @@ static void vkCmdPushConstants(VkCommandBuffer, VkPipelineLayout layout, VkShade
 
 #define FINE_N(c, n) ((void)0)
 static void checkpoint(VkCommandBuffer, const Program&, char) {}
+static void last_work_dispatch(const Program&) {}
 static void frame_overlap_op(bool) {}
 static uint64_t memory_guest_pages() { return 0x1122334455667788ull; }
 static bool mesh_args_ready() { return false; }

@@ -360,6 +360,7 @@ void probe_log(uint64_t frame);
 void memory_end_submission(VkCommandBuffer cmd, uint64_t part = 0);   // (part: the recording cmd is, for the pages it writes back)
 /// The game made a memory pool (gpu address, bytes): imported in the background, before it is used
 /// RX_VK_CHECKPOINTS: the draws the GPU reached, logged once the device is lost (vk_draw.cpp)
+void last_work_report(uint64_t done, uint64_t sent, bool known);   // (the passes and dispatches not done: last_work.h)
 void checkpoints_report();
 /// The device is lost: that report once, then the process ends (vk_replay.cpp). why: the FATAL line, when it is not that the
 /// driver returned VK_ERROR_DEVICE_LOST (a hang it never reported: gpu_hang_watch_start)

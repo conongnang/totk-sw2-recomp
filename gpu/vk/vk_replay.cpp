@@ -5512,6 +5512,9 @@ uint64_t vk_retirement_value() {
     static std::once_flag once;
     std::call_once(once, [] {
         perf_report_final(perf_report::kDeviceLost);   // (the performance summary's last, once, before the process ends)
+        uint64_t done = 0;   // (a lost device may still say how far it came)
+        const bool known = timeline && vkGetSemaphoreCounterValue(dev.device, timeline, &done) == VK_SUCCESS;
+        last_work_report(done, timeline_sent.load(std::memory_order_relaxed), known);
         checkpoints_report();
     });
     // (the presents on a queue of their own: once an RTX 4090 on NVIDIA's 621.14 had a black screen with them, Hookshot issue
