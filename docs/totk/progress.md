@@ -36,7 +36,7 @@ finding a later agent needs.
   With the mended DLL the maintainer played with it: at once, no reading lost, but up and down swapped with left and right. That is the pad's firmware: SDL's issue 16596 measured it on this model
   (raising the front reads -Z, a turn to the left -X), and was told on 2026-11-03 that a firmware update mends it. So no axis is changed here: it would be wrong again after the update.
   Two programs that take the pad take it from each other: test runs leave it alone (`totk_run.ps1`).
-  The maintainer has also played with a GameSir Cyclone 2, which works, and an (8BitDo) Ultimate 2, whose gyroscope works (which modes, and whether the motion came from the pad or a DSU server, is not noted).
+  The maintainer has also played with a GameSir Cyclone 2, which works (its mode is not noted), and an (8BitDo) Ultimate 2: its gyroscope works in Nintendo mode on the cable, and not in Xbox mode, as Windows gives an XInput pad none.
 - **Issues come in through forms, and a script reads their logs** (2026-12-30, on GitHub since then; the program's links come with the next release). `.github/ISSUE_TEMPLATE/`
   has four forms (crash, game problem, setup problem, idea), no issue without one, and the log is a file GitHub asks for. The crash window and the Insert menu's
   Bug report open their form filled in (`names.rs`, `bug_report.rs`; `tests/test_issue_forms.py` keeps both sides together): the crash window's
