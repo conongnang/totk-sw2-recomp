@@ -35,7 +35,8 @@ resolution patches. Its knowledge carries over; its code is NVN 1 / Maxwell.
 - The PC has one GPU, which runs at most two games at once. Start runs with main's `scripts\totk_run.ps1` (`-Root
   <worktree>` from a worktree): its queue, shared by this checkout and all its worktrees, runs two at once, first come
   first served, pauses while the user plays, and `-Exclusive` takes the GPU alone for timing measurements. Build with
-  `scripts\totk_build.ps1`, which takes one of two build slots (more builds at once run out of memory). Stop only a
+  `scripts\totk_build.ps1`, which takes one of two build slots (more builds at once run out of memory), and put any other
+  heavy `cargo` in one with `scripts\totk_slot.ps1`. Never run the game in fullscreen (`totk_run.ps1` sees to it). Stop only a
   process you started, by PID. Keep the window in the background where the game allows it, and cap every run's time.
 - Parallel lines of work each get a worktree (`scripts\totk_worktree.ps1 -Name <name>`: branch `fix/<name>` at
   `..\totk-sw2-wt\<name>`, with its own `work\` and copies of the profiles). A branch writes what it found and what is

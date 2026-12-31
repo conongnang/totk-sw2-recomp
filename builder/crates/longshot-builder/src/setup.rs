@@ -19,11 +19,8 @@ use std::sync::{Arc, Mutex};
 use ui::{Chosen, FolderSaid, Held, Module, PcFound, Setup, SetupEnd, SetupHost, Tool, ToolEnd};
 
 /// The upscalers offered, in the window's order. (Intel has no XeSS library for Linux: build_driver::runtimes)
-const OFFERED: &[Upscaler] = if cfg!(windows) {
-    &[Upscaler::Dlss, Upscaler::Fsr4, Upscaler::Xess]
-} else {
-    &[Upscaler::Dlss, Upscaler::Fsr4]
-};
+const OFFERED: &[Upscaler] =
+    if cfg!(windows) { &[Upscaler::Dlss, Upscaler::Fsr4, Upscaler::Xess] } else { &[Upscaler::Dlss, Upscaler::Fsr4] };
 
 /// A play about to begin.
 pub struct Start<'a> {
@@ -879,7 +876,10 @@ mod tests {
         let none = (vec![], false);
         let modules = |chosen: &[Upscaler], accepted: &[Vendor]| modules(chosen, accepted, &none, &[]);
         assert!(modules(&[], &Vendor::ALL).iter().all(|m| !m.on), "accepted before, not chosen now");
-        assert!(modules(OFFERED, &[]).iter().all(|m| !m.on || m.licence.is_empty()), "its licence not accepted at this pin");
+        assert!(
+            modules(OFFERED, &[]).iter().all(|m| !m.on || m.licence.is_empty()),
+            "its licence not accepted at this pin"
+        );
         assert!(modules(OFFERED, &[]).iter().all(|m| m.licence.is_empty() == m.url.is_empty()));
         assert!(modules(OFFERED, &[]).iter().all(|m| !m.licence.is_empty() || !cfg!(windows)));
         assert_eq!(modules(&[Upscaler::Fsr4], &[Vendor::Amd]).iter().filter(|m| m.on).count(), 1);

@@ -900,9 +900,11 @@ mod tests {
     fn each_files_cheats_are_known_in_the_list() {
         use crate::cheats::FileRead;
         let at = |owner: &str| PathBuf::from(format!("/mods/{owner}/cheats/x.txt"));
-        let files =
-            Files { files: ["A", "B", "C"].map(|o| CheatFile { owner: o.to_owned(), path: at(o) }).into_iter().collect() };
-        let read = |folder: &str, cheats| FileRead { mod_folder: folder.into(), file: "x.txt".into(), cheats, from: None };
+        let files = Files {
+            files: ["A", "B", "C"].map(|o| CheatFile { owner: o.to_owned(), path: at(o) }).into_iter().collect(),
+        };
+        let read =
+            |folder: &str, cheats| FileRead { mod_folder: folder.into(), file: "x.txt".into(), cheats, from: None };
         let report = LoadReport { files: vec![read("A", 3), read("B", 0), read("C", 2)], ..LoadReport::default() };
         assert_eq!(CheatsMod::ranges(&files, &report), [(at("A"), 0..3), (at("B"), 3..3), (at("C"), 3..5)]);
     }

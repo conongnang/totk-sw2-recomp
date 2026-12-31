@@ -434,7 +434,8 @@ mod linux_tests {
 
     #[test]
     fn the_player_s_folders_are_read_as_xdg_user_dirs_writes_them() {
-        let text = "# made\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\n";
+        let text =
+            "# made\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\n";
         let of = |key| imp::user_dir(text, key, Path::new("/home/p"));
         assert_eq!(of("XDG_DESKTOP_DIR"), Some("/home/p/Bureau".into()));
         assert_eq!(of("XDG_DOWNLOAD_DIR"), Some("/data/dl".into()));

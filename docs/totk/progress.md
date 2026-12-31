@@ -17,6 +17,24 @@ finding a later agent needs.
 
 ## Now
 
+- **The issues of 2026-12-30 and -31, one branch each, all merged on 2026-12-31** (not released, not pushed; the replies are drafts in `work\issues-1231\replies.md`):
+  - **35, Hero's Path without its line: fixed and seen** ([branch-path35.md](branch-path35.md)). The path is an NVN quad strip, which had no topology and was left out on every card. It is a triangle strip now.
+  - **37, the camera names nothing: fixed and seen** ([branch-photo37.md](branch-photo37.md)). The subject's box on the screen, read back from the GPU, was lost every second frame: its texture shares a
+    4 KB page with a buffer the CPU writes. Very likely issue 31's second report as well, where "no fault of ours found" was the verdict; not checked with that reporter. The scene to check it: `work\issues-1231\i37\horse.ps1`.
+  - **34, mods of the first Switch: done and seen** with the Polish translation ([branch-mods34.md](branch-mods34.md)); the setup options have **Add a mod...**, whose file dialog nobody has clicked through yet.
+  - **36, RenoDX's tone map: done, off by default** ([branch-hdr36.md](branch-hdr36.md)), checked by numbers. Nobody has seen it on an HDR screen.
+  - **39, a DualSense's triggers for the bow and the shield: done, off by default** ([branch-haptics39.md](branch-haptics39.md)). Not felt on a DualSense yet: `work\issues-1231\TEST-dualsense.md`.
+  - **38, motion from a DSU server: done, off by default** ([branch-dsu38.md](branch-dsu38.md)), tried with a test server alone.
+  - **21, the dashes on an RX 7900 XTX: not fixed.** The 32-lane pin is ruled out by the reporter's run. Next, theirs: `RX_VK_NOOPT=1` ([branch-lines21.md](branch-lines21.md)). **33, a lost device at the start:
+    cause unknown**, no log yet; a lost device's log now names the last work sent (`vk: last work:`).
+- **A Flydigi Apex 6 Pro's own gyroscope, with SDL's driver** (2026-12-31, the maintainer's pad; the rest is in [branch-dsu38.md](branch-dsu38.md)). With Space Station's "Allow third-party apps to take over
+  mappings" on, SDL 3.4.20 takes the pad and its gyroscope works in the game, and the pad's XInput side stops. But SDL's driver goes round in a loop there: at each status that says the pad is free it lets go of it
+  and takes it again, which makes the pad say so once more. The pad then sent 257 status messages a second and no input at all. SDL mended it on 2026-12-29 (03d2d4224), after 3.4.22, so no release has it.
+  With that change and the one for rumble (5bd067cf1) put into 3.4.20, the pad sends 480 to 500 readings a second; the shipped DLL, run between, none. `tools\sdl\SDL3.dll` is still the shipped one: the mended
+  build and its patch are in `work\issues-1231\i38\` (`sdl-out\`, `flydigi.patch`, `build-sdl.ps1`). **To decide: ship it, or wait for SDL's release.** Our own limit on the rumble (`rumble_spaced`) is in either way.
+  With the mended DLL the maintainer played with it: at once, no reading lost, but up and down swapped with left and right. That is the pad's firmware: SDL's issue 16596 measured it on this model
+  (raising the front reads -Z, a turn to the left -X), and was told on 2026-11-03 that a firmware update mends it. So no axis is changed here: it would be wrong again after the update.
+  Two programs that take the pad take it from each other: test runs leave it alone (`totk_run.ps1`).
 - **Issues come in through forms, and a script reads their logs** (2026-12-30, on GitHub since then; the program's links come with the next release). `.github/ISSUE_TEMPLATE/`
   has four forms (crash, game problem, setup problem, idea), no issue without one, and the log is a file GitHub asks for. The crash window and the Insert menu's
   Bug report open their form filled in (`names.rs`, `bug_report.rs`; `tests/test_issue_forms.py` keeps both sides together): the crash window's

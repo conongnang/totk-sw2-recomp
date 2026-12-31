@@ -59,7 +59,8 @@ pub fn complete(game: &[u8], arc: &[u8]) -> Completed {
     let (Ok(game), Ok(have)) = (sarc::members(game), sarc::members(arc)) else { return out };
     let have: std::collections::BTreeMap<&[u8], &[u8]> = have.iter().map(|m| (m.name, m.data)).collect();
     // (each member to put: its name, its bytes, and how many texts that adds; `None` a whole file)
-    let mut puts: Vec<(&str, std::borrow::Cow<'_, [u8]>, Option<usize>)> = Vec::new();
+    type Found<'a> = (&'a str, std::borrow::Cow<'a, [u8]>, Option<usize>);
+    let mut puts: Vec<Found<'_>> = Vec::new();
     for g in &game {
         let Some(name) = g.name_str() else { continue };
         let Some(&mine) = have.get(g.name) else {

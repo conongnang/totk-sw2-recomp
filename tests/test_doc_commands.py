@@ -26,7 +26,7 @@ DEV_COMMANDS = {
     # (the build's stages: main.rs's DEV_COMMANDS, taken only after `dev`)
     f"{BUILDER}/main.rs": ["build", "runtime", "image", "index", "compile", "prepare", "share", "sources", "stamps", "storage"],
     f"{BUILDER}/dev/mod.rs": ["discover", "sites", "site-hooks", "lift", "words", "profile", "decode", "facts", "disasm",
-                              "tools"],
+                              "tools", "motion"],
 }
 MOD_COMMANDS = {
     "game/crates/modtool/src/lib.rs": [

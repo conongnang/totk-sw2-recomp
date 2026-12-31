@@ -16,8 +16,27 @@ pub const PAD_N: i32 = 21;
 /// (`pad: "one"`) writes and the settings host's `bind` takes. (Longshot's names, `binds::chord`; `south` is the bottom
 /// face button, whatever letter is on it.)
 pub const PAD_INPUTS: [&str; 21] = [
-    "south", "east", "west", "north", "minus", "home", "plus", "ls", "rs", "l", "r", "dpadUp", "dpadDown", "dpadLeft",
-    "dpadRight", "zl", "zr", "gr", "gl", "gr2", "gl2",
+    "south",
+    "east",
+    "west",
+    "north",
+    "minus",
+    "home",
+    "plus",
+    "ls",
+    "rs",
+    "l",
+    "r",
+    "dpadUp",
+    "dpadDown",
+    "dpadLeft",
+    "dpadRight",
+    "zl",
+    "zr",
+    "gr",
+    "gl",
+    "gr2",
+    "gl2",
 ];
 
 /// The code of the gamepad input named `name` (any case); `None` for no such input.

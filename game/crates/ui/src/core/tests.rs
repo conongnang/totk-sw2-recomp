@@ -3922,7 +3922,13 @@ fn mods_page() -> (Ui, impl Fn(u32) -> Input) {
         action: None,
         density: 1.0,
     });
-    let menu = move |nav| Input { flags: flag::MENU_OPEN | flag::HOSTED, nav, dt: 0.05, host: host.clone(), ..Input::default() };
+    let menu = move |nav| Input {
+        flags: flag::MENU_OPEN | flag::HOSTED,
+        nav,
+        dt: 0.05,
+        host: host.clone(),
+        ..Input::default()
+    };
     for _ in 0..5 {
         u.tick(&menu(0));
     }
@@ -4895,14 +4901,21 @@ fn a_pad_keybind_left_alone_for_five_seconds_stops_with_no_change() {
     const S: i64 = 1_000_000_000;
     for pad in [json!("one"), json!(true)] {
         let mut u = Ui::new();
-        u.commit(json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
+        u.commit(
+            json!([["create", 1, "Window", {"title": "W"}], ["style", 91, {"size": {"width": 540, "height": 60}}],
             ["create", 2, "Keybind", {"style": 91, "onChange": true, "pad": pad}], ["insert", 1, 2, 0],
-            ["mount", 1, "window", {"focus": true}]]));
+            ["mount", 1, "window", {"focus": true}]]),
+        );
         u.tick(&Input::default());
-        let changes = |u: &mut Ui| u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).count();
+        let changes =
+            |u: &mut Ui| u.core.take_events().into_iter().filter(|e| e.node == 2 && e.kind == Ev::Change).count();
         let listens = |u: &mut Ui| u.core.output().flags & out::LISTENS_PAD != 0;
         let at = |inputs: u32, now_ns: i64| Input {
-            inputs, pad: u32::from(inputs != 0), now_ns, flags: flag::PAD, ..Input::default()
+            inputs,
+            pad: u32::from(inputs != 0),
+            now_ns,
+            flags: flag::PAD,
+            ..Input::default()
         };
         u.tick(&Input { nav: navb::CONFIRM, ..at(EAST, S) });
         u.tick(&at(EAST, 8 * S));

@@ -59,9 +59,9 @@ pub mod settings_folder;
 pub mod switch2;
 pub mod user_folder;
 pub mod vulkan;
-pub mod x11_libs;
 #[cfg(windows)]
 pub mod winusb;
+pub mod x11_libs;
 
 mod error;
 pub mod shell;

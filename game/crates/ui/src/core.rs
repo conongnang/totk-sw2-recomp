@@ -2262,7 +2262,10 @@ impl Core {
         let gone: Vec<Key> = self.roots.keys().filter(|k| !order.contains(k)).copied().collect();
         for k in gone {
             let Some(r) = self.roots.remove(&k) else { continue };
-            if !self.keep || r.layout.nodes.is_empty() || !self.mods.get(&k.0).is_some_and(|d| d.nodes.contains_key(&k.1)) {
+            if !self.keep
+                || r.layout.nodes.is_empty()
+                || !self.mods.get(&k.0).is_some_and(|d| d.nodes.contains_key(&k.1))
+            {
                 continue;
             }
             self.parked_order.retain(|p| *p != k);
@@ -3826,7 +3829,8 @@ impl Core {
     fn leave_paged_past(&mut self, past: bool) {
         self.paged_past = past; // (its light: Self::relight)
         if let Some(f) = self.focus
-            && let Some(key) = self.mods.get(&f.0).and_then(|d| d.nodes.get(&f.1)).and_then(|n| n.props.focus_key.clone())
+            && let Some(key) =
+                self.mods.get(&f.0).and_then(|d| d.nodes.get(&f.1)).and_then(|n| n.props.focus_key.clone())
             && let Some(place) = self.page_of(f).and_then(|p| self.pages.get_mut(&p))
             && place.focus == Some(key)
         {
@@ -4364,7 +4368,8 @@ impl Core {
     fn wheel_tabs(&mut self, w: Key, p: [f32; 2], delta: f32) -> bool {
         let Some((id, _)) = self.bar_of(w) else { return false };
         let k = (w.0, id);
-        let Some(h) = self.top_hit(w, p, &|h| h.kind.focusable() && !h.props.disabled).filter(|h| (h.serial, h.id) == k)
+        let Some(h) =
+            self.top_hit(w, p, &|h| h.kind.focusable() && !h.props.disabled).filter(|h| (h.serial, h.id) == k)
         else {
             return false;
         };
@@ -4766,7 +4771,10 @@ impl Core {
             if got != 0 && held == 0 {
                 self.set_listening(None);
                 let name = if one {
-                    usize::try_from(got.trailing_zeros()).ok().and_then(|i| binds::PAD_INPUTS.get(i)).map(|n| (*n).to_owned())
+                    usize::try_from(got.trailing_zeros())
+                        .ok()
+                        .and_then(|i| binds::PAD_INPUTS.get(i))
+                        .map(|n| (*n).to_owned())
                 } else {
                     None
                 };
@@ -5036,43 +5044,44 @@ impl Core {
         let at = cur.and_then(|c| rows.iter().position(|h| (h.serial, h.id) == (c.serial, c.id)));
         // (what comes to the top of the view, from its top as it is now, and the control focused there)
         let step = if down { tall } else { -tall };
-        let (line, to) = if rows.iter().any(|h| h.is_section_title()) {
-            let page = [-target * s, (most - target) * s + tall];
-            let spans = rows.iter().copied().chain(lists()).map(|h| [top(h), top(h) + h.rect[3] - h.rect[1]]);
-            let gaps = Self::long_gaps(spans.collect(), page, tall);
-            // (the sections' first controls: a title, and the page's first control when it is none)
-            let starts: Vec<usize> =
-                rows.iter().enumerate().filter(|(i, h)| *i == 0 || h.is_section_title()).map(|(i, _)| i).collect();
-            let shown = |i: usize| {
-                let h = rows[i];
-                top(h) + h.rect[3] - h.rect[1] > 0.0 && top(h) < tall
+        let (line, to) =
+            if rows.iter().any(|h| h.is_section_title()) {
+                let page = [-target * s, (most - target) * s + tall];
+                let spans = rows.iter().copied().chain(lists()).map(|h| [top(h), top(h) + h.rect[3] - h.rect[1]]);
+                let gaps = Self::long_gaps(spans.collect(), page, tall);
+                // (the sections' first controls: a title, and the page's first control when it is none)
+                let starts: Vec<usize> =
+                    rows.iter().enumerate().filter(|(i, h)| *i == 0 || h.is_section_title()).map(|(i, _)| i).collect();
+                let shown = |i: usize| {
+                    let h = rows[i];
+                    top(h) + h.rect[3] - h.rect[1] > 0.0 && top(h) < tall
+                };
+                // (the section of the focus, else (it is elsewhere, or scrolled away) of the view's top)
+                let here = match at.filter(|i| shown(*i)) {
+                    Some(i) => starts.iter().rposition(|x| *x <= i),
+                    None => starts.iter().rposition(|x| top(rows[*x]) <= 1.0),
+                };
+                let next = match (here, down) {
+                    (Some(i), true) => i + 1,
+                    (Some(i), false) => i.saturating_sub(1),
+                    (None, _) => 0,
+                };
+                // (a long text over the first section: Page Down goes on to its title, not back to the page's top)
+                let over_first = down && gaps.first().is_some_and(|g| g[1] <= top(rows[0]) + 0.5);
+                let (line, to) = match starts.get(next) {
+                    Some(0) if !over_first => (page[0], Some(rows[0])),
+                    Some(i) => (top(rows[*i]), Some(rows[*i])),
+                    // (Page Down in the last section: its end, the page's last control, not back up to its title)
+                    None => (page[1], rows.last().copied()),
+                };
+                // (some of a long text not shown yet on the way there: a view on, at most to there)
+                let unread = gaps.iter().any(|[from, to]| {
+                    if down { *to > tall + 1.0 && *from < line } else { *from < -1.0 && *to > line + 1.0 }
+                });
+                if unread && (if down { step < line } else { step > line }) { (step, None) } else { (line, to) }
+            } else {
+                (step, None)
             };
-            // (the section of the focus, else (it is elsewhere, or scrolled away) of the view's top)
-            let here = match at.filter(|i| shown(*i)) {
-                Some(i) => starts.iter().rposition(|x| *x <= i),
-                None => starts.iter().rposition(|x| top(rows[*x]) <= 1.0),
-            };
-            let next = match (here, down) {
-                (Some(i), true) => i + 1,
-                (Some(i), false) => i.saturating_sub(1),
-                (None, _) => 0,
-            };
-            // (a long text over the first section: Page Down goes on to its title, not back to the page's top)
-            let over_first = down && gaps.first().is_some_and(|g| g[1] <= top(rows[0]) + 0.5);
-            let (line, to) = match starts.get(next) {
-                Some(0) if !over_first => (page[0], Some(rows[0])),
-                Some(i) => (top(rows[*i]), Some(rows[*i])),
-                // (Page Down in the last section: its end, the page's last control, not back up to its title)
-                None => (page[1], rows.last().copied()),
-            };
-            // (some of a long text not shown yet on the way there: a view on, at most to there)
-            let unread = gaps.iter().any(|[from, to]| {
-                if down { *to > tall + 1.0 && *from < line } else { *from < -1.0 && *to > line + 1.0 }
-            });
-            if unread && (if down { step < line } else { step > line }) { (step, None) } else { (line, to) }
-        } else {
-            (step, None)
-        };
         let offset = (target + line / s).clamp(0.0, most);
         // (with no titles, the first control whole in the view it scrolls to; at an end, the page's last or first)
         let to = to.or_else(|| {

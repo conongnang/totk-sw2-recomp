@@ -183,7 +183,7 @@ impl Devices {
         // off. The list is read before the run's first choice and as the menu opens.)
         let tag = s.nfc_tag;
         if start {
-            self.nfc_tag = tag;   // (a choice saved by an earlier run waits for Tap tag)
+            self.nfc_tag = tag; // (a choice saved by an earlier run waits for Tap tag)
         }
         if tag != self.nfc_tag {
             self.nfc_tag = tag;

@@ -767,6 +767,7 @@ SW(RX_VK_SELF_READ_TARGETS, kill, bool, "on with AMD's drivers, off elsewhere: t
 SW(RX_VK_SHADER_DIR, diag, string, "compiled-in built-in shaders", "Takes each built-in shader from <folder>/<name>.spv when that file is SPIR-V, logging each once.")
 SW(RX_VK_SHADOW_GRAIN_KB, tune, int, "1024 KB", "How much of a sparse write-back shadow gets memory at a time, around a block a write-back first reaches (at least one block): fewer binds on the queue for more VRAM.")
 SW(RX_VK_SHADOW_SPARSE, attempt, bool, "off: a write-back shadow takes VRAM for its whole pool", "=1 makes each write-back shadow a sparse buffer whose 64 KB blocks get memory as pages are first copied into them (only where buffers are strictly sparse): VRAM only for the part of a pool the write-backs reach.")
+SW(RX_VK_SHARED_PAGE, kill, bool, "on: a drawn texture smaller than a page that shares its page is written back but for the words the CPU changed since the drawing (shared_page.h)", "0 leaves all of it out once the CPU wrote anything on that page, as before: the Purah Pad's camera then names no subject (issue 37).")
 SW(RX_VK_SHARPEN_DEPTH, kill, bool, "on: Sharpness leaves the sky alone and takes less on what is far and on outlines", "=0: Sharpness takes every pixel of the 3D scene alike.")
 SW(RX_VK_SHOTS, diag, string, "no screenshots", "Folder for a PNG every RX_VK_SHOT_EVERY presents; also the frame dumps' fallback folder.")
 SW(RX_VK_SHOT_EVERY, diag, int, "300 presents", "How often RX_VK_SHOTS writes a PNG, in presents (minimum 1).")

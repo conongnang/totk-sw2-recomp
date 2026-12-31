@@ -458,9 +458,9 @@ mod tests {
         s.write("atmosphere/contents/01007EF00011E000/romfs/a", "another game");
         let data = s.path().join(title).join("Words PL");
         for from in ["", "atmosphere", title] {
-            assert_eq!(find(&s.path().join(from)).unwrap(), [data.clone()], "{from}");
+            assert_eq!(find(&s.path().join(from)).unwrap(), std::slice::from_ref(&data), "{from}");
         }
-        assert_eq!(find(&data).unwrap(), [data.clone()]);
+        assert_eq!(find(&data).unwrap(), std::slice::from_ref(&data));
         let (c, m) = converted(&s, &format!("{title}/Words PL"));
         assert_eq!((c.id.as_str(), m.name.as_str()), ("local/words-pl", "Words PL"));
         assert!(!c.exefs && m.permissions.is_empty() && c.left_out.is_empty());
