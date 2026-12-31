@@ -157,6 +157,9 @@ try {
         LONGSHOT_PROFILE      = (Join-Path $work $Profile)
         HOS_WINDOW_NOACTIVATE = '1'
         LOCALAPPDATA          = (Join-Path $work 'localappdata')
+        # (the user's Flydigi pad stays theirs: SDL's driver takes the whole pad from every other program, and two of them take it
+        # from each other, so a test in the background cut the input of what the user was doing, 2026-12-31. -Env turns it on again)
+        SDL_JOYSTICK_HIDAPI_FLYDIGI = '0'
     }
     if (-not $Audio) { $vars['HOS_AUDIO_MUTE'] = '1' }
     if ($FastUntil -gt 0) { $vars['HOS_FAST_FORWARD'] = "$FastUntil"; $vars['HOS_INPUT_FRAME_CLOCK'] = '1' }
