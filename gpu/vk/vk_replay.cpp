@@ -43,6 +43,7 @@
 #endif
 #include "vk_antilag.h"
 #include "vk_draw.h"
+#include "draw_key.h"   // (draw_count: a quad strip's vertices)
 #include "lost_advice.h"   // (what a lost GPU's FATAL line tells the player to do)
 #include "mesh_conv.h"   // (RX_VK_MESH_CONV=2: the indirect mesh draws after a barrier of the game's, scanned there)
 #include "vk_dump.h"
@@ -2910,7 +2911,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             DrawArgs da;
             occ_take(s, da);   // (longshot: RX_VK_OCC_QUERIES)
             if (s.render_enabled && !s.raster_discard) {
-                da.prim = d.prim, da.first = d.first, da.count = d.count;
+                da.prim = d.prim, da.first = d.first, da.count = draw_count(d.prim, d.count, false);
                 da.base_instance = d.base_instance, da.instances = d.instances;
                 ahead_take(p);
                 draw(cmd, s, da);
@@ -2924,7 +2925,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
             DrawArgs da;
             occ_take(s, da);   // (longshot: RX_VK_OCC_QUERIES)
             if (s.render_enabled && !s.raster_discard) {
-                da.prim = d.prim, da.indexed = true, da.itype = d.itype, da.count = d.count;
+                da.prim = d.prim, da.indexed = true, da.itype = d.itype, da.count = draw_count(d.prim, d.count, s.restart);
                 da.base_vertex = d.base_vertex, da.base_instance = d.base_instance, da.instances = d.instances;
                 da.ibuf = d.ibuf;
                 ahead_take(p);

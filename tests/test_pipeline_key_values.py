@@ -237,7 +237,33 @@ int main() {
     CHECK(topology(NVN_DRAW_PRIMITIVE_PATCHES, t) && t == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
     CHECK(topology(NVN_DRAW_PRIMITIVE_LINE_STRIP_ADJACENCY, t) && t == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY);
     t = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
-    CHECK(!topology(NVN_DRAW_PRIMITIVE_LINE_LOOP, t) && !topology(NVN_DRAW_PRIMITIVE_QUAD_STRIP, t));   // (Vulkan has neither)
+    CHECK(!topology(NVN_DRAW_PRIMITIVE_LINE_LOOP, t) && t == VK_PRIMITIVE_TOPOLOGY_MAX_ENUM);   // (Vulkan has none)
+    // a quad strip is drawn as the triangle strip of its vertices (TotK's Hero's Path, issue 35: it was left out): over
+    // every quad the strip's two triangles cover it, wound as it is, and a last vertex without a pair is not drawn
+    CHECK(topology(NVN_DRAW_PRIMITIVE_QUAD_STRIP, t) && t == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+    {
+        const auto at = [](int v, double& x, double& y) { x = v / 2, y = v & 1; };   // (pairs, one a unit along)
+        const auto area = [&](int a, int b, int c) {
+            double ax, ay, bx, by, cx, cy;
+            at(a, ax, ay), at(b, bx, by), at(c, cx, cy);
+            return ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2;
+        };
+        for (int count = 0; count <= 9; count++) {
+            double quads = 0, strip = 0;
+            bool wound = true;
+            for (int v = 0; v + 3 < count; v += 2) quads += area(v, v + 1, v + 3) + area(v, v + 3, v + 2);
+            const int n = draw_count(NVN_DRAW_PRIMITIVE_QUAD_STRIP, count, false);
+            for (int i = 0; i + 2 < n; i++) {   // (a strip's odd triangles have their last two vertices swapped)
+                const double a = i & 1 ? area(i, i + 2, i + 1) : area(i, i + 1, i + 2);
+                strip += a, wound &= a < 0;
+            }
+            CHECK(quads == strip && wound);
+        }
+        CHECK(draw_count(NVN_DRAW_PRIMITIVE_QUAD_STRIP, 9, true) == 9);   // (4 vertices, the restart, 4 more)
+        CHECK(draw_count(NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 9, false) == 9 && draw_count(NVN_DRAW_PRIMITIVE_TRIANGLES, 3, false) == 3);
+        CHECK(draw_count(NVN_DRAW_PRIMITIVE_QUAD_STRIP, -3, false) == -3);
+    }
+    t = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
     CHECK(!topology(-1, t) && !topology(1000, t) && t == VK_PRIMITIVE_TOPOLOGY_MAX_ENUM);   // (none: left as it was)
     CHECK(topology_class(VK_PRIMITIVE_TOPOLOGY_POINT_LIST) == 0 && topology_class(VK_PRIMITIVE_TOPOLOGY_LINE_STRIP) == 1);
     CHECK(topology_class(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) == 2 && topology_class(VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) == 3);

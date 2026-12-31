@@ -70,7 +70,7 @@ inline VkBlendOp blend_op(uint32_t e) {
     default: return VK_BLEND_OP_ADD;
     }
 }
-/// Vulkan topology (false: one Vulkan has none of: quads, quad strips, polygons, line loops)
+/// Vulkan topology (false: one with no counterpart: line loops)
 inline bool topology(int prim, VkPrimitiveTopology& t) {
     switch (prim) {
     case NVN_DRAW_PRIMITIVE_POINTS: t = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; return true;
@@ -85,9 +85,17 @@ inline bool topology(int prim, VkPrimitiveTopology& t) {
     case NVN_DRAW_PRIMITIVE_TRIANGLES_ADJACENCY: t = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY; return true;
     case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP_ADJACENCY: t = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY; return true;
     case NVN_DRAW_PRIMITIVE_PATCHES: t = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; return true;   // (draw() says so in the log)
+    // (a quad strip's quad 2i, 2i+1, 2i+3, 2i+2 is two triangles of the strip, wound the same way: the same area.
+    // draw_count() drops a last vertex that has no pair. TotK's Hero's Path is one, issue 35)
+    case NVN_DRAW_PRIMITIVE_QUAD_STRIP: t = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; return true;
     case NVN_DRAW_PRIMITIVE_QUADS: t = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; return true;   // (indices made: draw())
     default: return false;
     }
+}
+/// The vertices a draw gives Vulkan: a quad strip's pairs alone (an odd last vertex makes no quad, and would make one more
+/// triangle of the strip it is drawn as). With primitive restart the count holds several strips: left as it is.
+inline int draw_count(int prim, int count, bool restart) {
+    return prim == NVN_DRAW_PRIMITIVE_QUAD_STRIP && !restart && count > 0 ? count & ~1 : count;
 }
 /// NVN vertex attribute format -> Vulkan (gpu/render/rx_draw.cpp nvn_attribute's table)
 inline VkFormat vertex_format(int f) {
