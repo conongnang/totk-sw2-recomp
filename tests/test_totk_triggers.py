@@ -11,6 +11,7 @@ Link's five action verbs where the game keeps them. What it answers goes through
   vibrating;
 - a Vibration strength below 100 % makes the same effects weaker, one above changes nothing;
 - with the row off the bytes are those the vibration alone makes, as they were before the row;
+- beside the motors (Vibration: Basic) each block says what the motors do too, or it would stop them, and turned off both let go once;
 - code that is not the expected one, a broken object and a Link being made or let go: no Link, and nothing is read before a
   pad asks.
 
@@ -145,7 +146,12 @@ static const struct {
         renhdrum_trigger_director_pull, renhdrum_trigger_director_ammo, renhdrum_trigger_director_game_rumble,
         renhdrum_trigger_director_tick};
 @AIM@
-typedef struct { RenHdcTriTrigger *tri[2]; uint32_t seen[2]; Aim aim; uint8_t state[RH_EFFECTS]; } Link;
+#define RH_DS 4
+typedef struct { void *pad; RenHdcTriTrigger *tri[2]; uint32_t seen[2]; Aim aim; uint8_t state[RH_EFFECTS]; } Link;
+static uint8_t got[64][RH_EFFECTS];   /* (what send_effects was given) */
+static int ngot;
+static void send_effects(void *pad, const uint8_t block[RH_EFFECTS]) { if (pad && ngot < 64) memcpy(got[ngot++], block, RH_EFFECTS); }
+int rh_load(void) { return 1; }
 @CODE@
 
 /* ---- a pad and its polls ---- */
@@ -297,6 +303,31 @@ int main(int argc, char **argv) {
         sums[k] = told, totk = 1;
     }
     CHECK(sums[0] != 2166136261u && sums[0] == sums[1] && sums[0] == sums[2]);
+
+    /* beside the motors: the bow stiffens R2, and no block stops a motor; with the motors still, no block touches them */
+    for (int spin = 0; spin < 2; spin++) {
+        static int a_pad;
+        const uint16_t low = spin ? 0x4000 : 0x00ff, high = spin ? 0x8000 : 0;
+        in_play(), verbs(1, 59, 1, 1, 1), rt = 255, ngot = 0;
+        for (int t = 0; t < 40; t++, now += 8000000) {
+            RhGame aim = {1, 1, RENHDRUM_ITEM_NONE, -1, 0};
+            hos_totk_triggers_read(1, BIT_ZR);
+            rh_ds_triggers_motors(&a_pad, hos_totk_triggers(now, 0, 100, &aim), now, 0, 255, 0, &aim, low, high);
+        }
+        int stiff = 0;
+        CHECK(ngot > 0);
+        for (int i = 0; i <= ngot; i++) {
+            if (i == ngot) {   /* (turned off: both let go, once) */
+                if (stiff < 0) break;
+                CHECK(stiff > 0), stiff = -1, ngot = i = 0;
+                rh_ds_triggers_motors(&a_pad, 0, now, 0, 255, 0, NULL, low, high), CHECK(ngot == 2 && got[0][21] == 5 && got[1][10] == 5);
+                rh_ds_triggers_motors(&a_pad, 0, now, 0, 255, 0, NULL, low, high), CHECK(ngot == 2);
+            }
+            if (stiff >= 0) stiff += got[i][0] & 4 && got[i][10] == 0x21;
+            if (spin) CHECK((got[i][0] & 3) == 2 && got[i][38] == 4 && got[i][2] == 0x80 && got[i][3] == 0x40);
+            else CHECK(!(got[i][0] & 3) && !got[i][38] && !got[i][2] && !got[i][3]);
+        }
+    }
     puts("PASS: the bow, the shield and every way out, in the bytes a DualSense gets");
     return 0;
 }
@@ -320,7 +351,8 @@ def main():
     host = (ROOT / "host/rumble_renhdrum.c").read_text(encoding="utf-8")
     aim = between(host, "typedef struct {\n    RenHdcTriggerDirector *d;", "/* a DualSense whose voice coils play")
     code = (between(host, "static void tri_pair(", "static void bt_state_off(")
-            + between(host, "/* A trigger effect at a share of its strength", "void rh_ds_triggers(void *pad"))
+            + between(host, "/* A trigger effect at a share of its strength", "void rh_ds_triggers(void *pad")
+            + between(host, "static Link plain[RH_DS];", "void rh_ds_triggers_said("))
     source = HARNESS.replace("@TRIGGERS@", "totk_triggers.c").replace("@AIM@", aim).replace("@CODE@", code)
     with tempfile.TemporaryDirectory(prefix="totk-triggers-") as tmp:
         tmp = Path(tmp)

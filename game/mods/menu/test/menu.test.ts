@@ -430,7 +430,7 @@ const PLACED: Record<string, readonly string[]> = {
   ],
   // (the Graphics tab's other sections, a page each)
   graphics_hdr: [
-    "hdr", "hdr_paper_white", "hdr_peak_brightness", "hdr_contrast", "hdr_tone_mapper",
+    "hdr", "hdr_paper_white", "hdr_peak_brightness", "hdr_contrast", "hdr_tone_mapper", "hdr_totk_tone_mapper",
   ],
   graphics_post: [
     "reshade_preset", "reshade_user_pick", "reshade_rescan",

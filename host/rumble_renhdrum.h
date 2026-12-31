@@ -33,6 +33,10 @@ typedef struct {
     int strength;   /* below 100, how hard the director's effects push, percent (the Vibration strength); 0: as made */
 } RhGame;
 void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game);
+/* the same for a DualSense whose motors play (low, high: as SDL was last given them), which its blocks keep going; on 0: let go,
+   once */
+void rh_ds_triggers_motors(void *pad, int on, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game,
+                           uint16_t low, uint16_t high);
 /* (HOS_TOTK_TRIGGER_LOG) the same for a DualSense that is not there: what one on a cable would be sent, in the log */
 void rh_ds_triggers_said(int64_t now, int left_depth, int right_depth, const RhGame *game);
 

@@ -357,7 +357,9 @@ pages of the Mods tab.
 - **DualSense triggers: bow and shield** (off): R2 gets heavier the further you draw the bow and lets go on the shot, and L2
   knocks back once when your shield takes a hit, harder for a heavy one. Both let go in menus, on the map, in dialogue, in
   the scope and the camera, and when another window is in front or the game closes. A **Vibration strength** below 100% makes
-  them lighter. It works on a cable and over Bluetooth, and does nothing on other controllers.
+  them lighter. It works on a cable and over Bluetooth, with **Vibration** on Auto or Basic, and does nothing on other controllers.
+- **A DualSense that doesn't vibrate on its cable:** set **Vibration** to Basic. Auto plays the vibration through the controller's
+  sound card, and some DualSenses stay still there; Basic uses its motors.
 - **Touchpad opens Map and Pause** (off): the left half of a DualSense or DualShock 4 touchpad presses Minus, the right
   half Plus, and the touchpad no longer opens the menu.
 - **Lift weak rumble** makes faint vibration easier to feel, and **Xbox direct rumble** (off) mixes the game's vibration

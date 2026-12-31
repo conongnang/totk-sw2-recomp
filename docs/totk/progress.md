@@ -23,7 +23,7 @@ finding a later agent needs.
     4 KB page with a buffer the CPU writes. Very likely issue 31's second report as well, where "no fault of ours found" was the verdict; not checked with that reporter. The scene to check it: `work\issues-1231\i37\horse.ps1`.
   - **34, mods of the first Switch: done and seen** with the Polish translation ([branch-mods34.md](branch-mods34.md)); the setup options have **Add a mod...**, whose file dialog nobody has clicked through yet.
   - **36, RenoDX's tone map: done, off by default** ([branch-hdr36.md](branch-hdr36.md)), checked by numbers. Nobody has seen it on an HDR screen.
-  - **39, a DualSense's triggers for the bow and the shield: done, off by default** ([branch-haptics39.md](branch-haptics39.md)). Not felt on a DualSense yet: `work\issues-1231\TEST-dualsense.md`.
+  - **39, a DualSense's triggers for the bow and the shield: done, off by default** ([branch-haptics39.md](branch-haptics39.md)). The maintainer felt them on a DualSense; its voice coils don't play at all, so it needs Vibration on Basic, where the triggers work too now. The rest of the list: `work\issues-1231\TEST-dualsense.md`.
   - **38, motion from a DSU server: done, off by default** ([branch-dsu38.md](branch-dsu38.md)), tried with a test server alone.
   - **21, the dashes on an RX 7900 XTX: not fixed.** The 32-lane pin is ruled out by the reporter's run. Next, theirs: `RX_VK_NOOPT=1` ([branch-lines21.md](branch-lines21.md)). **33, a lost device at the start:
     cause unknown**, no log yet; a lost device's log now names the last work sent (`vk: last work:`).

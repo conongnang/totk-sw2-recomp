@@ -498,6 +498,35 @@ void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int
     const int sends = triggers_next(l, usb, now, left_depth, right_depth, other_held, game, send);
     for (int i = 0; i < sends; i++) send_effects(pad, send[i]);
 }
+/* (totk, issue 39) The same for a DualSense whose motors play (Vibration: Basic, or a pad whose voice coils can't be had). A
+   block without the motors' bits stops them, so each trigger's block says what they do now too, the way SDL's own does for them
+   (SDL_hidapi_ps5.c, firmware 2.24 and later): low and high as SDL was last given them. on 0: both triggers let go, once */
+static Link plain[RH_DS];
+void rh_ds_triggers_motors(void *pad, int on, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game,
+                           uint16_t low, uint16_t high) {
+    Link *l = NULL;
+    for (int i = 0; i < RH_DS; i++)
+        if (plain[i].pad == pad) l = &plain[i];
+    if (!pad || (!l && !on) || !rh_load()) return;
+    for (int i = 0; i < RH_DS && !l; i++)
+        if (!plain[i].pad) l = &plain[i];
+    if (!l) return;
+    uint8_t send[4][RH_EFFECTS];
+    int sends = 0;
+    AcquireSRWLockExclusive(&lk);
+    if (on && !l->pad) l->pad = pad, tri_pair(l->tri, 1), l->seen[0] = fed[0], l->seen[1] = fed[1];
+    if (!on) {
+        tri_pair(l->tri, 0), aim_drop(&l->aim), l->pad = NULL;
+        for (int s = 0; s < 2; s++) rh.hd_haptics_trigger_block(s, NULL, send[sends++]);
+    }
+    ReleaseSRWLockExclusive(&lk);
+    if (on) sends = triggers_next(l, 1, now, left_depth, right_depth, other_held, game, send);
+    for (int i = 0; i < sends; i++) {
+        if (low >> 8 || high >> 8)
+            send[i][0] |= 0x02, send[i][38] |= 0x04, send[i][2] = (uint8_t)(high >> 8), send[i][3] = (uint8_t)(low >> 8);
+        send_effects(pad, send[i]);
+    }
+}
 void rh_ds_triggers_said(int64_t now, int left_depth, int right_depth, const RhGame *game) {
     static Link nobody;
     if (!rh_load()) return;

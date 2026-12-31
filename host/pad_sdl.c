@@ -590,6 +590,7 @@ static void vib_leave(int i, int64_t now) {
     case VIB_RH_SWITCH2: rh_pad_close(gc); break;
     default: break;
     }
+    if (pads[i].vib == VIB_MOTORS) rh_ds_triggers_motors(gc, 0, 0, 0, 0, 0, NULL, 0, 0);   /* (before the motors stop) */
     if (pads[i].vib >= 0) hos_sdl_pad_rumble(gc, 0, 0, 0);
     pads[i].rumble_lo = pads[i].rumble_hi = 0, pads[i].rumble_ns = 0;
     pads[i].hd_ever = 0;
@@ -1183,6 +1184,13 @@ static void pads_poll(void) {
                 pads[i].rumble_lo = lo;
                 pads[i].rumble_hi = hi;
                 pads[i].rumble_ns = now;
+            }
+            if (pads[i].vib_kind == VIB_PAD_DUALSENSE) {   /* (totk, issue 39: its triggers beside its motors; after them, as its
+                                                              blocks say what the motors do) */
+                aim.hits = hits;
+                const int on = totk_triggers && hos_totk_triggers(now, paused, strength, &aim);
+                rh_ds_triggers_motors(gc, on, now, pull[0] > 0 ? pull[0] * 255 / 32767 : 0, pull[1] > 0 ? pull[1] * 255 / 32767 : 0,
+                                      (sig & 0xFFFFFFFFULL) != 0, &aim, lo, hi);
             }
         }
         {   /* (longshot) the Controls page's vibration line: what plays the pad used last (host/vibration.h) */

@@ -57,6 +57,18 @@ The numbers are the same in both builds: each has 678 places that compare a verb
 - `test_key_press_queue.py`, `test_prompt_cache_errors.py` and the doctests of `api` (`cargo test -p api --doc`) fail without
   this branch too.
 
+## On the maintainer's DualSense (2026-12-31, cable)
+
+- **The triggers work**, felt by the maintainer. **No vibration was felt**, and that is the pad's: its voice coils stay still whatever its
+  sound card is given. Measured with the pad's own accelerometer, with no game running (`work\issues-1231\i39\`: `tone`, `excl`, `send`, `feel`): a tone of
+  160 Hz on channels 3 and 4 at up to 0.8, shared and exclusive, with each of the pad's mute, power and route bits set or cleared, moves
+  it 0.0016 g, as at rest. Its motors move it 0.5 g. Windows has the card as it should be (four channels, 48 kHz, full volume, not
+  muted). Not tried: the pad plugged in again, another port or cable, another DualSense.
+- So on such a pad **Vibration: Basic** is the answer, and the row's triggers work there now (`rh_ds_triggers_motors`): a trigger's block without
+  the motors' bits stops the motors, so it carries what they do. The pad itself says so: R2's effect on, and still shaking.
+- Not done: finding such a pad by itself. A short buzz and a look at the accelerometer would tell, but how strongly working coils show
+  there is not known without a pad that has them.
+
 ## Not checked
 
 - **On a DualSense**: nothing was felt, on a cable or over Bluetooth, and no pad was connected.
