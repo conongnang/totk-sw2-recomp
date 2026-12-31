@@ -18,7 +18,8 @@
 #
 # The run. -Pristine puts the test save (work\saves\totk-current\save) back into the profile first. The builder's
 # `game` command starts with the profile and a user folder under work\ (never %APPDATA%\Longshot), the window kept in
-# the background, the sound muted (-Audio to hear it; the mix and its levels are made either way), the game's log
+# the background and never fullscreen (HOS_FULLSCREEN=0 goes over the profile's setting and -Env), the sound muted
+# (-Audio to hear it; the mix and its levels are made either way), the game's log
 # (stderr) in work\run-<name>.err, screenshots (game data, never committed) in work\shots-<name>\. It ends at the first
 # of: -Seconds; the log matching -Until (a regex, 2 s later, so the shot it waited for is written); -AfterPresents
 # frames presented (the vi log's 5 s lines); a FATAL line (-KeepOnFatal to keep running); the game ending by itself.
@@ -166,6 +167,8 @@ try {
         $vars['RX_VK_SHOT_EVERY'] = "$ShotEvery"
     }
     foreach ($k in $Env.Keys) { $vars[$k] = $Env[$k] }
+    # (never fullscreen, whatever the profile or -Env says: the user may be at the PC. A profile copied from their play has it on)
+    $vars['HOS_FULLSCREEN'] = '0'
     $saved = @{}
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
     $err = Join-Path $work "run-$Name.err"
