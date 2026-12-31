@@ -156,7 +156,22 @@ set yourself (such as `LONGSHOT_HEADERS`) wins over it.
 
 ### Linux
 
-The build needs clang and lld, the Vulkan, SPIR-V and VMA headers and FFmpeg: `mise run tools` (`dev.py tools`) links `tools.lock`'s (the trimmed LLVM 23.1.5, the glibc 2.35 sysroot, FFmpeg with dav1d, SDL2, the
+To play the game, use the AppImage of a [release](https://github.com/conongnang/totk-sw2-recomp/releases), not this: [Steam Deck and
+Linux](../user/steam-deck-playbook.md). **For work on the code**, one script does all of it:
+
+`scripts/build_linux.sh` builds the game from a checkout and your own dump. It needs Python 3.11 or newer, curl, zstd and a C compiler
+(`build-essential`), no root, and some 15 GB: the compilers, Rust and libraries `tools.lock` pins are downloaded into
+`work/`. On AMD use a recent Mesa (26.2 or newer has worked): with Mesa 25.2.8, Ubuntu 24.04's, an RX 9070 XT lost the
+GPU while the game started, and with 26.3.2 the same PC plays the opening.
+
+```sh
+scripts/build_linux.sh <your dump>.nup          # the game folder: work/game
+mkdir -p work/profile
+LONGSHOT_PROFILE="$PWD/work/profile" LONGSHOT_CACHE="$PWD/work/cache" \
+    work/bootstrap/longshot-builder game "$PWD/work/game/longshot-game" --user "$PWD/work/user"
+```
+
+What it is made of: the build needs clang and lld, the Vulkan, SPIR-V and VMA headers and FFmpeg: `mise run tools` (`dev.py tools`) links `tools.lock`'s (the trimmed LLVM 23.1.5, the glibc 2.35 sysroot, FFmpeg with dav1d, SDL2, the
 headers) from the shared tools-store into the checkout's `tools/`, as longshot-builder carries them. Without them, the PC's: clang from `LONGSHOT_LLVM`,
 `EMSDK` or the PATH, the headers from `LONGSHOT_HEADERS`, else `LONGSHOT_VULKAN_HEADERS` / `LONGSHOT_SPIRV_HEADERS` /
 `LONGSHOT_VMA_HEADERS`, else `/usr/local` and `/usr`, and FFmpeg from `LONGSHOT_FFMPEG` with `lib/libavcodec.a`, else
