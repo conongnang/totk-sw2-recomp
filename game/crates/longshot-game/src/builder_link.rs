@@ -33,6 +33,7 @@ pub mod files;
 #[path = "../../../../builder/crates/build-core/src/frame.rs"]
 pub(crate) mod frame;
 /// The confined game's controllers through the builder.
+pub mod motion_server;
 pub mod pads;
 /// The builder's connections beside the channel: the pads' and the files'.
 pub mod slots;

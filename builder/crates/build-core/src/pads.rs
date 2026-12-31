@@ -36,16 +36,20 @@ pub const STATE_BYTES: usize = 232;
 /// A request on the wire: the version (4), eight commands, then the motion read from a controller's HID device
 /// ([`crate::hid_imu`]): `u32` the families wanted (bit 0 the Deck, 1 the Steam Controller, 2 the DualSense; 0 none,
 /// the reader stopped), `u32` options (bit 0: a Steam Controller's sensors may be turned on), `u32` the Steam Input
-/// stand-in pad used last (`vendor << 16 | product`, 0 none).
-pub const REQUEST_BYTES: usize = 208;
+/// stand-in pad used last (`vendor << 16 | product`, 0 none); then the motion server wanted ([`crate::dsu::Want`]):
+/// `u32` which of its pads (0 no server), its IPv4 address, its port.
+pub const REQUEST_BYTES: usize = 220;
 /// The request's version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The snapshot's trailer: `u32` 1 when a controller's own sensors were read this poll ([`crate::hid_imu`]), its
 /// family, the reader's serial, the ms since its own buttons or sticks last changed (`u32::MAX` never), the device's id
 /// (the same while it stays plugged in, never 0: [`crate::hid_imu::device_id`]), the wire id of the pad SDL opened on
 /// the same node (the same controller, SDL reading it too; 0 none), then six `f32` (accelerometer, gyroscope); all 0
 /// when none was read.
 pub const MOTION_BYTES: usize = 48;
+/// The snapshot's last part, the motion server's ([`crate::dsu::Report`]): `u32` how it is doing, `u32` the reading's
+/// serial, six `f32` (accelerometer, gyroscope).
+pub const SERVER_BYTES: usize = 32;
 /// A pad's buttons (SDL's gamepad buttons, 26) and axes (6).
 const BUTTONS: u32 = 26;
 const AXES: usize = 6;
@@ -75,6 +79,8 @@ pub struct Request {
     pub pads: [Command; PADS_MAX],
     /// The motion read from a controller's HID device: the families wanted, the options, the stand-in pad's ids.
     pub motion: crate::hid_imu::Want,
+    /// The motion server wanted.
+    pub server: crate::dsu::Want,
 }
 
 impl Request {
@@ -114,7 +120,8 @@ impl Request {
             }
         }
         r.motion = crate::hid_imu::Want { families: u(196), options: u(200), prefer: u(204) };
-        Some(r)
+        r.server = crate::dsu::Want { pad: u(208), ip: u(212), port: u(216) };
+        r.server.valid().then_some(r)
     }
 
     /// Its bytes (the game's side's form; for tests).
@@ -126,7 +133,8 @@ impl Request {
                 out.extend_from_slice(&v.to_le_bytes());
             }
         }
-        for v in [self.motion.families, self.motion.options, self.motion.prefer] {
+        let (m, s) = (self.motion, self.server);
+        for v in [m.families, m.options, m.prefer, s.pad, s.ip, s.port] {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out
@@ -221,9 +229,9 @@ fn cut(s: &str, max: usize) -> &str {
 }
 
 /// A snapshot's bytes, the reply's data: the count, then the pads (its populated slots alone), then the motion read
-/// from a controller's HID device ([`MOTION_BYTES`]).
+/// from a controller's HID device ([`MOTION_BYTES`]) and the motion server's ([`SERVER_BYTES`]).
 #[must_use]
-pub fn snapshot(pads: &[State], motion: Option<crate::hid_imu::Motion>) -> Vec<u8> {
+pub fn snapshot(pads: &[State], motion: Option<crate::hid_imu::Motion>, server: crate::dsu::Report) -> Vec<u8> {
     let n = pads.len().min(PADS_MAX);
     let mut out = (n as u32).to_le_bytes().to_vec();
     for p in pads.iter().take(PADS_MAX) {
@@ -234,6 +242,9 @@ pub fn snapshot(pads: &[State], motion: Option<crate::hid_imu::Motion>) -> Vec<u
         out.extend_from_slice(&v.to_le_bytes());
     }
     for v in motion.map_or([0.0; 6], |m| m.m) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [server.state as u32, server.serial].into_iter().chain(server.m.map(f32::to_bits)) {
         out.extend_from_slice(&v.to_le_bytes());
     }
     out
@@ -489,6 +500,11 @@ pub trait Devices {
     /// be (a moment at most).
     fn motion_end(&self) {
         self.motion(crate::hid_imu::Want::default(), 0);
+    }
+    /// The motion server `want` asks for ([`crate::dsu`]; none wanted, let go): how it is doing. None by default.
+    fn server(&self, want: crate::dsu::Want) -> crate::dsu::Report {
+        let _ = want;
+        crate::dsu::Report::default()
     }
     /// SDL's effect call: whether its driver took it. None by default.
     fn effect(&self, pad: usize, data: &[u8]) -> bool {
@@ -758,7 +774,7 @@ impl<'a, D: Devices> Session<'a, D> {
                 }
             }
         }
-        (OK, snapshot(&out, motion))
+        (OK, snapshot(&out, motion, dev.server(req.server)))
     }
 
     /// A pad closed, its HID handle and jack reader first (SDL may give its address to the next pad).
@@ -810,6 +826,7 @@ impl<D: Devices> Drop for Session<'_, D> {
         }
         if self.holds {
             self.dev.motion_end();
+            self.dev.server(crate::dsu::Want::default());
             OCCUPIED.store(false, std::sync::atomic::Ordering::SeqCst);
         }
     }
@@ -1357,6 +1374,8 @@ mod sdl {
         /// on a device.
         #[cfg(any(target_os = "linux", windows))]
         hid_imu: crate::hid_imu::Background<crate::hid_imu::Reader<crate::hid_imu::Sys>>,
+        /// The motion server's client.
+        dsu: crate::dsu::Client,
         /// The HID writers, made at the first report.
         writer: std::sync::Mutex<Option<Writer>>,
         /// The jacks' readers, by pad.
@@ -1384,6 +1403,7 @@ mod sdl {
                 switches,
                 #[cfg(any(target_os = "linux", windows))]
                 hid_imu: crate::hid_imu::Background::new(crate::hid_imu::Reader::new(crate::hid_imu::Sys)),
+                dsu: crate::dsu::Client::default(),
                 writer: std::sync::Mutex::new(None),
                 jacks: std::sync::Mutex::new(std::collections::HashMap::new()),
             }
@@ -1727,6 +1747,9 @@ mod sdl {
             // (the reader's clock the builder's life's, as the reader is: a run's own clock starts at its start)
             self.hid_imu.motion(want)
         }
+        fn server(&self, want: crate::dsu::Want) -> crate::dsu::Report {
+            self.dsu.report(want)
+        }
         #[cfg(any(target_os = "linux", windows))]
         fn motion_end(&self) {
             // (a Deck's setting put back before the session's end returns: the builder may exit soon after)
@@ -1739,6 +1762,9 @@ mod sdl {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    use crate::dsu;
+    const TRAILER: usize = MOTION_BYTES + SERVER_BYTES;
 
     /// The tests that hold the one session, one at a time.
     fn serial() -> std::sync::MutexGuard<'static, ()> {
@@ -1756,6 +1782,7 @@ mod tests {
         sensors_on: RefCell<u32>,
         enable_ok: RefCell<bool>,
         motion_asks: RefCell<Vec<crate::hid_imu::Want>>,
+        server_asks: RefCell<Vec<dsu::Want>>,
         no_sdl: bool,
         /// Each pad's kind, by SDL's id.
         kinds: RefCell<std::collections::HashMap<u32, Kind>>,
@@ -1811,6 +1838,11 @@ mod tests {
         }
         fn available(&self) -> bool {
             !self.no_sdl
+        }
+        fn server(&self, want: dsu::Want) -> dsu::Report {
+            self.server_asks.borrow_mut().push(want);
+            let on = dsu::Report { state: dsu::State::Motion, serial: 9, m: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
+            if want.pad == 0 { dsu::Report::default() } else { on }
         }
         fn motion(&self, want: crate::hid_imu::Want, _: u64) -> Option<crate::hid_imu::Motion> {
             self.motion_asks.borrow_mut().push(want);
@@ -1899,8 +1931,8 @@ mod tests {
     #[test]
     fn the_wire_sizes_are_the_c_structures() {
         assert_eq!(Request::default().put().len(), REQUEST_BYTES);
-        assert_eq!(snapshot(&[State::default()], None).len(), 4 + STATE_BYTES + MOTION_BYTES);
-        assert_eq!(snapshot(&[], None).len(), 4 + MOTION_BYTES);
+        assert_eq!(snapshot(&[State::default()], None, dsu::Report::default()).len(), 4 + STATE_BYTES + TRAILER);
+        assert_eq!(snapshot(&[], None, dsu::Report::default()).len(), 4 + TRAILER);
     }
 
     #[test]
@@ -1911,6 +1943,8 @@ mod tests {
         let mut v2 = ok.clone();
         v2[0] = 1;
         assert!(Request::parse(&v2).is_none(), "version 1");
+        v2[0] = 4;
+        assert!(Request::parse(&v2).is_none(), "version 4: it has no motion server");
         v2[0] = 3;
         assert!(Request::parse(&v2).is_none(), "version 3: its snapshot's trailer has no device");
         for (at, v, what) in [(196, 8, "a family past the DualSense"), (200, 2, "an option past the first")] {
@@ -1923,7 +1957,7 @@ mod tests {
             ..Request::default()
         };
         assert_eq!(Request::parse(&r.put()), Some(r), "every family, the option, any stand-in");
-        assert_eq!(&r.put()[196..], &[7, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
+        assert_eq!(&r.put()[196..208], &[7, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
         for bad in [
             Command { id: 1, flags: 2, ..Command::default() },
             Command { id: 0, flags: 1, ..Command::default() },
@@ -2041,7 +2075,7 @@ mod tests {
             let mut s = Session::new(&fake);
             let r = Request { motion: want, ..Request::default() };
             let (code, b) = s.serve(&r.put(), 1);
-            assert_eq!((code, count(&b), b.len()), (OK, 0, 4 + MOTION_BYTES));
+            assert_eq!((code, count(&b), b.len()), (OK, 0, 4 + TRAILER));
             assert_eq!(
                 (u(&b, 4), u(&b, 8), u(&b, 12), u(&b, 16), u(&b, 20), u(&b, 24)),
                 (1, 2, 7, u32::MAX, 0xd5, 0),
@@ -2050,10 +2084,35 @@ mod tests {
             assert_eq!(f32::from_le_bytes(b[28..32].try_into().unwrap()), 1.0);
             assert_eq!(f32::from_le_bytes(b[48..52].try_into().unwrap()), 6.0);
             let (_, b) = s.serve(&Request::default().put(), 2);
-            assert_eq!(&b[4..], &[0u8; MOTION_BYTES][..], "not asked: none, all 0");
+            assert_eq!(&b[4..], &[0u8; TRAILER][..], "not asked: none, all 0");
         }
         let none = crate::hid_imu::Want::default();
         assert_eq!(*fake.motion_asks.borrow(), [want, none, none], "and stopped at the session's end");
+    }
+
+    /// The motion server: what the request names is asked, its report is the snapshot's last part, and the session's end
+    /// lets go of it; one that may not be asked refuses the request.
+    #[test]
+    fn the_motion_server_rides_the_snapshot_s_end() {
+        let _one = serial();
+        let fake = Fake::default();
+        let want = dsu::Want { pad: 1, ip: 0x7f00_0001, port: 26760 };
+        {
+            let mut s = Session::new(&fake);
+            let (code, b) = s.serve(&Request { server: want, ..Request::default() }.put(), 1);
+            let at = 4 + MOTION_BYTES;
+            assert_eq!((code, b.len(), u(&b, at), u(&b, at + 4)), (OK, 4 + TRAILER, 3, 9));
+            assert_eq!(f32::from_bits(u(&b, at + 28)), 6.0);
+            for bad in [
+                dsu::Want { ip: 0x0808_0808, ..want },
+                dsu::Want { pad: 6, ..want },
+                dsu::Want { port: 0, ..want },
+                dsu::Want { pad: 0, ..want },
+            ] {
+                assert_eq!(s.serve(&Request { server: bad, ..Request::default() }.put(), 2).0, FRAME, "{bad:?}");
+            }
+        }
+        assert_eq!(*fake.server_asks.borrow(), [want, dsu::Want::default()], "and let go at the session's end");
     }
 
     /// The controller the reader reads, when SDL opened it too: the wire id of the pad on its node, never another pad of

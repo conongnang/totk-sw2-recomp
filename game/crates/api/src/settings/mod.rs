@@ -5,6 +5,7 @@ pub mod decl;
 pub mod dlss5;
 #[cfg(feature = "runtime")]
 pub mod facts;
+pub mod motion_server;
 #[cfg(feature = "runtime")]
 pub mod options;
 pub mod ray_tracing;

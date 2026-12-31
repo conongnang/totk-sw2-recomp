@@ -46,6 +46,9 @@ struct MkwUiOutput;
 // A folder opened to list it only.
 #define GAME_FILE_LIST 7
 
+// Its bytes on the wire.
+#define Report_BYTES 32
+
 // A reply's result (build_core::files_rules::result): done.
 #define GAME_BUILDER_OK 0
 
@@ -811,6 +814,17 @@ int game_builder_file(int op,
 // `path` is a NUL-terminated string, `path2` null or one; `err` and `fd` point at writable ints.
 int game_builder_file_fd(int op, uint32_t flags, uint32_t mode, const char *path, const char *path2, int *err, int *fd);
 #endif
+
+// game/game.h `game_builder_motion_server`: the Motion server wanted of the builder from the next poll on (`on` 0
+// none, and the builder lets go of it; else `pad` 0 its first pad with motion, 1 to 4 one of its pads, at the Motion
+// server address row's address), and how it is doing at the last poll: 0 none wanted, 1 no answer, 2 it answers
+// without motion, 3 motion, with the reading into `accel` and `gyro` (SDL's frame and units: m/s², rad/s) and `serial`
+// (another when it is another pad's, never 0), 4 the address is not one that can be asked. The poll thread.
+//
+// # Safety
+//
+// `accel` and `gyro` are each null or point at three writable floats, `serial` null or at one writable `uint32_t`.
+int game_builder_motion_server(int on, int pad, float *accel, float *gyro, uint32_t *serial);
 
 // game/game.h `game_builder_pads_remote`: whether the pads are the builder's: its pads slot is there and the
 // builder does not say it serves none, confined or not (the builder gives every start it makes the slot,

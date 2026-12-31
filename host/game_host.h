@@ -840,7 +840,8 @@ void hos_rumble_mod(double strength, int ms);
    velocity (turns a second) in the Switch's frame, 0 while the game is handed a controller lying still. */
 int hos_pad_motion(float accel[3], float gyro[3]);
 /* (host/pad_sdl.c, any thread) Whether a controller with a gyroscope is connected, for the Motion controls row:
-   2 one is, 1 the connected one has none, 0 no controller, -1 not known. */
+   2 one is, 1 the connected one has none, 0 no controller, -1 not known; plus 16 times how the Motion server is doing
+   (host/motion_server.h MOTION_SERVER_*). */
 int hos_sdl_gyro_status(void);
 /* (host/prompts.c, any thread) The kind of controller the player plays with, `HOS_PROMPT_*`: 0 Switch, 1 Xbox,
    2 PlayStation 4, 3 PlayStation 5, 4 Steam Deck, 5 keyboard. */

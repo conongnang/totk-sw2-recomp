@@ -23,6 +23,7 @@ pub mod crash_block;
 pub mod curl;
 pub mod cursor_clip;
 pub mod driver_caches;
+pub mod dsu;
 pub mod env_line;
 pub mod env_own;
 #[cfg(target_os = "linux")]

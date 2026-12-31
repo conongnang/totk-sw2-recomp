@@ -572,12 +572,12 @@ place = { tab = "controls", section = "controller", order = 106 }
 [[settings]]
 id = "motion_controls"
 textWhen = [
-  { when = "gyro == 2 && value != 0", text = "On (gyro found)" },
-  { when = "gyro == 2", text = "Off (gyro found)" },
-  { when = "gyro == 1 && value != 0", text = "On (no gyro on this pad)" },
-  { when = "gyro == 1", text = "Off (no gyro on this pad)" },
-  { when = "gyro == 0 && value != 0", text = "On (no controller)" },
-  { when = "gyro == 0", text = "Off (no controller)" },
+  { when = "gyro % 16 == 2 && value != 0", text = "On (gyro found)" },
+  { when = "gyro % 16 == 2", text = "Off (gyro found)" },
+  { when = "gyro % 16 == 1 && value != 0", text = "On (no gyro on this pad)" },
+  { when = "gyro % 16 == 1", text = "Off (no gyro on this pad)" },
+  { when = "gyro % 16 == 0 && value != 0", text = "On (no controller)" },
+  { when = "gyro % 16 == 0", text = "Off (no controller)" },
 ]
 type = "choice"
 options = ["Off", "On"]
@@ -654,6 +654,48 @@ store = "options"
 presetExempt = true
 abi = ["host"]
 place = { tab = "motion", order = 60 }
+
+[[settings]]
+id = "motion_server"
+hintWhen = [
+  { when = "value != 0 && gyro / 16 == 1", text = "Nothing answers at the address below yet. Motion starts by itself once the server runs." },
+  { when = "value != 0 && gyro / 16 == 2", text = "The server answers, but sends no motion for this controller." },
+  { when = "value != 0 && gyro / 16 == 3", text = "Motion comes from the server." },
+  { when = "value != 0 && gyro / 16 == 4", text = "The address below can't be used." },
+  { when = "value != 0 && gyro / 16 == 5", text = "The server sends motion, but a connected controller has a gyroscope of its own, which is used." },
+]
+type = "toggle"
+label = "Motion from a DSU server"
+help = "For a controller without a gyroscope of its own, such as one in XInput mode: takes the motion from a program or phone that sends it over DSU (Cemuhook), while the buttons and the vibration stay with the controller. Needs Motion controls on. Off: nothing is opened on the network."
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "motion", order = 70 }
+
+[[settings]]
+id = "motion_server_address"
+type = "text"
+maxLength = 32
+default = "127.0.0.1:26760"
+label = "DSU server address"
+help = "The server's IPv4 address and port. 127.0.0.1 is this PC and 26760 the usual port; a phone has an address on your home network."
+shownIf = "motion_server"
+store = "options"
+presetExempt = true
+place = { tab = "motion", order = 80 }
+
+[[settings]]
+id = "motion_server_pad"
+type = "choice"
+options = ["Auto", "1", "2", "3", "4"]
+default = 0
+label = "DSU server controller"
+help = "Which of the server's controllers to take the motion of. Auto takes the first that sends any."
+shownIf = "motion_server"
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "motion", order = 90 }
 
 [[settings]]
 id = "bind_a"

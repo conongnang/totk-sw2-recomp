@@ -147,7 +147,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | Test vibration | an action: Confirm buzzes the controller used last; the value says what plays it | Motors |
 | | DualSense HD Haptics | Off, On | On |
 | | Touchpad opens Map and Pause | Off, On | Off |
-| | Motion | Opens the Motion page: Motion controls (Off, On; On), Motion sensitivity X (10% to 600%) and Y (10% to 300%, in steps of 10; 100%), Invert motion X and Y (Off, On; Off), Motion deadzone (Low, Standard, High; Standard) | |
+| | Motion | Opens the Motion page: Motion controls (Off, On; On), Motion sensitivity X (10% to 600%) and Y (10% to 300%, in steps of 10; 100%), Invert motion X and Y (Off, On; Off), Motion deadzone (Low, Standard, High; Standard), Motion from a DSU server (Off, On; Off), and while it is on DSU server address (127.0.0.1:26760) and DSU server controller (Auto, 1 to 4; Auto) | |
 | | DualSense: accent each note | Off, On | On |
 | | Lift weak rumble | 0% to 100%, in steps of 5 | 0% |
 | | Xbox direct rumble | Off, On | Off |
@@ -407,6 +407,12 @@ Controls page, unless **Mouse clicks in dialogue** is on: left click then goes o
 **Rumble:** a Switch Pro Controller plays the game's HD rumble as the console does. A third-party pad in Switch mode that
 turns it into weak rumble or none gets the plain motor rumble with the line `HOS_HD_RUMBLE=0` in
 [`totk_ns2e_env.txt`](advanced.md#switches-totk_ns2e_envtxt).
+
+**Motion for a controller without its own (XInput):** Windows gives a controller in XInput mode no gyroscope. If another
+program or a phone app sends its motion over DSU (also called Cemuhook), turn on **Motion from a DSU server** on the Motion
+page. The address is 127.0.0.1:26760 for a program on this PC; for a phone, type the address its app shows. The line under
+the row says whether the server answers. The buttons and the vibration stay with the controller, and a connected controller
+that has a gyroscope of its own is used before the server.
 
 **The Switch 2 Pro Controller over USB or Bluetooth:** the game reads it itself, with its motion
 sensor and rumble. Choose its own Layout preset for its buttons and icons; its Home button opens this menu (**Controller

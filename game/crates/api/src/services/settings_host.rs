@@ -1940,6 +1940,10 @@ impl SettingsHostApi for Services {
         {
             // (a size the field does not take: why, as its line said it)
             promise.reject(ApiError::settings_host("off_step", why));
+        } else if key == crate::settings::motion_server::ADDRESS
+            && let Err(why) = crate::settings::motion_server::address(text)
+        {
+            promise.reject(ApiError::settings_host("off_step", why));
         } else if (key == "custom_output_size" && self.preview_asked(Target::Field(text.to_owned()), text))
             || self.put_service(key, text)
         {

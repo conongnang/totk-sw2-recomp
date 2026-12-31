@@ -9,6 +9,7 @@
 //! - `decode <hex word> ...`: each instruction word as the decoder sees it;
 //! - `facts`, `disasm`: what discovery knows of each function, as files for the reverse-engineering index, and the
 //!   instructions of a range (facts.rs; docs/dev/reference/reverse-engineering.md);
+//! - `motion`: what motion a controller or a DSU server gives this PC (motion.rs);
 //! - `tools`: tools.lock, the build tools the builder carries: check, install, add, make (build-driver's `tools::cli`).
 //!
 //! A release's packaging is not here: it is longshot-packager's (builder/crates/longshot-packager).
@@ -18,6 +19,7 @@ use std::process::ExitCode;
 mod discover;
 mod facts;
 mod lift_cmd;
+mod motion;
 mod profile_cmd;
 mod site_hooks;
 mod sites_cmd;
@@ -40,6 +42,8 @@ const USAGE: &str = "usage: longshot-builder dev discover --image <dir> [--table
        longshot-builder dev decode <hex word> ...
        longshot-builder dev facts --image <dir> --out <dir>
        longshot-builder dev disasm --image <dir> <from>[-<to> | :<count>] ...
+       longshot-builder dev motion [--server <a.b.c.d>[:<port>]] [--pad 1-4] [--vendor <hex>] [--seconds N]
+                                   [--sdl | --sdl-from <folder>]
        longshot-builder dev tools [--lock <file>] check|install|add|make ...";
 
 fn decode(words: &[String]) -> ExitCode {
@@ -79,6 +83,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Some("decode") if args.len() > 1 => decode(&args[1..]),
         Some("facts") => facts::run(&args[1..]),
         Some("disasm") => facts::run_disasm(&args[1..]),
+        Some("motion") => motion::run(&args[1..]),
         Some("tools") => build_driver::tools::cli::run("longshot-builder dev tools", &args[1..]),
         Some("--help" | "-h" | "help") => {
             crate::output::stdout(format_args!("{USAGE}"));

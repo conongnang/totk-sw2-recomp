@@ -491,6 +491,11 @@ the builder then trusts: each op holds what it is given to its own rule.
   device slow to answer never holds a pads snapshot back. The reading goes to the game in each snapshot's trailer
   (`game_builder_hid_imu`: its family, the reader's serial, its input's age, the device's stable id, which the game
   keeps the gyroscope's learned bias by), in SDL's frame and units. The game opens no HID node.
+- **Motion from a DSU server** ([`build_core::dsu`](../../../builder/crates/build-core/src/dsu.rs)), only while the player's
+  row asks for it: the builder's one UDP socket, connected to the IPv4 address and port the game names in its pads request.
+  The builder refuses an address that is not this PC's or a private network's, and sends nothing but the protocol's two
+  fixed requests, so a confined game gains no way to the network by it
+  ([input.md](input.md#motion-from-a-dsu-server)).
 - **The player's files** ([Files](#files)): Linux on [the files slot](#the-files-slot), Windows on its files pipe
   ([below](#windows)).
 

@@ -1156,11 +1156,10 @@ pub fn hid_uniq(uevent: &str) -> &str {
 pub struct Sys;
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
-impl Hid for Sys {
-    type Dev = i32;
-
-    fn nodes(&self) -> Vec<Node> {
+impl Sys {
+    /// Every HID node there now, of whatever controller or other device.
+    #[must_use]
+    pub fn every(self) -> Vec<Node> {
         let Ok(rd) = std::fs::read_dir("/sys/class/hidraw") else { return Vec::new() };
         let mut v: Vec<Node> = rd
             .flatten()
@@ -1169,12 +1168,21 @@ impl Hid for Sys {
             .filter_map(|n| {
                 let t = std::fs::read_to_string(format!("/sys/class/hidraw/{n}/device/uevent")).ok()?;
                 let (vendor, product) = hid_id(&t)?;
-                family(vendor, product)?;
                 Some(Node { path: format!("/dev/{n}"), vendor, product, uniq: hid_uniq(&t).to_owned() })
             })
             .collect();
         v.sort_by(|a, b| a.path.cmp(&b.path));
         v
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+impl Hid for Sys {
+    type Dev = i32;
+
+    fn nodes(&self) -> Vec<Node> {
+        self.every().into_iter().filter(|n| family(n.vendor, n.product).is_some()).collect()
     }
 
     fn open(&self, path: &str, writable: bool) -> Option<i32> {
@@ -1382,10 +1390,10 @@ mod win {
         }
     }
 
-    impl Hid for Sys {
-        type Dev = Dev;
-
-        fn nodes(&self) -> Vec<Node> {
+    impl Sys {
+        /// Every HID node there now, of whatever controller or other device.
+        #[must_use]
+        pub fn every(self) -> Vec<Node> {
             let mut list = None;
             // (a device arriving between the two calls lengthens the list)
             for _ in 0..4 {
@@ -1427,10 +1435,17 @@ mod win {
                 .filter_map(|w| {
                     let path = String::from_utf16(w).ok()?;
                     let (vendor, product) = (win_id(&path, "vid", true)?, win_id(&path, "pid", false)?);
-                    family(vendor, product)?;
                     Some(Node { path, vendor, product, uniq: String::new() })
                 })
                 .collect()
+        }
+    }
+
+    impl Hid for Sys {
+        type Dev = Dev;
+
+        fn nodes(&self) -> Vec<Node> {
+            self.every().into_iter().filter(|n| family(n.vendor, n.product).is_some()).collect()
         }
 
         fn open(&self, path: &str, writable: bool) -> Option<Dev> {

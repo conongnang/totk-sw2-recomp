@@ -34,6 +34,7 @@
 #include "pad_speaker.h"
 #include "hos_motion.h"
 #include "hid_imu.h"
+#include "motion_server.h"
 #include "steam_pads.h"
 #include "sandbox.h"
 #include "background_pause.h"   /* (hos_background_paused: the game's rumble stops while it is held) */
@@ -208,7 +209,8 @@ static void motion_keep_hid_bias(void) {
     memcpy(motion_hid_bias[i].bias, motion.bias, sizeof motion.bias), motion_hid_bias[i].t = motion.learned_t;
 }
 static int motion_head, motion_count, motion_live;
-static volatile LONG gyro_status;   /* 0 no controller, 1 controllers but none with a gyro, 2 one with a gyro */
+static volatile LONG gyro_status;   /* 0 no controller, 1 controllers but none with a gyro, 2 one with a gyro; plus
+                                       motion_server_say's (host/motion_server.h) */
 
 void hos_filter_stick(int16_t x, int16_t y, int zone, int32_t out[2]);   /* nn_hid.c */
 void hos_stick_range(int percent, int32_t v[4]);                         /* nn_hid.c */
@@ -402,9 +404,22 @@ static void motion_poll(int64_t now, int count) {
     float a[3], g[3];
     const int read = pick >= 0 && !hid_newer && hos_sdl_pad_sensor(pads[pick].gc, HOS_SDL_SENSOR_ACCEL, a, 3) &&
                      hos_sdl_pad_sensor(pads[pick].gc, HOS_SDL_SENSOR_GYRO, g, 3);
-    const int hid_read = hid_ok && !read;
+    /* (totk, #38) a DSU server's motion, while the Motion server row is on and no controller has motion of its own
+       (host/motion_server.h): read as one of the builder's controllers from here on */
+    float srv_a[3], srv_g[3];
+    uint32_t srv_serial = 0;
+    const int srv = game_builder_pads_remote()
+                        ? game_builder_motion_server(want && HOS_SETTING(motion_server, 0), HOS_SETTING(motion_server_pad, 0),
+                                                     srv_a, srv_g, &srv_serial)
+                        : MOTION_SERVER_OFF;
+    const int srv_read = motion_server_read(srv, pick >= 0, hid_ok);
+    if (srv_read) {
+        memcpy(hid_a, srv_a, sizeof hid_a), memcpy(hid_g, srv_g, sizeof hid_g);
+        hid_family = MOTION_SERVER_FAMILY, hid_serial = hid_device = MOTION_SERVER_SERIAL | srv_serial;
+    }
+    const int hid_read = (hid_ok || srv_read) && !read;
     /* (the row's status follows a reading: no pad with sensors and no report read is still "the pad has no gyro") */
-    InterlockedExchange(&gyro_status, (any || hid_read) ? 2 : count ? 1 : 0);
+    InterlockedExchange(&gyro_status, ((any || hid_read) ? 2 : count ? 1 : 0) + motion_server_say(srv, srv_read));
     /* (a gyroscope reading the very same values for over a second has stopped when its accelerometer does too: a real
        accelerometer always moves a little, while a gyroscope may read exactly 0 at rest, as a Steam Deck's in its dock
        does. Seen with a Steam Controller under Steam after Alt+Tab, when Steam's layout switch left its sensors off while
@@ -446,7 +461,8 @@ static void motion_poll(int64_t now, int count) {
        the builder's reader's, which changes with each device it reads) */
     const int src = hid_read ? MOTION_SRC_HID : pick;
     const uint32_t src_serial = src >= 0 ? pads[src].serial : hid_serial;
-    const char *src_name = src >= 0 ? hos_sdl_pad_name(pads[src].gc) : hid_imu_family_name(hid_family);
+    const char *src_name = src >= 0 ? hos_sdl_pad_name(pads[src].gc)
+                         : srv_read ? "the motion server" : hid_imu_family_name(hid_family);
     if (src != motion_pad || src_serial != motion_serial) {   /* (another pad, or one reconnected: a fresh filter) */
         if (motion_pad == MOTION_SRC_HID) motion_keep_hid_bias();
         hos_motion_reset(&motion);
@@ -462,7 +478,7 @@ static void motion_poll(int64_t now, int count) {
         if (src >= 0)
             hos_log("hid: motion controls from \"%s\"", src_name);
         else
-            hos_log("hid: motion controls from %s, read from the controller", src_name);
+            hos_log(srv_read ? "hid: motion controls from %s" : "hid: motion controls from %s, read from the controller", src_name);
     }
     /* the filter runs outside the lock (the game's input calls take it); a repeat of the last reading is no reading */
     const int64_t dt_ns = now - motion_ns;

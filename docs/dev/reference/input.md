@@ -28,6 +28,7 @@ they go with. The renderer and the button prompts ask for single slots
 | GameCube controllers, through Nintendo's adapter (WUP-028) | [`build_core::gamecube`](../../../builder/crates/build-core/src/gamecube.rs) | Windows, the adapter on WinUSB (Zadig) only. SDL reads the adapter through libusb alone, which the SDL3 we ship has not, so the builder reads it through WinUSB itself (found as libusb's WinUSB backend finds a device: `build_core::winusb`), starts it, and gives each controller plugged into its four ports to the builder's SDL3 as a virtual gamepad named "Nintendo GameCube Controller" (no motion; rumble on a wired one with the adapter's grey plug in). The face buttons keep Nintendo's names (A is the game's A), Z is R, the triggers ZL and ZR; it has no L and no Minus. Its `longshot: gamecube:` lines are in the game's `longshot_log.txt`, and one says so when the adapter is still on Windows' own driver. `HOS_GAMECUBE=0` leaves the adapter to Dolphin or Delfinovin. A GameCube controller SDL reads itself (a third-party adapter in its PC mode, 0079:1844: SDL's type GAMECUBE) comes by SDL's places instead, A at the bottom and B on the left: `build_core::pads` puts its four face buttons where the game reads the Switch's of the same names (not a Steam Input stand-in's) |
 | Steam Input | [`host/steam_pads.h`](../../../host/steam_pads.h) | Under Steam, Valve's pads are opened too; while Steam's stand-in pad (one with a Steam Input handle, or 28de:11ff without one) is open they give only their motion. The Steam Deck's built-in controls stay ignored |
 | Motion behind Steam Input | [`build_core::hid_imu`](../../../builder/crates/build-core/src/hid_imu.rs), [`host/hid_imu.h`](../../../host/hid_imu.h) | Linux and Windows, confined or not. While Motion controls is on, the builder reads the controller behind Steam's stand-in pad from its own HID node (Linux: hidraw; Windows: cfgmgr32 and the HID class driver's ioctls, which Steam's overlay doesn't hide), beside Steam, and hands its motion to the game in each pads snapshot (`game_builder_hid_imu`): the Steam Deck's built-in controls (their sensors turned on, the setting put back), the Steam Controller (2026) on a cable, over Bluetooth or through its receiver (its sensors turned on when Steam's layout leaves them off, the IMU mode setting alone, and never turned off again, since Steam sets that setting with each layout it applies; `HOS_STEAM_CONTROLLER_IMU_ON=0` leaves them), and the DualSense (and Edge) on a cable or over Bluetooth (read only). Up to four such controllers are watched at once, and the one whose own buttons or sticks moved last is read; the stand-in pad's ids, which drift from their controllers after a reconnect, decide only before any has moved. Beside a pad SDL reads the sensors of, the reader's controller is read when its own input is the newer and it is not a pad SDL reads too: the builder names the pad SDL opened on the reader's node, so a second controller of one kind is told apart by its node (`hid_imu_over_pad`). The game keeps each controller's learned gyroscope bias by the builder's device id, which changes when another device is given the node (Linux reuses `/dev/hidrawN`): the node's count of devices while the reader looks, and the device's own identity (Linux's `HID_UNIQ`: a Bluetooth address, a USB serial) while it doesn't, as with Motion controls off. The log's `pads: motion: ... found on` line gives the id. A family is its ids, its report's parser and its kill switch (`HOS_DECK_IMU`, `HOS_STEAM_CONTROLLER_IMU`, `HOS_DUALSENSE_IMU`) |
+| Motion from a DSU server | [`build_core::dsu`](../../../builder/crates/build-core/src/dsu.rs), [`host/motion_server.h`](../../../host/motion_server.h) | For a pad without motion of its own (XInput). Off by default, and no socket exists while it is off. [Below](#motion-from-a-dsu-server) |
 | Keyboard, captured mouse | `nn_hid.c`, [`host/mouse_native.c`](../../../host/mouse_native.c) | Only while the window has the focus. Mouse motion drives the right stick, or with Mouse camera set to Native turns the cameras' own angles: the camera that follows Link, the aim, the locked-on aim, Z-targeting and the stick-turned cameras ([below](#the-native-mouse)) |
 
 Controllers also count while the window is in the background when Controller in background is on
@@ -388,6 +389,33 @@ the game or copied for a recording.
 Scripted input for test runs (`HOS_INPUT_SCRIPT`, `HOS_INPUT_LIVE`) is in [developing](../developing.md#scripted-input). The full list is in
 [`switches.def`](../../../gpu/vk/switches.def).
 
+## Motion from a DSU server
+
+A DSU (Cemuhook UDP) server is another program, on this PC or on a phone, that sends a controller's motion over UDP. With
+**Motion from a DSU server** on (and Motion controls, whose sensitivity, inverts and deadzone apply to it), its motion is
+the game's while no controller has motion of its own; the buttons, sticks and vibration stay the pad's.
+
+- **The builder asks** (`build_core::dsu`), since a confined game has no network: the game says which server and pad in
+  each pads request, and the snapshot's last part is how it is doing and its newest reading, in SDL's frame and units
+  (`game_builder_motion_server`). The client has a thread of its own, so the pads never wait for it. Its socket exists
+  only while the game wants it, and is connected, so Windows and Linux hand it that server's packets alone.
+- **Only this PC and private networks** (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16), checked in the builder: a
+  confined game can't have it send anywhere else. IPv4, no names.
+- **The packets**: protocol 1001; the pads' information and data are asked for each second (a server forgets a client
+  after about 5 s), for every pad or by slot. A packet with a wrong magic, version, length, checksum or slot, or values
+  not finite or past any sensor's, is dropped, as is one that arrives late by its number.
+- **Axes**: SDL's accelerometer is the protocol's times -9.80665; SDL's gyroscope is (pitch, -yaw, -roll) in rad/s. Held
+  flat, the protocol's Y reads -1 g. The tests check it against yuzu's map for the Switch and by physics (a turn moves
+  gravity's reading the way the gyroscope says).
+- **A server that stops**: after 100 ms without a new reading the gyroscope is 0, after 1 s there is no motion. It is
+  asked on, so one that starts late or again needs nothing done.
+- **A controller's own motion wins**: any pad SDL reads a gyroscope of (a program that shows an XInput pad as a DualSense
+  makes one), and one read behind Steam Input. The row says so.
+
+`longshot-builder dev motion` shows what arrives, without the game: the server's motion, the HID interfaces of a Flydigi
+controller and the reports they send (opened for reading alone), and with `--sdl` the controllers and sensors SDL3 finds.
+`python -I tests/dsu_server.py` is a server to try it with.
+
 ## Checks
 
 | Check | Covers |
@@ -399,6 +427,7 @@ Scripted input for test runs (`HOS_INPUT_SCRIPT`, `HOS_INPUT_LIVE`) is in [devel
 | `tests/test_menu_hit.py`, `tests/test_game_menu_mouse_buttons.py` | The menu's mouse and the game-menu mailbox |
 | `tests/test_steam_pads.py` | Steam's ignore list, and which pad is Steam's stand-in |
 | `tests/test_hid_imu.py`, `cargo test -p build-core hid_imu` | The motion read from a controller's HID device: what `host/pad_sdl.c` asks and when, SDL's pad or the reader's controller; the reports, the controller in use, the settings written and put back |
+| `tests/test_dsu.py`, `cargo test -p build-core dsu` | Motion from a DSU server: the packets, the axes, which reading wins, a server that starts late, stops and comes back, no socket while it is off |
 | `tests/test_plus_binding.py` | Plus's default keys and a pad's A: Enter (Steam Input's Desktop layout key for A) does not open the pause, the pad still maps by position |
 | `tests/test_input_movie.py` | Input recordings: the format, the recorder, playback, the frame alignment, loads, actions and rows, drift correction and divergence, starting and stopping at run time, routes |
 | `tests/test_routes.py` | Routes hold only what a route may (`assets/routes/`) |

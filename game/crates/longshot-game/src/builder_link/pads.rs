@@ -5,12 +5,13 @@
 //! [`game_builder_pads_remote`] says so.
 //!
 //! The wire (fixed width, little-endian, no padding; build_core::pads `Request`, `State`): a request is `u32 version`
-//! (4), eight commands of `u32 id, flags, low, high, ms, enabled` (flags: 1 the ordinary motors, 4 the
+//! (5), eight commands of `u32 id, flags, low, high, ms, enabled` (flags: 1 the ordinary motors, 4 the
 //! accelerometer's enable, 8 the gyroscope's; `enabled` bit 0 accelerometer, bit 1 gyroscope), then the motion read
 //! from a controller's HID device ([`MotionWant`]): `u32 motion` the families wanted (bit 0 the Steam Deck, 1 the Steam
 //! Controller, 2 the DualSense; 0 none, the builder's reader stopped), `u32 options` (bit 0: a Steam Controller's
 //! sensors may be turned on), `u32 prefer` (the Steam Input stand-in pad used last, `vendor << 16 | product`, or 0),
-//! 208 bytes. A reply's data is `u32 count`, that many states of 232 bytes ([`STATE_BYTES`]): `u32 id, buttons`, six
+//! then the motion server wanted ([`super::motion_server::Want`]): `u32` its pad (0 no server), its IPv4 address, its
+//! port, 220 bytes. A reply's data is `u32 count`, that many states of 232 bytes ([`STATE_BYTES`]): `u32 id, buttons`, six
 //! `i32` axes, `u32 type, vendor, product`, `i32 wireless`, the Steam handle's two `u32`, `u32 sensors, valid,
 //! enabled, virtual`, six `f32` (accelerometer, gyroscope), a 128-byte NUL-ended name, `u32` battery (its percent
 //! plus 1 while on it, else 0), `u32` touch (the first finger across the touchpad, 0 to 1000, plus 1, else 0); then the
@@ -19,7 +20,8 @@
 //! serial`, `u32 input_age_ms` (`u32::MAX` never), `u32 device` (the device's id, the same while it stays plugged in,
 //! never 0 when read), `u32 pad` (the id of the pad SDL opened on the same node, the same controller; 0 none), six
 //! `f32`, 48 bytes, all 0 when none was read (build_core::hid_imu reads the controller in the
-//! builder, so the game opens no hidraw node).
+//! builder, so the game opens no hidraw node); then the motion server's ([`super::motion_server::Report`]): `u32` how it
+//! is doing, `u32` the reading's serial, six `f32`, 32 bytes.
 //!
 //! A pad's other outputs are messages of their own ([`PAD_OUT`], build_core::pads `Out`), sent at once and answered
 //! at once: `u32 version` (1), the pad's id, the op, three `u32` arguments, then at most [`OUT_DATA_MAX`] bytes. SDL's
@@ -34,6 +36,7 @@
 //! snapshot and the connection's buffers are the client's own. A lost connection gives neutral input and a reconnect
 //! after a second, then two, four, up to thirty while it keeps failing.
 
+use super::motion_server::{Report, Want};
 use super::slots::{
     self, Conn, GAME_BUILDER_E_BUSY, GAME_BUILDER_E_FAILED, GAME_BUILDER_OK, GAME_BUILDER_PADS_SLOT, PAD_OUT, PADS,
     SWITCH2,
@@ -48,9 +51,9 @@ pub const PADS_MAX: usize = 8;
 /// One pad's state on the wire.
 pub const STATE_BYTES: usize = 232;
 /// A request on the wire.
-pub const REQUEST_BYTES: usize = 208;
+pub const REQUEST_BYTES: usize = 220;
 /// The request's version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The snapshot's trailer: a controller's own sensors, read from its HID device.
 pub const MOTION_BYTES: usize = 48;
 /// The families the builder reads ([`MotionWant::families`]).
@@ -213,11 +216,13 @@ pub struct Snapshot {
     pub pads: [Pad; PADS_MAX],
     /// A controller's own sensors this poll, when read.
     pub motion: Option<Motion>,
+    /// The motion server's.
+    pub server: Report,
 }
 
 impl Snapshot {
     /// None.
-    pub const EMPTY: Snapshot = Snapshot { count: 0, pads: [Pad::NONE; PADS_MAX], motion: None };
+    pub const EMPTY: Snapshot = Snapshot { count: 0, pads: [Pad::NONE; PADS_MAX], motion: None, server: Report::NONE };
 
     /// A reply's data read into `self`: `false` (and `self` left as it may be) when it is not a whole snapshot by the
     /// rules (a count past eight, bytes that are not exactly its states and the motion's, a state that breaks them, an
@@ -228,9 +233,10 @@ impl Snapshot {
             return false;
         }
         let count = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
-        if count > PADS_MAX || b.len() != 4 + count * STATE_BYTES + MOTION_BYTES {
+        if count > PADS_MAX || b.len() != 4 + count * STATE_BYTES + MOTION_BYTES + Report::BYTES {
             return false;
         }
+        let Some(server) = Report::parse(&b[4 + count * STATE_BYTES + MOTION_BYTES..]) else { return false };
         let d = &b[4 + count * STATE_BYTES..];
         let u = |i: usize| u32::from_le_bytes([d[4 * i], d[1 + 4 * i], d[2 + 4 * i], d[3 + 4 * i]]);
         let m: [f32; 6] = std::array::from_fn(|i| f32::from_bits(u(6 + i)));
@@ -263,6 +269,7 @@ impl Snapshot {
         }
         self.count = count as u32;
         self.motion = motion;
+        self.server = server;
         true
     }
 
@@ -297,6 +304,8 @@ pub struct Request {
     pub pads: [Command; PADS_MAX],
     /// The motion read from a controller's HID device: what is wanted of it.
     pub motion: MotionWant,
+    /// The motion server wanted.
+    pub server: Want,
 }
 
 impl Request {
@@ -304,6 +313,7 @@ impl Request {
         version: 0,
         pads: [Command { id: 0, flags: 0, low: 0, high: 0, ms: 0, enabled: 0 }; PADS_MAX],
         motion: MotionWant { families: 0, options: 0, prefer: 0 },
+        server: Want { pad: 0, ip: 0, port: 0 },
     };
 
     /// The request's bytes into `out` (at least [`REQUEST_BYTES`]).
@@ -315,7 +325,8 @@ impl Request {
                 out[at..at + 4].copy_from_slice(&v.to_le_bytes());
             }
         }
-        for (k, v) in [self.motion.families, self.motion.options, self.motion.prefer].into_iter().enumerate() {
+        let (m, s) = (self.motion, self.server);
+        for (k, v) in [m.families, m.options, m.prefer, s.pad, s.ip, s.port].into_iter().enumerate() {
             out[196 + 4 * k..200 + 4 * k].copy_from_slice(&v.to_le_bytes());
         }
     }
@@ -340,6 +351,8 @@ pub struct Client<X> {
     pending: Request,
     /// The motion wanted of the builder's HID reader, asked again each poll until [`Client::hid_imu`] says otherwise.
     motion_wanted: MotionWant,
+    /// The motion server wanted, as `motion_wanted`.
+    server_wanted: Want,
 }
 
 impl<X: Exchange> Client<X> {
@@ -351,7 +364,18 @@ impl<X: Exchange> Client<X> {
             handles: [Pad::NONE; PADS_MAX],
             pending: Request::NONE,
             motion_wanted: MotionWant { families: 0, options: 0, prefer: 0 },
+            server_wanted: Want { pad: 0, ip: 0, port: 0 },
         }
+    }
+
+    /// The motion server wanted of the builder from the next poll on, and what the last poll said of it (none for
+    /// another server or pad than that poll asked for).
+    pub fn motion_server(&mut self, want: Want) -> Report {
+        if self.server_wanted != want {
+            self.server_wanted = want;
+            self.latest.server = Report::NONE;
+        }
+        self.latest.server
     }
 
     /// A controller's own sensors wanted of the builder from the next poll on (`want`, its bits past those the builder
@@ -369,6 +393,7 @@ impl<X: Exchange> Client<X> {
         let mut got = Snapshot::EMPTY;
         self.pending.version = VERSION;
         self.pending.motion = self.motion_wanted;
+        self.pending.server = self.server_wanted;
         if !self.x.exchange(&self.pending, &mut got) {
             got = Snapshot::EMPTY;
             self.handles = [Pad::NONE; PADS_MAX];
@@ -728,6 +753,11 @@ static PADS_CLIENT: Mutex<Client<Builder>> = Mutex::new(Client::new(Builder::new
 
 fn client() -> MutexGuard<'static, Client<Builder>> {
     PADS_CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// [`Client::motion_server`], of the game's client.
+pub(super) fn motion_server(want: Want) -> Report {
+    client().motion_server(want)
 }
 
 /// A handle's slot (a handle is its slot + 1).
@@ -1205,6 +1235,9 @@ mod tests {
         for v in s.motion.map_or([0.0; 6], |m| m.m) {
             b.extend_from_slice(&v.to_le_bytes());
         }
+        for v in [s.server.state, s.server.serial].into_iter().chain(s.server.m.map(f32::to_bits)) {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
         b
     }
 
@@ -1216,7 +1249,7 @@ mod tests {
         (s.pads[0].battery, s.pads[0].touch) = (21, 1001);
         let mut got = Snapshot::EMPTY;
         assert!(got.read(&wire(&s)) && got == s, "both pads, every field");
-        assert_eq!(wire(&pads_of(1)).len(), 4 + STATE_BYTES + MOTION_BYTES);
+        assert_eq!(wire(&pads_of(1)).len(), 4 + STATE_BYTES + MOTION_BYTES + Report::BYTES);
         let mut hid = pads_of(0);
         hid.motion = Some(MOTION);
         let mut fresh = Snapshot::EMPTY;
@@ -1298,15 +1331,17 @@ mod tests {
     };
 
     #[test]
-    fn a_request_is_208_bytes_in_order() {
+    fn a_request_is_220_bytes_in_order() {
         let motion = MotionWant { families: 7, options: 1, prefer: 0x28de_1302 };
-        let mut r = Request { version: VERSION, motion, ..Request::default() };
+        let server = Want { pad: 2, ip: 0x7f00_0001, port: 26760 };
+        let mut r = Request { version: VERSION, motion, server, ..Request::default() };
         r.pads[7] = Command { id: 9, flags: 1, low: 2, high: 3, ms: 4, enabled: 5 };
         let mut b = [0u8; REQUEST_BYTES];
         r.put(&mut b);
-        assert_eq!(&b[..4], &[4, 0, 0, 0]);
+        assert_eq!(&b[..4], &[5, 0, 0, 0]);
         assert_eq!(&b[4 + 7 * 24..196], &[9, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0]);
-        assert_eq!(&b[196..], &[7, 0, 0, 0, 1, 0, 0, 0, 0x02, 0x13, 0xde, 0x28], "the families, options, stand-in");
+        assert_eq!(&b[196..208], &[7, 0, 0, 0, 1, 0, 0, 0, 0x02, 0x13, 0xde, 0x28], "the families, options, stand-in");
+        assert_eq!(&b[208..], &[2, 0, 0, 0, 1, 0, 0, 0x7f, 0x88, 0x68, 0, 0], "the server's pad, address, port");
     }
 
     /// A controller's own sensors: asked for each poll while wanted, the bits the builder doesn't know dropped (it would
@@ -1329,6 +1364,26 @@ mod tests {
         c.x.down = true;
         c.update();
         assert_eq!(c.hid_imu(want), None, "a lost connection: no reading");
+    }
+
+    /// The motion server: asked for each poll while wanted, its reading the last poll's, and none of another server's.
+    #[test]
+    fn the_motion_server_is_asked_for_and_read() {
+        let mut shown = pads_of(1);
+        shown.server = Report { state: 3, serial: 4, m: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
+        let mut got = Snapshot::EMPTY;
+        assert!(got.read(&wire(&shown)) && got == shown);
+        let mut c = Client::new(Script { shown: Some(shown), ..Script::default() });
+        c.update();
+        assert_eq!(c.x.asked.server, Want::default(), "not asked before it is wanted");
+        let want = Want { pad: 1, ip: 0x7f00_0001, port: 26760 };
+        assert_eq!(c.motion_server(want), Report::NONE, "not a reading from before it was asked for");
+        c.update();
+        assert_eq!((c.x.asked.server, c.motion_server(want)), (want, shown.server));
+        assert_eq!(c.motion_server(Want { pad: 2, ..want }), Report::NONE, "another pad: not the last one's");
+        c.x.down = true;
+        c.update();
+        assert_eq!(c.motion_server(Want { pad: 2, ..want }), Report::NONE, "a lost connection");
     }
 
     #[test]

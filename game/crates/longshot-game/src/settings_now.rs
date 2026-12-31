@@ -1397,6 +1397,11 @@ static AT_START: OnceLock<LsSettings> = OnceLock::new();
 /// The start's again once the lists were made ([`DocOptions::lists_made`]); [`AT_START`] stays where it was handed out.
 static AT_START_LISTED: OnceLock<LsSettings> = OnceLock::new();
 
+/// Moved on after each change of the settings ([`REVISION`]).
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
 /// The settings as this run started with them, `None` before the file was read.
 pub(crate) fn at_start() -> Option<&'static LsSettings> {
     AT_START_LISTED.get().or_else(|| AT_START.get())

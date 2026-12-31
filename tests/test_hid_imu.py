@@ -91,7 +91,7 @@ def source_checks():
     # beside SDL's pad, chosen by hid_imu_over_pad
     if ("hid_poll(want, prefer, now, hid_a, hid_g, &hid_family, &hid_serial, &hid_input_ns, &hid_device, &hid_pad);"
             not in pad) \
-            or "const int hid_read = hid_ok && !read;" not in pad:
+            or "const int hid_read = (hid_ok || srv_read) && !read;" not in pad:
         defects.append("pad_sdl.c: the HID reader is not polled while Motion controls is on, or not read when SDL's isn't")
     if ("hid_imu_over_pad(hid_ok, pick >= 0, hid_same, hid_input_ns," not in pad
             or "const int read = pick >= 0 && !hid_newer &&" not in pad):

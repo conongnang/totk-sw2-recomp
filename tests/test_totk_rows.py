@@ -50,7 +50,9 @@ ACTS = {
         "host/pad_sdl.c": """
             vibration rumble_strength dualsense_hd_haptics touchpad_map_pause dualsense_crisp_notes rumble_low_boost
             xbox_rumble_direct xbox_rumble_detail xbox_rumble_accents xbox_trigger_mix motion_controls
-            motion_sensitivity_x motion_sensitivity_y invert_motion_x invert_motion_y motion_deadzone""",
+            motion_sensitivity_x motion_sensitivity_y invert_motion_x invert_motion_y motion_deadzone
+            motion_server motion_server_pad""",
+        "game/crates/api/src/settings/motion_server.rs": "motion_server_address",
         "game/crates/api/src/services/devices.rs": "test_vibration",
         "game/crates/api/src/services/settings_host.rs": "bindings_reset",
         "host/totk_quicksave.c": "quicksave_key quickload_key",

@@ -444,6 +444,15 @@ fn the_rows_state_the_game_is_given_words_them() {
     assert_eq!(a.text(&d, "motion_controls", 0), Some(t("Off (no gyro on this pad)")));
     a.gyro = -1;
     assert_eq!(a.text(&d, "motion_controls", 1), None, "not known: the choice's own");
+    assert_eq!(a.hint(&d, "motion_server", 1), None);
+    // (16 times how the motion server is doing over it: host/motion_server.h motion_server_say)
+    a.gyro = 2 + 16 * 3;
+    assert_eq!(a.text(&d, "motion_controls", 1), Some(t("On (gyro found)")));
+    assert_eq!(a.hint(&d, "motion_server", 1), Some(t("Motion comes from the server.")));
+    a.gyro = 1 + 16;
+    assert_eq!(a.text(&d, "motion_controls", 0), Some(t("Off (no gyro on this pad)")));
+    assert!(a.hint(&d, "motion_server", 1).unwrap()["key"].as_str().unwrap().starts_with("Nothing answers"));
+    assert_eq!(a.hint(&d, "motion_server", 0), None, "off: nothing to say");
     a.s.row_bits = 1 << 5;
     assert_eq!(a.text(&d, "dlss_model", 0), Some(t("CNN (E)")));
     assert!(a.hint(&d, "dlss_model", 0).is_some(), "the CNN line on a small card");

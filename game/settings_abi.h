@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x0255191955383768ull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0x01e0ba2336ab0dd0ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -65,6 +65,8 @@ typedef struct LsSettings {
     int32_t invert_motion_x;                 /* invert_motion_x (controls: host) */
     int32_t invert_motion_y;                 /* invert_motion_y (controls: host) */
     int32_t motion_deadzone;                 /* motion_deadzone (controls: host) */
+    int32_t motion_server;                   /* motion_server (controls: host) */
+    int32_t motion_server_pad;               /* motion_server_pad (controls: host) */
     int32_t bind_a;                          /* bind_a (controls: host) */
     int32_t bind_b;                          /* bind_b (controls: host) */
     int32_t bind_x;                          /* bind_x (controls: host) */
@@ -392,6 +394,8 @@ typedef struct LsSettings {
     X(invert_motion_x, "invert_motion_x") \
     X(invert_motion_y, "invert_motion_y") \
     X(motion_deadzone, "motion_deadzone") \
+    X(motion_server, "motion_server") \
+    X(motion_server_pad, "motion_server_pad") \
     X(quicksave_key, "quicksave_key") \
     X(quickload_key, "quickload_key") \
     X(autosave, "autosave:") \

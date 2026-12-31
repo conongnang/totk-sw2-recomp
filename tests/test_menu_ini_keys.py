@@ -238,6 +238,9 @@ FROZEN = {   # (a key: the value its row saves, as players' files hold them)
     "motion_controls": "&opts.gyro",
     "motion_deadzone": "&opts.gyro_deadzone",
     "motion_sensitivity_x": "&opts.gyro_sens_x",
+    "motion_server": "&opts.motion_server",   # (new with TotK NS2E's issue 38: motion from a DSU server, the game's alone)
+    "motion_server_address": "&opts.motion_server_address",
+    "motion_server_pad": "&opts.motion_server_pad",
     "motion_sensitivity_y": "&opts.gyro_sens_y",
     "pad_speaker_enabled": "game:CONTROLLER_SPEAKER",
     "pad_speaker_volume": "&opts.pad_speaker_volume",
