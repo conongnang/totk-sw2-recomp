@@ -36,6 +36,56 @@ class RumbleRefreshTests(unittest.TestCase):
         self.assertNotIn("last_lo", poll)
         self.assertIn("pads[i].rumble_ns = now", poll)
 
+    def test_a_flydigi_pads_rumble_is_spaced(self):
+        """Issue 38: a rumble changed each 4 ms poll kept a Flydigi pad from sending its gyroscope and sticks. At most one each
+        50 ms, the strongest of those between, and the last one asked for in the end."""
+        poll = function("static void pads_poll")
+        self.assertLess(poll.index("rumble_spaced(pads[i].vendor"), poll.index("if (rumble_due("))
+        fixture = r"""
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %%d %%s\n", __LINE__, #x); return 1; } } while (0)
+#define RUMBLE_SPACE_NS 50000000LL
+%s
+%s
+static int64_t sent_ns; static uint16_t sent[2], top[2]; static int sends, strongest;
+/* the poll's rule */
+static void step(unsigned vendor, int64_t now, uint16_t lo, uint16_t hi) {
+    uint16_t m[2] = {lo, hi};
+    if (!rumble_spaced(vendor, m, top, now, sent_ns)) return;
+    if (!rumble_due(m[0], m[1], sent[0], sent[1], now, sent_ns)) return;
+    memcpy(sent, m, sizeof m), sent_ns = now, sends++;
+    if (m[0] > strongest) strongest = m[0];
+}
+int main(void) {
+    const int64_t ms = 1000000, t = 1000000 * ms;
+    for (int k = 0; k < 2; k++) {
+        const unsigned vendor = k ? 0x04b4 : 0x37d7;
+        sent_ns = sends = strongest = 0, memset(sent, 0, sizeof sent), memset(top, 0, sizeof top);
+        step(vendor, t, 1000, 0);
+        CHECK(sends == 1 && sent[0] == 1000);                       /* the first at once */
+        for (int i = 1; i < 250; i++) step(vendor, t + i * 4 * ms, (uint16_t)(1000 + i %% 7 * 100), 0);
+        CHECK(sends >= 15 && sends <= 20);                          /* a second of changes: 20 at most */
+        CHECK(strongest == 1600);
+        sends = 0;
+        step(vendor, t + 2000 * ms, 0, 0);
+        CHECK(sends == 1);
+        step(vendor, t + 2004 * ms, 0, 40000);                      /* a knock shorter than the wait */
+        for (int i = 2; i < 40; i++) {
+            step(vendor, t + 2000 * ms + i * 4 * ms, 0, 0);
+            if (sends == 2) CHECK(sent[1] == 40000);
+        }
+        CHECK(sends == 3 && !sent[0] && !sent[1]);                  /* felt, then silence */
+    }
+    sent_ns = sends = 0, memset(sent, 0, sizeof sent), memset(top, 0, sizeof top);
+    for (int i = 0; i < 250; i++) step(0x054c, t + i * 4 * ms, (uint16_t)(1000 + i), 0);
+    CHECK(sends == 250 && !top[0]);                                 /* any other pad: every change, as before */
+    return 0;
+}
+""" % (function("static int rumble_spaced"), function("static int rumble_due"))
+        self.run_c(fixture)
+
     def test_a_held_rumble_is_sent_again_before_it_lapses(self):
         src = function("static int rumble_due")
         self.assertIn("500000000LL", src)
@@ -53,6 +103,9 @@ int main(void) {
     return 0;
 }
 """ % (src, HALF, HALF, HALF)
+        self.run_c(fixture)
+
+    def run_c(self, fixture):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "rumble.c")
             with open(path, "w", encoding="utf-8") as f:

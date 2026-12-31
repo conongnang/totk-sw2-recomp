@@ -68,6 +68,7 @@ static struct {
     void *gc;
     int32_t id;
     uint16_t rumble_lo, rumble_hi;
+    uint16_t rumble_top[2];   /* (rumble_spaced) the strongest asked for since the last one sent */
     int64_t rumble_ns;
     uint8_t hd, hd_kind, hd_ever, virtual_pad;   /* HD rumble (hd_rumble.h): HD_RUMBLE_UNKNOWN / ON / OFF, the pad's kind, sent once */
     /* (longshot) what plays its vibration (host/vibration.h: -1 not chosen yet), the kind of pad and its transport for
@@ -261,6 +262,21 @@ static int rumble_due(unsigned lo, unsigned hi, unsigned sent_lo, unsigned sent_
     if (lo != sent_lo || hi != sent_hi) return 1;
     if ((lo || hi) && now - sent_ns >= 500000000LL) return 1;   /* (half of the 1 s effect, so it does not lapse) */
     return 0;
+}
+
+/* A Flydigi pad read by SDL's own driver for it (its gyroscope) sends nothing while it takes in a new rumble: a change each
+   poll left some 50 of its 500 readings a second, and the gyroscope and the sticks came late and in jumps (issue 38; SDL's
+   issue 17018, whose fix no release has yet as of 3.4.22: at most one each 50 ms). So such a pad gets the first change at
+   once and the next 50 ms later, as the strongest asked for meanwhile (top, kept here): a short knock is not lost, and what
+   is asked for then follows. m: the two motors now, and what to send. 0: not yet. Other pads: as they are. */
+#define RUMBLE_SPACE_NS 50000000LL
+static int rumble_spaced(unsigned vendor, uint16_t m[2], uint16_t top[2], long long now, long long sent_ns) {
+    if (vendor != 0x37d7 && vendor != 0x04b4) return 1;
+    for (int k = 0; k < 2; k++)
+        if (m[k] > top[k]) top[k] = m[k];
+    if (now - sent_ns < RUMBLE_SPACE_NS) return 0;
+    for (int k = 0; k < 2; k++) m[k] = top[k], top[k] = 0;
+    return 1;
 }
 
 /* The Insert menu's Rumble strength (percent; 0 Off) on the motors' 0..65535, heavy and light together: up to 100 each
@@ -1160,6 +1176,7 @@ static void pads_poll(void) {
                 rumble_strength(testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_low,
                                 testing ? 0xC000 : modding ? mod_level : paused ? 0 : (uint16_t)rumble_high,
                                 strength * pad_percent / 100, pad_motors);
+            if (!rumble_spaced(pads[i].vendor, pad_motors, pads[i].rumble_top, now, pads[i].rumble_ns)) continue;
             const uint16_t lo = pad_motors[0], hi = pad_motors[1];
             if (rumble_due(lo, hi, pads[i].rumble_lo, pads[i].rumble_hi, now, pads[i].rumble_ns)) {
                 hos_sdl_pad_rumble(gc, lo, hi, lo || hi ? 1000 : 0);
