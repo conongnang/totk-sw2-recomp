@@ -141,6 +141,10 @@ alone for 50 ms more.
 opens no menu. Up to v0.8.0 its left half was Minus and its right Plus, and a click with no finger read, as ApexSenseBridge's
 virtual DualSense sends, neither (issue 40). The setting keeps its name.
 
+**Touchpad moves the mouse** (`touchpad_mouse=`, off, Linux): the kernel gives the touchpad as an input device of its own, which the
+desktop takes for a mouse. Off, `hid_poll` asks the builder to hold it (the request's `options` bit 1; `build_core::pad_touch`,
+`EVIOCGRAB`) while the game's window is in front. SDL reads the controller from its HID node, so the click still counts.
+
 **RenHDrum's options:** *DualSense: accent each note* (`dualsense_crisp_notes=`, on, a USB cable only: RenHDrum's C ABI has no
 setting for its Bluetooth accents, which stay off), *Lift weak
 rumble* (`rumble_low_boost=`, 0 to 100, every pad RenHDrum plays) and an Xbox pad's *direct rumble*

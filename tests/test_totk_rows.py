@@ -48,7 +48,7 @@ ACTS = {
         "host/nn_hid.c": "mouse_sensitivity invert_camera_x invert_camera_y controller_in_background keyboard "
                          "stick_dead_zone stick_range",
         "host/pad_sdl.c": """
-            vibration rumble_strength dualsense_hd_haptics totk_dualsense_triggers touchpad_map_pause dualsense_crisp_notes rumble_low_boost
+            vibration rumble_strength dualsense_hd_haptics totk_dualsense_triggers touchpad_map_pause touchpad_mouse dualsense_crisp_notes rumble_low_boost
             xbox_rumble_direct xbox_rumble_detail xbox_rumble_accents xbox_trigger_mix motion_controls
             motion_sensitivity_x motion_sensitivity_y invert_motion_x invert_motion_y motion_deadzone
             motion_server motion_server_pad""",

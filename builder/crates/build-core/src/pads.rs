@@ -54,6 +54,10 @@ pub const SERVER_BYTES: usize = 32;
 const BUTTONS: u32 = 26;
 const AXES: usize = 6;
 
+/// An option of the request beside the motion reader's ([`crate::hid_imu::Want::options`]): the DualSense's and DualShock
+/// 4's touchpads are kept from moving the desktop's mouse ([`crate::pad_touch`]).
+pub const OPTION_HOLD_TOUCHPADS: u32 = 2;
+
 /// One pad's command on the wire: flags 1 the ordinary motors, 4 the accelerometer, 8 the gyroscope;
 /// `enabled` bit 0 the accelerometer, bit 1 the gyroscope, changed only when its flag is set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,7 +98,7 @@ impl Request {
         let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         if u(0) != VERSION
             || u(196) & !crate::hid_imu::FAMILIES_ALL != 0
-            || u(200) & !crate::hid_imu::OPTION_TRITON_ON != 0
+            || u(200) & !(crate::hid_imu::OPTION_TRITON_ON | OPTION_HOLD_TOUCHPADS) != 0
         {
             return None;
         }
@@ -525,6 +529,10 @@ pub trait Devices {
     fn motion_end(&self) {
         self.motion(crate::hid_imu::Want::default(), 0);
     }
+    /// The touchpads kept from the desktop's mouse, or given back ([`crate::pad_touch`]). Nothing by default.
+    fn hold_touchpads(&self, hold: bool) {
+        let _ = hold;
+    }
     /// The motion server `want` asks for ([`crate::dsu`]; none wanted, let go): how it is doing. None by default.
     fn server(&self, want: crate::dsu::Want) -> crate::dsu::Report {
         let _ = want;
@@ -782,7 +790,9 @@ impl<'a, D: Devices> Session<'a, D> {
             }
             out.push(s);
         }
-        let mut motion = dev.motion(req.motion, now_ms).filter(|m| m.m.iter().all(|x| x.is_finite()));
+        dev.hold_touchpads(req.motion.options & OPTION_HOLD_TOUCHPADS != 0);
+        let want = crate::hid_imu::Want { options: req.motion.options & !OPTION_HOLD_TOUCHPADS, ..req.motion };
+        let mut motion = dev.motion(want, now_ms).filter(|m| m.m.iter().all(|x| x.is_finite()));
         // (the controller the reader reads, when SDL opened it too: the pad on its node. Two controllers of one kind are
         // told apart by their nodes, never by their kind: host/hid_imu.h hid_imu_over_pad)
         if let Some(m) = motion.as_mut() {
@@ -860,6 +870,7 @@ impl<D: Devices> Drop for Session<'_, D> {
         }
         if self.holds {
             self.dev.motion_end();
+            self.dev.hold_touchpads(false);
             self.dev.server(crate::dsu::Want::default());
             OCCUPIED.store(false, std::sync::atomic::Ordering::SeqCst);
         }
@@ -1430,6 +1441,9 @@ mod sdl {
         /// on a device.
         #[cfg(any(target_os = "linux", windows))]
         hid_imu: crate::hid_imu::Background<crate::hid_imu::Reader<crate::hid_imu::Sys>>,
+        /// The touchpads kept from the desktop's mouse.
+        #[cfg(target_os = "linux")]
+        touch: std::sync::Mutex<crate::pad_touch::Hold>,
         /// The motion server's client.
         dsu: crate::dsu::Client,
         /// The HID writers, made at the first report.
@@ -1468,6 +1482,8 @@ mod sdl {
                 switches,
                 #[cfg(any(target_os = "linux", windows))]
                 hid_imu: crate::hid_imu::Background::new(crate::hid_imu::Reader::new(crate::hid_imu::Sys)),
+                #[cfg(target_os = "linux")]
+                touch: std::sync::Mutex::default(),
                 dsu: crate::dsu::Client::default(),
                 writer: std::sync::Mutex::new(None),
                 jacks: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -1835,6 +1851,10 @@ mod sdl {
             // (the reader's clock the builder's life's, as the reader is: a run's own clock starts at its start)
             self.hid_imu.motion(want)
         }
+        #[cfg(target_os = "linux")]
+        fn hold_touchpads(&self, hold: bool) {
+            self.touch.lock().unwrap_or_else(std::sync::PoisonError::into_inner).set(hold);
+        }
         fn server(&self, want: crate::dsu::Want) -> crate::dsu::Report {
             self.dsu.report(want)
         }
@@ -1871,6 +1891,7 @@ mod tests {
         enable_ok: RefCell<bool>,
         motion_asks: RefCell<Vec<crate::hid_imu::Want>>,
         server_asks: RefCell<Vec<dsu::Want>>,
+        touch_holds: RefCell<Vec<bool>>,
         no_sdl: bool,
         /// Each pad's kind, by SDL's id.
         kinds: RefCell<std::collections::HashMap<u32, Kind>>,
@@ -1926,6 +1947,9 @@ mod tests {
         }
         fn available(&self) -> bool {
             !self.no_sdl
+        }
+        fn hold_touchpads(&self, hold: bool) {
+            self.touch_holds.borrow_mut().push(hold);
         }
         fn server(&self, want: dsu::Want) -> dsu::Report {
             self.server_asks.borrow_mut().push(want);
@@ -2035,7 +2059,7 @@ mod tests {
         assert!(Request::parse(&v2).is_none(), "version 4: it has no motion server");
         v2[0] = 3;
         assert!(Request::parse(&v2).is_none(), "version 3: its snapshot's trailer has no device");
-        for (at, v, what) in [(196, 8, "a family past the DualSense"), (200, 2, "an option past the first")] {
+        for (at, v, what) in [(196, 8, "a family past the DualSense"), (200, 4, "an option past the second")] {
             let mut bad = ok.clone();
             bad[at] = v;
             assert!(Request::parse(&bad).is_none(), "{what}");
@@ -2468,6 +2492,23 @@ mod tests {
         let mut s = Session::new(&full);
         s.serve(&Request::default().put(), 1);
         assert_eq!(s.out(&out(1, op::HID_WRITE, &report(0x32, 142)).put()).0, BUSY);
+    }
+
+    #[test]
+    fn the_touchpads_are_held_as_asked_and_given_back_at_the_end() {
+        let _one = serial();
+        let dev = Fake::default();
+        let ask = |options| Request { motion: crate::hid_imu::Want { options, ..Default::default() }, ..Default::default() }.put();
+        {
+            let mut s = Session::new(&dev);
+            for options in [OPTION_HOLD_TOUCHPADS, 1, 3] {
+                assert_eq!(s.serve(&ask(options), 0).0, OK);
+            }
+            assert_eq!(s.serve(&ask(4), 0).0, FRAME);
+        }
+        assert_eq!(*dev.touch_holds.borrow(), [true, false, true, false]);
+        // (the motion reader never sees that option)
+        assert_eq!(dev.motion_asks.borrow().iter().map(|w| w.options).collect::<Vec<_>>(), [0, 1, 1, 0]);
     }
 
     #[test]

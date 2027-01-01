@@ -9,7 +9,8 @@
 //! accelerometer's enable, 8 the gyroscope's; `enabled` bit 0 accelerometer, bit 1 gyroscope), then the motion read
 //! from a controller's HID device ([`MotionWant`]): `u32 motion` the families wanted (bit 0 the Steam Deck, 1 the Steam
 //! Controller, 2 the DualSense; 0 none, the builder's reader stopped), `u32 options` (bit 0: a Steam Controller's
-//! sensors may be turned on), `u32 prefer` (the Steam Input stand-in pad used last, `vendor << 16 | product`, or 0),
+//! sensors may be turned on; bit 1: the DualSense's and DualShock 4's touchpads are kept from moving the desktop's
+//! mouse, Linux), `u32 prefer` (the Steam Input stand-in pad used last, `vendor << 16 | product`, or 0),
 //! then the motion server wanted ([`super::motion_server::Want`]): `u32` its pad (0 no server), its IPv4 address, its
 //! port, 220 bytes. A reply's data is `u32 count`, that many states of 232 bytes ([`STATE_BYTES`]): `u32 id, buttons`, six
 //! `i32` axes, `u32 type, vendor, product`, `i32 wireless`, the Steam handle's two `u32`, `u32 sensors, valid,
@@ -59,7 +60,7 @@ pub const MOTION_BYTES: usize = 48;
 /// The families the builder reads ([`MotionWant::families`]).
 pub const FAMILIES_ALL: u32 = 7;
 /// The options it takes ([`MotionWant::options`]).
-pub const OPTIONS_ALL: u32 = 1;
+pub const OPTIONS_ALL: u32 = 3;
 /// The name's bytes, its NUL included.
 pub const NAME_BYTES: usize = 128;
 /// A pad output's header (build_core::pads `OUT_HEADER`).
@@ -1083,7 +1084,8 @@ pub extern "C" fn game_builder_pad_touch(pad: *mut c_void) -> c_int {
 /// game/game.h `game_builder_hid_imu`: a controller's own sensors wanted of the builder from the next poll on, read
 /// from its HID device (`families`: bit 0 the Steam Deck's built-in controls, 1 the Steam Controller, 2 the
 /// DualSense, 0 none, which stops the builder's reader: a Deck's setting put back, a Steam Controller's sensors left
-/// as they are; `options` bit 0: a Steam Controller's sensors may be turned on; `prefer`: the Steam
+/// as they are; `options` bit 0: a Steam Controller's sensors may be turned on, bit 1: the touchpads are kept from the
+/// desktop's mouse (Linux), whatever the families; `prefer`: the Steam
 /// Input stand-in pad used last, `vendor << 16 | product`, or 0), and the last poll's reading into `accel` and `gyro`
 /// (SDL's frame and units: m/s², rad/s), its `family`, `serial` (another each time the device read changes),
 /// `input_age_ms` (since its own buttons or sticks last changed, `UINT32_MAX` never), `device` (the device's id, the
@@ -1357,7 +1359,7 @@ mod tests {
         let want = MotionWant { families: 0xff, options: 0xff, prefer: 0x054c_0ce6 };
         assert_eq!(c.hid_imu(want), Some(MOTION));
         c.update();
-        assert_eq!(c.x.asked.motion, MotionWant { families: 7, options: 1, prefer: 0x054c_0ce6 }, "asked while wanted");
+        assert_eq!(c.x.asked.motion, MotionWant { families: 7, options: 3, prefer: 0x054c_0ce6 }, "asked while wanted");
         assert_eq!(c.hid_imu(MotionWant { prefer: 0x054c_0ce6, ..MotionWant::default() }), None);
         c.update();
         assert_eq!(c.x.asked.motion.families, 0, "and the reader let go");

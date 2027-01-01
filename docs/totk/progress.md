@@ -46,6 +46,9 @@ finding a later agent needs.
 - **An Apex 6 on Linux lagged far behind: left to the kernel's driver there** (2027-01-01, not yet run with the pad). Linux uses the system's SDL3, which has none of the repairs above (3.4.22 here; the 3.4 branch has the
   rumble's, not the loop's). In the maintainer's session the one pad was open twice, as "Flydigi Apex 6", whose sensors stalled 11 times, and as "Generic X-Box pad", and the game merges all pads. A system SDL3 up to 3.5.2
   gets its Flydigi driver turned off once a 37d7:2502 is plugged in (`leave_an_apex_6`; `SDL_JOYSTICK_HIDAPI_FLYDIGI=1` keeps it): an Xbox pad, no gyroscope. SDL doesn't read its ignore list for Flydigi's. **Left**: a repaired libSDL3 in the Linux package, for the gyroscope.
+- **Touchpad moves the mouse, off by default (Linux)** (2027-01-01, the maintainer's decision). The desktop takes a DualSense's
+  touchpad for a mouse; the builder holds it while the game's window is in front (`build_core::pad_touch`). Checked on the cable:
+  held from the start, given back as the window lost the front. Not tried: Bluetooth, a DualShock 4.
 - **Issue 40, the touchpad opens the map, anywhere on it** (2027-01-01, the maintainer's decision). Its halves were Map and Pause: a click with no finger did nothing, and one right of the middle opened the inventory. Not tried with ApexSenseBridge.
 - **Issues come in through forms, and a script reads their logs** (2026-12-30, on GitHub since then; the program's links come with the next release). `.github/ISSUE_TEMPLATE/`
   has four forms (crash, game problem, setup problem, idea), no issue without one, and the log is a file GitHub asks for. The crash window and the Insert menu's

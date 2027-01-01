@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define LS_SETTINGS_LAYOUT 0x8339144dcea19b0bull   /* the fields' hash: a snapshot of another is refused */
+#define LS_SETTINGS_LAYOUT 0xc82cf0eb959ce424ull   /* the fields' hash: a snapshot of another is refused */
 #define LS_SETTINGS_ID_BYTES 512
 
 /* The game's settings a native side reads, as the game holds them now: the renderer gets one at its start and at
@@ -52,6 +52,7 @@ typedef struct LsSettings {
     int32_t totk_dualsense_triggers;         /* totk_dualsense_triggers (controls: host) */
     int32_t dualsense_light_bar;             /* dualsense_light_bar (controls: host) */
     int32_t touchpad_map_pause;              /* touchpad_map_pause (controls: host) */
+    int32_t touchpad_mouse;                  /* touchpad_mouse (controls: host) */
     int32_t hookshot_deep_fire;              /* hookshot_deep_fire (controls: host) */
     int32_t hookshot_cancel;                 /* hookshot_cancel (controls: host) */
     int32_t dualsense_crisp_notes;           /* dualsense_crisp_notes (controls: host) */
@@ -382,6 +383,7 @@ typedef struct LsSettings {
     X(totk_dualsense_triggers, "totk_dualsense_triggers") \
     X(dualsense_light_bar, "dualsense_light_bar") \
     X(touchpad_map_pause, "touchpad_map_pause") \
+    X(touchpad_mouse, "touchpad_mouse") \
     X(hookshot_deep_fire, "hookshot_deep_fire") \
     X(hookshot_cancel, "hookshot_cancel") \
     X(dualsense_crisp_notes, "dualsense_crisp_notes") \

@@ -141,6 +141,7 @@ void hos_sdl_rumble_test(void) { __atomic_store_n(&rumble_test_until, hos_now_ns
    buttons or sticks last moved on now's clock (0: not since it was found), the device's id (the same while it stays
    plugged in, never 0) and the id of the pad SDL opened on the same node (hos_sdl_pad_id's: the same controller; 0
    none) */
+#define HOLD_TOUCHPADS 2u   /* (build_core::pads OPTION_HOLD_TOUCHPADS) */
 static int hid_poll(int want, uint32_t prefer, int64_t now, float accel[3], float gyro[3], int *family,
                     uint32_t *serial, int64_t *input_ns, uint32_t *device, uint32_t *pad) {
     static const char *const sw[HID_IMU_FAMILIES] = {"HOS_DECK_IMU", "HOS_STEAM_CONTROLLER_IMU", "HOS_DUALSENSE_IMU"};
@@ -154,6 +155,10 @@ static int hid_poll(int want, uint32_t prefer, int64_t now, float accel[3], floa
     }
     if (!game_builder_pads_remote()) return 0;
     uint32_t fam = 0, ser = 0, age = UINT32_MAX, dev = 0, pd = 0;
+    /* (the Controls page's Touchpad moves the mouse, off: Linux's desktop takes a DualSense's touchpad for a mouse, so the
+       builder keeps it while the game's window is in front; its click is read another way and still counts) */
+    if (now && !HOS_SETTING(touchpad_mouse, 0) && hos_window_focused()) options |= HOLD_TOUCHPADS;
+    else options &= ~HOLD_TOUCHPADS;
     if (!game_builder_hid_imu(want ? families : 0, options, prefer, accel, gyro, &fam, &ser, &age, &dev, &pd)) return 0;
     if (family) *family = (int)fam;
     if (serial) *serial = ser;

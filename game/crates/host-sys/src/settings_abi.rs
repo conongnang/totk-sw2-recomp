@@ -5,7 +5,7 @@
 //! hands to the renderer and the host.
 
 /// The fields' hash (`LS_SETTINGS_LAYOUT`): a snapshot of another layout is refused.
-pub const LAYOUT: u64 = 0x8339144dcea19b0b;
+pub const LAYOUT: u64 = 0xc82cf0eb959ce424;
 /// The bytes of a device's id field, its NUL included.
 pub const ID_BYTES: usize = 512;
 
@@ -56,6 +56,7 @@ pub struct LsSettings {
     pub totk_dualsense_triggers: i32,
     pub dualsense_light_bar: i32,
     pub touchpad_map_pause: i32,
+    pub touchpad_mouse: i32,
     pub hookshot_deep_fire: i32,
     pub hookshot_cancel: i32,
     pub dualsense_crisp_notes: i32,
@@ -351,7 +352,7 @@ pub struct LsSettings {
 }
 
 /// Each setting the snapshot holds: (its key, its codec, its readers, restart).
-pub static SETTINGS: [(&str, &str, &[&str], bool); 325] = [
+pub static SETTINGS: [(&str, &str, &[&str], bool); 326] = [
     ("output_device", "device", &["host"], false),
     ("audio_output", "int", &["host"], true),
     ("microphone", "mic", &["host"], false),
@@ -388,6 +389,7 @@ pub static SETTINGS: [(&str, &str, &[&str], bool); 325] = [
     ("totk_dualsense_triggers", "int", &["host"], false),
     ("dualsense_light_bar", "int", &["host"], false),
     ("touchpad_map_pause", "int", &["host"], false),
+    ("touchpad_mouse", "int", &["host"], false),
     ("hookshot_deep_fire", "int", &["host"], false),
     ("hookshot_cancel", "int", &["host"], false),
     ("dualsense_crisp_notes", "int", &["host"], false),
@@ -726,6 +728,7 @@ impl LsSettings {
             totk_dualsense_triggers: 0,
             dualsense_light_bar: 0,
             touchpad_map_pause: 0,
+            touchpad_mouse: 0,
             hookshot_deep_fire: 0,
             hookshot_cancel: 0,
             dualsense_crisp_notes: 0,
@@ -1061,6 +1064,7 @@ impl LsSettings {
             "totk_dualsense_triggers" => self.totk_dualsense_triggers = v,
             "dualsense_light_bar" => self.dualsense_light_bar = v,
             "touchpad_map_pause" => self.touchpad_map_pause = v,
+            "touchpad_mouse" => self.touchpad_mouse = v,
             "hookshot_deep_fire" => self.hookshot_deep_fire = v,
             "hookshot_cancel" => self.hookshot_cancel = v,
             "dualsense_crisp_notes" => self.dualsense_crisp_notes = v,
@@ -1394,6 +1398,7 @@ impl LsSettings {
             "totk_dualsense_triggers" => self.totk_dualsense_triggers,
             "dualsense_light_bar" => self.dualsense_light_bar,
             "touchpad_map_pause" => self.touchpad_map_pause,
+            "touchpad_mouse" => self.touchpad_mouse,
             "hookshot_deep_fire" => self.hookshot_deep_fire,
             "hookshot_cancel" => self.hookshot_cancel,
             "dualsense_crisp_notes" => self.dualsense_crisp_notes,

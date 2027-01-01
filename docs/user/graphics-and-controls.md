@@ -150,6 +150,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | DualSense HD Haptics | Off, On | On |
 | | DualSense triggers: bow and shield | Off, On (with DualSense HD Haptics on) | Off |
 | | Touchpad opens the map | Off, On | Off |
+| | Touchpad moves the mouse | Off, On (Linux) | Off |
 | | Motion | Opens the Motion page: Motion controls (Off, On; On), Motion sensitivity X (10% to 600%) and Y (10% to 300%, in steps of 10; 100%), Invert motion X and Y (Off, On; Off), Motion deadzone (Low, Standard, High; Standard), Motion from a DSU server (Off, On; Off), and while it is on DSU server address (127.0.0.1:26760) and DSU server controller (Auto, 1 to 4; Auto) | |
 | | DualSense: accent each note | Off, On | On |
 | | Lift weak rumble | 0% to 100%, in steps of 5 | 0% |
@@ -362,6 +363,8 @@ pages of the Mods tab.
   sound card, and some DualSenses stay still there; Basic uses its motors.
 - **Touchpad opens the map** (off): a click anywhere on a DualSense or DualShock 4 touchpad presses Minus, which opens the
   map, and the touchpad no longer opens the menu. Create (Share) opens the map and Options the inventory either way.
+- **Touchpad moves the mouse** (off, Linux only): the desktop uses a DualSense or DualShock 4 touchpad as a mouse. Off, it does
+  not while the game's window is in front; in your other windows it is a mouse as always.
 - **Lift weak rumble** makes faint vibration easier to feel, and **Xbox direct rumble** (off) mixes the game's vibration
   straight onto an Xbox pad's four motors.
 - **Motion** (a page on the Controls tab): the gyroscope aims where the game uses motion, with Switch Pro controllers,

@@ -471,6 +471,18 @@ abi = ["host"]
 place = { tab = "controls", section = "controller", order = 97 }
 
 [[settings]]
+id = "touchpad_mouse"
+hideWhen = "os.windows == 1"   # (Windows takes no controller's touchpad for a mouse)
+type = "toggle"
+default = false
+label = "Touchpad moves the mouse"
+help = "On Linux a DualSense or DualShock 4 touchpad also works as a mouse. Off: not while the game's window is in front. Its click still does what you chose for it."
+store = "options"
+presetExempt = true
+abi = ["host"]
+place = { tab = "controls", section = "controller", order = 100 }
+
+[[settings]]
 id = "hookshot_deep_fire"
 hideWhen = "game.totk"   # (TotK has no Hookshot)
 type = "toggle"
