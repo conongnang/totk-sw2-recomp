@@ -24,7 +24,7 @@ RUN_ALL_ARGS = ["--cxx", "{cxx}"]
 
 ROOT = Path(__file__).resolve().parents[1]
 
-START = "    std::vector<std::pair<uint64_t, Texture*>> order;\n    order.reserve(textures.size());"
+START = "    struct Aged { uint64_t last; Texture* tex; uint8_t visited; };\n    static std::vector<Aged> order;"
 END = "    {   // (longshot) nor one whose storage another image was drawn into after its own last drawing"   # (what follows the loop)
 
 

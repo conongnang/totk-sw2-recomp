@@ -99,7 +99,7 @@ def wiring():
     sweep = block(tex, "void dead_targets_sweep(uint64_t completed)")
     for part in ("dead_min_unused_presents()", "dead_targets::candidate(frame_no, tex->last_frame, need, tex->last_value, completed,",
                  "tex->levels == 1 && (tex->layers == 1 || target_layers_over_on()) &&", "target_overlap::ShiftedOver over{lo, hi, tex->last_frame};",
-                 "(*it)->last_written", "destroy_later(*tex, completed);", "forget_gpu(tex);", "remade.erase(tex);", "textures.erase(it)"):
+                 "(*it)->last_written", "destroy_later(*tex, completed);", "forget_gpu(tex);", "remade.erase(tex);", "table_forget(gone_vec);"):
         need(part in sweep, "the sweep: " + part)
     # (the sweep runs at every present: it walks the rendered textures' list, not the whole table, and every texture that
     # leaves the table has left that list first, so the list never holds a pointer the table has freed)
@@ -111,18 +111,27 @@ def wiring():
          "a texture joins rendered_targets when it is first rendered into, once")
     need(tex.count("rendered_targets.push_back(") == 1, "rendered_targets is added to in one place")
     erases = tex.count("textures.erase(")
-    guarded = tex.count("    rendered_forget(gone);\n    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)\n"
-                        "    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {\n"
-                        "        if (gone.erase(it->second.get())) it = textures.erase(it);")
+    # (what goes leaves by table_forget: out of both lists, the draw-ahead helper held, then out of the table by its key)
+    out = block(tex, "void table_forget(const std::vector<Texture*>& gone)")
+    steps = [out.find(s) for s in ("std::erase_if(rendered_targets, goes);", "std::erase_if(gpu_textures, goes);", "const AheadHold ahead_hold;",
+                                   "textures.find(*static_cast<const Key*>(t->table_key))", "textures.erase(it)")]
+    need(-1 not in steps and steps == sorted(steps), "table_forget takes a texture out of the lists, holds the helper, then erases it")
+    guarded = out.count("textures.erase(")
+    need(tex.count("p->table_key = &textures.emplace(key, std::move(tex)).first->first;") == 1 and tex.count("textures.emplace(") == 1,
+         "a texture knows its key from the moment it is in the table")
+    written = block(tex, "void texture_written(Texture* tex, const char* why)")
+    need("if (!tex->gpu_listed) tex->gpu_listed = true, gpu_textures.push_back(tex);" in written and tex.count("gpu_textures.push_back(") == 1
+         and tex.count("gpu_written = true;") == written.count("gpu_written = true;") == 1, "every texture the GPU writes joins gpu_textures, once")
     release = block(tex, "void texture_released(const nvn_tex* t)")
     if "if (t->output_preview)" in release:
         branch = block(release, "if (t->output_preview)")
         remove_target = branch.find("std::erase(rendered_targets, &texture);")
+        need(remove_target < branch.find("std::erase(gpu_textures, &texture);") < branch.find("textures.erase(it)"), "the preview's texture leaves gpu_textures")
         destroy = branch.find("destroy_later(texture, completed_value);")
         forget = branch.find("forget_gpu(&texture);")
         erase = branch.find("textures.erase(it)")
         need(0 <= branch.find("const AheadHold ahead_hold;") < destroy, "the draw-ahead helper is not held while the preview's texture goes")
-        need(branch.count("textures.erase(") == 1 and 0 <= remove_target < destroy < forget < erase,
+        need(branch.count("textures.erase(it)") == 1 and 0 <= remove_target < destroy < forget < erase,
              "preview release removes tracking and defers destruction before erasing the texture")
         guarded += 1
     need(erases > 0 and erases == guarded and "textures.clear(" not in tex,

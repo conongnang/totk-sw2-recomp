@@ -22,6 +22,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../gpu/vk/dead_targets.h"
 #include "../gpu/vk/evict_retire.h"
 #include "../gpu/vk/keep_rendered.h"
 #include "../gpu/vk/sieve_evict.h"
@@ -35,14 +36,15 @@ struct Texture {   // (the fields the pass and finalized_obsolete read)
     uint64_t bytes = 0, pad = 0;
     uint32_t levels = 1, layers = 1, depth = 1, width = 0, height = 0, id = 0, release_gen = 0;
     int nvn_format = 0;
-    bool gpu_written = false, released = false, retiring = false;
+    bool gpu_written = false, released = false, retiring = false, gpu_listed = false;
     std::atomic<uint8_t> sieve_visited{0};
     bool flush_ok = true;   // (flushable(): its texels can be written back)
 };
 using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
 uint64_t frame_no = 1, total_bytes = 0;
 uint64_t retiring_bytes = 0;   // (none retire here: the pass's choice alone)
-std::map<uint64_t, std::unique_ptr<Texture>> textures;
+std::unordered_map<uint64_t, std::unique_ptr<Texture>> textures;
+std::vector<Texture*> rendered_targets, gpu_textures;   // (the lists the pass goes through within the budget)
 std::unordered_multimap<uint64_t, Texture*> by_gpu;
 std::map<uint64_t, std::pair<uint64_t, uint64_t>> gpu_owned;
 GpuOwnedBTree gpu_owned_btree;
@@ -89,17 +91,18 @@ constexpr uint64_t kTexels = 176 * 1024, kPad = 149 * 1024;   // (a tile's texel
 constexpr int kPerLap = 60, kLapFrames = 300;
 
 static void reset() {
-    textures.clear(), by_gpu.clear(), gpu_owned.clear(), gpu_owned_btree = {}, written_since_release.clear();
+    textures.clear(), rendered_targets.clear(), gpu_textures.clear(), by_gpu.clear(), gpu_owned.clear(), gpu_owned_btree = {}, written_since_release.clear();
     frame_no = 1, total_bytes = 0;
 }
 static Texture* make_tile(uint64_t gpu, uint64_t bytes, uint64_t pad) {   // (drawn this present, once)
     static uint32_t ids;
     auto t = std::make_unique<Texture>();
     t->id = ++ids, t->gpu = t->guest = gpu, t->guest_size = t->bytes = bytes, t->pad = pad, t->width = t->height = 260, t->levels = 9;
-    t->nvn_format = 0xd, t->gpu_written = true;
+    t->nvn_format = 0xd, t->gpu_written = t->gpu_listed = true;
     t->first_render_frame = t->first_written = t->last_written = t->last_frame = frame_no;
     Texture* p = t.get();
-    textures[t->id] = std::move(t);
+    textures[p->id] = std::move(t);
+    rendered_targets.push_back(p), gpu_textures.push_back(p);
     by_gpu.emplace(gpu, p);
     gpu_owned[gpu] = {gpu + bytes, 1}, gpu_owned_btree.insert(gpu, gpu + bytes, 1);
     total_bytes += bytes + pad;
@@ -115,6 +118,7 @@ static void apply(const std::vector<Texture*>& gone) {   // (destroy_later, forg
                 break;
             }
         written_since_release.erase(t->guest);
+        std::erase(rendered_targets, t), std::erase(gpu_textures, t);
         textures.erase(t->id);
     }
 }

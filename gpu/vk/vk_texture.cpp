@@ -291,10 +291,27 @@ std::unordered_multimap<uint64_t, Texture*> by_gpu;
 // (longshot) The textures a pass has rendered into (first_render_frame set: texture_rendered adds one there, once), for the
 // dead targets' sweep at every present: a few hundred of the table's thousands (5,000 textures in Castle Town's market, which
 // the sweep walked twice a present, 0.33 ms of the render thread, to find the render targets among them). Every erase from
-// `textures` takes its textures out first (rendered_forget): a pointer here is always one the table owns
+// `textures` takes its textures out first (table_forget): a pointer here is always one the table owns
 std::vector<Texture*> rendered_targets;
-template <class Set> void rendered_forget(const Set& gone) {   // (before the textures in `gone` leave the table)
-    if (!gone.empty()) std::erase_if(rendered_targets, [&](Texture* t) { return gone.count(t) != 0; });
+// (TotK NS2E) And every texture the GPU wrote once, rendered into, copied or stored (gpu_listed: texture_written adds it): the ones whose storage
+// another drawing may have taken, for the eviction's pass and drawn_others, which went through the whole table for them
+std::vector<Texture*> gpu_textures;
+/// (TotK NS2E) The textures in `gone` (sorted, each once) leave the lists and the table, each found there by its key. The table, which
+/// holds every texture since the start (12,600 after a long session), was walked until all were found at each present where a dead render
+/// target goes (issue 42)
+void table_forget(const std::vector<Texture*>& gone) {
+    if (gone.empty()) return;
+    const auto goes = [&](Texture* t) { return std::binary_search(gone.begin(), gone.end(), t); };
+    std::erase_if(rendered_targets, goes);
+    std::erase_if(gpu_textures, goes);
+    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)
+    for (Texture* t : gone)
+        if (const auto it = textures.find(*static_cast<const Key*>(t->table_key)); it != textures.end() && it->second.get() == t) textures.erase(it);
+}
+void table_forget(const std::unordered_set<Texture*>& gone) {
+    std::vector<Texture*> v(gone.begin(), gone.end());
+    std::sort(v.begin(), v.end());
+    table_forget(v);
 }
 uint64_t frame_no = 1;
 uint64_t total_bytes = 0;
@@ -5096,7 +5113,7 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
                  o->key_layout, o->key_cls, o->nvn_format, o->d.target, o->gpu_written ? " (rendered)" : "");
         }
     }
-    textures.emplace(key, std::move(tex));
+    p->table_key = &textures.emplace(key, std::move(tex)).first->first;
     by_gpu.emplace(p->gpu, p);
     {
         std::lock_guard lk(gpu_wrote_mu);
@@ -6957,8 +6974,7 @@ bool drawn_alive(uint64_t gpu, const Texture* t) {   // (not destroyed since it 
 /// For each texture (nullptr: skipped), the newest drawing into another image whose storage overlaps its own; 0 for none
 std::vector<uint64_t> drawn_others(const std::vector<const Texture*>& ts) {
     std::vector<uint64_t> other(ts.size(), 0);
-    for (const auto& kv : textures) {   // (from any start: a scratch heap's targets overlap at other offsets)
-        const Texture* o = kv.second.get();
+    for (const Texture* o : gpu_textures) {   // (from any start: a scratch heap's targets overlap at other offsets)
         if (!o->gpu_written || !o->guest_size) continue;
         for (size_t i = 0; i < ts.size(); i++) {
             const Texture* t = ts[i];
@@ -7263,6 +7279,7 @@ void texture_written(Texture* tex, const char* why) {
     const uint64_t gen = memory_generation();
     shared_page_note(*tex, gen);
     tex->gpu_written = true;
+    if (!tex->gpu_listed) tex->gpu_listed = true, gpu_textures.push_back(tex);
     tex->gpu_gen = gen;
     tex->released = false;
     tex->uploaded = true;
@@ -8158,25 +8175,7 @@ void dead_targets_sweep(uint64_t completed) {
         destroy_later(*tex, completed);
         forget_gpu(tex);
     }
-    struct GoneSet {
-        std::vector<Texture*>& v;
-        size_t rem;
-        bool empty() const { return rem == 0; }
-        size_t count(const Texture* p) const {
-            return std::binary_search(v.begin(), v.end(), const_cast<Texture*>(p)) ? 1 : 0;
-        }
-        size_t erase(const Texture* p) {
-            if (!count(p)) return 0;
-            --rem;
-            return 1;
-        }
-    } gone{gone_vec, gone_vec.size()};
-    rendered_forget(gone);
-    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)
-    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {
-        if (gone.erase(it->second.get())) it = textures.erase(it);
-        else ++it;
-    }
+    table_forget(gone_vec);
 }
 
 /// (longshot) the images that served a new texture's blocks (astc_reuse.h): gone, unless their own texture was used since
@@ -8186,7 +8185,7 @@ void reuse_retire_frame() {
         std::lock_guard lk(reuse_mu);
         went.swap(reuse_gone);
     }
-    std::unordered_set<const Texture*> gone;
+    std::unordered_set<Texture*> gone;
     for (Texture* t : went) {
         if (!t->reuse_retire) continue;
         t->reuse_retire = false;
@@ -8201,12 +8200,7 @@ void reuse_retire_frame() {
         gone.insert(t);
     }
     st_reuse_retired += (int64_t)gone.size();
-    rendered_forget(gone);
-    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)
-    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {
-        if (gone.erase(it->second.get())) it = textures.erase(it);
-        else ++it;
-    }
+    table_forget(gone);
 }
 /// Whether the CPU wrote three quarters or more of a texture's storage after the generation gen (finalized_obsolete says why only
 /// from 32 KB, and texture_released uses it too)
@@ -8512,12 +8506,7 @@ void retire_finish() {
         gone.insert(t);
     }
     const size_t n = gone.size();
-    rendered_forget(gone);
-    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)
-    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {
-        if (gone.erase(it->second.get())) it = textures.erase(it);
-        else ++it;
-    }
+    table_forget(gone);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     all_ms += ms;
     static int64_t passes;
@@ -9074,7 +9063,9 @@ void texture_frame(uint64_t completed) {
         // (what takes it: decoded ASTC, the GPU's images, the rest; the largest)
         uint64_t astc_b = 0, rt_b = 0, other_b = 0, recent_b = 0, baked_b = 0;
         size_t baked_n = 0;
-        std::vector<const Texture*> big, baked;
+        std::vector<const Texture*> baked;
+        std::vector<std::pair<uint64_t, const Texture*>> big;   // (by their bytes: the eight largest are told)
+        big.reserve(textures.size());
         size_t bucket_n[4]{}, bucket_rel[4]{};
         uint64_t bucket_b[4]{};
         for (auto& kv : textures) {
@@ -9087,7 +9078,7 @@ void texture_frame(uint64_t completed) {
                 bucket_n[k]++, bucket_b[k] += t->bytes, bucket_rel[k] += t->released;
                 baked.push_back(t);
             }
-            big.push_back(t);
+            big.push_back({t->bytes, t});
         }
         if (env_on("RX_VK_LOG_BAKED")) {   // (what the textures drawn in one frame are: by size, finalized or not)
             logf("vk: drawn in one frame: <=64 KB %zu (%llu KB, %zu finalized), <=256 KB %zu (%llu KB, %zu), <=1 MB %zu "
@@ -9105,7 +9096,8 @@ void texture_frame(uint64_t completed) {
                      t->first_render_frame ? " rendered" : " copied or stored");
             }
         }
-        std::sort(big.begin(), big.end(), [](const Texture* a, const Texture* b) { return a->bytes > b->bytes; });
+        const size_t told_big = std::min<size_t>(big.size(), 8);   // (all of them were put in order for these eight, two textures read a comparison)
+        std::partial_sort(big.begin(), big.begin() + told_big, big.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         logf("vk: textures: decoded ASTC %llu MB, rendered %llu MB (%zu drawn in one frame, kept: %llu KB), other %llu MB; "
              "used in the last 8 presents %llu MB", (unsigned long long)(astc_b >> 20), (unsigned long long)(rt_b >> 20),
              baked_n, (unsigned long long)(baked_b >> 10), (unsigned long long)(other_b >> 20),
@@ -9116,12 +9108,14 @@ void texture_frame(uint64_t completed) {
              (long long)(st_reused_bytes.load() >> 20), (long long)st_reuse_retired.load(), freed.size(),
              (long long)(st_reuse_hash_bytes.load() >> 20), (long long)(st_reuse_hash_ns.load() / 1000000),
              (long long)(hash_memo_hit_bytes.load() >> 20), (long long)hash_memo_hits.load(), (long long)hash_memo_misses.load());
-        for (size_t i = 0; i < big.size() && i < 8; i++)
+        for (size_t i = 0; i < told_big; i++) {
+            const Texture* const t = big[i].second;
             logf("vk:   %llu MB: %#llx %ux%ux%u x%u levels %u NVN %#x%s%s%s, last used %llu presents ago",
-                 (unsigned long long)(big[i]->bytes >> 20), (unsigned long long)big[i]->gpu, big[i]->width, big[i]->height,
-                 big[i]->depth, big[i]->layers, big[i]->levels, big[i]->nvn_format, big[i]->astc ? " ASTC" : "",
-                 big[i]->gpu_written ? " rendered" : "", big[i]->allocation && !allocation_in_vram(big[i]->allocation) ? " in system memory" : "",
-                 (unsigned long long)(frame_no - big[i]->last_frame));
+                 (unsigned long long)(t->bytes >> 20), (unsigned long long)t->gpu, t->width, t->height,
+                 t->depth, t->layers, t->levels, t->nvn_format, t->astc ? " ASTC" : "",
+                 t->gpu_written ? " rendered" : "", t->allocation && !allocation_in_vram(t->allocation) ? " in system memory" : "",
+                 (unsigned long long)(frame_no - t->last_frame));
+        }
     }
     if (memory_verify_on()) verify_textures_frame();
     if (verify_dim().first && frame_no % 300 == 0) {
@@ -9162,22 +9156,36 @@ void texture_frame(uint64_t completed) {
     // presents between, dead_targets_sweep above lets them go
     static const uint64_t dead_every = dead_every_presents();
     if (no_evict || (sweep && frame_no % dead_every)) return;
-    std::vector<std::pair<uint64_t, Texture*>> order;
-    order.reserve(textures.size());
-    for (auto& kv : textures) order.push_back({__atomic_load_n(&kv.second->last_frame, __ATOMIC_RELAXED), kv.second.get()});
-    // (longshot) SIEVE (NSDI 2024): unvisited one-hit textures are evicted ahead of revisited working-set textures
-    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) {
-        return sieve_evict::evict_before(a.second->sieve_visited.load(std::memory_order_relaxed), a.first,
-                                         b.second->sieve_visited.load(std::memory_order_relaxed), b.first);
-    });
+    struct Aged { uint64_t last; Texture* tex; uint8_t visited; };
+    static std::vector<Aged> order;   // (this thread's alone; kept for its memory)
+    order.clear();
+    const size_t table_size = textures.size();
+    const auto look_at = [&](Texture* t) {
+        order.push_back({__atomic_load_n(&t->last_frame, __ATOMIC_RELAXED), t, t->sieve_visited.load(std::memory_order_relaxed)});
+    };
+    if (sweep) {
+        // (TotK NS2E) under the budget each texture goes or stays for itself, whatever the order: what the GPU wrote, and a part of the
+        // rest (dead_targets::slice). A texture the GPU never wrote goes here only when a target was drawn over its storage (stale_alias_on)
+        for (Texture* t : gpu_textures) look_at(t);
+        static uint64_t sweeps;
+        const dead_targets::Slice part = dead_targets::slice(sweeps++, textures.bucket_count());
+        for (size_t b = part.from; b < part.to; b++)
+            for (auto it = textures.begin(b); it != textures.end(b); ++it)
+                if (!it->second->gpu_listed) look_at(it->second.get());
+    } else {
+        for (auto& kv : textures) look_at(kv.second.get());
+        // (longshot) SIEVE (NSDI 2024): unvisited one-hit textures are evicted ahead of revisited working-set textures
+        std::sort(order.begin(), order.end(),
+                  [](const Aged& a, const Aged& b) { return sieve_evict::evict_before(a.visited, a.last, b.visited, b.last); });
+    }
     // (the rendered textures by where their storage starts, for drawn_over_shifted)
     std::vector<const Texture*> by_start;
-    for (auto& [last, tex] : order)
+    for (const Texture* tex : rendered_targets)
         if (tex->gpu_written && tex->first_render_frame && tex->guest_size) by_start.push_back(tex);
     std::sort(by_start.begin(), by_start.end(), [](const Texture* a, const Texture* b) { return a->gpu < b->gpu; });
     uint64_t longest = 0;
     for (const Texture* t : by_start) longest = std::max(longest, t->guest_size);
-    std::unordered_set<Texture*> gone;
+    std::vector<Texture*> gone;
     // (over the budget, what goes has gone unused for evict_min_unused frames, 60 by default; it was 8. On an
     // 8 GB laptop card the VRAM sits at the driver's limit, the budget shrinks and this runs every 10 frames: with 8,
     // ~300 textures in a few minutes of Kokiri Forest were evicted and made again, all of them within 60 frames (200
@@ -9266,12 +9274,12 @@ void texture_frame(uint64_t completed) {
     };
     uint64_t finalized_kept = 0;
     size_t finalized_kept_n = 0;
-    if (keep_finalized_max)
-        for (auto& [last, tex] : order)
+    if (keep_finalized_max && (!sweep || frame_no % 600 == 0))   // (under the budget the bound lets none go: for the log alone)
+        for (auto& [last, tex, visited] : order)
             if (keep_finalized(tex)) finalized_kept += tex->bytes, finalized_kept_n++;
     if (finalized_kept && frame_no % 600 == 0) {
         std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, std::pair<size_t, uint64_t>> kinds;   // (w, h, layers, NVN format)
-        for (auto& [last, tex] : order)
+        for (auto& [last, tex, visited] : order)
             if (keep_finalized(tex)) {
                 auto& k = kinds[{tex->width, tex->height, tex->layers, tex->nvn_format}];
                 k.first++, k.second += tex->bytes;
@@ -9300,14 +9308,14 @@ void texture_frame(uint64_t completed) {
     const bool by_hold = evict_to != 0 && !sweep;
     uint64_t hold_dead = 0, hold_live = 0;   // (what the dead targets hold; the live textures chosen so far)
     if (by_hold)
-        for (auto& [last, tex] : order) {
+        for (auto& [last, tex, visited] : order) {
             if (frame_no - last < need_dead) continue;   // (SIEVE orders unvisited ahead of older visited: never early-break on age)
             if (tex->last_value > completed) continue;
             const bool shifted = drawn_over_shifted(tex);
             if (frame_no - last < need_unused && !shifted) continue;
             if (shifted || drawn_over(tex)) hold_dead += tex->bytes + tex->pad;
         }
-    for (auto& [last, tex] : order) {
+    for (auto& [last, tex, visited] : order) {
         // (total_bytes can have drifted below the textures' sum (destroy_later clamps it): the chosen ones' bytes past it mean the
         // budget is met, not a wrapped difference that never is)
         if (!sweep && !by_hold && (pending_bytes >= total_bytes || total_bytes - pending_bytes <= budget / 8 * 7))
@@ -9339,7 +9347,7 @@ void texture_frame(uint64_t completed) {
             const uint64_t to = vram_compact::hold_target(age, need_unused, rule_to, hold_to, evict_to);
             if (to == UINT64_MAX || vram_compact::hold_met(total_bytes, hold_live, hold_dead, to)) continue;
         }
-        if (!obsolete && finalized_kept && keep_finalized(tex)) {   // (above. Oldest first: beyond the cap the least recently used go)
+        if (!sweep && !obsolete && finalized_kept && keep_finalized(tex)) {   // (above. Oldest first: beyond the cap the least recently used go)
             if (finalized_kept <= keep_finalized_max) continue;
             finalized_kept -= tex->bytes;
             static int logged;
@@ -9466,14 +9474,10 @@ void texture_frame(uint64_t completed) {
         }
         destroy_later(*tex, completed);
         forget_gpu(tex);
-        gone.insert(tex);
+        gone.push_back(tex);
     }
-    rendered_forget(gone);
-    const AheadHold ahead_hold;   // (RX_VK_DRAW_AHEAD: the helper may be reading one)
-    for (auto it = textures.begin(); it != textures.end() && !gone.empty();) {
-        if (gone.erase(it->second.get())) it = textures.erase(it);
-        else ++it;
-    }
+    std::sort(gone.begin(), gone.end());
+    table_forget(gone);
     if (!sweep && !evict.empty()) {
         // (longshot) SIEVE second-chance decay: clear visited on surviving cold textures after a budget eviction pass
         // so textures from previous areas do not stay permanently pinned once no longer sampled.
@@ -9488,7 +9492,7 @@ void texture_frame(uint64_t completed) {
              "passes", (unsigned long long)(n_dead + st_dead_swept), (unsigned long long)((b_dead + st_dead_swept_bytes) >> 20),
              (unsigned long long)st_dead_swept, (unsigned long long)(st_dead_swept_bytes >> 20));
     }
-    const size_t n = order.size() - textures.size();
+    const size_t n = table_size - textures.size();
     if (n) {
         char why[160];
         evict_reason::describe(tally, why, sizeof why);
@@ -9550,6 +9554,7 @@ void texture_released(const nvn_tex* t) {
             texture.pool_key = 0;
             texture.last_value = fence ? std::max(texture.last_value, fence) : UINT64_MAX;
             std::erase(rendered_targets, &texture);
+            std::erase(gpu_textures, &texture);
             if (present_source == &texture) present_source = nullptr;
             destroy_later(texture, completed_value);
             forget_gpu(&texture);

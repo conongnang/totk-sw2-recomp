@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace mkwvk::dead_targets {
@@ -24,6 +25,17 @@ inline bool pass_due(uint64_t frame_no) { return frame_no % kPassEvery == 0; }
 /// 10 or more leaves them to the pass alone, as before), unless nothing is evicted (RX_VK_NO_EVICT)
 inline bool sweep_due(uint64_t frame_no, uint64_t every, bool on) {
     return on && !pass_due(frame_no) && frame_no % std::max<uint64_t>(every, 1) == 0;
+}
+
+/// Under the budget the pass lets go only of what was drawn or written over. Every texture the GPU wrote is looked at in each pass, and of the
+/// others, thousands that a play only adds to, one part of kSlices: each once in 120 presents, unused for that long before it may go.
+/// All of them were put in order and looked at in every pass before: 32 ms on a Core i7-10700K with 15,000 textures after 20 minutes of
+/// play (issue 42). Part `pass` of a table's buckets, from the first to one past the last
+inline constexpr uint64_t kSlices = 12;
+struct Slice { std::size_t from, to; };
+inline Slice slice(uint64_t pass, std::size_t buckets) {
+    const std::size_t i = (std::size_t)(pass % kSlices);
+    return {buckets * i / kSlices, buckets * (i + 1) / kSlices};
 }
 
 /// Whether a render target may go as a dead one at present `frame_no`: of one level and layer, unused for `need` presents
