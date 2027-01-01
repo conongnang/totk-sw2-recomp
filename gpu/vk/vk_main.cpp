@@ -444,6 +444,13 @@ bool pick_device() {
     dev.physical = all[best];
     vkGetPhysicalDeviceProperties(dev.physical, &dev.props);
     vkGetPhysicalDeviceMemoryProperties(dev.physical, &dev.memory);
+    // (TotK NS2E, a test: a dedicated card taken for an integrated GPU from here on, so that what the policy, the budgets and
+    // Auto (this PC) make of one runs on a PC without one. Its memory and its speed stay the card's: with RX_VK_TEST_VRAM_MB
+    // for the share of the RAM such a GPU reports)
+    if (env_on("RX_VK_TEST_INTEGRATED")) {
+        dev.props.deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        logf("vk: RX_VK_TEST_INTEGRATED: %s is taken for an integrated GPU", dev.props.deviceName);
+    }
     return true;
 }
 

@@ -95,6 +95,7 @@ std::vector<std::pair<uint64_t, uint64_t>> flushed;   // (offset, size)
 void flush_mapped_range(VmaAllocation, uint64_t offset, uint64_t size) { flushed.push_back({offset, size}); }
 bool mirrors = false, early = true;
 bool readback_early_on() { return early; }
+bool replay_render_thread_on() { return false; }
 std::vector<uint64_t> texture_pages;   // (pages a texture's own storage covers: vk_replay.cpp's tex_pages)
 bool texture_storage_any(uint64_t gpu, uint64_t size) {
     for (uint64_t p : texture_pages)
@@ -189,9 +190,10 @@ int main() {
     for (const char* off : {"0", "off", "false", "no", ""}) CHECK(pick(off, false) == OFF_SWITCH);
     CHECK(on(ON_SWITCH) && on(ON_DEFAULT) && !on(OFF_MIRRORS) && !on(OFF_SWITCH) && !on(OFF_RENDER_THREAD));
     // RX_VK_LATE_DEFER: follows the early reads unless given; never with mirrors
-    CHECK(defer(nullptr, false, true) && !defer(nullptr, false, false));
-    CHECK(defer("1", false, false) && !defer("0", false, true) && !defer("off", false, true));
-    CHECK(!defer(nullptr, true, true) && !defer("1", true, true));
+    CHECK(defer(nullptr, false, true, false) && !defer(nullptr, false, false, false));
+    CHECK(defer(nullptr, false, false, true) && !defer("0", false, false, true) && !defer(nullptr, true, false, true));   // (TotK NS2E: the render thread)
+    CHECK(defer("1", false, false, false) && !defer("0", false, true, false) && !defer("off", false, true, false));
+    CHECK(!defer(nullptr, true, true, false) && !defer("1", true, true, false));
     std::puts("rules ok");
     return 0;
 }

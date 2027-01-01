@@ -99,6 +99,7 @@ PICK = r"""
 #include <cstdarg>
 #include <string>
 #include <vector>
+#include "longshot_env.h"
 using VkPhysicalDevice = int;
 struct VkPhysicalDeviceProperties { char deviceName[256]; uint32_t apiVersion, driverVersion, vendorID, deviceID; int deviceType; };
 struct Device { int instance, physical, memory; VkPhysicalDeviceProperties props; } dev;

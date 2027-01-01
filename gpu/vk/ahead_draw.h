@@ -331,7 +331,7 @@ static int descriptors(Helper& H, Pkt& k, const NvnState& s, const Program& p) {
                     }
                     if (end > addr) size = storage_range::in_pool(size, end - addr);
                 }
-                if (!size || size > (256ull << 20)) {
+                if (!size || size > (256ull << 20) || snapshot) {   // (copied with the uniform buffers: the render thread's, as above)
                     why = Y_BIND;
                     continue;
                 }

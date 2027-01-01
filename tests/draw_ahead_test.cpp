@@ -165,6 +165,7 @@ static bool hbind(Helper&, Pkt&, uint64_t addr, uint64_t n, VkBuffer& b, uint64_
 /// descriptors()' storage buffers alone
 static int storage(Helper& H, Pkt& k, const NvnState& s, const Op& o) {
     const uint64_t salign = 16;
+    const bool snapshot = false;   // (ub_snapshot: on, every storage buffer is the render thread's)
     const VkDescriptorBufferInfo none{};
     uint32_t ni = 0;
     int why = Y_OK;

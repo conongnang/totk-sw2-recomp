@@ -37,8 +37,11 @@ FIXTURE = r'''
 #include <string>
 #include <vector>
 
+#include "FRAGMENT_PIN"
 @MIX@
 @PLAN@
+static uint32_t lanes_now = 0;   // (fragment_pin.h tag: the fragment stages' lanes)
+static uint32_t pin_tag() { return lanes_now; }
 static ComputePlan plan_now;
 const ComputePlan& compute_warm_plan() { return plan_now; }
 static bool preparing = false;
@@ -112,6 +115,19 @@ int main() {
     preparing = false;
     check(precompile_covers_notes(), "ordinary start discarded its legacy marker");
 
+    // (the fragment stages' lanes, fragment_pin.h: pipelines warmed under one choice are not the other's)
+    for (const bool all : {true, false}) {
+        plan_now.all = all, lanes_now = fragment_pin::tag(true, true);
+        check(!precompile_covers_notes(), "the free lanes took a warm of an older build for their own");
+        precompile_built_write(3, plan_now.coverage());
+        check(precompile_covers_notes(), "the free lanes' own warm is not known");
+        preparing = true;
+        check(precompile_covers_notes(), "nor by a Builder");
+        preparing = false, lanes_now = 0;
+        check(!precompile_covers_notes(), "every stage pinned took the free lanes' warm for its own");
+        precompile_built_write(3, plan_now.coverage());
+    }
+
     std::printf(fails ? "precompile warm computes: FAILED\n" : "precompile warm computes: ok\n");
     return fails ? 1 : 0;
 }
@@ -128,7 +144,7 @@ def main():
     cut = between(warm, "std::vector<uint64_t> computes = program_cache_compute_keys();", "const size_t all_n")
     with tempfile.TemporaryDirectory(prefix="precompile-warm-computes-") as tmp:
         src, exe = Path(tmp) / "warm.cpp", Path(tmp) / "warm"
-        fixture = (FIXTURE.replace("@CUT@", cut)
+        fixture = (FIXTURE.replace("@CUT@", cut).replace("FRAGMENT_PIN", (ROOT / "gpu/vk/fragment_pin.h").as_posix())
                    .replace("@MIX@", block((ROOT / "gpu/vk/draw_key.h").read_text(), "inline uint64_t mix("))
                    .replace("@PLAN@", block(draw, "struct ComputePlan {") + ";")
                    .replace("@WRITE@", block(draw, "void precompile_built_write("))

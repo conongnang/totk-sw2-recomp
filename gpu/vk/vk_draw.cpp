@@ -325,9 +325,12 @@ void pin_compute(VkPipelineShaderStageCreateInfo& st, const Program& p) {
 /// (TotK NS2E, issue 21) A graphics stage: held to 32 lanes where the GPU can, but for a fragment stage that cannot tell its
 /// lanes where the policy leaves those to the driver (fragment_pin.h)
 void pin_graphics(VkPipelineShaderStageCreateInfo& si, const Stage& st) {
-    if (fragment_pin::needed(dev.policy.fragment_pin_lanes, st.vk_stage == VK_SHADER_STAGE_FRAGMENT_BIT, compute_stage_uses(st, 0)))
+    if (fragment_pin::needed(dev.policy.fragment_pin_lanes, dev.policy.fragment_pin_limits, st.vk_stage == VK_SHADER_STAGE_FRAGMENT_BIT,
+                             compute_stage_uses(st, 0), st.lane_free, {st.words, st.phis}))
         pin_subgroup(si);
 }
+/// What that choice adds to the stamps of what is prepared (0: every stage pinned)
+uint32_t pin_tag() { return fragment_pin::tag(dev.policy.fragment_pin_lanes, dev.policy.fragment_pin_limits); }
 
 // ---- environment switches, read once ----
 struct Switches {
@@ -2694,7 +2697,7 @@ void precompile_built_write(size_t notes, uint64_t compute_coverage) {
     // Unless the builder said the preparation's drivers' caches are the game's: warm_bounded::withholds_marker)
     if (prepare_withholds_marker()) return;
     if (FILE* f = fopen(precompile_built_path().c_str(), "wb")) {
-        const uint64_t rec[] = {program_cache_stamp(), (uint64_t)notes, compute_coverage};
+        const uint64_t rec[] = {program_cache_stamp(), (uint64_t)notes, fragment_pin::marker_word(compute_coverage, pin_tag())};
         fwrite(rec, sizeof rec, 1, f);
         fclose(f);
     }
@@ -5741,6 +5744,24 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
     return bi;
 }
 
+/// (TotK NS2E) A storage buffer a draw or dispatch only reads, as the submission had it, in the recording's stream: where the pools have no
+/// mirrors the GPU would read the game's own memory later, and TotK has written the next frame's lights over them by then
+/// (RX_VK_TEST_SLOW_GPU shows it). Up to 256 KB, one copy a recording: a frame has about 14 of them. Empty: bound in place, as a larger one,
+/// one the GPU wrote, and where the uniform buffers are not copied either (ub_snapshot)
+BufferRef storage_snapshot(uint64_t base, uint64_t n, uint64_t align) {
+    static const bool on = ub_snapshot_wanted() && !dev.policy.mirrors;
+    if (!on || !cur || n > (256u << 10)) return {};
+    if (memory_gpu_writes_any() && memory_gpu_written(base < (1ull << 40) ? base : host->gpu_guest(base), n)) return {};
+    bool hit = false;
+    const uint64_t view = memory_capture_view();
+    UbSnap* memo = ub_snap_slot(base, n, view, hit);
+    if (hit && !(memo->at & (align - 1))) return {memo->buf, memo->at, n, 0};
+    const uint64_t at = stream_alloc(n, std::max<uint64_t>(align, dev.props.limits.minUniformBufferOffsetAlignment));
+    if (at == UINT64_MAX || !memory_read_as_submitted(base, cur->mapped + at, n)) return {};
+    if (memo) memo->addr = base, memo->n = n, memo->view = view, memo->epoch = cur->ub_snap_epoch, memo->at = at, memo->buf = cur->stream;
+    return {cur->stream, at, n, 0};
+}
+
 struct DescWriter {
     struct DepthSample {
         Texture* tex;
@@ -6395,6 +6416,8 @@ void build_descriptors(const NvnState& s, const Program& p) {
                              (unsigned long long)size, (unsigned long long)texture_frame_no());
                 }
                 if (b) gp_table_cover(p.key, st, base, n, b);   // (as bound at last, the smaller retry's and the wide one's)
+                if (b && !d.is_written && !bare && !wide_n && d.count == 1)
+                    if (const BufferRef copy = storage_snapshot(base, n, salign)) b = copy;
                 {   // (EvilOOT) the wanted programs' storage descriptors in order, once: descriptor n = the IR's "#n"
                     static std::mutex lm;
                     static std::unordered_set<uint64_t> told;
@@ -14588,6 +14611,7 @@ uint64_t warmed_stamp(bool libraries) {
     const uint32_t v[] = {dev.props.vendorID, dev.props.deviceID, dev.props.driverVersion,
                           libraries ? (gpl_libs_cached() ? 1u : 3u) : 0u, kWarmRecipe};
     add(v, sizeof v);
+    if (const uint32_t pin = pin_tag()) add(&pin, sizeof pin);   // (the fragment stages' lanes: fragment_pin.h)
     return h;
 }
 /// (longshot) An update: every shader was prepared once here, for another translator. Each release changes the translator, and every
@@ -17290,10 +17314,12 @@ bool precompile_covers_notes() {
     const size_t n = fread(rec, sizeof(*rec), 3, f);
     fclose(f);
     if (n < 2 || !pipelines_stamp_ok(rec[0])) return false;
-    if (n == 3 && rec[2] == ComputePlan::every) return true;
+    // (the fragment stages' lanes were another choice: those pipelines are not the ones play asks for, fragment_pin.h)
+    if (!fragment_pin::marker_fits(n, rec[2], pin_tag())) return false;
+    if (n == 3 && rec[2] == fragment_pin::marker_word(ComputePlan::every, pin_tag())) return true;
     // Play learns more keys as it dispatches them. Its usual start needn't repeat the warm
     // each time that happens. A Builder must cover its current list, including a Most -> All upgrade.
-    if (env_on("LONGSHOT_PREPARE_ONLY")) return n == 3 && rec[2] == compute_warm_plan().coverage();
+    if (env_on("LONGSHOT_PREPARE_ONLY")) return n == 3 && rec[2] == fragment_pin::marker_word(compute_warm_plan().coverage(), pin_tag());
     return n == 2 || !compute_warm_plan().all;
 }
 std::string pipe_notes_file() { return pipe_notes_path(); }

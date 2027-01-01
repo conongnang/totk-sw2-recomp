@@ -16,6 +16,9 @@
 // unset it follows RX_VK_READBACK_EARLY: with the early reads the late pages' wait was the replay's, ~19 ms a frame, and left to
 // the reads it is ~1 ms; with RX_VK_READBACK_LATE=newest alone it held the game back from reads that cost more (17.6-17.9 fps
 // with the wait, 15.4-16.1 without), and with neither there are almost no late pages.
+// (TotK NS2E) With the render thread it is on too: one capture a frame has late pages there, and the wait for them ended with the whole
+// frame before (22 ms of the render thread's 31 behind a GPU of 36 ms a frame), so the two halves of a frame did not overlap. 4 cores,
+// a GPU of 10 ms a frame: 94.7 and 94.2 frames a second with the wait, 99.2 and 99.3 without (docs/totk/branch-lowgpu.md)
 #pragma once
 
 #include "compat/longshot_env.h"
@@ -37,11 +40,11 @@ inline Why choose(const Facts& f) {
 }
 inline bool on(Why w) { return w == ON_SWITCH || w == ON_DEFAULT; }
 
-/// RX_VK_LATE_DEFER (env), with the pools' mirrors and whether the early reads are on
-inline bool defer(const char* env, bool mirrors, bool early) {
+/// RX_VK_LATE_DEFER (env), with the pools' mirrors, whether the early reads are on and whether the replay is the render thread's
+inline bool defer(const char* env, bool mirrors, bool early, bool render_thread) {
     if (mirrors) return false;
     if (env) return !env_value_off(env);
-    return early;
+    return early || render_thread;
 }
 
 } // namespace readback_early

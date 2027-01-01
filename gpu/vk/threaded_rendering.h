@@ -10,8 +10,8 @@
 //   Auto   (the default) decided from the physical cores among the logical processors the process may run on (its
 //          affinity mask, not the PC's count; a core with two usable SMT siblings counts once: vk_progcache.cpp usable_cores,
 //          cores_of below). The recorder thread runs whatever the count; the render thread from kAutoCores (2).
-//          Where buffer-pool mirrors are absent (integrated GPUs where !f.discrete(), or buffer_mirrors=Off), the render
-//          thread stays off at any count (without_mirrors()) and the recorder thread runs alone with serial replay.
+//          Where buffer-pool mirrors are absent (integrated GPUs but the Steam Deck's, or buffer_mirrors=Off), the same:
+//          without_mirrors() says why.
 //          Both stay off where the mode is not safe, whatever the CPU (the caller says so: the capture off, RX_VK_LOW_SPEC,
 //          a frame dump, a benchmark replay). All of that behind kAutoEnabled, below, which is on: turned off, Auto is Off
 //          on every PC.
@@ -90,11 +90,11 @@ enum class Why {
     AutoGate,           // Auto, kAutoEnabled off: off everywhere
     AutoUnsafe,         // Auto, and the mode is not safe on this run
     AutoFewCores,       // Auto, fewer than kAutoCores cores (or their count unknown: 0): the recorder thread alone
-    AutoRecorderOnly,   // Auto, kAutoCores or more, pools have no mirrors: the recorder thread alone
+    AutoInPlace,        // Auto, kAutoCores or more, pools have no mirrors: both threads, the GPU reading the game's memory itself
     AutoBothThreads,    // Auto, kAutoCores or more: the render thread and the recorder thread
 };
 /// The row's answer in two halves, each read by its own reader. The render thread comes only with the recorder thread; Auto
-/// runs the recorder thread alone below kAutoCores, or where the buffer pools have no mirrors
+/// runs the recorder thread alone below kAutoCores
 struct Choice {
     bool render_thread;     // the render thread, RX_VK_ASYNC=1's (vk_replay.cpp render_thread_mode; the host's poll by it)
     bool recorder_thread;   // the recorder thread, RX_VK_RECORDER=thread's (vk_recorder.h mode_from_env)
@@ -122,13 +122,17 @@ constexpr Choice choose(int setting, unsigned cores, bool unsafe, bool auto_enab
 /// mirrors), is asked only then
 constexpr bool auto_picked(const Choice& c) { return c.why == Why::AutoBothThreads; }
 
-/// (longshot) Auto's fallback when buffer-pool mirrors are absent (integrated GPUs where !f.discrete(), or buffer_mirrors=Off):
-/// only the render thread runs a frame ahead of replay and needs mirrors, whereas the recorder thread replays synchronously
-/// under replay_mu and offloads only Vulkan command recording and submits (RX_VK_RECORDER_PARTS). So the render thread stays
-/// off and the recorder thread runs alone (measured on a 4-core Steam Deck, 3 Dec 2026)
+/// (TotK NS2E) Auto where the buffer pools have no mirrors (integrated GPUs but the Steam Deck's, or buffer_mirrors=Off): the
+/// render thread all the same. Longshot has it off there: behind the game, the GPU reads from the game's own memory what the game may
+/// have written over by then. TotK does that too, with no fence: now and then up to 750 uniform ranges, most likely objects' places, are written anew
+/// at once 3 ms after a frame's recording, and a slow GPU drew that frame with them, a cliff and towers in the sky for one picture. So the
+/// uniform buffers and the small storage buffers are copied as submitted where there are no mirrors (device_policy.h ub_snapshot), on
+/// which this rests. What the picture needs of the render thread is the present held until the frame's event (kAutoCores): running
+/// sideways at Lookout Landing 611 of 1,000 pictures went out of line and back with the serial replay, 3 with this
+/// (docs/totk/branch-lowgpu.md). RX_VK_ASYNC=0: the old way; buffer_mirrors=On: the mirrors, for 380 to 725 MB of the PC's RAM
 constexpr Choice without_mirrors(const Choice& c) {
     if (c.why != Why::AutoBothThreads) return c;
-    return {false, true, Why::AutoRecorderOnly};
+    return {true, true, Why::AutoInPlace};
 }
 
 /// (longshot) Auto's count: the physical cores among the logical processors the process may run on. `core_masks`: one mask
@@ -157,10 +161,10 @@ inline void describe(char* out, size_t size, const Choice& c, unsigned cores, un
         std::snprintf(out, size, "Auto: the recorder thread only (%u cores of %u logical processors; the render thread from %u "
                       "cores)", cores, cpus, kAutoCores);
         return;
-    case Why::AutoRecorderOnly:
+    case Why::AutoInPlace:
         std::snprintf(out, size,
-                      "Auto: the recorder thread only (%u cores of %u logical processors; the render thread off: %s)",
-                      cores, cpus, unsafe ? unsafe : "?");
+                      "Auto: on, both the render thread and the recorder thread (%u cores of %u logical processors; the GPU "
+                      "reads the game's memory in place: the buffer pools have no mirrors)", cores, cpus);
         return;
     case Why::AutoBothThreads:
         std::snprintf(out, size, "Auto: on, the render thread and the recorder thread (%u cores of %u logical processors)",

@@ -1171,6 +1171,7 @@ void occ_take(NvnState& s, DrawArgs& da) {
     if (occ_host) occ_part_lo = std::min(occ_part_lo, q), occ_part_hi = std::max(occ_part_hi, q + 1);
 }
 
+void test_slow_gpu(VkCommandBuffer cmd);   // (RX_VK_TEST_SLOW_GPU, below)
 void ub_index_begin_recording();
 /// The next recording slot, begun, for the submission that will signal value
 Recording& begin_recording(uint64_t value) {
@@ -1219,12 +1220,32 @@ Recording& begin_recording(uint64_t value) {
     texture_begin_recording(r.upload, value);
     draw_begin_recording(r.slot, r.cmd, value);
     rec::slot_done();
+    test_slow_gpu(r.cmd);
     {   // (HOS_AB=RX_VK_RECORDER_FAST=<v>: each recording encodes one way; consumer decodes both fast POD and legacy closures)
         static const int env = env_on_or("RX_VK_RECORDER_FAST", 1) ? 1 : 0;
         const int v = host && host->ab_value ? host->ab_value("RX_VK_RECORDER_FAST", env) : env;
         rec::g_fast.store(v != 0, std::memory_order_relaxed);
     }
     return r;
+}
+/// (TotK NS2E, a test) RX_VK_TEST_SLOW_GPU=<n>: n fills of 256 MB of VRAM, one after the other, before the first work of each
+/// frame. Everything the frame draws then starts that much later (0.3 to 0.5 ms a fill on an RX 9070 XT: see the log's GPU time),
+/// as behind a slow GPU, and reads the game's memory that much later where the buffer pools have no mirrors
+void test_slow_gpu(VkCommandBuffer cmd) {
+    static const int fills = std::clamp(env_int("RX_VK_TEST_SLOW_GPU", 0), 0, 1000);
+    static int64_t last = -1;
+    if (!fills || last == presents_now) return;
+    last = presents_now;
+    static VkBuffer buffer = VK_NULL_HANDLE;
+    static VmaAllocation allocation = nullptr;
+    static const bool made = create_device_buffer(256ull << 20, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buffer, allocation, true);
+    static const bool said = (logf("vk: RX_VK_TEST_SLOW_GPU: %s", made ? "each frame waits behind fills of VRAM" : "no room, off"), true);
+    (void)said;
+    if (!made) return;
+    for (int i = 0; i < fills; i++) {
+        vkCmdFillBuffer(cmd, buffer, 0, VK_WHOLE_SIZE, (uint32_t)(presents_now + i) * 0x9e3779b9u);
+        full_barrier(cmd, "barrier (RX_VK_TEST_SLOW_GPU)");
+    }
 }
 /// The game reads what the GPU wrote into its memory once the timeline reaches the submission; waiting on the host makes
 /// it visible to the device only (a fence's or a semaphore's access scope is device access), so each recording ends with
@@ -3943,6 +3964,18 @@ std::chrono::steady_clock::time_point watch_hold_until() {   // (a millisecond p
     // (in milliseconds' own 64-bit count: RX_VK_HOLD_MS may be INT_MAX)
     return std::chrono::steady_clock::time_point(since) + std::chrono::milliseconds(hold_ms()) + std::chrono::milliseconds(1);
 }
+/// (TotK NS2E) Whether the render thread makes what is stopped or held go without the CPU's signal: sync_watch's rule (hold_gpu.h), which
+/// it did not have. TotK's main thread signals a frame's event after its wait for the GPU to finish the frame before, so behind a GPU
+/// that takes longer than hold_ms (50) over a frame, under 20 a second, frames were drawn before the last of
+/// their data was written
+bool rt_force_due(std::chrono::steady_clock::time_point since) {
+    static const double most_ms =
+        settings_start().hold_gpu_ms > 0 ? std::max((double)(settings_start().hold_gpu_ms - 1), (double)hold_ms()) : 1000.0;
+    const auto now = std::chrono::steady_clock::now();
+    const bool waits = gpu_waiters.load(std::memory_order_acquire) > 0;
+    const auto ms = [&](std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(now - t).count(); };
+    return hold_gpu::choose(waits, ms(since), ms(std::max(since, gpu_wait_end())), hold_ms(), most_ms) == hold_gpu::Choice::Force;
+}
 void sync_watch() {
     SetThreadDescription(GetCurrentThread(), L"mkw_vk order");
     const bool by_event = order_watch_on.load(std::memory_order_acquire);   // (set before this thread was made)
@@ -4179,7 +4212,7 @@ struct GpuWaiter {
         if (counted) gpu_waiters.fetch_add(1, std::memory_order_acq_rel);
     }
     ~GpuWaiter() {
-        if (counted && order_watch_on.load(std::memory_order_relaxed)) gpu_wait_ended();   // (RX_VK_SYNC_WATCH_EVENT on: sync_watch)
+        if (counted && (order_watch_on.load(std::memory_order_relaxed) || async_on())) gpu_wait_ended();   // (RX_VK_SYNC_WATCH_EVENT on: sync_watch; rt_force_due)
         if (counted) gpu_waiters.fetch_sub(1, std::memory_order_acq_rel);
     }
 };
@@ -4258,6 +4291,12 @@ int wait_inner(uint64_t f, uint64_t timeout_ns) {
     VkResult res;
     {
         FpsWait fw(fps_gpu_wait_kind());
+        bool done_recording = false;   // (work recorded whole: one that needs the stopped work is not held for)
+        if (async_on() && timeout_ns > 1000000) {
+            std::lock_guard mk(rec_map_mu);
+            done_recording = value_rec.count(f) != 0;
+        }
+        GpuWaiter waiting(done_recording);   // (not a poll: rt_force_due)
         res = vkWaitSemaphores(dev.device, &wi, timeout_ns);
     }
     static int logged;
@@ -9058,7 +9097,9 @@ bool job_wait(std::unique_lock<std::mutex>& lk, Job& j, bool present_held, bool 
     } else if (blocked_n.load()) {   // (a queue stopped at a wait: the next job, or on without it after a while)
         if (guard)   // (its deadline may be gone by already: then from now, when it would sleep)
             rt_wake_floor = std::max(blocked_since + std::chrono::milliseconds(hold_ms()), std::chrono::steady_clock::now());
-        q_cv.wait_until(lk, blocked_since + std::chrono::milliseconds(hold_ms()), [] { return gate_ready(); });
+        // (past it and held on all the same, rt_force_due: looked at again in 2 ms)
+        q_cv.wait_until(lk, std::max(blocked_since + std::chrono::milliseconds(hold_ms()),
+                                     std::chrono::steady_clock::now() + std::chrono::milliseconds(2)), [] { return gate_ready(); });
     } else
         while (!gate_ready()) {
             if (q_jobs.empty()) q_cv.wait(lk);
@@ -9940,10 +9981,10 @@ void replay_thread_main() {
             q_busy = true;
         }
         // (stopped ones: on now when stopped too long. No thread's wait for the replay forces them: wait_queue_empty)
-        if (blocked_n.load() && std::chrono::steady_clock::now() >= blocked_since + std::chrono::milliseconds(hold_ms())) drain(3);
+        if (blocked_n.load() && rt_force_due(blocked_since)) drain(3);
         if (!have) {
             if (present_held) {
-                const bool late = bh_now() - present_held_at >= (int64_t)hold_ms() * 1000000;
+                const bool late = rt_force_due(std::chrono::steady_clock::time_point(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::nanoseconds(present_held_at))));
                 if (late || !cpu_wait_unmet()) held_present_run(late);
             }
             update_blocked();

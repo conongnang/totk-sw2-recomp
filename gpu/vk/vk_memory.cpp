@@ -3994,8 +3994,8 @@ bool late_defer_on() {   // (readback_early.h's defer: where no pool has a mirro
     static const bool on = [] {
         const SettingText set = setting_choice(settings_start().late_defer);   // (the late_defer setting, RX_VK_LATE_DEFER's text)
         const char* e = set.c_str();
-        const bool v = readback_early::defer(e, mirror_on(), readback_early_on());
-        logf("vk: late pages left to their reads %s", v ? (e ? "on (late_defer)" : "on, with the early reads (late_defer Off: off)")
+        const bool v = readback_early::defer(e, mirror_on(), readback_early_on(), replay_render_thread_on());
+        logf("vk: late pages left to their reads %s", v ? (e ? "on (late_defer)" : "on, with the early reads or the render thread (late_defer Off: off)")
              : mirror_on() ? "off: the pools have mirrors"
              : e ? "off (late_defer)" : "off, as the early reads (late_defer On: on)");
         return v;

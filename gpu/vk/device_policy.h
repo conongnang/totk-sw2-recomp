@@ -503,9 +503,12 @@ struct DevicePolicy {
     // RX_VK_SELF_READ_TARGETS. Read (vk_main.cpp, where the driver has a way to say it: dev.self_read)
     bool self_read_targets = false;
     // Fragment stages without a subgroup operation are left to the lanes the driver picks, not held to 32 (fragment_pin.h).
-    // Off everywhere until a card that shows issue 21's wrong blocks has been run with it. RX_VK_FRAGMENT_PIN=all or lanes.
-    // Read (vk_draw.cpp pin_graphics)
+    // On for RADV on RDNA 2, the Steam Deck and its kind, after Longshot's measurements there (4f5f39eda); off elsewhere, until a
+    // card that shows issue 21's wrong blocks has been run with it. RX_VK_FRAGMENT_PIN=all or lanes. Read (vk_draw.cpp pin_graphics)
     bool fragment_pin_lanes = false;
+    // With it, a very large program keeps its 32 lanes (fragment_pin.h kMostWords, kMostPhis): RADV, whose compiler spills its
+    // registers at 64. No switch. Read (vk_draw.cpp pin_graphics)
+    bool fragment_pin_limits = false;
     // AMD's Windows driver: one program's builds go to it one at a time, so a second waits outside it and not behind a
     // faulted one (that driver's hang). By the driver, not the vendor: RADV's and AMDVLK's builds are not held.
     // RX_VK_DRIVER_FAULTS=2 on any GPU, read at the site. Read (vk_draw.cpp)
@@ -586,8 +589,9 @@ struct DevicePolicy {
     // Site (vk_memory.cpp import_chunk), step 7
     uint32_t import_chunk_mb = 16;
     // Intel: uniform buffers copied as submitted, as a GPU without mirrors reads memory the game has rewritten (and the
-    // B580 for the renderer's own delta push). By the vendor until a GPU without mirrors that is not Intel's has been
-    // run with it. ub_snapshot. Read (vk_draw.cpp ub_snapshot_wanted)
+    // B580 for the renderer's own delta push). And every GPU without mirrors: TotK writes the places of its objects anew while the GPU
+    // still has to draw with the old ones (docs/totk/branch-lowgpu.md), and small storage buffers it only reads are copied with them there
+    // (vk_draw.cpp storage_snapshot). The mirrors as the run has them. ub_snapshot. Read (vk_draw.cpp ub_snapshot_wanted)
     bool ub_snapshot = false;
     // Uniform updates written at each part's end; not on Intel without mirrors, where the game saw them mid-frame (a
     // white flash every 8 frames on an Arc 140V, Hookshot 999). The mirrors as the run has them, buffer_mirrors counted.
@@ -778,7 +782,7 @@ struct DevicePolicy {
     unsigned program_workers_in_play = 2;
     // Threaded rendering's Auto by the cores the process may use alone (threaded_rendering.h auto_picks): the recorder
     // thread at any count, the render thread from 2 cores. The menu still turns Auto off where the mode is not safe on the run (the capture
-    // off, ...), and without buffer-pool mirrors keeps only the recorder thread (without_mirrors), which these flags do not
+    // off, ...), which these flags do not
     // say. Site (gpu/vk/settings/), step 7
     bool threaded_auto_render = false, threaded_auto_recorder = false;
     // Linux with 20 GB of RAM or less: the shader modules are let go after the precompile (1.5-1.8 GB); a memory shortfall
@@ -854,11 +858,12 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
 
     // what the device can do
     // (the Steam Deck and its kind on RADV too, issue 41: nothing is nearer to their GPU, but the render thread needs the mirrors
-    // (threaded_rendering.h). Without it the replay, 20 ms a frame on the Deck, runs on the game's thread while the GPU waits, and
-    // the GPU's 21 ms come after it: 24 fps of two halves that could overlap. Other integrated GPUs: not tried)
+    // (threaded_rendering.h: it did then). Without it the replay, 20 ms a frame on the Deck, runs on the game's thread while the GPU waits, and
+    // the GPU's 21 ms come after it: 24 fps of two halves that could overlap. Every other integrated GPU has the render thread without them since 2027-01-01, and
+    // keeps the 380 to 725 MB of RAM they would take)
     p.mirrors = f.discrete() || (f.handheld() && f.radv());
     p.import_chunk_mb = p.mirrors ? 4 : 16;
-    p.ub_snapshot = f.intel();
+    p.ub_snapshot = f.intel() || !p.mirrors;
     p.split_ub_flush = !f.intel() || p.mirrors;
     p.native_float_add = native_fadd_listed(f.driver_id, f.device_id, f.driver_version, f.windows) && f.float32_atomic_add;
     p.warp64 = f.subgroup_max > 32;
@@ -878,6 +883,8 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
     const bool amd_llpc = f.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY && f.driver_info && std::strstr(f.driver_info, "LLPC");
     p.null_attach = amd_llpc || f.driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE;
     p.self_read_targets = f.amd();
+    p.fragment_pin_lanes = f.radv() && f.rdna2();
+    p.fragment_pin_limits = f.radv();
     p.fsr4_tune = f.amd();
     p.fsr4_arrays_to_buffer = amd_prop_compiler;
     p.fsr4_postpass_wave64 = amd_win_llpc;
@@ -966,6 +973,7 @@ inline void device_policy_settings(DevicePolicy& p, const DeviceFacts& f, const 
     // (what goes by the mirrors goes by them as the run has them)
     p.import_chunk_mb = p.mirrors ? 4 : 16;
     p.split_ub_flush = !f.intel() || p.mirrors;
+    p.ub_snapshot = f.intel() || !p.mirrors;
     choice(Sw::split_ub_flush, "split_ub_flush", s.split_ub_flush, p.split_ub_flush);
     choice(Sw::ub_snapshot, "ub_snapshot", s.ub_snapshot, p.ub_snapshot);
     choice(Sw::batch_submits, "batch_submits", s.batch_submits, p.batch_submits);

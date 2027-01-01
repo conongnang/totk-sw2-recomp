@@ -900,6 +900,7 @@ void program_cache_save(const Program& p, const std::vector<std::vector<uint32_t
     // (each stage's phis, for fallback_compute_pipelines: the SPIR-V is not kept after this. Before the program is published)
     if (spirv.size() == p.stages.size())
         for (size_t k = 0; k < p.stages.size(); k++) {
+            p.stages[k].words = (uint32_t)spirv[k].size();
             p.stages[k].phis = fallback_size::spirv_phis(spirv[k].data(), spirv[k].size());
             p.stages[k].calls = fallback_size::spirv_calls(spirv[k].data(), spirv[k].size());
             p.stages[k].lane_free = fallback_lanes::spirv_lane_free(spirv[k].data(), spirv[k].size());
@@ -1084,6 +1085,7 @@ void program_cache_read(FILE* in, std::mutex* mu, uint64_t key, const std::vecto
                 break;
             }
             st.module = make_module(spirv, key, nullptr);
+            st.words = (uint32_t)spirv.size();
             st.phis = fallback_size::spirv_phis(spirv.data(), spirv.size());
             st.calls = fallback_size::spirv_calls(spirv.data(), spirv.size());
             st.lane_free = fallback_lanes::spirv_lane_free(spirv.data(), spirv.size());
@@ -1210,6 +1212,7 @@ bool complete_from(Program& p, FILE* in, std::mutex* mu, bool* busy = nullptr) {
         p.failed = true;
         return false;
     }
+    st.words = (uint32_t)spirv.size();
     st.phis = fallback_size::spirv_phis(spirv.data(), spirv.size());
     st.calls = fallback_size::spirv_calls(spirv.data(), spirv.size());
     st.lane_free = fallback_lanes::spirv_lane_free(spirv.data(), spirv.size());

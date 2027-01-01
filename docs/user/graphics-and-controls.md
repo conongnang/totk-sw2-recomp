@@ -180,7 +180,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | FPS counter details | Opens the FPS counter details page: Version and hardware at every level (Off, On; Off), then a line each of the Dev level (VRAM, Textures, Draws, Dispatches, Render passes, Draws skipped, Texture uploads, Pipelines built, GPU slot waits, Queue submits, Write-backs) and the footer's CPU and GPU lines and its render lines: the resolution the 3D is drawn at and what upscales it (Off, On; On each) | Version and hardware off, every line on |
 | | Developer: Save my pipeline list | Saves a zip of the pipelines your play built into Downloads, for an issue that shares it; nothing is sent by itself | |
 | | Developer: Frame pacing | Off, On | Off; a quality preset turns it on |
-| | Developer: Threaded rendering | Auto, On, Off (after a restart). Auto is On with 2 or more processor cores for the game, the recorder thread alone with fewer or when buffer pools have no mirrors, Off where it is not safe | Auto |
+| | Developer: Threaded rendering | Auto, On, Off (after a restart). Auto is On with 2 or more processor cores for the game, the recorder thread alone with fewer, Off where it is not safe | Auto |
 | | Developer: Descriptor reuse | Off, On (changes at once) | On |
 | | Developer: Sampler cache | Off, On (changes at once) | Off |
 | | Developer: Robust buffers | Auto, Off, On (after a restart) | Auto |
@@ -302,8 +302,7 @@ pages of the Mods tab.
 - **Threaded rendering:** On draws the picture on threads of its own (a render thread and a recorder thread) while the
   game goes on to its next frame, for a higher frame rate on a processor with cores to spare; it can still show
   flashes. Auto counts the processor's cores for the game: both threads with 2 or more, the recorder thread alone with
-  fewer, Off where it is not safe. On integrated GPUs (whose buffer pools are not mirrored by default), Auto keeps the
-  render thread off and runs the recorder thread alone. The count is
+  fewer, Off where it is not safe. The count is
   of the cores the game may run on: a launcher or tool that limits the game to some logical processors limits it too (two
   cores' four threads count as 2). Where the cores can't be read, it counts logical processors. It applies after a restart.
 - **Robust buffers** drops a read past a buffer's end instead of stopping the GPU: Auto is on, on every card.

@@ -77,11 +77,10 @@ int vsync_row() { return !opts.vsync && headset::on() ? 2 : opts.vsync; }
 /// logical processors the process may run on (usable_cores: its affinity mask, a core's SMT siblings counted once; the
 /// logical count where the cores cannot be read) and, for Auto, whether the mode is safe on this run. Known at the start and
 /// read here: the capture off (RX_VK_CAPTURE=0: a replay behind the game is right only from the capture),
-/// RX_VK_LOW_SPEC, a frame dump (RX_VK_DUMP), a benchmark replay (RX_VK_BENCH), and buffer pools with no mirrors at all
-/// (pools_mirrored: an integrated GPU where !f.discrete(), or RX_VK_MIRROR=0), asked last and only when Auto would otherwise
-/// pick the render thread, since it reads the device. When only mirrors are absent, without_mirrors(c) keeps the recorder
-/// thread alone and leaves the render thread off. Not known at the start, so not here: one pool refused its mirror or over the
-/// mirrors' budget while the game runs (that needs the run-time fallback, which is not written). On is the player's word:
+/// RX_VK_LOW_SPEC, a frame dump (RX_VK_DUMP) and a benchmark replay (RX_VK_BENCH). Buffer pools with no mirrors at all
+/// (pools_mirrored: device_policy.h mirrors, or RX_VK_MIRROR=0) are asked last and only when Auto would otherwise
+/// pick the render thread, since it reads the device: the threads are the same there, and the log says so (without_mirrors).
+/// On is the player's word:
 /// nothing is checked for it. Each reader takes its half: render_thread_wanted, recorder_thread_wanted
 static const threaded::Choice& threaded_choice() {
     static const threaded::Choice choice = [] {
@@ -94,7 +93,6 @@ static const threaded::Choice& threaded_choice() {
         threaded::Choice c = threaded::choose(settings_start().threaded_rendering, cores, unsafe != nullptr);
         if (threaded::auto_picked(c) && !pools_mirrored()) {
             c = threaded::without_mirrors(c);
-            unsafe = "the buffer pools have no mirrors";
         }
         char line[256];
         threaded::describe(line, sizeof line, c, cores, cpus, unsafe);

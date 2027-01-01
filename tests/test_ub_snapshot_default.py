@@ -1,5 +1,6 @@
 """The uniform snapshot (gpu/vk/vk_draw.cpp ub_snapshot_wanted, the ub_snapshot setting) is on by default on every Intel GPU,
-its discrete Arc cards with VRAM mirrors included, and off elsewhere; uniform_range asks it. The decision compiled alone
+its discrete Arc cards with VRAM mirrors included, and on every GPU whose buffer pools have no mirrors (TotK NS2E: the render thread
+runs there too, and TotK writes its objects' places over while a slow GPU still has to read them); off elsewhere. uniform_range asks it. The decision compiled alone
 against a table; no game or GPU required.
 
 Bound where the game keeps them, a frame's uniforms are read by the GPU after the game has written the next frame's over
@@ -34,12 +35,13 @@ def block(text, marker):
 
 
 # The ub_snapshot setting's value (the developer mod's hidden choice: 0 Auto, 1 Off, 2 On), the GPU's vendor, and whether
-# the uniforms are snapshotted
+# the uniforms are snapshotted; m: a discrete card, whose pools have mirrors, or an integrated GPU, whose have none
 VENDORS = {"intel": 0x8086, "amd": 0x1002, "nvidia": 0x10DE}
-CASES = ([(0, "intel", 1), (0, "amd", 0), (0, "nvidia", 0)] +
-         [(2, g, 1) for g in VENDORS] + [(1, g, 0) for g in VENDORS] +
-         # (a value no choice has is Auto: the PC's default)
-         [(3, "intel", 1), (3, "amd", 0), (3, "nvidia", 0)])
+CASES = [(v, g, m, want) for m in (0, 1) for v, g, want in
+         ([(0, "intel", 1), (0, "amd", 1 - m), (0, "nvidia", 1 - m)] +
+          [(2, g, 1) for g in VENDORS] + [(1, g, 0) for g in VENDORS] +
+          # (a value no choice has is Auto: the PC's default)
+          [(3, "intel", 1), (3, "amd", 1 - m), (3, "nvidia", 1 - m)])]
 # The decision is device_policy.h's (ub_snapshot: the rule, then the setting by device_policy_settings), which
 # ub_snapshot_wanted returns: the fixture makes the policy of a GPU of that vendor with the setting's value, and asks the
 # function cut from vk_draw.cpp
@@ -51,18 +53,21 @@ FIXTURE = r"""
 static struct { mkwvk::DevicePolicy policy; } dev;
 @@DECISION@@
 int main(int argc, char** argv) {
-    // (argv: the setting's value, the vendor, 1 snapshotted or 0)
-    for (int i = 1; i + 2 < argc; i += 3) {
+    // (argv: the setting's value, the vendor, 1 with mirrors or 0, 1 snapshotted or 0)
+    for (int i = 1; i + 3 < argc; i += 4) {
         LsSettings s{};
         s.ub_snapshot = atoi(argv[i]);
         mkwvk::DeviceFacts f;
         f.vendor_id = (unsigned)strtoul(argv[i + 1], nullptr, 0);
+        const bool mirrored = atoi(argv[i + 2]) != 0;
+        f.device_type = mirrored ? VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU : VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
         dev.policy = mkwvk::device_policy(f);
         mkwvk::device_policy_settings(dev.policy, f, s);
         const bool got = ub_snapshot_wanted();
-        if (got != (atoi(argv[i + 2]) != 0)) {
-            printf("FAIL: ub_snapshot=%d, vendor 0x%04x: %s\n", (int)s.ub_snapshot,
-                   (unsigned)f.vendor_id, got ? "snapshotted" : "bound in place");
+        if (dev.policy.mirrors != mirrored) return printf("FAIL: the fixture's GPU has %s\n", mirrored ? "no mirrors" : "mirrors"), 1;
+        if (got != (atoi(argv[i + 3]) != 0)) {
+            printf("FAIL: ub_snapshot=%d, vendor 0x%04x, %s: %s\n", (int)s.ub_snapshot,
+                   (unsigned)f.vendor_id, mirrored ? "mirrors" : "no mirrors", got ? "snapshotted" : "bound in place");
             return 1;
         }
     }
@@ -102,14 +107,14 @@ def main():
             print(r.stdout + r.stderr)
             raise SystemExit("FAIL: ub_snapshot_wanted did not build alone")
         argv = []
-        for value, gpu, want in CASES:
-            argv += [str(value), hex(VENDORS[gpu]), str(want)]
+        for value, gpu, mirrored, want in CASES:
+            argv += [str(value), hex(VENDORS[gpu]), str(mirrored), str(want)]
         r = subprocess.run([str(exe), *argv], capture_output=True, text=True, timeout=30)
         if r.returncode:
             print(r.stdout + r.stderr)
-            raise SystemExit("FAIL: the uniform snapshot's default is wrong (on for every Intel GPU, mirrors or not; off "
-                             "elsewhere; the ub_snapshot setting either way)")
-    print("decision: %d cases: Auto, on for Intel (discrete Arc included), off for AMD and NVIDIA; the ub_snapshot "
+            raise SystemExit("FAIL: the uniform snapshot's default is wrong (on for every Intel GPU, mirrors or not, and where there "
+                             "are no mirrors; off elsewhere; the ub_snapshot setting either way)")
+    print("decision: %d cases: Auto, on for Intel (discrete Arc included) and without mirrors, off for AMD and NVIDIA with them; the ub_snapshot "
           "setting either way" % len(CASES))
     print("PASS")
 

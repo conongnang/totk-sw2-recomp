@@ -59,8 +59,19 @@ def check_source():
     need("GpuWaiter waiting(timeout_ns > 1000000);" in mine, "a poll must not count as a wait for the GPU")
     need(mine.index("GpuWaiter waiting(") < mine.index("wait_recorded(f, timeout_ns, &ok)"),
          "the thread is counted for the length of its wait for its own queue's recorded work")
-    need(wait.count("GpuWaiter") == 1, "only the wait for a queue's own recorded work counts: a wait that needs stopped work "
+    need(wait.count("GpuWaiter") == 2, "only the wait for a queue's own recorded work counts: a wait that needs stopped work "
                                        "is let on by sync_drain, not held for")
+    # (TotK NS2E: the render thread's wait, work recorded whole alone, and its rule)
+    need("done_recording = value_rec.count(f) != 0;" in wait and "GpuWaiter waiting(done_recording);" in wait and
+         wait.index("if (async_on() && timeout_ns > 1000000)") < wait.index("GpuWaiter waiting(done_recording);"),
+         "with the render thread a wait counts that is not a poll and needs none of the stopped work")
+    due = block(replay, "bool rt_force_due(std::chrono::steady_clock::time_point since) {")
+    need("hold_gpu::choose(waits, ms(since), ms(std::max(since, gpu_wait_end())), hold_ms(), most_ms) == hold_gpu::Choice::Force" in due,
+         "the render thread no longer asks the rule")
+    thread = block(replay, "void replay_thread_main() {")
+    need("if (blocked_n.load() && rt_force_due(blocked_since)) drain(3);" in thread and thread.count("drain(3)") == 1 and
+         "const bool late = rt_force_due(" in thread, "the render thread makes stopped work or a held present go without the rule")
+    need("order_watch_on.load(std::memory_order_relaxed) || async_on()" in waiter, "the end of a wait is not noted with the render thread")
 
     watch = block(replay, "void sync_watch() {")
     need("gpu_waiters.load(" in watch and "if (gpu_wait) gpu_wait_seen = now;" in watch, "sync_watch no longer notes a wait for the GPU")

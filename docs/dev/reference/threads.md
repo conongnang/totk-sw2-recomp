@@ -32,9 +32,9 @@ the texture threads.
 
 One thread replays every command buffer. Where Auto's mode is safe (the capture on: `settings/settings.cpp` `threaded_choice`), the
 recorder thread makes the driver's calls for it, at any core count. The render thread runs beside it from 2 cores
-(`threaded::kAutoCores`) with the buffer pools mirrored, as a discrete GPU's are by default. With fewer cores, or when only
-buffer-pool mirrors are absent (integrated GPUs other than the Steam Deck's, or `buffer_mirrors=Off`), the render thread stays
-off and the recorder thread runs alone with serial replay. TotK needs the render thread for its picture, not only for speed: the serial replay shows Link a step off against the camera on slow frames (issue 41, `kAutoCores`).
+(`threaded::kAutoCores`), with the buffer pools mirrored (a discrete GPU's, the Steam Deck's) or without (other integrated GPUs,
+`buffer_mirrors=Off`: the GPU then reads the game's memory in place, `threaded::without_mirrors`). With fewer cores the recorder
+thread runs alone with serial replay. TotK needs the render thread for its picture, not only for speed: the serial replay shows Link a step off against the camera on slow frames (issue 41, `kAutoCores`).
 
 - **The recorder thread** (`RX_VK_RECORDER=thread`) takes the replay's Vulkan calls as packets through a ring and makes
   them in order. It was removed on 2026-11-19 and brought back the same day: without it the render thread makes every one
@@ -258,9 +258,8 @@ The log lines, in the order they come:
 
 - `vk: Threaded rendering: ...` at the start: the row, Auto's tier and why, and the cores and logical processors it
   counted, but for a run where the mode is not safe (`Auto: on, the render thread and the recorder thread (4 cores of 8
-  logical processors)`, `Auto: the recorder thread only (8 cores of 16 logical processors; the render thread off: the
-  buffer pools have no mirrors)`, `Auto: the recorder thread only (2 cores of 4 logical processors; the render thread from 4
-  cores)`, `Auto: off (not safe on this run: ...)`).
+  logical processors)`, the same with `...; the GPU reads the game's memory in place: the buffer pools have no
+  mirrors)`, `Auto: the recorder thread only (1 cores of 2 logical processors; the render thread from 2 cores)`, `Auto: off (not safe on this run: ...)`).
 - `vk: presenter thread: each present made on a thread of its own once its copy is done`, and `vk: the presenter thread
   waits for its presents to be shown: yes (VK_KHR_present_wait)` or `no`. Every 600 presents: `vk: presenter thread: the
   copy's fence X ms, the present Y ms`, with how long after it the frame was shown under FIFO.
