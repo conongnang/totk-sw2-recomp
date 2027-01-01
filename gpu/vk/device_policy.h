@@ -849,7 +849,10 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
     p.allowance_at_count_rule = true;
 
     // what the device can do
-    p.mirrors = f.discrete();
+    // (the Steam Deck and its kind on RADV too, issue 41: nothing is nearer to their GPU, but the render thread needs the mirrors
+    // (threaded_rendering.h). Without it the replay, 20 ms a frame on the Deck, runs on the game's thread while the GPU waits, and
+    // the GPU's 21 ms come after it: 24 fps of two halves that could overlap. Other integrated GPUs: not tried)
+    p.mirrors = f.discrete() || (f.handheld() && f.radv());
     p.import_chunk_mb = p.mirrors ? 4 : 16;
     p.ub_snapshot = f.intel();
     p.split_ub_flush = !f.intel() || p.mirrors;

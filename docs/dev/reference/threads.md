@@ -33,7 +33,7 @@ the texture threads.
 One thread replays every command buffer. Where Auto's mode is safe (the capture on: `settings/settings.cpp` `threaded_choice`), the
 recorder thread makes the driver's calls for it, at any core count. The render thread runs beside it from 4 cores
 (`threaded::kAutoCores`) with the buffer pools mirrored, as a discrete GPU's are by default. With fewer cores, or when only
-buffer-pool mirrors are absent (integrated GPUs where `!f.discrete()`, or `buffer_mirrors=Off`), the render thread stays
+buffer-pool mirrors are absent (integrated GPUs other than the Steam Deck's, or `buffer_mirrors=Off`), the render thread stays
 off and the recorder thread runs alone with serial replay. The recorder thread below 4 cores is not measured.
 
 - **The recorder thread** (`RX_VK_RECORDER=thread`) takes the replay's Vulkan calls as packets through a ring and makes

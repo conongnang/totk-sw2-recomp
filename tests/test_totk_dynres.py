@@ -7,7 +7,8 @@ tier's scale through `mov w9, w23` at its one epilogue; below 100 % the game sca
 FXAA. This checks both sites' rows (TotK's build only, the signatures the instructions' words), that the engine, the
 Rust bindings, the C header, the owners' list and the switch list name them, and the callbacks compiled against fakes:
 a 0.9 or 0.8 tier gives 1.0 in w9, 1.0 stays 1.0, a tier change is logged; the 2560x1440 buffer becomes the wanted
-3840x2160 or 2880x1620 scene, a buffer already as large or a smaller wanted scene stays; with HOS_TOTK_FIXRES=0,
+3840x2160 or 2880x1620 scene, a smaller wanted scene (632x360 of 1080p) is
+drawn at its size, and Auto's on an integrated GPU alone; with HOS_TOTK_FIXRES=0,
 HOS_TOTK_SCENE_LIMIT=0 or in another game the game's values go through.
 
 Run with python -I -B tests/test_totk_dynres.py [--cc clang].
@@ -50,6 +51,11 @@ static int logged;
 static void hos_log(const char *fmt, ...) { (void)fmt; logged++; }
 static uint32_t want_w = 3840, want_h = 2160;
 int hos_totk_display_on(void) { return 1; }
+static int scene_auto, integrated, renderer = 1;
+int hos_totk_scene_auto(void) { return scene_auto; }
+enum { LS_CAP_LAPTOP = 1u << 19 };
+typedef struct { uint32_t has; } LsCapabilities;
+int rx_capabilities(LsCapabilities *out) { out->has = integrated ? LS_CAP_LAPTOP : 0; return renderer; }
 void hos_totk_scene_now(uint32_t *w, uint32_t *h) { *w = want_w, *h = want_h; }
 
 CALLBACKS
@@ -81,7 +87,6 @@ static void render_size(uint32_t pw, uint32_t ph, uint32_t bw, uint32_t bh, uint
 }
 
 int main(int argc, char **argv) {
-    (void)argc;
     const char *mode = argv[1];
     if (!strcmp(mode, "off")) fixres_env = "0", limit_env = "0";
     if (!strcmp(mode, "oot")) totk = 0;
@@ -94,13 +99,27 @@ int main(int argc, char **argv) {
     assert(held ? w == 2880 && h == 1620 : w == 2560 && h == 1440);   /* (Auto's 3/4 of a 4K picture) */
     want_w = 1920, want_h = 1080;
     render_size(3840, 2160, 2560, 1440, &w, &h);
-    assert(w == 2560 && h == 1440);                                     /* (a smaller wanted scene: the game's own) */
+    assert(held ? w == 1920 && h == 1080 : w == 2560 && h == 1440);   /* (50 % of a 4K picture: smaller than the buffer) */
+    want_w = 632, want_h = 360;
+    render_size(1920, 1080, 2560, 1440, &w, &h);
+    assert(held ? w == 632 && h == 360 : w == 2560 && h == 1440);     /* (33 % of 1080p was drawn at 1920x1080: issue 41) */
+    scene_auto = 1, renderer = 0, integrated = !strcmp(mode, "on") && argc > 2;
+    want_w = 1440, want_h = 810;
+    render_size(1920, 1080, 2560, 1440, &w, &h);
+    assert(w == 2560 && h == 1440);                                     /* (Auto, the renderer not there yet) */
+    renderer = 1;
+    render_size(1920, 1080, 2560, 1440, &w, &h);
+    assert(integrated ? w == 1440 && h == 810 : w == 2560 && h == 1440);   /* (Auto: 3/4 on an integrated GPU alone) */
+    want_w = 2880, want_h = 1620;
+    render_size(3840, 2160, 2560, 1440, &w, &h);
+    assert(held ? w == 2880 && h == 1620 : w == 2560 && h == 1440);   /* (Auto at 4K: raised on any GPU) */
+    scene_auto = 0, want_w = 1920, want_h = 1080;
     render_size(2560, 1440, 1280, 720, &w, &h);
     assert(held ? w == 1920 && h == 1080 : w == 1280 && h == 720);
     want_w = 2560, want_h = 1440;
     render_size(2560, 1440, 2560, 1440, &w, &h);
     assert(w == 2560 && h == 1440);                                     /* (the game's own picture: nothing to raise) */
-    totk_scene_limit(2560, 1440, 0, 0, &w, &h);
+    totk_scene_limit(2560, 1440, 0, 0, 1, &w, &h);
     assert(w == 2560 && h == 1440);
     assert(epilogue(0, 1.0f) == bits(1.0f));
     const int before = logged;
@@ -182,6 +201,7 @@ def main():
                         str(source), "-o", str(exe)], check=True)
         for case in ("on", "off", "oot"):
             subprocess.run([str(exe), case], check=True)
+        subprocess.run([str(exe), "on", "integrated"], check=True)
     print("PASS: TotK's scene follows the Render resolution past 2560x1440, its dynamic resolution held at 100 %")
 
 

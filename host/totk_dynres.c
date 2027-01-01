@@ -35,6 +35,7 @@
    HOS_TOTK_FIXRES=0: the game's own stepping. Each change of the tier the game picked is logged (the first 20, then
    every 600th), so a run's log shows what was held. */
 #include "hos.h"
+#include "game_host.h"   /* (rx_capabilities) */
 #include <stdint.h>
 #include <string.h>
 #ifndef LONGSHOT_ENV_H
@@ -43,6 +44,7 @@
 
 enum { DYNRES_ONE = 0x3f800000 };   /* (1.0f's bits) */
 int hos_totk_display_on(void);                         /* (host/totk_display.c) */
+int hos_totk_scene_auto(void);
 void hos_totk_scene_now(uint32_t *w, uint32_t *h);
 
 /* 1 when the scale is held at 1.0 (TotK and the switch on), decided once */
@@ -86,16 +88,32 @@ int hos_site_totk_dynres(Ctx *c) {
     return 0;
 }
 
-/* The scene's size the renderer may draw: the wanted scene (the Render resolution's share of the picture, host/totk_display.c)
-   when the game's scene buffer is smaller, else the buffer's (0 when it stays). The game then draws the smaller of
-   this and the picture. */
-void totk_scene_limit(uint32_t bw, uint32_t bh, uint32_t want_w, uint32_t want_h, uint32_t *w, uint32_t *h) {
+/* The scene buffer's size the renderer is given: the wanted scene (the Render resolution's share of the picture,
+   host/totk_display.c), larger or smaller than the game's buffer; the buffer's own when nothing is wanted, and when `exact`
+   is 0 and the buffer holds the wanted scene already (Auto on a discrete card: see scene_exact). The game then draws the
+   smaller of this and the picture. Only raised before issue 41: a 1440x810 or 960x544 scene of a 1920x1080 picture was
+   drawn at 1920x1080, as the 2560x1440 buffer held it, so the row did nothing at pictures up to 2560x1440. */
+void totk_scene_limit(uint32_t bw, uint32_t bh, uint32_t want_w, uint32_t want_h, int exact, uint32_t *w, uint32_t *h) {
     *w = bw, *h = bh;
-    if (!want_w || !want_h || (bw >= want_w && bh >= want_h)) return;
-    *w = bw > want_w ? bw : want_w, *h = bh > want_h ? bh : want_h;
+    if (!want_w || !want_h || (!exact && bw >= want_w && bh >= want_h)) return;
+    *w = exact || bw <= want_w ? want_w : bw, *h = exact || bh <= want_h ? want_h : bh;
 }
 
-/* 1 when the scene buffer's limit is raised to the wanted scene (TotK's picture made by host/totk_display.c, and the
+/* 1 when the scene is drawn at the wanted size even where that is smaller than the game's buffer: a share chosen on the
+   Render resolution row, and Auto on an integrated GPU (the Steam Deck), where the game's 3/4 of the picture is what it can
+   draw. Auto on a discrete card keeps the size it had: the picture's, up to 2560x1440 */
+static int scene_exact(void) {
+    static LsCapabilities caps;   /* (33 KB: not for a game thread's stack; the site runs on one thread at a time) */
+    static int integrated = -1;
+    if (!hos_totk_scene_auto()) return 1;
+    if (integrated < 0) {
+        if (!rx_capabilities(&caps)) return 0;   /* (the renderer not there yet: asked again) */
+        integrated = (caps.has & LS_CAP_LAPTOP) != 0;
+    }
+    return integrated;
+}
+
+/* 1 when the scene buffer's limit is set to the wanted scene (TotK's picture made by host/totk_display.c, and the
    switch on), decided once */
 static int scene_limit_on(void) {
     static int on = -1;
@@ -109,20 +127,20 @@ static int scene_limit_on(void) {
    display configuration in w9 x w10, the scene buffer in w12 x w11; the game draws the scene at the smaller of the two
    (then times the dynamic resolution's scale) and makes its targets that size. The buffer is 2560x1440 whatever the
    picture (the Switch 2's largest), so a 4K picture's scene was 2560x1440 at any Render resolution, scaled up by the
-   FXAA draw. Raised here to the wanted scene; each change is logged. */
+   FXAA draw, and a smaller picture's scene was the whole picture. Set here to the wanted scene; each change is logged. */
 int hos_site_totk_scene_limit(Ctx *c) {
     static uint64_t last;
     const uint32_t pw = (uint32_t)c->x[9], ph = (uint32_t)c->x[10], bw = (uint32_t)c->x[12], bh = (uint32_t)c->x[11];
     uint32_t want_w = 0, want_h = 0, w = bw, h = bh;
     if (scene_limit_on()) {
         hos_totk_scene_now(&want_w, &want_h);
-        totk_scene_limit(bw, bh, want_w, want_h, &w, &h);
+        totk_scene_limit(bw, bh, want_w, want_h, scene_exact(), &w, &h);
     }
     const uint64_t key = (uint64_t)pw << 48 ^ (uint64_t)ph << 32 ^ (uint64_t)bw << 16 ^ bh;
     if (key != last) {
         last = key;
         hos_log("totk: render size: picture %ux%u, scene buffer %ux%u%s, the scene %ux%u", pw, ph, bw, bh,
-                w != bw || h != bh ? " (raised to the Render resolution's share)" : "", w < pw ? w : pw, h < ph ? h : ph);
+                w != bw || h != bh ? " (set to the Render resolution's share)" : "", w < pw ? w : pw, h < ph ? h : ph);
     }
     c->x[12] = w, c->x[11] = h;
     return 0;
