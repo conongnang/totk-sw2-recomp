@@ -621,7 +621,8 @@ def main():
             raise SystemExit("FAIL: %s finishes a recording without closing its RX_VK_LOG_RB_WRITERS span" % where)
     if replay.count("finish_recording(") != replay.count("rb_span_close(), finish_recording(") + 2:   # (+ its declaration, definition)
         raise SystemExit("FAIL: a recording is finished without closing its RX_VK_LOG_RB_WRITERS span")
-    if "++part_work < need" not in block(replay, "void maybe_split(VkCommandBuffer& cmd) {"):
+    ends_from = block(replay, "void maybe_split(VkCommandBuffer& cmd) {")
+    if "++part_work < from" not in ends_from or "from = late ? std::max<int64_t>(kPartMin, kPartMax * 5 / 8) : need," not in ends_from:
         raise SystemExit("FAIL: maybe_split no longer ends a part only from RX_VK_PART_MIN draws on (RX_VK_PART_FIRST for a first part)")
     # (the end after a writer: at once, or at the next plain draw where a part ends only there, RX_VK_SPLIT_BEFORE_DRAW;
     # tests/test_early_split_before_draw.py runs it)
