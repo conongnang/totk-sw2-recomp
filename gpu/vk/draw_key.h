@@ -305,6 +305,39 @@ inline bool dyn_same(const float* fp, int nf, const uint32_t* up, int nu, const 
     return !std::memcmp(up, cup, (size_t)nu * sizeof *up) && !std::memcmp(raw, craw, (size_t)nb);
 }
 
+/// The same answer without a copy of the inputs: same(word) is asked for each, against what the draw before left. A copy made a word at
+/// a time and compared 32 bytes at a time waited for its own writes, and nearly every draw made one to find nothing changed.
+/// Bytes that differ and mean the same (-0 and 0) count as changed: the copy above is then made and compared as before
+struct DynDiff {
+    const float* fp;
+    const uint32_t* up;
+    const uint8_t* raw;
+    uint64_t diff = 0;
+    [[gnu::always_inline]] void f(int i, float v) {   // (std::bit_cast is C++20's, and this header is read as C++17 too)
+        uint32_t x, y;
+        std::memcpy(&x, &v, 4), std::memcpy(&y, fp + i, 4);
+        diff |= x ^ y;
+    }
+    [[gnu::always_inline]] void u(int i, uint32_t v) { diff |= v ^ up[i]; }
+    [[gnu::always_inline]] void bytes(int at, const void* p, size_t n) {
+        const uint8_t* q = static_cast<const uint8_t*>(p);
+        for (; n >= 8; n -= 8, q += 8, at += 8) {
+            uint64_t x, y;
+            std::memcpy(&x, q, 8), std::memcpy(&y, raw + at, 8);
+            diff |= x ^ y;
+        }
+        for (; n; n--, q++, at++) diff |= (uint64_t)(*q ^ raw[at]);
+    }
+};
+struct DynPack {
+    float* fp;
+    uint32_t* up;
+    uint8_t* raw;
+    [[gnu::always_inline]] void f(int i, float v) { fp[i] = v; }
+    [[gnu::always_inline]] void u(int i, uint32_t v) { up[i] = v; }
+    [[gnu::always_inline]] void bytes(int at, const void* p, size_t n) { std::memcpy(raw + at, p, n); }
+};
+
 // ---- passes ----
 inline bool writes_sampled_target(uint16_t writes, uint16_t sampled_targets) {
     return (writes & sampled_targets) != 0;
@@ -331,6 +364,19 @@ inline bool vertex_set_same(uint64_t stamp, const uint64_t* addr, const uint64_t
         if (cached_addr[i] != addr[i] || cached_size[i] != sz || cached_stride[i] != stride[i]) return false;
     }
     return true;
+}
+/// The vertex streams (bit i: stream i, 0 to 14; 15 is the zero stream, never the game's) whose address, size or stride are not what
+/// they were when the set was bound. Read in place, a stream at a time: the whole set was copied out at every draw for vertex_set_same,
+/// 5 % of the replay thread at Lookout Landing with the bind. Range: {address, size}; Stream: {stride, divisor}, the divisor the
+/// pipeline's own
+template <class Range, class Stream>
+inline uint32_t vertex_streams_changed(const Range* r, const Range* had, const Stream* s, const uint32_t* had_stride) {
+    uint32_t m = 0;
+    for (int i = 0; i < 15; i++) {
+        const uint64_t d = (r[i].address ^ had[i].address) | (r[i].size ^ had[i].size) | (uint64_t)(s[i].stride ^ had_stride[i]);
+        m |= (uint32_t)(d != 0) << i;
+    }
+    return m;
 }
 /// (longshot) The vertex bindings that differ from the ones last bound on this command buffer: first..first+count, count 0
 /// when none does. Only those are bound again: the driver takes every binding it is handed, and all 16 were handed to it

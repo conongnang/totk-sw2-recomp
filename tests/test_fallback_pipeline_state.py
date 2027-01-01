@@ -41,6 +41,7 @@ HEAD = r"""
 #include "compat/longshot_env.h"
 #include "null_attach.h"
 #include "depth_range.h"
+#include "../render/nvn_api.h"
 
 // Only the collaborators outside pipeline-state construction are stood in.
 namespace Shader {
@@ -73,7 +74,7 @@ struct NvnState {
     nvn_va_st vattr[16]{};
     int nvattr = 0;
     struct Stream { uint32_t stride = 0, divisor = 0; } vstream[16];
-    struct Buffer { uint64_t address = 0, size = 0; } vbuf[16];
+    NVNbufferRange vbuf[16]{};
     bool depth_clamp = false;
     struct { uint32_t mode = 2; } poly;
     struct { bool a2c = false; } ms;
@@ -190,6 +191,10 @@ KeptVertex kept_vb[16]{};
 /* VERTEX_BIND_REUSE */
 /* VERTEX_SET_SAME */
 /* VERTEX_BIND_RANGE */
+bool part_expected = false;
+uint32_t bound_first = 0, bound_count = 0;
+VkBuffer part_buffer[16]{};
+VkDeviceSize part_stride[16]{};
 unsigned vertex_binds = 0, pipeline_binds = 0, buffer_lookups = 0, binding_errors = 0;
 bool model_stride_valid = false;
 VkBuffer zero_buffer = reinterpret_cast<VkBuffer>(uintptr_t{1});
@@ -209,11 +214,16 @@ VKAPI_ATTR void VKAPI_CALL vkCmdBindPipeline(VkCommandBuffer, VkPipelineBindPoin
 VKAPI_ATTR void VKAPI_CALL vkCmdBindVertexBuffers2(VkCommandBuffer, uint32_t first, uint32_t count,
     const VkBuffer* buffers, const VkDeviceSize* offsets, const VkDeviceSize* sizes, const VkDeviceSize* strides) {
     ++vertex_binds;
-    if (first != 0 || count != 16 || !buffers || !offsets || !sizes || !strides) ++binding_errors;
+    bound_first = first, bound_count = count;
+    if (part_expected) {   // (the streams that changed alone: each as the game set it, and what lies between as it was bound)
+        for (uint32_t k = 0; k < count; k++)
+            if (buffers[k] != part_buffer[first + k] || strides[k] != part_stride[first + k]) ++binding_errors;
+    } else if (first != 0 || count != 16 || !buffers || !offsets || !sizes || !strides) ++binding_errors;
     else if (buffers[2] != reinterpret_cast<VkBuffer>(uintptr_t{0x1000}) ||
              offsets[2] != 16 || sizes[2] != 64 || strides[2] != 16) ++binding_errors;
     model_stride_valid = true;
 }
+/* VERTEX_REBIND */
 void replay_vertex_binding(const Program& p, VkPipeline pl, const NvnState& s) {
     VkCommandBuffer cmd = reinterpret_cast<VkCommandBuffer>(uintptr_t{1});
     CmdBound& cb = bound_state;
@@ -302,6 +312,21 @@ int main() {
     replay_vertex_binding(native_mesh, pipelines[1], state);
     replay_vertex_binding(ordinary, pipelines[0], state);
     check(vertex_binds == 2 && model_stride_valid, "sequence", -1, "native mesh without vertex-input state preserves strides");
+    // (one stream added and one changed over the set that is bound: those bindings alone, and the one between kept)
+    part_expected = true;
+    for (int i = 0; i < 16; i++) part_buffer[i] = zero_buffer;
+    part_buffer[2] = reinterpret_cast<VkBuffer>(uintptr_t{0x1000}), part_stride[2] = 20;
+    part_buffer[4] = reinterpret_cast<VkBuffer>(uintptr_t{0x2000}), part_stride[4] = 8;
+    state.vstream[2].stride = 20, state.vstream[4].stride = 8;
+    state.vbuf[4].address = 0x2000, state.vbuf[4].size = 32;
+    replay_vertex_binding(ordinary, pipelines[0], state);
+    check(vertex_binds == 3 && bound_first == 2 && bound_count == 3, "sequence", -1, "only the streams that changed are bound");
+    check(buffer_lookups == 2, "sequence", -1, "only the new stream's buffer is looked up");
+    replay_vertex_binding(ordinary, pipelines[0], state);
+    check(vertex_binds == 3, "sequence", -1, "the streams bound alone are remembered");
+    state.vbuf[4].address = 0, part_buffer[4] = zero_buffer, part_stride[4] = 0;   // (and one taken away: the zero stream)
+    replay_vertex_binding(ordinary, pipelines[0], state);
+    check(vertex_binds == 4 && bound_first == 4 && bound_count == 1, "sequence", -1, "a stream taken away is bound to zeros");
     check(binding_errors == 0, "sequence", -1, "intercepted bind arguments are intact");
     if (failures) return 1;
     std::puts("fallback pipeline state: ordinary, native mesh and fallback pass (5 pipeline creations)");
@@ -334,7 +359,7 @@ def main():
                               "const NvnState& s, const Targets& at, VkPrimitiveTopology topo, int part, bool* cold) {"))
     # (the three vertex predicates are gpu/vk/draw_key.h's, which vk_draw.cpp includes; a --source from before the
     # header still has them in the file, and they are cut from it as they were)
-    in_header = [m for m in ("bool vertex_bind_reuse(", "bool vertex_set_same(", "void vertex_bind_range(") if m not in source]
+    in_header = [m for m in ("bool vertex_bind_reuse(", "bool vertex_set_same(", "void vertex_bind_range(", "uint32_t vertex_streams_changed(") if m not in source]
     if in_header and '#include "draw_key.h"' not in source:
         raise SystemExit("the source neither defines " + in_header[0] + " nor includes draw_key.h")
     cache = CACHE.replace("/* DRAW_KEY */", '#include "draw_key.h"\n' + "".join("using mkwvk::%s;\n" % m.split()[1][:-1] for m in in_header))
@@ -352,7 +377,8 @@ def main():
             ("BIND_PIPELINE", "if (pl != cb.pipeline) {")]:
         extracted = "" if marker in in_header else block(source, marker) + (";" if marker.startswith("struct ") else "")
         cache = cache.replace("/* " + token + " */", extracted)
-    start = source.index("    uint64_t vaddr[16]{};")
+    cache = cache.replace("/* VERTEX_REBIND */", block(source, "bool vertex_rebind("))
+    start = source.index("    const bool ahv = ahu && ahk->vb_ok;", source.index("void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {"))
     end = source.index("    if (g_fine) fine_ns[FT_VERTEX]", start)
     # (draw() reads vertex_complete after the block: whether the occlusion query may count the draw)
     cache = cache.replace("/* BIND_VERTICES */", source[start:end] + "    (void)vertex_complete;\n")

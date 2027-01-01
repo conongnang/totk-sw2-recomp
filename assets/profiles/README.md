@@ -43,7 +43,8 @@ One profile for every build for now. It ages rather than breaks: a function chan
 if there were no profile, the rest keep theirs. Record it again before a release, and when the renderer has changed much.
 
 Recorded on Tears of the Kingdom on 2027-01-01, in place of Ocarina of Time's of 2026-11-14 and 2026-12-06: recordings 6 and 7
-above, merged with `llvm-profdata merge` (LLVM 23.1.1). AMD Radeon RX 9070 XT (RADV, mesh shaders run as compute), Linux,
+above, merged with `llvm-profdata merge` (LLVM 23.1.1). The same day again, after the draw's state and vertex streams were changed: a scripted minute at
+each of Lookout Landing (twice), Hyrule Field, the Depths, a shrine, Gerudo Town, the Hebra snow and Kakariko, merged with the first. AMD Radeon RX 9070 XT (RADV, mesh shaders run as compute), Linux,
 Ryzen 9 9950X3D.
 
 - Compiler: the Linux builder's clang, so C++ standard library names are libstdc++'s: Windows builds (llvm-mingw, libc++)

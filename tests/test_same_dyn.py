@@ -29,7 +29,9 @@ def main():
     for fn in ("bool dyn_same(",):
         if fn in source or fn not in key:
             raise SystemExit("draw_key.h is not the one place that defines " + fn)
-    pack = block(source, "int dyn_pack(")
+    pack = block(source, "inline int dyn_inputs(")   # (the one list of inputs: dyn_pack copies them, the check in place compares them)
+    if "return dyn_inputs(s, at, topo, mesh, wm_sig, o);" not in block(source, "int dyn_pack("):
+        raise SystemExit("the inputs copied out are not the ones compared in place")
     for needle in ("s.viewport", "s.scissor", "s.chmask", "s.blend", "s.ds", "wm_sig", "s.poly"):
         if needle not in pack:
             raise SystemExit(f"dynamic state is remembered without {needle}")
@@ -40,14 +42,18 @@ def main():
     body = block(source, "void dynamic_state(")
     # (the program in the key is what its write masks are made from: a draw of another program with the same masks is the same
     # state. The word is dyn_pack's argument, which dynamic_state gives it from the draw's program)
-    if ("std::memcpy(raw + atb, &wm_sig, 8);" not in pack or
-            "dyn_pack(s, at, topo, mesh, program_wm_sig(p), df, du, db)" not in body):
+    if ("o.bytes(atb, &wm_sig, 8);" not in pack or
+            "const uint64_t wm_sig = program_wm_sig(p);" not in body or
+            "dyn_inputs(s, at, topo, mesh, wm_sig, o) == cb.dyn_fast.nb && !o.diff" not in body or
+            "dyn_pack(s, at, topo, mesh, wm_sig, df, du, db)" not in body):
         raise SystemExit("dynamic state is remembered by program, not by what the program makes of the write masks")
     if body.index("dyn_same(") > body.index("std::memset(&d, 0"):
         raise SystemExit("dynamic state is built before checking the draw before it")
-    guard = body[:body.index("dyn_same(")]
-    if "cb.dyn_valid" not in guard:
+    guard = re.search(r"const bool may_keep = ([^;]*);", body)
+    if not guard or any(x not in guard[1] for x in ("cb.dyn_valid", "cb.dyn_fast.on", "!jitter_seen", "hooks_gen == hooks_gen")):
         raise SystemExit("a clear's dynamic state is left unset")
+    if body.count("if (may_keep") != 2 or body.count("return keeps();") != 2:
+        raise SystemExit("dynamic state is kept somewhere that does not ask whether it may be")
     fixture = f'''#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -75,6 +81,23 @@ int main() {{
     cfp[0] = -0.f, fp[0] = 0.f;   // (the floats by value, as before: -0 is 0)
     CHECK(dyn_same(fp, 2, up, 2, raw, 2, cfp, cup, craw));
     CHECK(!dyn_same(fp, 0, up, 2, raw, 2, cfp, cup, craw));
+    // (DynPack writes the inputs, DynDiff compares them in place: the same answer, but for -0 and 0, which the copy settles)
+    struct Rec {{ float f[2]; uint32_t u[2]; uint8_t raw[19]; }} was{{}};
+    uint8_t in[19];
+    for (int i = 0; i < 19; i++) in[i] = (uint8_t)(i * 7 + 1);
+    const auto give = [&](auto& o, float f1, uint32_t u1) {{ o.f(0, 1.5f), o.f(1, f1), o.u(0, 3), o.u(1, u1), o.bytes(0, in, 19); }};
+    DynPack pk{{was.f, was.u, was.raw}};
+    give(pk, 0.f, 4);
+    CHECK(was.f[0] == 1.5f && was.u[1] == 4 && !std::memcmp(was.raw, in, 19));
+    const auto differs = [&](float f1, uint32_t u1) {{ DynDiff o{{was.f, was.u, was.raw}}; give(o, f1, u1); return o.diff != 0; }};
+    CHECK(!differs(0.f, 4));
+    CHECK(differs(1.f, 4) && differs(0.f, 4 | 1u << 31) && differs(-0.f, 4));
+    for (int i = 0; i < 19; i++) {{   // (every byte counts: the whole words and the tail)
+        in[i] ^= 0x80;
+        CHECK(differs(0.f, 4));
+        in[i] ^= 0x80;
+    }}
+    CHECK(!differs(0.f, 4));
     std::printf("PASS: the same dynamic state is not built again\\n");
 }}
 '''

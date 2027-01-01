@@ -2098,6 +2098,11 @@ bool handles_unchanged(const uint64_t* have, const uint64_t* next, int n) {
 /// A uniform or storage binding already stored
 bool buf_unchanged(int32_t stage, int32_t index, uint64_t addr, uint64_t size, int32_t nstage, int32_t nindex,
                    uint64_t naddr, uint64_t nsize) {
+#if defined(__x86_64__)
+    // (kept in registers: compared as one 16-byte load, address and size straddled the two stores that had just made the copy of the
+    // op's, and each bind waited for them to reach the cache: 1.7 % of the replay thread at Lookout Landing)
+    asm("" : "+r"(addr), "+r"(size), "+r"(naddr), "+r"(nsize));
+#endif
     return stage == nstage && index == nindex && addr == naddr && size == nsize;
 }
 

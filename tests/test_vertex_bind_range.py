@@ -4,7 +4,11 @@ The driver takes every binding it is handed. A draw whose streams differed from 
 the unused ones with the zero buffer again: 1.1 % of the replay thread on a Steam Deck, in the driver. vertex_bind_range
 gives the bindings that differ from what this command buffer has, and only those are bound.
 
-Runs vertex_bind_range (gpu/vk/draw_key.h, which vk_draw.cpp includes); checks draw() binds its range and still remembers all 16.
+A set that is bound already is not taken apart: vertex_streams_changed names the streams that differ from it, and
+vertex_rebind binds those alone.
+
+Runs vertex_bind_range and vertex_streams_changed (gpu/vk/draw_key.h, which vk_draw.cpp includes); checks draw() binds its range and
+still remembers all 16, and that vertex_rebind remembers what it bound.
 
 python -I -B tests/test_vertex_bind_range.py [--cxx g++] [--headers <Vulkan headers>]
 """
@@ -40,7 +44,18 @@ def main():
     for needle in (ask, bind):
         if needle not in draw:
             raise SystemExit("draw() no longer has: " + needle)
-    if source.count("vkCmdBindVertexBuffers2(") != 1 or "vkCmdBindVertexBuffers2(cmd, 0, 16," in source:
+    rebind = block(source, "bool vertex_rebind(")
+    for needle in ("vkCmdBindVertexBuffers2(cmd, lo, n, b, o, z, st);", "if (lean_bind_stamp() != stamp) return false;",
+                   "cb.vb.b[i] = b[k], cb.vb.o[i] = o[k], cb.vb.z[i] = z[k], cb.vb.s[i] = st[k];",
+                   "cb.vertex_set.raw[i] = s.vbuf[i], cb.vertex_set.raw_stride[i] = s.vstream[i].stride;"):
+        if needle not in rebind:
+            raise SystemExit("vertex_rebind no longer has: " + needle)
+    if "return false" in rebind[rebind.index("vkCmdBindVertexBuffers2("):]:
+        raise SystemExit("vertex_rebind gives up after it has bound")
+    if ("if (!ahv && cb.vertex_set.on && cb.vb_valid && cb.vertex_set.stamp == vstamp && cmd_fast_on()) {" not in draw or
+            not draw.index("cb.vertex_set.raw_from(s);") < draw.index("cb.vertex_set.on = true;")):
+        raise SystemExit("draw() binds only the changed streams over a set that is not known to be bound")
+    if source.count("vkCmdBindVertexBuffers2(") != 2 or "vkCmdBindVertexBuffers2(cmd, 0, 16," in source:
         raise SystemExit("the vertex streams are bound from somewhere that does not ask for the range")
     if not draw.index(ask) < draw.index(bind) < draw.index("std::memcpy(cb.vb.b, vbufs, sizeof vbufs)"):
         raise SystemExit("draw() binds before it asks for the range, or remembers the streams before it binds them")
@@ -88,6 +103,27 @@ int main() {{
     b[0] = buf(1);                                                          // (the first and the last: all 16)
     vertex_bind_range(b, o, z, s, lb, lo, lz, ls, true, &first, &count);
     CHECK(first == 0 && count == 16);
+    // (the streams that changed since the set was bound)
+    struct Range {{ uint64_t address, size; }} r[16], had[16];
+    struct Stream {{ uint32_t stride, divisor; }} st[16];
+    uint32_t hs[16];
+    for (int i = 0; i < 16; i++) r[i] = had[i] = {{0x1000ull * i, 64}}, st[i] = {{12, 0}}, hs[i] = 12;
+    CHECK(vertex_streams_changed(r, had, st, hs) == 0);
+    for (int i = 0; i < 15; i++) {{
+        r[i].address ^= 1ull << 40;   // (a high bit alone)
+        CHECK(vertex_streams_changed(r, had, st, hs) == 1u << i);
+        r[i] = had[i], r[i].size ^= 1ull << 33;
+        CHECK(vertex_streams_changed(r, had, st, hs) == 1u << i);
+        r[i] = had[i], st[i].stride = 16;
+        CHECK(vertex_streams_changed(r, had, st, hs) == 1u << i);
+        st[i].stride = 12, st[i].divisor = 1;   // (the pipeline's)
+        CHECK(vertex_streams_changed(r, had, st, hs) == 0);
+        st[i].divisor = 0;
+    }}
+    r[0].size = 1, st[14].stride = 0;
+    CHECK(vertex_streams_changed(r, had, st, hs) == (1u | 1u << 14));
+    r[0] = had[0], st[14].stride = 12, r[15].address = 5;   // (the zero stream: never the game's)
+    CHECK(vertex_streams_changed(r, had, st, hs) == 0);
     std::puts("vertex bind range: ok");
     return 0;
 }}

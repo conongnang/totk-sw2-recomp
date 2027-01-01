@@ -6109,6 +6109,14 @@ bool bind_depth_compare(VkImageView& view, Texture*& texture, VkFormat format, b
     return false;
 }
 
+/// A write added to the list, a field at a time: as one 64-byte copy it waited for the fields just written into it (2.4 % of the
+/// replay thread at Lookout Landing)
+[[gnu::always_inline]] inline void desc_write_add(std::vector<VkWriteDescriptorSet>& v, const VkWriteDescriptorSet& w) {
+    VkWriteDescriptorSet& d = v.emplace_back();
+    d.sType = w.sType, d.pNext = w.pNext, d.dstSet = w.dstSet, d.dstBinding = w.dstBinding, d.dstArrayElement = w.dstArrayElement;
+    d.descriptorCount = w.descriptorCount, d.descriptorType = w.descriptorType;
+    d.pImageInfo = w.pImageInfo, d.pBufferInfo = w.pBufferInfo, d.pTexelBufferView = w.pTexelBufferView;
+}
 void build_descriptors(const NvnState& s, const Program& p) {
 #ifdef TRACY_ENABLE
     HT_SCOPE_DRAW("build_descriptors");
@@ -6185,7 +6193,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 if (slow_desc_timing()) slow_descriptor(t0, "uniform buffer", d.index + k, out.bufs.back().range);
             }
             w.pBufferInfo = &out.bufs[first];
-            out.writes.push_back(w);
+            desc_write_add(out.writes, w);
         }
         const int sm_mode = (!info.storage_buffers_descriptors.empty() && tex_desc_memo_mode != 0 && !dump_on() &&
                              !watch_prog() && !stats_frame_now())
@@ -6559,7 +6567,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 }
             }
             w.pBufferInfo = &out.bufs[first];
-            out.writes.push_back(w);
+            desc_write_add(out.writes, w);
         }
         auto texel_views = [&](const auto& list, VkDescriptorType type, bool storage) {
             for (const auto& d : list) {
@@ -6577,7 +6585,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     out.views.push_back(bv);
                 }
                 w.pTexelBufferView = &out.views[first];
-                out.writes.push_back(w);
+                desc_write_add(out.writes, w);
             }
         };
         texel_views(info.texture_buffer_descriptors, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, false);
@@ -6634,7 +6642,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 if (draw_overhead_lean::image_unbindable(img, dev.null_descriptor)) out.unbindable_image = true;
                 out.imgs.push_back(img);
                 w.pImageInfo = &out.imgs[first];
-                out.writes.push_back(w);
+                desc_write_add(out.writes, w);
                 continue;
             }
             // (Lichii bd0171f7) A handle table's array: the shader indexes it per pixel with an index it read itself (the game's
@@ -6706,7 +6714,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                     }
                 }
                 w.pImageInfo = &out.imgs[first];
-                out.writes.push_back(w);
+                desc_write_add(out.writes, w);
                 continue;
             }
             uint32_t prev_handle = 0;
@@ -6860,7 +6868,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 }
             }
             w.pImageInfo = &out.imgs[first];
-            out.writes.push_back(w);
+            desc_write_add(out.writes, w);
         }
         for (const auto& d : info.image_descriptors) {
             VkWriteDescriptorSet w = write(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, d.count);
@@ -6896,7 +6904,7 @@ void build_descriptors(const NvnState& s, const Program& p) {
                 out.imgs.push_back({VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL});
             }
             w.pImageInfo = &out.imgs[first];
-            out.writes.push_back(w);
+            desc_write_add(out.writes, w);
         }
     }
 }
@@ -7826,7 +7834,13 @@ struct VertexSet {
     uint64_t addr[16]{};
     uint64_t size[16]{};
     uint32_t stride[16]{};
+    NVNbufferRange raw[16]{};      // (as the game set them, for vertex_streams_changed)
+    uint32_t raw_stride[16]{};
     bool on = false;
+    void raw_from(const NvnState& s) {
+        std::memcpy(raw, s.vbuf, sizeof raw);
+        for (int i = 0; i < 16; i++) raw_stride[i] = s.vstream[i].stride;
+    }
 };
 struct IndexBind {
     uint64_t buffer = 0, offset = 0;
@@ -8357,33 +8371,39 @@ bool desc_stages_match(const DescBound& k, const NvnState& s, const Program& p, 
     return true;
 }
 /// wm_sig: what the draw's program makes of the write masks (program_wm_sig)
-int dyn_pack(const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool mesh, uint64_t wm_sig, float* fp, uint32_t* up,
-             uint8_t* raw) {
-    fp[0] = s.viewport[0][0], fp[1] = s.viewport[0][1], fp[2] = s.viewport[0][2], fp[3] = s.viewport[0][3];
-    fp[4] = s.depth_near, fp[5] = s.depth_far;
-    std::memcpy(fp + 6, s.blend_color, sizeof s.blend_color);
-    fp[10] = s.poly_offset[0], fp[11] = s.poly_offset[1], fp[12] = s.poly_offset[2];
-    up[0] = (uint32_t)s.scissor[0], up[1] = (uint32_t)s.scissor[1], up[2] = (uint32_t)s.scissor[2], up[3] = (uint32_t)s.scissor[3];
-    up[4] = s.stencil_ref[0], up[5] = s.stencil_ref[1];
-    up[6] = s.stencil_value_mask[0], up[7] = s.stencil_value_mask[1];
-    up[8] = s.stencil_mask[0], up[9] = s.stencil_mask[1];
-    up[10] = at.width, up[11] = at.height, up[12] = (uint32_t)at.n, up[13] = (uint32_t)at.depth_format;
-    up[14] = at.depth != nullptr;
-    up[15] = (uint32_t)s.color.blend_en, up[16] = s.chmask.mask;
-    up[17] = (uint32_t)topo, up[18] = mesh ? 1u : 0u;
-    up[19] = s.restart ? 1u : 0u, up[20] = s.raster_discard ? 1u : 0u, up[21] = s.depth_clamp ? 1u : 0u, up[22] = s.ms.a2c ? 1u : 0u;
-    up[23] = (uint32_t)s.poly.cull, up[24] = (uint32_t)s.poly.front, up[25] = (uint32_t)s.poly.mode, up[26] = (uint32_t)s.poly.offset_en;
-    for (int i = 0; i < 8; i++) up[27 + i] = (uint32_t)at.color_format[i];
+/// o: DynPack writes the inputs out, DynDiff asks whether they are the draw before's (draw_key.h)
+template <class Out>
+[[gnu::always_inline]] inline int dyn_inputs(const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool mesh, uint64_t wm_sig, Out& o) {
+    o.f(0, s.viewport[0][0]), o.f(1, s.viewport[0][1]), o.f(2, s.viewport[0][2]), o.f(3, s.viewport[0][3]);
+    o.f(4, s.depth_near), o.f(5, s.depth_far);
+    for (int i = 0; i < 4; i++) o.f(6 + i, s.blend_color[i]);
+    o.f(10, s.poly_offset[0]), o.f(11, s.poly_offset[1]), o.f(12, s.poly_offset[2]);
+    o.u(0, (uint32_t)s.scissor[0]), o.u(1, (uint32_t)s.scissor[1]), o.u(2, (uint32_t)s.scissor[2]), o.u(3, (uint32_t)s.scissor[3]);
+    o.u(4, s.stencil_ref[0]), o.u(5, s.stencil_ref[1]);
+    o.u(6, s.stencil_value_mask[0]), o.u(7, s.stencil_value_mask[1]);
+    o.u(8, s.stencil_mask[0]), o.u(9, s.stencil_mask[1]);
+    o.u(10, at.width), o.u(11, at.height), o.u(12, (uint32_t)at.n), o.u(13, (uint32_t)at.depth_format);
+    o.u(14, at.depth != nullptr);
+    o.u(15, (uint32_t)s.color.blend_en), o.u(16, s.chmask.mask);
+    o.u(17, (uint32_t)topo), o.u(18, mesh ? 1u : 0u);
+    o.u(19, s.restart ? 1u : 0u), o.u(20, s.raster_discard ? 1u : 0u), o.u(21, s.depth_clamp ? 1u : 0u), o.u(22, s.ms.a2c ? 1u : 0u);
+    o.u(23, (uint32_t)s.poly.cull), o.u(24, (uint32_t)s.poly.front), o.u(25, (uint32_t)s.poly.mode), o.u(26, (uint32_t)s.poly.offset_en);
+    for (int i = 0; i < 8; i++) o.u(27 + i, (uint32_t)at.color_format[i]);
     static_assert(sizeof(s.ds) + sizeof(s.blend) + 8 <= 160);
     int atb = 0;
-    std::memcpy(raw + atb, &s.ds, sizeof s.ds);
+    o.bytes(atb, &s.ds, sizeof s.ds);
     atb += (int)sizeof s.ds;
-    std::memcpy(raw + atb, s.blend, sizeof s.blend);
+    o.bytes(atb, s.blend, sizeof s.blend);
     atb += (int)sizeof s.blend;
     // (longshot) what the program makes of the write masks, not the program: draws change program far more often than they change that,
     // and each program change worked the whole state out again)
-    std::memcpy(raw + atb, &wm_sig, 8);
+    o.bytes(atb, &wm_sig, 8);
     return atb + 8;
+}
+int dyn_pack(const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool mesh, uint64_t wm_sig, float* fp, uint32_t* up,
+             uint8_t* raw) {
+    DynPack o{fp, up, raw};
+    return dyn_inputs(s, at, topo, mesh, wm_sig, o);
 }
 
 /// p: the draw's program, for its dynamic write masks
@@ -8409,10 +8429,7 @@ void line_width_draw(VkCommandBuffer cmd, const NvnState& s, VkPrimitiveTopology
 void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, bool mesh, const Program& p) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
     CmdBound& cb = bound();   // (once, as the pass)
-    float df[kDynF];
-    uint32_t du[kDynU];
-    uint8_t db[160];
-    const int nb = dyn_pack(s, at, topo, mesh, program_wm_sig(p), df, du, db);
+    const uint64_t wm_sig = program_wm_sig(p);
     // (longshot) the mods' pipeline hooks (gfx.programs.overridePipeline): a bias by program, which the packed state does not
     // hold, so no fast path while any is listed. One by the targets' shape follows the packed targets: the fast path holds
     // while the hooks' generation is the one its state was made under
@@ -8427,13 +8444,21 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     static thread_local bool jittered_last = false;
     const bool jitter_seen = jittered || jittered_last;
     jittered_last = jittered;
-    if (!jitter_seen && !dump_on() && !(pipeline_hooks && hooks->pipelines_by_program) && cb.dyn_valid && cb.dyn_fast.on &&
-        cb.dyn_fast.hooks_gen == hooks_gen && cb.dyn_fast.nb == nb &&
-        dyn_same(df, kDynF, du, kDynU, db, nb, cb.dyn_fast.fp, cb.dyn_fast.up, cb.dyn_fast.raw)) {
+    const bool may_keep = !jitter_seen && !dump_on() && !(pipeline_hooks && hooks->pipelines_by_program) && cb.dyn_valid && cb.dyn_fast.on && cb.dyn_fast.hooks_gen == hooks_gen;
+    const auto keeps = [&] {   // (the draw before's state stands)
         ps.wm_or |= cb.dyn_fast.wm0, ps.wm_n = cb.dyn_fast.wm_n;   // (the pass trace still sees the masks)
         FINE_N(FC_DYN_FAST, 1);
-        return;
+    };
+    if (may_keep) {
+        DynDiff o{cb.dyn_fast.fp, cb.dyn_fast.up, cb.dyn_fast.raw};
+        if (dyn_inputs(s, at, topo, mesh, wm_sig, o) == cb.dyn_fast.nb && !o.diff) return keeps();
     }
+    float df[kDynF];
+    uint32_t du[kDynU];
+    uint8_t db[160];
+    const int nb = dyn_pack(s, at, topo, mesh, wm_sig, df, du, db);
+    if (may_keep && cb.dyn_fast.nb == nb && dyn_same(df, kDynF, du, kDynU, db, nb, cb.dyn_fast.fp, cb.dyn_fast.up, cb.dyn_fast.raw))
+        return keeps();
     FINE_N(FC_DYN_FULL, 1);
     DynState d;
     std::memset(&d, 0, sizeof d);   // (padding compared too)
@@ -12142,6 +12167,45 @@ static void depth_first_state(VkCommandBuffer cmd, int step) {
 }
 
 #include "ahead_draw.h"   // (RX_VK_DRAW_AHEAD: the packets a helper thread prepares for draw() below)
+/// The streams of `changed` bound again, over a set that is bound whole (vertex_set.on, its stamp now's): false, with nothing bound or
+/// remembered, when one has no buffer or a mirror was made on the way, and draw() binds the set as from nothing
+bool vertex_rebind(VkCommandBuffer cmd, const NvnState& s, CmdBound& cb, uint32_t changed, uint64_t stamp) {
+    const uint32_t lo = (uint32_t)std::countr_zero(changed), n = 32 - (uint32_t)std::countl_zero(changed) - lo;
+    VkBuffer b[16];
+    VkDeviceSize o[16], z[16], st[16];
+    for (uint32_t k = 0; k < n; k++) {
+        const uint32_t i = lo + k;
+        if (!(changed >> i & 1)) {
+            b[k] = cb.vb.b[i], o[k] = cb.vb.o[i], z[k] = cb.vb.z[i], st[k] = cb.vb.s[i];
+            continue;
+        }
+        b[k] = zero_buffer, o[k] = 0, z[k] = 65536, st[k] = 0;
+        if (!s.vbuf[i].address) continue;
+        const uint64_t addr = s.vbuf[i].address, size = std::max<uint64_t>(s.vbuf[i].size, 1);
+        const KeptVertex& kept = kept_vb[i];
+        BufferRef r;
+        if (vertex_bind_reuse(addr, size, stamp, kept.addr, kept.size, kept.stamp, kept.ok)) r = kept.ref;
+        else {
+            r = gpu_buffer_bind(addr, size, false);
+            kept_vb[i] = {addr, size, lean_bind_stamp(), r, r ? 1 : 0};
+        }
+        if (!r) return false;
+        b[k] = r.buffer, o[k] = r.offset, z[k] = s.vbuf[i].size ? s.vbuf[i].size : VK_WHOLE_SIZE, st[k] = s.vstream[i].stride;
+    }
+    if (lean_bind_stamp() != stamp) return false;
+    FINE_N(FC_VBIND, 1);
+    vkCmdBindVertexBuffers2(cmd, lo, n, b, o, z, st);
+    for (uint32_t m = changed; m; m &= m - 1) {
+        const uint32_t i = (uint32_t)std::countr_zero(m), k = i - lo;
+        cb.vb.b[i] = b[k], cb.vb.o[i] = o[k], cb.vb.z[i] = z[k], cb.vb.s[i] = st[k];
+        const bool used = s.vbuf[i].address != 0;
+        cb.vertex_set.addr[i] = used ? s.vbuf[i].address : 0;
+        cb.vertex_set.size[i] = used ? std::max<uint64_t>(s.vbuf[i].size, 1) : 0;
+        cb.vertex_set.stride[i] = used ? s.vstream[i].stride : 0;
+        cb.vertex_set.raw[i] = s.vbuf[i], cb.vertex_set.raw_stride[i] = s.vstream[i].stride;
+    }
+    return true;
+}
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
 #ifdef TRACY_ENABLE
     HT_SCOPE_DRAW("draw");
@@ -13262,19 +13326,24 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     // skipped until the submission or the mirror changes. The whole set, already bound on this command buffer, skips
     // the lookup and the bind)
     const int64_t fine_vertex_t0 = g_fine ? prof_now() : 0;
-    uint64_t vaddr[16]{};
-    uint64_t vsize[16]{};
-    uint32_t vstride_key[16]{};
     const bool ahv = ahu && ahk->vb_ok;
     if (!ahv && ah::vb_ours) ah::vb_ours = false, cb.vb_valid = false, cb.vertex_set.on = false;
     if (ahv) ah::bind_vb(cmd, cb, *ahk);
-    for (int i = 0; !ahv && i < 16; i++) {
-        if (i == 15 || !s.vbuf[i].address) continue;
-        vaddr[i] = s.vbuf[i].address, vsize[i] = s.vbuf[i].size, vstride_key[i] = s.vstream[i].stride;
-    }
     const uint64_t vstamp = lean_bind_stamp();
+    // (the set bound last, with the streams that changed since bound again: nothing else of it is looked at)
+    bool vertex_done = ahv;
+    if (!ahv && cb.vertex_set.on && cb.vb_valid && cb.vertex_set.stamp == vstamp && cmd_fast_on()) {
+        const uint32_t changed = vertex_streams_changed(s.vbuf, cb.vertex_set.raw, s.vstream, cb.vertex_set.raw_stride);
+        vertex_done = !changed || vertex_rebind(cmd, s, cb, changed, vstamp);
+    }
+    uint64_t vaddr[16], vsize[16];
+    uint32_t vstride_key[16];
+    for (int i = 0; !vertex_done && i < 16; i++) {
+        const bool used = i != 15 && s.vbuf[i].address;
+        vaddr[i] = used ? s.vbuf[i].address : 0, vsize[i] = used ? s.vbuf[i].size : 0, vstride_key[i] = used ? s.vstream[i].stride : 0;
+    }
     bool vertex_complete = true;   // (longshot: every stream bound; else a zero_buffer stands in, and a count means nothing)
-    if (!ahv && !vertex_set_same(vstamp, vaddr, vsize, vstride_key, cb.vertex_set.stamp, cb.vertex_set.addr, cb.vertex_set.size,
+    if (!vertex_done && !vertex_set_same(vstamp, vaddr, vsize, vstride_key, cb.vertex_set.stamp, cb.vertex_set.addr, cb.vertex_set.size,
                                  cb.vertex_set.stride, cb.vertex_set.on)) {
         VkBuffer vbufs[16];
         VkDeviceSize voffs[16], vsizes[16], vstrides[16];
@@ -13324,6 +13393,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                 cb.vertex_set.size[i] = used ? (vsize[i] ? vsize[i] : 1) : 0;
                 cb.vertex_set.stride[i] = used ? vstride_key[i] : 0;
             }
+            cb.vertex_set.raw_from(s);
             cb.vertex_set.on = true;
         } else
             cb.vertex_set.on = false;

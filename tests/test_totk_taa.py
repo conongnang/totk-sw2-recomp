@@ -102,7 +102,7 @@ def check_sources():
         raise SystemExit("vk_draw.cpp: a scene camera still read from binding 0 whatever the game")
     dyn = between(draw, "void dynamic_state(VkCommandBuffer cmd", "\n}\n")
     need(dyn, ["const bool jittered = at.depth && temporal_totk_viewport_jitter(at.depth, jitter_px);",
-               "if (!jitter_seen && !dump_on()",
+               "const bool may_keep = !jitter_seen && !dump_on()",
                "if (jittered) [[unlikely]] totk_taa::jitter_viewport(d.vp.x, d.vp.y, jitter_px);"], "dynamic_state")
     if dyn.index("totk_taa::jitter_viewport") < dyn.index("d.vp = {vx, vy + vh"):
         raise SystemExit("dynamic_state: the jitter is applied before the viewport is made")
