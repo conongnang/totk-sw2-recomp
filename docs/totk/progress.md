@@ -17,6 +17,9 @@ finding a later agent needs.
 
 ## Now
 
+- **Issue 41, the Steam Deck at 24 fps with judder: two faults fixed, not yet run on a Deck** (2027-01-01, [branch-deck41.md](branch-deck41.md)). The Render
+  resolution did nothing up to 2560x1440, on any card, and the Deck's CPU and GPU took turns. The game's code is also built with TotK's own profile now, no longer Ocarina of Time's (about 12 %
+  less CPU a frame on the game's threads). **Next**: the reporter's log of a build with both.
 - **The issues of 2026-12-30 and -31, one branch each, all merged on 2026-12-31** (not released, not pushed; the replies are drafts in `work\issues-1231\replies.md`):
   - **35, Hero's Path without its line: fixed and seen** ([branch-path35.md](branch-path35.md)). The path is an NVN quad strip, which had no topology and was left out on every card. It is a triangle strip now.
   - **37, the camera names nothing: fixed and seen** ([branch-photo37.md](branch-photo37.md)). The subject's box on the screen, read back from the GPU, was lost every second frame: its texture shares a

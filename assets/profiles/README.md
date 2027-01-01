@@ -16,22 +16,19 @@ functions in `lifted_hot_*` units at `-O2`, the ones it never saw run in `lifted
 that form when committed). xz -9e: 2.8 MB, 13.8 MB of text; the lift and `longshot-builder dev profile --into` read it as it
 is. How to record it again: docs/dev/reference/build.md, "Record the guest profile".
 
-Recorded: 71,741 of the game's 294,518 functions ran in at least one of:
+Recorded afresh for Tears of the Kingdom (build `6fc84352`) on 2027-01-01; Ocarina of Time's, which this one replaces, matched
+none of its code. 68,291 of the game's functions ran in at least one of five runs (Ryzen 9 9950X3D, RX 9070 XT, Linux), the
+counters cleared once in play except in the last:
 
-1. 2026-11-23, the new builder (`longshot-builder build --guest-profile generate`, #2286 at 851ee3f6), NVIDIA GeForce
-   RTX 3090, Linux, Ryzen 9 7900X, headless: the six scenes of the old hot list, dev.py ab's hyrule-field,
-   hyrule-field-adult, market, kakariko, deku-tree and fire-temple, each from the Kokiri start save, the counters
-   cleared once in play, then the teleport and 90 s in the scene. 43,333 functions ran.
-2. 2026-11-22, the same PC, an earlier build of the new lifter: the same six scenes, boot and loading included. 71,601
-   functions ran; every one still matches this build's code.
+1. Lookout Landing: walking, the camera, attacks, the inventory.
+2. Hyrule Field's East Post Ruins: the same, and a fight.
+3. Kakariko Village, walking.
+4. A sky island, the dive from it, and a Game Over.
+5. The boot, the title and a load.
 
-- Measured with it, the never-run functions at `-O0` then: a first build 124 s against 183 s with them at `-O1` (all
-  24 threads); in ten areas, seven of them not in the recording, fps, 1 % lows and the game's CPU time a frame the same
-  within 1 %. They are built at `-O1` since, in a form that is cheaper to compile
-  (docs/dev/reference/build.md, "Build times").
-- Not yet: a Windows recording, the areas past the six scenes. A new area can spend a few % of its work in functions
-  the six scenes never ran (4 % for the Deku Tree, against the other five); they are compiled without its
-  branch weights until a recording covers them.
+- Measured at Lookout Landing, 4 cores and 8 threads, uncapped, three runs each in turn: 149.8 -> 154.2 fps, the game's threads
+  2.86 -> 2.59 cores (about 12 % less of their CPU time a frame).
+- Not yet: the Depths, shrines and temples, bosses, Ultrahand and vehicles, a Windows recording. What only they run is built as never run.
 
 ## longshot_vk.profdata.xz: the renderer's
 
