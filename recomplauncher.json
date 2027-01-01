@@ -82,6 +82,25 @@
         }
       },
       {
+        "id": "fsr4",
+        "label": "AMD FSR 4",
+        "note": "Downloads AMD's FSR 4 files during the build so the in-game menu offers FSR 4. Never share the game folder.",
+        "gpu": "amd",
+        "os": [
+          "windows"
+        ],
+        "args": [
+          "--upscaler",
+          "fsr4",
+          "--accept-licenses",
+          "amd"
+        ],
+        "license": {
+          "name": "AMD FSR SDK license",
+          "url": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/license.md"
+        }
+      },
+      {
         "id": "xess",
         "label": "Intel XeSS",
         "note": "Downloads Intel's XeSS library during the build so the in-game menu offers XeSS, made for Intel Arc graphics. Never share the game folder.",
@@ -233,6 +252,34 @@
       }
     },
     {
+      "id": "vsync",
+      "label": "V-Sync",
+      "help": "Whether a frame waits for the display's refresh. On never tears; Off has the least delay and can tear.",
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "vsync": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "vsync": "0"
+      }
+    },
+    {
       "id": "framegen",
       "label": "Frame generation",
       "help": "Makes extra frames between the game's own for smoother motion. It adds a little input delay, and fast motion can show artifacts.",
@@ -313,6 +360,76 @@
       }
     },
     {
+      "id": "fps_cap",
+      "label": "Game frame rate cap",
+      "help": "Limits the frames the game itself draws; generated frames come on top. Above 60 is experimental: some cutscenes and bosses can misbehave.",
+      "choices": [
+        {
+          "label": "Uncapped",
+          "set": {
+            "frame_rate_cap": "8"
+          }
+        },
+        {
+          "label": "30",
+          "set": {
+            "frame_rate_cap": "1"
+          }
+        },
+        {
+          "label": "40",
+          "set": {
+            "frame_rate_cap": "10"
+          }
+        },
+        {
+          "label": "45",
+          "set": {
+            "frame_rate_cap": "0"
+          }
+        },
+        {
+          "label": "60 (the console's)",
+          "set": {
+            "frame_rate_cap": "2"
+          }
+        },
+        {
+          "label": "90",
+          "set": {
+            "frame_rate_cap": "3"
+          }
+        },
+        {
+          "label": "120",
+          "set": {
+            "frame_rate_cap": "4"
+          }
+        },
+        {
+          "label": "144",
+          "set": {
+            "frame_rate_cap": "5"
+          }
+        },
+        {
+          "label": "165",
+          "set": {
+            "frame_rate_cap": "6"
+          }
+        },
+        {
+          "label": "240",
+          "set": {
+            "frame_rate_cap": "7"
+          }
+        }
+      ],
+      "defaults": {
+        "frame_rate_cap": "2"
+      }
+    },
+    {
       "id": "resolution",
       "label": "Resolution",
       "help": "How sharp the 3D is drawn. Auto lets the game lower it when the graphics card is busy.",
@@ -381,6 +498,82 @@
       }
     },
     {
+      "id": "upscaler",
+      "label": "Upscaler",
+      "help": "What scales the 3D up to the output resolution. DLSS, FSR 4 and XeSS need their tick at setup and a card that runs them; without that the game uses its own.",
+      "choices": [
+        {
+          "label": "Game's own",
+          "set": {
+            "dlss": "0"
+          }
+        },
+        {
+          "label": "NVIDIA DLSS",
+          "set": {
+            "dlss": "1"
+          }
+        },
+        {
+          "label": "NVIDIA DLAA",
+          "set": {
+            "dlss": "2"
+          }
+        },
+        {
+          "label": "AMD FSR 3.1",
+          "set": {
+            "dlss": "3"
+          }
+        },
+        {
+          "label": "AMD FSR 4",
+          "set": {
+            "dlss": "4"
+          }
+        },
+        {
+          "label": "AMD FSR 4 Native AA",
+          "set": {
+            "dlss": "5"
+          }
+        },
+        {
+          "label": "Off (no upscaling)",
+          "set": {
+            "dlss": "6"
+          }
+        },
+        {
+          "label": "Intel XeSS",
+          "set": {
+            "dlss": "7"
+          }
+        },
+        {
+          "label": "Intel XeSS Native AA",
+          "set": {
+            "dlss": "8"
+          }
+        },
+        {
+          "label": "Snapdragon GSR 2",
+          "set": {
+            "dlss": "9"
+          }
+        },
+        {
+          "label": "MAKO Scaler",
+          "set": {
+            "dlss": "10"
+          }
+        }
+      ],
+      "defaults": {
+        "dlss": "0"
+      }
+    },
+    {
       "id": "upscaling",
       "label": "Upscaling",
       "help": "The filter that scales the picture to your window. Lanczos is the sharpest.",
@@ -440,6 +633,190 @@
       ],
       "defaults": {
         "sharpness": "0"
+      }
+    },
+    {
+      "id": "anisotropic",
+      "label": "Anisotropic filtering",
+      "help": "Keeps the ground and walls sharp at a slant. If dotted or coloured lines show on the ground, try Game's, the console's own.",
+      "choices": [
+        {
+          "label": "Game's",
+          "set": {
+            "anisotropic_filtering": "0"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "anisotropic_filtering": "1"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "anisotropic_filtering": "2"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "anisotropic_filtering": "3"
+          }
+        },
+        {
+          "label": "16x",
+          "set": {
+            "anisotropic_filtering": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "anisotropic_filtering": "4"
+      }
+    },
+    {
+      "id": "shadow_resolution",
+      "label": "Shadow resolution",
+      "help": "Pixels a side of the sun's shadow map. Higher is sharper near you, for more graphics card time. Applies after a restart.",
+      "choices": [
+        {
+          "label": "Game's",
+          "set": {
+            "totk_shadow_resolution": "0"
+          }
+        },
+        {
+          "label": "1024",
+          "set": {
+            "totk_shadow_resolution": "1"
+          }
+        },
+        {
+          "label": "1536",
+          "set": {
+            "totk_shadow_resolution": "2"
+          }
+        },
+        {
+          "label": "2048",
+          "set": {
+            "totk_shadow_resolution": "3"
+          }
+        },
+        {
+          "label": "3072",
+          "set": {
+            "totk_shadow_resolution": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "totk_shadow_resolution": "3"
+      }
+    },
+    {
+      "id": "shadow_distance",
+      "label": "Shadow distance (%)",
+      "help": "How far the sharpest shadows reach, in percent of the game's. Further makes near shadows softer. Applies after a restart.",
+      "slider": {
+        "key": "totk_shadow_range",
+        "min": 50,
+        "max": 400,
+        "step": 25,
+        "format": "%d"
+      },
+      "defaults": {
+        "totk_shadow_range": "100"
+      }
+    },
+    {
+      "id": "grass_distance",
+      "label": "Grass distance (%)",
+      "help": "How far grass is drawn, in percent of the game's, for more graphics card time. Applies after a restart.",
+      "slider": {
+        "key": "totk_grass_range",
+        "min": 100,
+        "max": 200,
+        "step": 25,
+        "format": "%d"
+      },
+      "defaults": {
+        "totk_grass_range": "100"
+      }
+    },
+    {
+      "id": "draw_distance",
+      "label": "Draw distance",
+      "help": "How far rocks, trees and ruins are drawn. 50% and 70% are for a PC that is too slow. Applies after a restart.",
+      "choices": [
+        {
+          "label": "50%",
+          "set": {
+            "totk_draw_distance": "5"
+          }
+        },
+        {
+          "label": "70%",
+          "set": {
+            "totk_draw_distance": "4"
+          }
+        },
+        {
+          "label": "Game's",
+          "set": {
+            "totk_draw_distance": "0"
+          }
+        },
+        {
+          "label": "120%",
+          "set": {
+            "totk_draw_distance": "1"
+          }
+        },
+        {
+          "label": "135%",
+          "set": {
+            "totk_draw_distance": "2"
+          }
+        },
+        {
+          "label": "150%",
+          "set": {
+            "totk_draw_distance": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "totk_draw_distance": "0"
+      }
+    },
+    {
+      "id": "hdr",
+      "label": "HDR",
+      "help": "For an HDR display, with HDR on in the system's display settings. Native is the game's own HDR; Expanded brightens its SDR picture.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "hdr": "0"
+          }
+        },
+        {
+          "label": "Expanded",
+          "set": {
+            "hdr": "1"
+          }
+        },
+        {
+          "label": "Native (the game's)",
+          "set": {
+            "hdr": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "hdr": "0"
       }
     },
     {
@@ -612,6 +989,72 @@
       ],
       "defaults": {
         "mouse_camera": "1"
+      }
+    },
+    {
+      "id": "touchpad_map",
+      "label": "Touchpad opens the map",
+      "help": "A click anywhere on a DualSense or DualShock 4 touchpad opens the map.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "touchpad_map_pause": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "touchpad_map_pause": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "touchpad_map_pause": "0"
+      }
+    },
+    {
+      "id": "touchpad_mouse",
+      "label": "Touchpad moves the mouse",
+      "help": "Linux only. Off: a DualSense or DualShock 4 touchpad doesn't move the mouse while the game is in front.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "touchpad_mouse": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "touchpad_mouse": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "touchpad_mouse": "0"
+      }
+    },
+    {
+      "id": "dualsense_triggers",
+      "label": "DualSense triggers: bow and shield",
+      "help": "R2 gets heavier as you draw the bow, and L2 pushes back as you raise your shield.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "totk_dualsense_triggers": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "totk_dualsense_triggers": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "totk_dualsense_triggers": "0"
       }
     }
   ],

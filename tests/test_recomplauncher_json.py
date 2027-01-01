@@ -10,6 +10,7 @@ builder/crates/longshot-builder's recomplauncher_s_build_step_is_a_command_line_
 Run with: python -I tests/test_recomplauncher_json.py
 """
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -28,7 +29,8 @@ class RecompLauncherJsonTests(unittest.TestCase):
         for folder in mod_manifest.folders(ROOT / "game" / "mods"):
             for s in mod_manifest.read(folder).get("settings", []):
                 decls[s["id"]] = s
-        keys = {key for setting in manifest["settings"] for choice in setting["choices"] for key in choice["set"]}
+        keys = {key for setting in manifest["settings"] for choice in setting.get("choices", [])
+                for key in choice["set"]} | {s["slider"]["key"] for s in manifest["settings"] if "slider" in s}
         self.assertTrue(keys)
         self.assertEqual(keys - set(decls), set())
         # (each value one its setting takes, as the old files' lines have it: a choice's index, a toggle's 0 or 1, a
@@ -47,9 +49,14 @@ class RecompLauncherJsonTests(unittest.TestCase):
             elif kind == "slider":
                 self.assertTrue(d["min"] <= n <= d["max"], key)
         for setting in manifest["settings"]:
-            for choice in setting["choices"]:
+            for choice in setting.get("choices", []):
                 for key, text in choice["set"].items():
                     check(key, text)
+            if "slider" in setting:   # (a slider's: the row's own range and step, written as a whole number)
+                slider = setting["slider"]
+                row = decls[slider["key"]]
+                self.assertEqual([slider[k] for k in ("min", "max", "step")], [row[k] for k in ("min", "max", "step")])
+                self.assertEqual((row["type"], slider["format"]), ("slider", "%d"))
             for key, text in setting.get("defaults", {}).items():
                 self.assertIn(key, decls, setting["id"])
                 if decls[key].get("codec") != "size":
@@ -179,6 +186,19 @@ class RecompLauncherJsonTests(unittest.TestCase):
             self.assertEqual(args[0::2], ["--upscaler", "--accept-licenses"], option["id"])
             self.assertIn(args[1], ("dlss", "fsr4", "xess"))
             self.assertIn(args[3], ("nvidia", "amd", "intel"))
+
+    def test_every_upscaler_of_the_builder_has_its_tick(self):
+        # (an upscaler the builder can fetch and no tick asks for is one RecompLauncher's players never get: FSR 4 until
+        # 2027-01-01. Its licence is the page of the commit the builder fetches from)
+        src = ROOT / "builder" / "crates" / "build-driver" / "src"
+        names = set(re.findall(r'Upscaler::\w+ => "(\w+)",', (src / "options.rs").read_text(encoding="utf-8")))
+        self.assertEqual(names, {"dlss", "fsr4", "xess"})
+        options = {o["args"][1]: o for o in json.loads((ROOT / "recomplauncher.json").read_text(encoding="utf-8"))
+                   ["prepare"]["options"] if o["args"][0] == "--upscaler"}
+        self.assertEqual(set(options), names)
+        commit = re.search(r'const FSR_REPO[^=]*=\s*\(\s*"[^"]+",\s*"([0-9a-f]{40})"',
+                           (src / "runtimes.rs").read_text(encoding="utf-8")).group(1)
+        self.assertIn(commit, options["fsr4"]["license"]["url"])
 
     def test_one_program_players_start(self):
         # (RecompLauncher's "Recomp Standards": ship one program and keep it the one players start; it builds the game
