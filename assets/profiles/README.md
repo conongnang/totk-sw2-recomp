@@ -13,22 +13,24 @@ since (a game update, an ExeFS patch) takes none of its counts. Every build lift
 functions in `lifted_hot_*` units at `-O2`, the ones it never saw run in `lifted_cold_*` units at `-O1`. Its text is
 `longshot-guest-profile 1 build <the game's main module's build id>`, then `f <entry> <code hash> <entries>`,
 `b <block> <count>` and `t <block> <taken count>` lines: addresses, hashes and counts only (each line checked against
-that form when committed). xz -9e: 2.8 MB, 13.8 MB of text; the lift and `longshot-builder dev profile --into` read it as it
+that form when committed). xz -9e: 3.4 MB; the lift and `longshot-builder dev profile --into` read it as it
 is. How to record it again: docs/dev/reference/build.md, "Record the guest profile".
 
 Recorded afresh for Tears of the Kingdom (build `6fc84352`) on 2027-01-01; Ocarina of Time's, which this one replaces, matched
-none of its code. 68,291 of the game's functions ran in at least one of five runs (Ryzen 9 9950X3D, RX 9070 XT, Linux), the
-counters cleared once in play except in the last:
+none of its code. 83,601 of the game's functions ran in at least one of the recordings (Ryzen 9 9950X3D, RX 9070 XT, Linux):
 
 1. Lookout Landing: walking, the camera, attacks, the inventory.
 2. Hyrule Field's East Post Ruins: the same, and a fight.
-3. Kakariko Village, walking.
+3. Kakariko Village, walking, twice.
 4. A sky island, the dive from it, and a Game Over.
 5. The boot, the title and a load.
+6. A shrine, Gerudo Town, the Hebra snow, and the abilities, a scripted run each.
+7. 18 minutes played by hand, by the user, through the regions: 81,859 functions ran in this one.
 
-- Measured at Lookout Landing, 4 cores and 8 threads, uncapped, three runs each in turn: 149.8 -> 154.2 fps, the game's threads
-  2.86 -> 2.59 cores (about 12 % less of their CPU time a frame).
-- Not yet: the Depths, shrines and temples, bosses, Ultrahand and vehicles, a Windows recording. What only they run is built as never run.
+- Measured with 1 to 5 at Lookout Landing, 4 cores and 8 threads, uncapped, three runs each in turn: 149.8 -> 154.2 fps, the
+  game's threads 2.86 -> 2.59 cores (about 12 % less of their CPU time a frame). 6 and 7 change nothing there (129.6 and 130.0
+  million instructions a frame, one run each): they are for the other places.
+- Not yet: a Windows recording.
 
 ## longshot_vk.profdata.xz: the renderer's
 
@@ -40,38 +42,11 @@ compiler that can't read it builds the renderer without it.
 One profile for every build for now. It ages rather than breaks: a function changed since the recording is compiled as
 if there were no profile, the rest keep theirs. Record it again before a release, and when the renderer has changed much.
 
-Recorded: the 2026-11-14 profile below merged with a 2026-12-06 one, `llvm-profdata merge` (LLVM 23.1.5). A function
-keeps a record for each shape it had, so the build takes the one that matches its code: the new recording's for what
-changed since, the old one's for what did not (the compute fallback's draw path among them). One record of the old
-(`fg_start`, vk_dlss.cpp) conflicted and was left out.
+Recorded on Tears of the Kingdom on 2027-01-01, in place of Ocarina of Time's of 2026-11-14 and 2026-12-06: recordings 6 and 7
+above, merged with `llvm-profdata merge` (LLVM 23.1.1). AMD Radeon RX 9070 XT (RADV, mesh shaders run as compute), Linux,
+Ryzen 9 9950X3D.
 
-2026-12-06, main 7a014436, NVIDIA GeForce RTX 3090, Linux, Ryzen 9 7900X: seven `dev.py ab` scenes (market,
-hyrule-field, kakariko, kokiri-forest, deku-tree, lake-hylia, lost-woods), 1280x720 native, uncapped, each from the
-scene's save after the warm-up, 60 s measured, the counters written every 15 s (~3 min a scene). Against the 2026-11-14
-profile alone, the renderer of that day had changed under it: 410 functions' shapes differed, 4,709 had no record,
-31.6 % of the counted edges matched. Measured, the Market, `dev.py ab` A/B/A/B of 60 s against main: 720p 135.0 -> 143.0
-fps (+6.0 %), 1 % low +4.4 %; 4K 89.7 -> 93.9 fps (+4.7 %), 1 % low +4.5 %; the Fire Temple (not recorded), 720p, no
-difference (-0.1 %, within the spread).
-
-The 2026-11-14 profile: three sessions of an `RX_VK_PGO=gen` renderer; 1,744 of the renderer's functions ran in at least
-one of them:
-
-1. 2026-11-14, main 0caf0618, NVIDIA GeForce RTX 3090 (mesh shaders), Linux, Ryzen 9 7900X: one session, counters
-   cleared once Kokiri Forest had loaded and written at the end of the Market walk (Kokiri Forest standing, the
-   teleport, the Market walk). 1,660 functions ran.
-2. 2026-11-14, main 5d3ecc78, AMD Radeon RX 580 (RADV POLARIS10, no mesh shaders: the compute fallback), Linux,
-   i7-9700K: child Link from the opening through the debug teleport's overworld destinations, each loaded, a few
-   seconds standing, the camera turned, a short run (532 s; Hyrule Castle and Gerudo Fortress, adult only, did not
-   teleport). 1,573 functions ran.
-3. The same PC and build: the dungeons and Desert Colossus the same way (265 s; the Spirit Temple did not teleport).
-   1,581 functions ran.
-
-Recordings 2 and 3 add 76 functions recording 1 never ran, among them the compute fallback's draw path
-(`fallback_record`, `fallback_buffers`, `fallback_task_groups`, `fallback_pipelines_ready` in vk_draw.cpp).
-
-- Compiler: the Linux builder's clang (LLVM 23.1.5), so C++ standard library names are libstdc++'s: Windows builds
-  (llvm-mingw, libc++) match the renderer's own functions and leave the library's out
-- Not yet: a Windows recording, adult Link's areas, the pipeline tour's full route
-- Measured with recording 1 alone (the 3090, from the Market save, 3 sessions each, median frame): standing 13.53 /
-  13.49 / 13.70 ms without, 12.96 / 13.37 / 12.94 ms with; running in the square 15.89 / 16.13 / 15.73 ms without,
-  15.13 / 15.67 / 15.52 ms with: about -4 to -5 % standing and -3 % running. The merged profile is not measured yet.
+- Compiler: the Linux builder's clang, so C++ standard library names are libstdc++'s: Windows builds (llvm-mingw, libc++)
+  match the renderer's own functions and leave the library's out.
+- Measured at Lookout Landing, held to 60 fps, one run each: the renderer's threads 70.0 -> 65.4 million instructions a frame.
+- Not yet: an NVIDIA or Intel card (their own paths, and DLSS, are compiled as never run or without a profile), a Windows recording.

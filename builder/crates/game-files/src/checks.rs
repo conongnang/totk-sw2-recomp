@@ -298,8 +298,8 @@ pub fn damaged_note(done: &[romfs::StandIn]) -> String {
     let n = done.len();
     let too_many = n > romfs::MOST_STAND_INS;
     let mut lines = vec![format!(
-        "Your game dump is incomplete: {n} game file{} in it {} damaged (a complete dump is about 23.8 GB, an incomplete one \
-         23.3 GB). {} Dump the game again for the original files:",
+        "Your game dump is incomplete: {n} game file{} in it {} damaged (a complete dump of Tears \
+         of the Kingdom is about 19.5 GB). {} Dump the game again for the original files:",
         if n == 1 { "" } else { "s" },
         if n == 1 { "is" } else { "are" },
         if too_many {
