@@ -480,7 +480,7 @@ help = "On Linux a DualSense or DualShock 4 touchpad also works as a mouse. Off:
 store = "options"
 presetExempt = true
 abi = ["host"]
-place = { tab = "controls", section = "controller", order = 100 }
+place = { tab = "controls", section = "controller", order = 97 }
 
 [[settings]]
 id = "hookshot_deep_fire"

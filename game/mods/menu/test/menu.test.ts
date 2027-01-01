@@ -114,9 +114,10 @@ const isRecording = (k: string) => k === "stop_playback" || k === "last_recordin
  *  set by `started` below. */
 let onWindows = false;
 
-/** The rows hidden here: TotK's own (`hideWhen = "!game.totk"`: the fake game is not TotK), and, off Windows, the
- *  Keyboard layout's. */
-const hiddenHere = (d: Decl): boolean => d.hideWhen === "!game.totk" || (d.hideWhen === "os.windows == 0" && !onWindows);
+/** The rows hidden here: TotK's own (`hideWhen = "!game.totk"`: the fake game is not TotK), off Windows the
+ *  Keyboard layout's, and on Windows Touchpad moves the mouse. */
+const hiddenHere = (d: Decl): boolean => d.hideWhen === "!game.totk" || (d.hideWhen === "os.windows == 0" && !onWindows)
+  || (d.hideWhen === "os.windows == 1" && onWindows);
 
 /** The focus keys a tab or page of the layout should have, in its order: its rows (each one the renderer has), its
  *  links; the empty recordings line while the fake host has no recordings. */
@@ -472,7 +473,7 @@ const PLACED: Record<string, readonly string[]> = {
     "# general", "> controls_page", "camera_speed", "disable_camera_centering", "sprint", "# controller",
     "controller_in_background", "stick_dead_zone", "stick_range", "invert_camera_x", "invert_camera_y", "invert_aim_x",
     "invert_aim_y", "ocarina_controls", "vibration",
-    "rumble_strength", "test_vibration", "dualsense_hd_haptics", "totk_dualsense_triggers", "dualsense_hd_triggers", "dualsense_light_bar", "touchpad_map_pause", "hookshot_deep_fire", "hookshot_cancel", "touchpad_mouse", "> motion", "dualsense_crisp_notes", "rumble_low_boost", "xbox_rumble_direct", "xbox_rumble_detail", "xbox_rumble_accents", "xbox_trigger_mix",
+    "rumble_strength", "test_vibration", "dualsense_hd_haptics", "totk_dualsense_triggers", "dualsense_hd_triggers", "dualsense_light_bar", "touchpad_map_pause", "touchpad_mouse", "hookshot_deep_fire", "hookshot_cancel", "> motion", "dualsense_crisp_notes", "rumble_low_boost", "xbox_rumble_direct", "xbox_rumble_detail", "xbox_rumble_accents", "xbox_trigger_mix",
     "controller_menu_button",
     "# keyboard_mouse", "keyboard", "mouse_camera", "menu_mouse", "talk_mouse", "mouse_sensitivity", "mouse_aim_sensitivity",
     "invert_mouse_vertical",
