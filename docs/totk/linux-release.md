@@ -51,7 +51,7 @@ terminal alone, and ended. Any X11 desktop without that library does the same; W
 **Not run on Linux yet**, as the PC it was written on has none: the packages' download, the loader and the window check. The tests cover the order of
 loading, the packages' reading and the copies; the loader's Linux part was type-checked, and the check's script tried with stand-ins for the X
 server and the AppImage (one good case, three faulty). The next release's Linux job is the first real run, and stops the release if the window does not open.
-After it, comment `/retest` on the catalog's pull request. Its remarks about names (`linux` in the file's name, `totk-sw2-recomp` for the
+**v0.8.0 passed there on 2026-12-31** (tested again on the pull request; its picture shows the setup window), and the pull request waits for the catalog's maintainer. Its remarks about names (`linux` in the file's name, `totk-sw2-recomp` for the
 entry) fail nothing and are left.
 
 ## Known limits

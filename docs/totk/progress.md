@@ -17,6 +17,10 @@ finding a later agent needs.
 
 ## Now
 
+- **Main has GitHub's 22 commits of 2027-01-01** (issues 40 and 41, the DualSense, Linux; written on the Linux PC), and builds and runs on Windows with them: run
+  `resync-0101`, Lookout Landing, 60 fps, 0 skipped draws, the picture right. Not checked here: what those commits changed for a DualSense.
+- **Longshot and TotK Recomp read again** (2027-01-01, to Longshot `f322a623b` and TotK Recomp `934ff4c1`): [upstream-2027-01-01.md](upstream-2027-01-01.md), ranked, **none
+  taken yet**. Eight small faults that are in this fork too; for the Steam Deck first `RX_VK_FRAGMENT_PIN=lanes`, which needs no code, in the reporter's hands. Nothing for issues 21 and 33.
 - **Issue 41, the Steam Deck at 24 fps with judder: three faults fixed, not yet run on a Deck** (2027-01-01, [branch-deck41.md](branch-deck41.md)). The Render
   resolution did nothing up to 2560x1440, on any card, and the Deck's CPU and GPU took turns. On slow frames Link jumped a step
   back and forth against the camera without the render thread (30 to 48 times in 500 frames, none with it): Auto has it from 2 cores now. **Left**: the
@@ -24,7 +28,7 @@ finding a later agent needs.
   less CPU a frame on the game's threads). The renderer's profile is TotK's too, and Draw distance goes down to 70 and 50 %: on two
   cores 98.9 -> 113.2 fps at Lookout Landing, 119.8 with the distances at half. Then shorter spins on Linux and fewer stalls: about 7 % fewer cycles a frame, about
   3 % more frames on two cores. **Next**: the decals' one-draw passes, for a weak GPU; the reporter's log of a build with all of it.
-- **The issues of 2026-12-30 and -31, one branch each, all merged on 2026-12-31** (not released, not pushed; the replies are drafts in `work\issues-1231\replies.md`):
+- **The issues of 2026-12-30 and -31, one branch each, all merged on 2026-12-31 and released the same day in v0.8.0**, the last version of the year (each was answered; 34 to 39 are closed, 21 and 33 wait for their reporters' tests):
   - **35, Hero's Path without its line: fixed and seen** ([branch-path35.md](branch-path35.md)). The path is an NVN quad strip, which had no topology and was left out on every card. It is a triangle strip now.
   - **37, the camera names nothing: fixed and seen** ([branch-photo37.md](branch-photo37.md)). The subject's box on the screen, read back from the GPU, was lost every second frame: its texture shares a
     4 KB page with a buffer the CPU writes. Very likely issue 31's second report as well, where "no fault of ours found" was the verdict; not checked with that reporter. The scene to check it: `work\issues-1231\i37\horse.ps1`.
