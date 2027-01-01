@@ -53,7 +53,8 @@ Built once with everything in (`abd04071d`), and run three times on Windows, RX 
   The load list's button guide stands in the bar at the bottom edge. The shop and the options were not opened.
 
 Every check that reads a changed file: 463, of which 455 passed. `test_frame_wait_bounds` and `test_pipeline_cache_save` ran into a time limit
-beside two game builds and pass alone. The other six fail on main (`298ae6158`) in the same way: `test_bc_storage_views`,
+beside two game builds and pass alone. The other six fail on main (`298ae6158`) in the same way when they are
+started by name; a whole run of `run_all.py` skips them here, as they are for Linux or ask for a GPU: `test_bc_storage_views`,
 `test_linux_driver_fault_guard`, `test_driver_env_choose`, `test_readback_wait_bounded`, `test_pipeline_tour`, `test_sandbox_linux`.
 
 ## Not checked
