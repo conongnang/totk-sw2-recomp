@@ -773,7 +773,7 @@ struct DevicePolicy {
     // The preparation's workers in play (policy_rule::program_workers_in_play). No switch. Read (vk_draw.cpp prepare_run)
     unsigned program_workers_in_play = 2;
     // Threaded rendering's Auto by the cores the process may use alone (threaded_rendering.h auto_picks): the recorder
-    // thread at any count, the render thread from 4 cores. The menu still turns Auto off where the mode is not safe on the run (the capture
+    // thread at any count, the render thread from 2 cores. The menu still turns Auto off where the mode is not safe on the run (the capture
     // off, ...), and without buffer-pool mirrors keeps only the recorder thread (without_mirrors), which these flags do not
     // say. Site (gpu/vk/settings/), step 7
     bool threaded_auto_render = false, threaded_auto_recorder = false;

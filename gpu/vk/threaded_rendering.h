@@ -9,7 +9,7 @@
 //          the recorder thread (what RX_VK_RECORDER=thread gives) together, whatever the CPU
 //   Auto   (the default) decided from the physical cores among the logical processors the process may run on (its
 //          affinity mask, not the PC's count; a core with two usable SMT siblings counts once: vk_progcache.cpp usable_cores,
-//          cores_of below). The recorder thread runs whatever the count; the render thread from kAutoCores (4).
+//          cores_of below). The recorder thread runs whatever the count; the render thread from kAutoCores (2).
 //          Where buffer-pool mirrors are absent (integrated GPUs where !f.discrete(), or buffer_mirrors=Off), the render
 //          thread stays off at any count (without_mirrors()) and the recorder thread runs alone with serial replay.
 //          Both stay off where the mode is not safe, whatever the CPU (the caller says so: the capture off, RX_VK_LOW_SPEC,
@@ -66,7 +66,7 @@ namespace mkwvk::threaded {
 
 enum { AUTO = 0, ON = 1, OFF = 2 };   // (the row's values, in V-Sync's order: Auto, On, Off)
 
-/// THE GATE: Auto's one switch. True: Auto follows the rule below (its tiers by cores, and off where unsafe), so a PC with 4
+/// THE GATE: Auto's one switch. True: Auto follows the rule below (its tiers by cores, and off where unsafe), so a PC with 2
 /// cores for the game runs the render thread and the recorder thread by default. False: Auto is Off
 /// everywhere and the row changes nobody's default; nothing else needs to change to turn Auto off again. Still open with it
 /// on: the game's large GPU-written tables (Hyrule Field's culling tables) can be read a frame old behind the game.
@@ -77,7 +77,13 @@ constexpr bool kAutoEnabled = true;
 /// were +22 % on a mask of 4 cores and 8 threads and +13 % on 4 of 4 (the tables above). The count follows the process's
 /// affinity mask, not the PC's cores: a 4-core, 8-thread CPU held to 2 cores' 4 siblings counts 2. Where the core masks
 /// cannot be read, usable_cores counts logical processors instead (its fallback, older than this tier)
-constexpr unsigned kAutoCores = 4;
+///
+/// (totk, issue 41) 2, not 4: TotK writes part of a frame's data (where Link is, against the camera) after it has submitted and
+/// presented the frame, then signals the event the frame's work waits for. The serial replay's present lets that work go without
+/// the signal, and where the signal came first it does not, so on a slow PC the picture changed between the data before and after:
+/// Link jumped a step against the camera, back and forth (48 times in 500 frames on 2 cores held to one core's time). The render
+/// thread holds the present until the signal: none, at the same rate (38.3 fps against 38.2; docs/totk/branch-deck41.md)
+constexpr unsigned kAutoCores = 2;
 enum class Why {
     On,                 // the row says On
     Off,                // the row says Off

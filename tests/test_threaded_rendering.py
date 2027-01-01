@@ -4,7 +4,7 @@ the rule, the count and the readers, plus source checks; no game, no GPU.
 
 The rule is one function every reader shares: On is the render thread and the recorder thread together, Off neither, and
 Auto picks by the physical cores among the logical processors the process may run on (a core's SMT siblings counted
-once): the recorder thread at every count, the render thread beside it from 4. Where buffer-pool mirrors are absent
+once): the recorder thread at every count, the render thread beside it from 2 (TotK, issue 41). Where buffer-pool mirrors are absent
 (integrated GPUs or RX_VK_MIRROR=0), without_mirrors() keeps the render thread off and the recorder thread runs alone
 with serial replay. The tiers were
 three on 18 Nov 2026 (a Ryzen 9 9950X3D with SMT off held
@@ -128,11 +128,11 @@ static std::string line_of(const Choice& c, unsigned cores, unsigned cpus, const
 int main() {
     // (the row's values, in V-Sync's order)
     CHECK(AUTO == 0 && ON == 1 && OFF == 2);
-    // (Auto's tier: the render thread and the recorder thread from 4 cores, 22 Nov; fewer off)
-    CHECK(kAutoCores == 4);
+    // (Auto's tier: the render thread and the recorder thread from 2 cores (TotK, issue 41); fewer off)
+    CHECK(kAutoCores == 2);
     for (unsigned cores = 0; cores <= 256; cores++) {
         const Choice c = auto_picks(cores);
-        if (cores < 4) CHECK(same(c, false, true, Why::AutoFewCores));
+        if (cores < 2) CHECK(same(c, false, true, Why::AutoFewCores));
         else CHECK(same(c, true, true, Why::AutoBothThreads));
     }
     // (the render thread never without the recorder thread; Auto picked the render thread exactly in its tier)
@@ -153,8 +153,8 @@ int main() {
                 CHECK(same(choose(ON, cores, unsafe, gate), true, true, Why::On));
                 CHECK(same(choose(OFF, cores, unsafe, gate), false, false, Why::Off));
             }
-    // (Auto with the gate on: both threads from 4 cores, 4 and 5 among them; the recorder thread alone below)
-    for (const unsigned cores : {0u, 1u, 2u, 3u}) CHECK(same(choose(AUTO, cores, false, true), false, true, Why::AutoFewCores));
+    // (Auto with the gate on: both threads from 2 cores; the recorder thread alone below)
+    for (const unsigned cores : {0u, 1u}) CHECK(same(choose(AUTO, cores, false, true), false, true, Why::AutoFewCores));
     for (const unsigned cores : {4u, 5u, 6u, 7u, 8u, 11u, 12u, 16u, 64u})
         CHECK(same(choose(AUTO, cores, false, true), true, true, Why::AutoBothThreads));
     // (not safe: off in Auto's render-thread tier, and below it)
@@ -166,11 +166,11 @@ int main() {
             CHECK(same(choose(AUTO, cores, unsafe, false), false, false, Why::AutoGate));
     // (a value that is none of the row's: Auto)
     CHECK(choose(7, 4, false, true).why == Why::AutoBothThreads && choose(-1, 64, false, true).why == Why::AutoBothThreads);
-    CHECK(choose(7, 3, false, true).why == Why::AutoFewCores);
+    CHECK(choose(7, 1, false, true).why == Why::AutoFewCores);
     CHECK(choose(-1, 64, false, false).why == Why::AutoGate);
     // (as built: the gate is on, so Auto is its rule)
     CHECK(kAutoEnabled);
-    CHECK(same(choose(AUTO, 3, false), false, true, Why::AutoFewCores));
+    CHECK(same(choose(AUTO, 1, false), false, true, Why::AutoFewCores));
     CHECK(same(choose(AUTO, 4, false), true, true, Why::AutoBothThreads));
     CHECK(same(choose(AUTO, 5, false), true, true, Why::AutoBothThreads));
     CHECK(same(choose(AUTO, 6, false), true, true, Why::AutoBothThreads));
@@ -200,7 +200,7 @@ int main() {
         CHECK(cores_of(deck, 4, ~0ull) == 4);
         CHECK(same(choose(AUTO, cores_of(deck, 4, 0xFF), false, true), true, true, Why::AutoBothThreads));
         CHECK(same(choose(AUTO, cores_of(deck, 4, 0x55), false, true), true, true, Why::AutoBothThreads));
-        CHECK(same(choose(AUTO, cores_of(deck, 4, 0x0F), false, true), false, true, Why::AutoFewCores));
+        CHECK(same(choose(AUTO, cores_of(deck, 4, 0x0F), false, true), true, true, Why::AutoBothThreads));
         uint64_t linux_smt[8];   // (8 cores, 16 threads, Linux's numbering: a core's siblings i and i + 8)
         for (int i = 0; i < 8; i++) linux_smt[i] = 1ull << i | 1ull << (i + 8);
         CHECK(cores_of(linux_smt, 8, 0xFFFF) == 8 && cores_of(linux_smt, 8, 0x000F) == 4 && cores_of(linux_smt, 8, 0x0F0F) == 4);
@@ -252,7 +252,7 @@ int main() {
         fake_mask = 0x1F, fake_cpus = 5;
         CHECK(usable_cores() == 5 && same(choose(AUTO, usable_cores(), false, true), true, true, Why::AutoBothThreads));
         fake_mask = 0x7, fake_cpus = 3;
-        CHECK(usable_cores() == 3 && same(choose(AUTO, usable_cores(), false, true), false, true, Why::AutoFewCores));
+        CHECK(usable_cores() == 3 && same(choose(AUTO, usable_cores(), false, true), true, true, Why::AutoBothThreads));
         fake_mask = 0x3F, fake_cpus = 6;
         CHECK(usable_cores() == 6 && same(choose(AUTO, usable_cores(), false, true), true, true, Why::AutoBothThreads));
         fake_mask = 0xFF, fake_cpus = 8;
@@ -266,7 +266,7 @@ int main() {
     CHECK(line_of(choose(OFF, 16, false), 16, 16, nullptr) == "Off");
     CHECK(line_of(choose(AUTO, 4, false, false), 4, 8, nullptr) ==
           "Auto: off (Auto is turned off in this build; 4 cores of 8 logical processors, its rule is the render thread and "
-          "the recorder thread from 4 cores)");
+          "the recorder thread from 2 cores)");
     CHECK(line_of(choose(AUTO, 8, true), 8, 8, "RX_VK_DUMP") == "Auto: off (not safe on this run: RX_VK_DUMP)");
     CHECK(line_of(Choice{false, false, Why::AutoUnsafe}, 6, 12, "the buffer pools have no mirrors") ==
           "Auto: off (not safe on this run: the buffer pools have no mirrors)");
@@ -280,8 +280,8 @@ int main() {
           "Auto: the recorder thread only (8 cores of 16 logical processors; the render thread off: the buffer pools have no mirrors)");
     CHECK(line_of(without_mirrors(choose(AUTO, 8, false)), 8, 16, nullptr) ==
           "Auto: the recorder thread only (8 cores of 16 logical processors; the render thread off: ?)");
-    CHECK(line_of(choose(AUTO, 2, false), 2, 4, nullptr) ==
-          "Auto: the recorder thread only (2 cores of 4 logical processors; the render thread from 4 cores)");
+    CHECK(line_of(choose(AUTO, 1, false), 1, 2, nullptr) ==
+          "Auto: the recorder thread only (1 cores of 2 logical processors; the render thread from 2 cores)");
     CHECK(line_of(choose(AUTO, 4, false), 4, 8, nullptr) ==
           "Auto: on, the render thread and the recorder thread (4 cores of 8 logical processors)");
     CHECK(line_of(choose(AUTO, 5, false), 5, 5, nullptr) ==
@@ -337,13 +337,14 @@ AUTO, ON, OFF = 0, 1, 2                     # (the row's values)
 SPLIT = -2                                  # (not a row's value: the fixture's row with the render thread alone)
 # (the row's setting, cores, unsafe, mirrored, the environment's switches; then the render thread, the recorder's mode, refused)
 READER_CASES = [
-    (AUTO, 2, 0, 1, {}, 0, THREAD, 0),
-    (AUTO, 3, 0, 1, {}, 0, THREAD, 0),
-    (AUTO, 4, 0, 1, {}, 1, THREAD, 0),      # (both threads from 4 cores)
+    (AUTO, 1, 0, 1, {}, 0, THREAD, 0),
+    (AUTO, 2, 0, 1, {}, 1, THREAD, 0),      # (both threads from 2 cores: TotK, issue 41)
+    (AUTO, 3, 0, 1, {}, 1, THREAD, 0),
+    (AUTO, 4, 0, 1, {}, 1, THREAD, 0),
     (AUTO, 5, 0, 1, {}, 1, THREAD, 0),
     (AUTO, 6, 0, 1, {}, 1, THREAD, 0),
     (AUTO, 16, 0, 1, {}, 1, THREAD, 0),
-    (AUTO, 3, 0, 0, {}, 0, THREAD, 0),      # (no mirrors, <4 cores: recorder thread alone)
+    (AUTO, 3, 0, 0, {}, 0, THREAD, 0),      # (no mirrors, 3 cores: recorder thread alone)
     (AUTO, 4, 0, 0, {}, 0, THREAD, 0),      # (no mirrors, 4 cores, e.g. Steam Deck: recorder thread alone)
     (AUTO, 5, 0, 0, {}, 0, THREAD, 0),      # (no mirrors, 5 cores: recorder thread alone)
     (AUTO, 6, 0, 0, {}, 0, THREAD, 0),      # (no mirrors, 6+ cores: recorder thread alone)
@@ -360,7 +361,7 @@ READER_CASES = [
     (AUTO, 4, 0, 1, {"RX_VK_RECORDER": "thread"}, 1, THREAD, 0),
     (AUTO, 4, 0, 1, {"RX_VK_RECORDER": "off"}, 1, REC_OFF, 0),   # (the way back for a 4-core PC the new Auto does not suit)
     (AUTO, 5, 0, 1, {"RX_VK_RECORDER": "0"}, 1, REC_OFF, 0),
-    (AUTO, 3, 0, 1, {"RX_VK_RECORDER": "thread"}, 0, THREAD, 0),
+    (AUTO, 3, 0, 1, {"RX_VK_RECORDER": "thread"}, 1, THREAD, 0),
     (AUTO, 6, 0, 1, {"RX_VK_RECORDER": "sync"}, 1, SYNC, 0),
     (AUTO, 6, 0, 1, {"RX_VK_RECORDER": "off"}, 1, REC_OFF, 0),
     (AUTO, 6, 0, 1, {"RX_VK_RECORDER": "defer"}, 1, DEFER, 0),
@@ -426,8 +427,8 @@ GATES = ("RX_VK_CAPTURE", "RX_VK_LOW_SPEC", "RX_VK_DUMP", "RX_VK_BENCH")
 CHOICE_CASES = [
     (AUTO, 4, 1, {}, 1, 1, 1, "Auto: on, the render thread and the recorder thread (4 cores of 8 logical processors)"),
     (AUTO, 5, 1, {}, 1, 1, 1, "Auto: on, the render thread and the recorder thread (5 cores of 10 logical processors)"),
-    (AUTO, 3, 1, {}, 0, 1, 0, "Auto: the recorder thread only (3 cores of 6 logical processors; "),
-    (AUTO, 3, 0, {}, 0, 1, 0, "Auto: the recorder thread only (3 cores of 6 logical processors; "),   # (the mirrors asked only for the render thread)
+    (AUTO, 1, 1, {}, 0, 1, 0, "Auto: the recorder thread only (1 cores of 2 logical processors; "),
+    (AUTO, 1, 0, {}, 0, 1, 0, "Auto: the recorder thread only (1 cores of 2 logical processors; "),   # (the mirrors asked only for the render thread)
     (AUTO, 4, 0, {}, 0, 1, 1, "Auto: the recorder thread only (4 cores of 8 logical processors; the render thread off: the buffer pools have no mirrors)"),   # (the Deck, 4-core iGPU)
     (AUTO, 5, 0, {}, 0, 1, 1, "Auto: the recorder thread only (5 cores of 10 logical processors; the render thread off: the buffer pools have no mirrors)"),
     (AUTO, 6, 0, {}, 0, 1, 1, "Auto: the recorder thread only (6 cores of 12 logical processors; the render thread off: the buffer pools have no mirrors)"),
@@ -722,10 +723,10 @@ BROKEN = [
      "return {true, false, Why::AutoFewCores};", "rule"),
     ("the recorder thread without the render thread", "rule", "return {true, true, Why::AutoBothThreads};",
      "return {false, true, Why::AutoBothThreads};", "rule"),
-    ("both threads from 6 cores, 18 Nov's threshold", "rule", "constexpr unsigned kAutoCores = 4;",
+    ("both threads from 6 cores, 18 Nov's threshold", "rule", "constexpr unsigned kAutoCores = 2;",
      "constexpr unsigned kAutoCores = 6;", "rule"),
-    ("both threads from 3 cores", "rule", "constexpr unsigned kAutoCores = 4;", "constexpr unsigned kAutoCores = 3;", "rule"),
-    ("the old threshold, both threads from 12", "rule", "constexpr unsigned kAutoCores = 4;",
+    ("both threads from 3 cores", "rule", "constexpr unsigned kAutoCores = 2;", "constexpr unsigned kAutoCores = 3;", "rule"),
+    ("the old threshold, both threads from 12", "rule", "constexpr unsigned kAutoCores = 2;",
      "constexpr unsigned kAutoCores = 12;", "rule"),
     ("auto_picked false in Auto's tier", "rule", "{ return c.why == Why::AutoBothThreads; }", "{ return c.why == Why::On; }",
      "rule"),
@@ -769,12 +770,12 @@ BROKEN = [
      "Off with fewer or when", "source"),
     ("the switch table with the recorder off below 4 cores", "docs", "fewer, the recorder thread alone", "fewer, Off",
      "source"),
-    ("the settings page with the render thread's tier", "settings", "both threads with 4 or more, the recorder thread alone with",
+    ("the settings page with the render thread's tier", "settings", "both threads with 2 or more, the recorder thread alone with",
      "both threads with 6 or more, the render thread alone with 4 or 5, the recorder thread alone with", "source"),
-    ("the switch table with the render thread's tier", "docs", "4 or more cores, the render thread and the recorder thread, as On; fewer",
+    ("the switch table with the render thread's tier", "docs", "2 or more cores, the render thread and the recorder thread, as On; fewer",
      "6 or more cores, the render thread and the recorder thread, as On; 4 or 5, the render thread alone; fewer", "source"),
     ("the recorder's switch with a core threshold", "switches", "thread for On and for Auto where the run is safe",
-     "thread for On and for Auto from 4 physical cores", "source"),
+     "thread for On and for Auto from 2 physical cores", "source"),
     # (each of Auto's safety gates dropped with its text kept: the menu's own code, run)
     ("the capture's gate dropped", "menu", "capture && atoi(capture) == 0 ?", "false && capture && atoi(capture) == 0 ?",
      "choice"),

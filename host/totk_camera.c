@@ -45,6 +45,7 @@
 #include "game_host.h"
 #include "../game/game.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -782,10 +783,37 @@ void hos_totk_free_step(FreeCam *f, double dt, uint64_t axes, int height, const 
     f->pos[1] += height * dist;
 }
 
+/* (HOS_TOTK_MOTION_TRACE=<csv>, diagnostic) Every update of a camera component: the time, the component, its eye and target (the
+   target follows Link), the frame's step as the host gives it now and the global 30 Hz ratio the engine holds (build
+   6fc84352's 0x83b8c438): whether Link, the camera and the step move evenly (docs/totk/branch-deck41.md) */
+static void motion_trace(uint64_t cam) {
+    static FILE *f;
+    static int state;   /* (0 not asked, 1 on, 2 off) */
+    if (state == 2) return;
+    lock();
+    if (!state) {
+        const char *path = getenv("HOS_TOTK_MOTION_TRACE");
+        f = path && *path && hos_game_is_totk() ? fopen(path, "w") : NULL;
+        state = f ? 1 : 2;
+        if (f) fputs("ns,cam,ex,ey,ez,tx,ty,tz,vsyncs,ratio\n", f);
+    }
+    if (f) {
+        double eye[3], target[3];
+        float vsyncs, ratio;
+        const uint32_t bits = __atomic_load_n(&hos_frame_vsyncs_bits, __ATOMIC_RELAXED);
+        read3(cam + 0xe8, eye), read3(cam + 0x110, target);
+        memcpy(&vsyncs, &bits, 4), memcpy(&ratio, GP(0x83b8c438), 4);
+        fprintf(f, "%lld,%llx,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", (long long)hos_now_ns(), (unsigned long long)cam, eye[0], eye[1],
+                eye[2], target[0], target[1], target[2], vsyncs, ratio);
+    }
+    unlock();
+}
+
 /* (totk.freeCamera, before f_80700120's ldr x8, [x19, #0x18]: the camera component in x19) */
 int hos_site_totk_free_camera(Ctx *c) {
     const uint64_t cam = c->x[19];
     const int on = free_camera_row();
+    if (cam) motion_trace(cam);
     if ((!on && !fc.n) || !cam) return 0;   /* (the common case) */
     const int64_t now = hos_now_ns();
     lock();

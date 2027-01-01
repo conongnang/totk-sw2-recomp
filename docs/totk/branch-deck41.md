@@ -72,7 +72,38 @@ another program running beside it does not disturb.
   profile over much code. Page walks for code are 24,000 a frame, under 1 % of the time, so huge pages for the code were not built.
 - **Ruled out**: `-mtls-dialect=gnu2` for the renderer's 1,379 `__tls_get_addr` calls (2.6 % of the render thread). glibc's lazy path for it did not save the
   vector registers (bug 31372, fixed in 2.40), and players have older ones.
-- The render thread on two cores, forced on: no gain (87.6 and 85.7 against 88.2 and 87.5 fps, with another game running). All the CPU is in use there.
+- The render thread on two cores gives no frame rate (87.6 and 85.7 against 88.2 and 87.5 fps, with another game running): all the CPU is in use there.
+  It is on all the same, for the picture (the next section).
+
+## Link jumping back and forth on slow frames
+
+The user, playing a low-end PC made of this one: a bounce "like high ping", and Link gone for a frame in a fall. He is not gone: the user saw
+that he is moved along his way. Against the camera he is a step of the game further on; in a free fall at 60 m/s that is out of the picture.
+
+- **Cause.** TotK submits and presents a frame whose work waits for an event, writes the last of its data, then signals the event from the CPU.
+  The serial replay (no render thread) makes the present push that work past its wait, so it reads the data from before. On a slow PC the signal
+  sometimes comes first, and the work reads the data from after. Each change between the two is a jump. The render thread holds the present until the signal.
+  Link's place went with the order of signal and submit in nearly every frame looked at (a trace of them, since taken out, beside `HOS_TOTK_MOTION_TRACE`).
+- **Fix.** Auto has the render thread from 2 cores (`kAutoCores`, 4 before). v0.8.0 has the fault on a Deck as well: without mirrors it had no render
+  thread at any count. Whether it is the judder in the reporter's video is not known.
+
+| Link falling under the glider, the last 500 pictures, jumps of 3 pixels or more at 480x270 | Jumps | Frames a second |
+|---|---|---|
+| 2 cores held to one core's time, the serial replay | 48 | 38.2 |
+| The same, the render thread | 0 | 38.3 |
+| 4 cores held to one core's time, v0.8.0 as a Deck ran it (no mirrors, no render thread) | 30 | 35.6 |
+| The same, this branch | 0 | 40.7 |
+| 8 cores, not held (60 fps) | 0 | 60.0 |
+
+- Running sideways at Lookout Landing (4 slowed cores, 22 to 25 fps) a tracker counted 26 jumps out and back in v0.8.0 and 6 here. It is a rough count: the
+  two of the 6 that were looked at are Link's arms and legs, no jump.
+- **Left: the stamina wheel** is 4 to 6 pixels off for a single frame, 1 to 6 times in 500, on slow frames only, with the render thread and without. Cause not
+  found; no order of events goes with it.
+- **Left: PCs without buffer mirrors** (integrated GPUs other than a handheld's on RADV) still have the serial replay, and so the fault. So does Threaded rendering Off.
+- **Ruled out**: occlusion counts, late readbacks, the measured frame step, the virtual cores, and the game's controller going between 1 and 2 vsyncs (each
+  turned off or held: he still jumped).
+- **Tried and taken out**: a period that follows what the PC holds, for the pacing and the step. Pictures hardly more even (8.6 against 9.1 ms from one
+  interval to the next) for 36.2 against 41.1 fps.
 
 ## Not known
 

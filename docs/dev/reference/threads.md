@@ -19,7 +19,7 @@ in [switches.md](switches.md).
 | Thread | Named | Its job |
 |---|---|---|
 | The game's threads | the game's own (main thread, Presentation Thread, job threads) | Record NVN command streams into guest memory. At each submit the host takes the capture of the pages written since the last one and hands the render thread a job (`submit_q`); a present is a job too, handed over after the main thread's CPU signal for its frame |
-| Render thread | `mkw_vk replay` (`replay_thread_main`) | Runs the jobs in hand-over order: the memory work (mirror syncs, write-backs), the replay of each command buffer into recordings, every queue submit (with the recorder thread, each part's submit decided here and made there), the frame's copy into the window. Off (Threaded rendering Off, or Auto under 4 cores, without buffer-pool mirrors or where its mode is not safe): the replay runs on the game's submitting thread instead |
+| Render thread | `mkw_vk replay` (`replay_thread_main`) | Runs the jobs in hand-over order: the memory work (mirror syncs, write-backs), the replay of each command buffer into recordings, every queue submit (with the recorder thread, each part's submit decided here and made there), the frame's copy into the window. Off (Threaded rendering Off, or Auto under 2 cores, without buffer-pool mirrors or where its mode is not safe): the replay runs on the game's submitting thread instead |
 | Recorder thread | `mkw_vk recorder` (`vk_recorder.h` `Recorder::loop`) | Makes the driver's `vkCmd*` calls the replay thread packed into its ring, in order, then each part's two `vkEndCommandBuffer` and its `vkQueueSubmit2`, while the replay goes on into the next part ([the hand-off by part](#the-hand-off-by-part)). Threaded rendering On, or Auto where its mode is safe, at any core count (`RX_VK_RECORDER`) |
 | Draw-ahead helper (on with 6 or more physical cores; `RX_VK_DRAW_AHEAD=0`: off) | `mkw_vk draw ahead` (`vk_replay.cpp` `ahead_main`, `ahead.h`) | Beside each replay, walks the same command stream up to 510 draws ahead with the state alone and prepares each plain draw: its program, pipeline, descriptors, vertex and index buffers. No Vulkan calls. The render thread takes a prepared draw while everything it was read against still holds, and makes the draw itself otherwise. It runs on a fast core that is neither the render thread's nor a recorder's pinned one (`ahead_core.h`: logical processors 12 and 13 on an i7-13700). Whatever frees or rebuilds a texture or a pool holds the helper off with an `AheadHold` first, never with `pools_mu` taken |
 | Presenter | `mkw_vk presenter` (`presenter_loop`) | Waits for the copy's fence, then makes the present. On every PC |
@@ -31,10 +31,10 @@ the texture threads.
 ## Who records
 
 One thread replays every command buffer. Where Auto's mode is safe (the capture on: `settings/settings.cpp` `threaded_choice`), the
-recorder thread makes the driver's calls for it, at any core count. The render thread runs beside it from 4 cores
+recorder thread makes the driver's calls for it, at any core count. The render thread runs beside it from 2 cores
 (`threaded::kAutoCores`) with the buffer pools mirrored, as a discrete GPU's are by default. With fewer cores, or when only
 buffer-pool mirrors are absent (integrated GPUs other than the Steam Deck's, or `buffer_mirrors=Off`), the render thread stays
-off and the recorder thread runs alone with serial replay. The recorder thread below 4 cores is not measured.
+off and the recorder thread runs alone with serial replay. TotK needs the render thread for its picture, not only for speed: the serial replay shows Link a step off against the camera on slow frames (issue 41, `kAutoCores`).
 
 - **The recorder thread** (`RX_VK_RECORDER=thread`) takes the replay's Vulkan calls as packets through a ring and makes
   them in order. It was removed on 2026-11-19 and brought back the same day: without it the render thread makes every one
