@@ -2111,6 +2111,9 @@ bool buf_unchanged(int32_t stage, int32_t index, uint64_t addr, uint64_t size, i
 // them (kStopOp), for the log's line every 120 frames
 std::atomic<int64_t> st_mc_stops[mesh_conv::kStops];
 std::atomic<int64_t> st_mc_stop_ops[64];
+// (the game has made an indirect mesh draw: no scan before the first, which is then converted at the draw itself, as a draw no batch
+// holds is. TotK makes none, and each scan reads every op's head up to the next barrier: 1 % of the replay thread)
+std::atomic<bool> mesh_indirect_seen{false};
 thread_local const uint8_t* mesh_rescan_at = nullptr;   // (the op the last scan ended at, with mesh draws after it: replay())
 /// Right after a barrier of the game's (the pass ended, a full barrier recorded), or right after the op that ended the scan
 /// before with indirect mesh draws after it (a counter's report, an event's wait, a dispatch, a copy: replay() once the op is
@@ -2119,7 +2122,7 @@ thread_local const uint8_t* mesh_rescan_at = nullptr;   // (the op the last scan
 /// game's)
 void mesh_conv_at_barrier(VkCommandBuffer cmd, const uint8_t* next, const uint8_t* end, bool after_op = false) {
     mesh_rescan_at = nullptr;
-    if (!mesh_conv_batching()) return mesh_conv_batch(cmd, nullptr, 0);
+    if (!mesh_indirect_seen.load(std::memory_order_relaxed) || !mesh_conv_batching()) return mesh_conv_batch(cmd, nullptr, 0);
     // (records no GPU write to buffer memory in stream order: state, binds, draws (one whose program writes memory drops the
     // batch as it is drawn: vk_draw.cpp), attachment clears (images), uniform updates (kept in the replay's list, written to
     // memory at the recording's end), counters' resets, render conditions (read on the CPU))
@@ -2956,6 +2959,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const TurfActor
         }
         case NOP_DRAW_MESH: {
             const auto d = payload<nvn_p_draw_mesh>(a, avail);
+            if (d.indirect && !mesh_indirect_seen.load(std::memory_order_relaxed)) mesh_indirect_seen.store(true, std::memory_order_relaxed);
             static int logged_mesh;   // (counted only while it logs, as mesh_program_locked's)
             if (logged_mesh < 8 && ++logged_mesh)
                 logf("vk: mesh draw kind %d: %d %d %d, indirect %#llx count %#llx max %d stride %d", d.kind, d.x, d.y,
@@ -3098,12 +3102,16 @@ void maybe_split(VkCommandBuffer& cmd) {
             part_adaptive_check.mismatches.fetch_add(1, std::memory_order_relaxed);
     }
     if (++part_work < need || !rec_cur || rec_parts + 1 >= kMaxParts || dump_on()) return;
-    const bool ceiling = part_work >= kPartMax;
+    // (the later parts are worth a cut from kPartMax draws only, so they look for the pass's end from there on: their ceiling is
+    // twice that. With both at kPartMax each ended where it was, 11 of a frame's 15 inside a pass at Lookout Landing)
+    static const bool late_wait = env_on_or("RX_VK_PART_LATE_PASS_END", 1);
+    const int64_t last = late_wait && need >= kPartMax ? 2 * kPartMax : kPartMax;
+    const bool ceiling = part_work >= last;
     if (!ceiling && draw_pass_open()) return;   // (the next place the game ends its pass)
     (ceiling ? part_st.ceiling : part_st.at_pass_end)++;
     if ((part_st.ceiling + part_st.at_pass_end) % 20000 == 0)
         logf("vk: a submission's parts ended: %lld where the game had ended its render pass, %lld at %lld draws",
-             (long long)part_st.at_pass_end, (long long)part_st.ceiling, (long long)kPartMax);
+             (long long)part_st.at_pass_end, (long long)part_st.ceiling, (long long)last);
     if (part_ends_before_draw()) {   // (at the next plain draw: replay(). The submission's end comes first when none follows)
         part_end_wanted = true;
         return;

@@ -5594,7 +5594,9 @@ void texture_ahead_gone(const nvn_tex* t) {
     std::lock_guard lk(ahead_mu);
     ahead_queue.gone(t->gpu);
 }
+static std::atomic<int64_t> last_frame_draws{0};   // (texture_frame: a light frame is the time for malloc_trim)
 void texture_ahead_frame(int64_t draws) {
+    last_frame_draws.store(draws, std::memory_order_relaxed);
     kinds_file_frame();
     if (!ahead_on()) return;
     // (the texture_ahead_us setting, RX_VK_TEX_AHEAD_MS in microseconds: 0 Auto, else n + 1)
@@ -8424,22 +8426,43 @@ void texture_frame(uint64_t completed) {
         // line says what the arenas hold)
         // (every 1800 presents, or every 600 while Linux memory pressure is on so long as the last trim gave at least 16 MB back
         // or free arena bytes grew by 64 MB since it: mallinfo2 walks every free chunk of every arena with its lock held)
+        // (in play, the 1800 presents' look is put off to the next light frame unless linux_pressure::trim_due says it cannot wait)
         {
             static std::atomic<bool> busy{false};
             static std::atomic<uint64_t> last_unreturned_mb{0};
             const bool log_malloc = frame_no % 1800 == 0;
             const bool check_malloc = log_malloc || (linux_pressed && frame_no % 600 == 0);
-            if (check_malloc && !busy.exchange(true)) {
+            static const bool may_defer = env_on_or("RX_VK_TRIM_PRESSURE_ONLY", 1) && settings_start().malloc_trim_mb <= 0;
+            static std::atomic<bool> deferred{false};
+            static std::atomic<uint64_t> trim_base{0};   // (trim_due's base_bytes)
+            const bool light = last_frame_draws.load(std::memory_order_relaxed) < texture_ahead::kLightDraws;
+            if ((check_malloc || (light && deferred.load(std::memory_order_relaxed))) && !busy.exchange(true)) {
                 const bool pressed_now = linux_pressed;
-                jobs_push([log_malloc, pressed_now] {
+                const bool ask = may_defer && !pressed_now && !light;
+                const bool look = deferred.exchange(false) || log_malloc;
+                const uint64_t avail_res = linux_avail_reserve(), commit_res = commit_reserve();
+                jobs_push([log_malloc = look, pressed_now, ask, avail_res, commit_res] {
+                    PROCESS_MEMORY_COUNTERS_EX pm0{};
+                    pm0.cb = sizeof pm0;
+                    K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0);
+                    if (ask) {
+                        uint64_t avail = 0, swap = 0;
+                        bool has_swap = true;
+                        const bool have = linux_pressure::read_meminfo(&avail, &swap, nullptr, nullptr, &has_swap);
+                        const uint64_t base = trim_base.load(std::memory_order_relaxed);
+                        if (!linux_pressure::trim_due(have, avail, swap, has_swap, avail_res, commit_res, pm0.PrivateUsage, base)) {
+                            if (!base || pm0.PrivateUsage < base) trim_base.store(pm0.PrivateUsage, std::memory_order_relaxed);
+                            deferred = true;
+                            busy = false;
+                            return;
+                        }
+                    }
                     static const uint64_t trim_mb = settings_start().malloc_trim_mb > 0 ? (uint64_t)settings_start().malloc_trim_mb - 1 : 192;   // (0 Auto, else n + 1)
                     const uint64_t threshold_mb = pressed_now && trim_mb > 64 ? 64 : trim_mb;
                     const struct mallinfo2 a = mallinfo2();
                     const uint64_t free_mb = (uint64_t)(a.fordblks >> 20);
                     const uint64_t prev_unreturned = last_unreturned_mb.load(std::memory_order_relaxed);
-                    PROCESS_MEMORY_COUNTERS_EX pm0{};
-                    pm0.cb = sizeof pm0;
-                    K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0);
+                    trim_base.store(pm0.PrivateUsage, std::memory_order_relaxed);
                     if (log_malloc)
                         logf("vk: malloc: %llu MB in arenas (%llu MB in use, %llu MB free, %llu MB of it at the tops), %llu MB mapped",
                              (unsigned long long)(a.arena >> 20), (unsigned long long)(a.uordblks >> 20), (unsigned long long)free_mb,
@@ -8458,6 +8481,7 @@ void texture_frame(uint64_t completed) {
                         const uint64_t priv_saved_mb = before_mb > after_mb ? before_mb - after_mb : 0;
                         const uint64_t sys_saved_mb = (avail1 + swap1) > (avail0 + swap0) ? ((avail1 + swap1) - (avail0 + swap0)) >> 20 : 0;
                         const uint64_t saved_mb = std::max(priv_saved_mb, sys_saved_mb);
+                        trim_base.store(pm1.PrivateUsage, std::memory_order_relaxed);
                         last_unreturned_mb.store(saved_mb < 16 ? now_free_mb : 0, std::memory_order_relaxed);
                         logf("vk: malloc_trim: %llu MB free in the arenas now, the process's private memory %llu -> %llu MB (%.0f ms)",
                              (unsigned long long)now_free_mb, (unsigned long long)before_mb, (unsigned long long)after_mb,

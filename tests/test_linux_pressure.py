@@ -69,6 +69,8 @@ def check_source():
           "|| linux_entered_pressure)) {",   # (every idle arena as the pressure begins)
           "const bool log_malloc = frame_no % 1800 == 0;",
           "const bool check_malloc = log_malloc || (linux_pressed && frame_no % 600 == 0);",
+          'env_on_or("RX_VK_TRIM_PRESSURE_ONLY", 1) && settings_start().malloc_trim_mb <= 0;',
+          "if (!linux_pressure::trim_due(",
           "textures' budget is not cut on a discrete GPU",
           "vk: memory pressure on Linux:"])
     if frame.index("linux_pressure::read_meminfo") > frame.index("vram_compact::rule_target(total_bytes, size_budget, rule_budget)"):

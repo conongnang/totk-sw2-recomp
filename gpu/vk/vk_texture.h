@@ -24,7 +24,19 @@ namespace mkwvk {
 struct PackImage;   // (longshot: a texture pack's image, vk_texture.cpp; texture_pack.h)
 
 struct Texture {
+    // (first, and together: what texture_touch_quick reads and writes, for every texture of every draw. They lay in six cache lines
+    // of this struct's 900 bytes, and the replay thread waited for each: some 25,000 touches a frame at Lookout Landing)
     VkImage image = VK_NULL_HANDLE;
+    uint64_t last_frame = 0;  // the present it was last used in (the cache's age)
+    uint64_t last_value = 0;  // the timeline value of the last submission that used it
+    uint32_t checked_epoch = 0;
+    std::atomic<uint8_t> sieve_visited{0}; // (longshot) SIEVE (NSDI 2024) revisited bit: atomic for parallel recording fast path
+    bool uploaded = false;    // from guest memory, as of upload_gen
+    bool gpu_written = false; // the GPU rendered, copied or stored into it: the image is the content
+    bool only_cleared = false; // (longshot) all the GPU did was clear it: what the CPU writes after still counts (a font cache's glyphs)
+    bool released = false;    // its texture was finalized after the GPU wrote it: CPU writes count again
+    bool freed_listed = false;     // (finalized by the game and listed by blocks_hash: its image may serve a new texture)
+    bool reuse_retire = false;     // (its image served one: it goes at the next texture_frame unless used again first)
     VmaAllocation allocation = nullptr;
     VkFormat format = VK_FORMAT_UNDEFINED;   // the image's own format (views may be others of its class)
     VkImageType type = VK_IMAGE_TYPE_2D;
@@ -63,7 +75,6 @@ struct Texture {
     nvn_texlayout L{};
     int nvn_format = 0;       // the format it was made for
     // contents
-    bool uploaded = false;    // from guest memory, as of upload_gen
     uint64_t upload_gen = 0;
     uint64_t retry_frame = 0;   // (longshot) an image whose upload failed: tried again from this frame (vk_texture.cpp)
     uint64_t map_sig = 0;     // (a texture in a virtual pool: its pages' mapping when last uploaded)
@@ -71,12 +82,9 @@ struct Texture {
     struct Run { uint64_t off, guest, n; };   // (and its storage as runs of contiguous guest memory)
     std::vector<Run> runs;
     uint32_t runs_maps_gen = ~0u;             // (the GPU mappings' generation the runs were made at)
-    bool gpu_written = false; // the GPU rendered, copied or stored into it: the image is the content
-    bool only_cleared = false; // (longshot) all the GPU did was clear it: what the CPU writes after still counts (a font cache's glyphs)
     bool image_empty = false;  // (RX_VK_ASTC_BC1, RX_VK_ASTC_BC5) its image made again holds nothing: the next upload is whole
     uint64_t gpu_gen = 0;     // (the memory generation when the GPU last wrote it: CPU writes after it are taken)
     std::vector<uint8_t> drawn_over;   // (its memory as the GPU last wrote it, for a texture smaller than a page: shared_page.h)
-    bool released = false;    // its texture was finalized after the GPU wrote it: CPU writes count again
     uint64_t release_gen = 0;
     uint64_t gpu_draw_value = 0;   // (last recording that wrote the image, for byte-exact storage invalidation)
     uint64_t gpu_wrote_seen = 0;   // (the newest finished GPU write into its storage it was uploaded after)
@@ -92,17 +100,11 @@ struct Texture {
     uint64_t vw_hash = 0;          // (RX_VK_VERIFY_WRITES: the bytes its last upload read, hashed; 0: not known)
     uint64_t vw_live = 0, vw_frame = 0;   // (and guest memory's hash when it was first found to differ, and that frame)
     uint64_t blocks_hash = 0;      // (longshot) decoded ASTC: its blocks' hash at its last whole upload, 0 when unknown (astc_reuse.h)
-    bool freed_listed = false;     // (finalized by the game and listed by blocks_hash: its image may serve a new texture)
-    bool reuse_retire = false;     // (its image served one: it goes at the next texture_frame unless used again first)
     PackImage* pack = nullptr;     // (longshot) a texture pack's image its sampled views use instead: texture_pack.h
     uint64_t pack_size = 0, pack_hash = 0;   // (and the size and full hash of the uploaded bytes that image replaces)
-    uint32_t checked_epoch = 0;
-    uint64_t last_frame = 0;  // the present it was last used in (the cache's age)
-    std::atomic<uint8_t> sieve_visited{0}; // (longshot) SIEVE (NSDI 2024) revisited bit: atomic for parallel recording fast path
     uint64_t first_render_frame = 0;   // the present it was first rendered into in (0: never)
     uint64_t last_render_frame = 0, prev_render_frame = 0;   // the last one, and the last before that (no_stutter.h one_shot)
     uint64_t icon_frame = 0;   // the last present an icon-shaped pass used it in as its depth target (no_stutter.h icon_parts)
-    uint64_t last_value = 0;  // the timeline value of the last submission that used it
     uint64_t bytes = 0;       // device memory it holds (the texels', or a sparse image's chunks)
     uint64_t pad = 0;         // (what the allocator gave it beyond that: padding and alignment; counted in the budget with bytes)
     uint32_t id = 0;          // (its creation number: diagnostics tell images at one address apart)

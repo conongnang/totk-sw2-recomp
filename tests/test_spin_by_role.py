@@ -3,7 +3,7 @@
 host/hos_thread.c's hos_spin_ns gives the calling thread's spin (nn_os_sync.c's events, queues and mutexes, hos_svc.c's
 mutexes spin that long before they sleep): HOS_SPIN_US (20 us) on the frame's serial threads (the game thread, the
 Presentation Thread: hos_thread_serial, from the name the game gives them), HOS_SPIN_OTHER_US (5 us, never more than
-HOS_SPIN_US) on the others: on Windows where the process has more than 6 processors (with 6 or fewer, or not known, every thread
+HOS_SPIN_US) on the others: on Windows where the process has more than 6 processors (with 4 or fewer none; with 5 or 6, or not known, every thread
 keeps HOS_SPIN_US unless HOS_SPIN_OTHER_US is set), elsewhere whatever the processors, which are not counted there. HOS_SPIN_US=0: no spin; HOS_SPIN_OTHER_US=20: one spin for all, as
 before.
 
@@ -25,8 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = "static int serial_name(const char *name) {"
 SERIAL = "int hos_thread_serial(const HosThread *t) {"
 SPIN = "int64_t hos_spin_ns(void) {"
-SHORT = "static int short_spin_others(int threads) {"
+SHORT = "static int64_t spin_others_us(int threads, int64_t serial) {"
 LIMIT = "enum { SHORT_SLEEP_TIMER_THREADS = 6 };"
+NONE = "enum { NO_SPIN_THREADS = 4 };"
 
 
 def block(source, marker):
@@ -83,10 +84,12 @@ int main(int argc, char **argv) {
 CASES = [(None, None, 20000, 5000), ("0", None, 0, 0), (None, "20", 20000, 20000), ("3", None, 3000, 3000),
          (None, "50", 20000, 20000), ("40", None, 40000, 5000), ("40", "10", 40000, 10000), (None, "0", 20000, 0),
          (None, "-5", 20000, 0), ("0", "5", 0, 0), (None, "9223372036854776", 20000, 20000), ("9223372036854776", None, 1000000000, 5000)]
-# the processors: the short spin only above 6; 6 or fewer, or not known (0), one spin for all unless HOS_SPIN_OTHER_US is set
-THREAD_CASES = [(7, None, None, 20000, 5000), (6, None, None, 20000, 20000), (4, None, None, 20000, 20000),
+# the processors: the short spin only above 6; 5 or 6, or not known (0), one spin for all, and 4 or fewer none off the
+# frame's path, unless HOS_SPIN_OTHER_US is set
+THREAD_CASES = [(7, None, None, 20000, 5000), (6, None, None, 20000, 20000), (5, None, None, 20000, 20000),
+                (4, None, None, 20000, 0), (2, None, None, 20000, 0), (4, None, "20", 20000, 20000),
                 (0, None, None, 20000, 20000), (6, "40", None, 40000, 40000), (6, "0", None, 0, 0),
-                (6, None, "5", 20000, 5000), (6, "-3", None, 0, 0), (4, "9223372036854776", None, 1000000000, 1000000000)]
+                (6, None, "5", 20000, 5000), (6, "-3", None, 0, 0), (5, "9223372036854776", None, 1000000000, 1000000000)]
 
 
 def main():
@@ -95,9 +98,10 @@ def main():
     a = p.parse_args()
 
     src = (ROOT / "host" / "hos_thread.c").read_text(encoding="utf-8")
+    check(NONE in src, "host/hos_thread.c no longer has '%s'" % NONE)
     check(LIMIT in src, "host/hos_thread.c no longer has '%s'" % LIMIT)
     parts = {"@NAMES@": block(src, NAMES), "@SERIAL@": block(src, SERIAL), "@SHORT@": block(src, SHORT).replace("#if defined(_WIN32)", "#if WINDOWS"),
-             "@SPIN@": block(src, SPIN), "@LIMIT@": LIMIT}
+             "@SPIN@": block(src, SPIN), "@LIMIT@": LIMIT + "\n" + NONE}
     check("const int threads = process_threads();" in src, "sleep_ns no longer counts the processors with process_threads")
     # (wired: a thread's flag follows its name, and every spin asks hos_spin_ns)
     set_name = block(src, "void hos_thread_set_name(HosThread *t, const char *name) {")
@@ -115,7 +119,7 @@ def main():
     check("HOS_SPIN_US" not in sync and "HOS_SPIN_US" not in svc, "a spin reads HOS_SPIN_US by itself again")
     env = {k: v for k, v in os.environ.items() if not k.startswith("HOS_")}
 
-    check("#if WINDOWS" in parts["@SHORT@"], "short_spin_others no longer tells Windows from the rest")
+    check("#if WINDOWS" in parts["@SHORT@"], "spin_others_us no longer tells Windows from the rest")
 
     def build(tmp, name, windows=1, **changed):
         text = "#define WINDOWS %d\n" % windows + FIXTURE
@@ -169,6 +173,8 @@ def main():
         gate = "threads > SHORT_SLEEP_TIMER_THREADS"
         broken("no-gate", "@SHORT@", gate, "threads >= 0", (None, None, 20000, 20000, 6),
                "the short spin on 6 processors passes")
+        broken("no-none", "@SHORT@", "threads <= NO_SPIN_THREADS", "0", (None, None, 20000, 0, 4),
+               "a spin off the frame's path on 4 processors passes")
         broken("gate-at-6", "@SHORT@", gate, gate.replace(" > ", " >= "), (None, None, 20000, 20000, 6),
                "the short spin from 6 processors on passes")
 

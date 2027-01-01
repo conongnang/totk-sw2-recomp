@@ -7911,14 +7911,14 @@ Targets targets(NvnState& s) {
     return at;
 }
 
-/// A draw with no target at all (a fragment shader that only writes storage): the pass is the viewport's area
-Targets bare_targets(const NvnState& s, Targets at) {
-    if (at.n || at.depth || at.width) return at;
+/// A draw with no target at all (a fragment shader that only writes storage): the pass is the viewport's area. In place: a copy of
+/// the 384 bytes at each draw was 1 % of the replay thread
+void bare_targets(const NvnState& s, Targets& at) {
+    if (at.n || at.depth || at.width) return;
     at.width = (uint32_t)std::max(1.0f, s.viewport[0][0] + s.viewport[0][2]);
     at.height = (uint32_t)std::max(1.0f, s.viewport[0][1] + s.viewport[0][3]);
     at.width = std::min(at.width, 16384u), at.height = std::min(at.height, 16384u);
     at.rt_serial = ~0ull;
-    return at;
 }
 
 /// Whether the targets of a draw kept a picture from an earlier frame (a draw left out of them shows for one frame)
@@ -12257,7 +12257,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         static int logged;
         if (logged++ < 5) logf("vk: a draw with patches");
     }
-    Targets at = bare_targets(s, targets(s));
+    Targets at = targets(s);
+    bare_targets(s, at);
     if (!at.width || !at.height) SKIP_HERE();
     // (longshot) the scene's camera and depth for the temporal upscalers: NVIDIA DLSS and AMD FSR 4 (vk_temporal.cpp) and AMD
     // FSR 3.1 (vk_fsr3_inputs.cpp). The vertex stage's uniform buffer 3 (NVN's binding 0)

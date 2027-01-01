@@ -229,6 +229,21 @@ void test_meminfo_and_shortfall(const std::string& dir) {
     CHECK(shortfall(400 * kMB, 200 * kMB, 1536 * kMB, 0) == 1136 * kMB);
     CHECK(shortfall(400 * kMB, 200 * kMB, 0, 0) == 0);
 
+    // (the periodic malloc_trim, put off in play: reserves 1536 and 2560 MB, due within 256 MB of either)
+    const auto due = [](uint64_t avail, uint64_t swap, bool has_swap, uint64_t priv, uint64_t base) {
+        return trim_due(true, avail * kMB, swap * kMB, has_swap, 1536 * kMB, 2560 * kMB, priv * kMB, base * kMB);
+    };
+    CHECK(!due(1792, 6000, true, 1511, 1000));
+    CHECK(due(1791, 6000, true, 900, 1000));     // (near the first reserve)
+    CHECK(!due(2000, 816, true, 900, 1000));
+    CHECK(due(2000, 815, true, 900, 1000));      // (near the second)
+    CHECK(!due(2000, 0, false, 900, 1000));      // (no swap: the second says nothing)
+    CHECK(due(8000, 6000, true, 1512, 1000));    // (grown by 512 MB)
+    CHECK(!due(8000, 6000, true, 4096, 0));      // (the first look: nothing to compare with)
+    CHECK(due(8000, 6000, true, 0, 1000));       // (the process's memory is not known)
+    CHECK(trim_due(false, 8000 * kMB, 6000 * kMB, true, 1536 * kMB, 2560 * kMB, 900 * kMB, 1000 * kMB));
+    CHECK(!trim_due(true, 100 * kMB, 0, true, 0, 0, 900 * kMB, 1000 * kMB));   // (both reserves turned off)
+
     // import_want subtracts dead_import_bytes already queued
     CHECK(import_want(1136 * kMB, 256 * kMB) == 880 * kMB);
     CHECK(import_want(256 * kMB, 512 * kMB) == 0);

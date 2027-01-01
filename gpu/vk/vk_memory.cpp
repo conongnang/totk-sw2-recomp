@@ -2670,10 +2670,15 @@ void copy_helper_main() {
         if (--*w.left == 0) copy_helpers.done.notify_all();
     }
 }
+/// The helpers of a process that may run on `cpus` logical processors (its affinity's, not the PC's): none on 8 or fewer, where
+/// the game's and the renderer's threads take them all, and a helper's wake puts one of those off for longer than it copies.
+/// Lookout Landing held to 4 cores and 8 threads: 144, 154 and 152 fps with none, 140, 142 and 151 with two in the same rounds;
+/// on 2 cores and 4 threads 29.0, 29.1 and 27.5 ms of processor time a frame with none, 30.0, 29.4 and 29.0 with two
+int capture_copy_helpers_for(unsigned cpus) { return cpus >= 12 ? 4 : cpus > 8 ? 2 : 0; }
 int capture_copy_helpers() {   // (copy_pages and copy_pairs share one pool of helpers, started by the first call that splits)
     static const int helpers = settings_start().capture_threads > 0   // (capture_threads, RX_VK_CAPTURE_THREADS: the count plus one)
         ? std::clamp(settings_start().capture_threads - 1, 0, 4)
-        : (env_on("RX_VK_LOW_SPEC") ? 0 : std::thread::hardware_concurrency() >= 12 ? 4 : 2);   // (four where the threads are spare)
+        : (env_on("RX_VK_LOW_SPEC") ? 0 : capture_copy_helpers_for(usable_cpus()));
     return helpers;
 }
 /// (longshot) whole's n copies in helpers + 1 parts: the first on the calling thread, the others queued for the helpers.

@@ -223,7 +223,7 @@ static void fx_down_locked(void) {   /* (progs_count's: a count down with copy_l
     fflush(stdout);
     _Exit(1);
 }
-static void live_handle_remove(uint64_t h) { (void)h; }   /* (release_copies' and the sweep's: no recording's block goes) */
+static void live_handle_drop(uint64_t h) { (void)h; }   /* (release_copies' and the sweep's: no recording's block goes) */
 static uint64_t held_count(void);   /* (release_copies' and the sweep's: defined with the held submits, later) */
 static void fx_left_behind(void) {   /* (free_dead_copies': an earlier walk's serials still listed at a walk's start) */
     printf("FAIL: own count: an earlier walk's let-go serials still listed: copy_lock let go without copy_unlock_let_go\n");
@@ -381,25 +381,35 @@ void fx_submit(uint64_t h) {   /* (the game's nvnQueueSubmitCommands of one hand
 }
 void fx_kill(uint64_t h) {   /* (AddControlMemory over the recording's block: release_copies' lines for one copy) */
     copy_prefix *p = (copy_prefix *)(uintptr_t)h - 1;
-    AcquireSRWLockExclusive(&copy_lock);
+    copy_shard *s = shard_of(rec_bucket(1));   /* (where fx_free_dead's walk looks) */
+    AcquireSRWLockExclusive(&s->lock);
     p->magic = 0;
-    dead_copy_add(p, rx_nvn_pushed() + held_count(), 0);
-    ReleaseSRWLockExclusive(&copy_lock);
+    dead_copy_add(s, p, rx_nvn_pushed() + held_count(), 0);
+    ReleaseSRWLockExclusive(&s->lock);
 }
 void fx_free_dead(void) {   /* (the walk: release_copies itself, over a range no recording holds) */
     if (!rec_buckets) rec_buckets = (rec_node **)calloc(REC_BUCKETS, sizeof *rec_buckets);
+    walk_replayed_at = ~0ull;   /* (the replay is asked again: a case moves it without a push) */
     release_copies(1, 2);
+    AcquireSRWLockExclusive(&own_shard->lock);   /* (and the submits' own copies, as the sweep does) */
+    free_dead_copies(own_shard, rx_nvn_replayed());
+    copy_unlock_let_go(own_shard);
 }
-void fx_sweep(void) {   /* (EndRecording's every 1024th: the sweep under its copy_lock, let go through copy_unlock_let_go) */
+void fx_sweep(void) {   /* (EndRecording's every 100th) */
     if (!rec_buckets) rec_buckets = (rec_node **)calloc(REC_BUCKETS, sizeof *rec_buckets);
-    AcquireSRWLockExclusive(&copy_lock);
+    walk_replayed_at = ~0ull;
     sweep_overwritten_copies();
-    copy_unlock_let_go();
 }
-size_t fx_ndead(void) { return ndead; }   /* (the copies let go, not yet freed) */
-int fx_copy_lock_free(void) {   /* (copy_lock held by none) */
-    if (!TryAcquireSRWLockExclusive(&copy_lock)) return 0;
-    ReleaseSRWLockExclusive(&copy_lock);
+size_t fx_ndead(void) {
+    size_t n = 0;
+    for (unsigned i = 0; i <= COPY_SHARDS; i++) n += copy_shards[i].ndead + (copy_shards[i].dead_to - copy_shards[i].dead_from);
+    return n;
+}   /* (the copies let go, not yet freed) */
+int fx_copy_lock_free(void) {   /* (no part's lock held) */
+    for (unsigned i = 0; i <= COPY_SHARDS; i++) {
+        if (!TryAcquireSRWLockExclusive(&copy_shards[i].lock)) return 0;
+        ReleaseSRWLockExclusive(&copy_shards[i].lock);
+    }
     return 1;
 }
 static uint64_t fx_moving;
@@ -1239,8 +1249,8 @@ BROKEN = [
      "", "rebound", "code"),
     ("    memset(r->progs - PSEEN, 0, PSEEN * sizeof *r->progs);   /* (rec_prog's: begun again, its binds are listed anew) */\n", "",
      "rebegun", "code"),
-    ("uint32_t nprogs, cap_progs; SRWLOCK plock; } cmd_rec;",   # (the filter in every slot again)
-     "uint32_t nprogs, cap_progs; uint64_t in_slot[64]; SRWLOCK plock; } cmd_rec;", "filter_off", "memory"),
+    ("uint32_t nprogs, cap_progs; SRWLOCK plock; size_t largest; } cmd_rec;",   # (the filter in every slot again)
+     "uint32_t nprogs, cap_progs; uint64_t in_slot[64]; SRWLOCK plock; size_t largest; } cmd_rec;", "filter_off", "memory"),
     ("if (keep_on && r->prog.serial) rec_prog(cmd_host(o), r->prog.serial);",   # (listed with the switch at 0)
      "if (r->prog.serial) rec_prog(cmd_host(o), r->prog.serial);", "filter_off", "memory"),
     ("    if (r->progs && (r->progs - PSEEN)[h] == serial) return;\n", "", "filter", "count"),   # (the filter never asked)
@@ -1254,18 +1264,17 @@ BROKEN = [
     ("    rec_progs_let_go(r);   /* (a recording begun again", "    (void)r;   /* (a recording begun again", "abandoned", "memory"),
     ("for (uint32_t i = 0; i < pre->nprogs; i++) rec_prog(r, copy_progs(pre)[i]);", "(void)0;", "inline", "code"),
     ("    if (n) progs_count(s, n, -1);", "    (void)s;", "reuse", "memory"),
-    ("    free_dead_copies(0);\n    const uint64_t after = rx_nvn_pushed() + held_count();\n    size_t swept = 0;\n",   # (the sweep's)
-     "    free_dead_copies(0);\n    progs_count(let_go, nlet_go, -1), nlet_go = 0;\n"
-     "    const uint64_t after = rx_nvn_pushed() + held_count();\n    size_t swept = 0;\n", "deferred", "count"),
-    ("    copy_unlock_let_go();\n}\n/* The mark of each recording",   # (copies_after's: copy_lock let go raw)
-     "    ReleaseSRWLockExclusive(&copy_lock);\n}\n/* The mark of each recording", "own", "count"),
-    ("            ncopies--;\n        }\n    }\n    copy_unlock_let_go();\n",   # (release_copies': before its drain)
-     "            ncopies--;\n        }\n    }\n    progs_count(let_go, nlet_go, -1), nlet_go = 0;\n    copy_unlock_let_go();\n",
+    ("    free_dead_copies(s, done);\n    for (unsigned b = from;",   # (the sweep's)
+     "    free_dead_copies(s, done);\n    progs_count(s->let_go, s->nlet_go, -1), s->nlet_go = 0;\n    for (unsigned b = from;",
      "deferred", "count"),
-    ("    ReleaseSRWLockExclusive(&copy_lock);\n%s    if (n) progs_count(s, n, -1);\n" % HOOK,
-     "%s    if (n) progs_count(s, n, -1);\n    ReleaseSRWLockExclusive(&copy_lock);\n" % HOOK, "deferred", "count"),
-    ("                memcpy(let_go + nlet_go, copy_progs(dead[i].p), k * sizeof *let_go);\n                nlet_go += k;\n",
-     "                progs_count(copy_progs(dead[i].p), k, -1);\n", "deferred", "count"),
+    ("    copy_unlock_let_go(own_shard);\n}\n/* The mark of each recording",   # (copies_after's: its lock let go raw)
+     "    ReleaseSRWLockExclusive(&own_shard->lock);\n}\n/* The mark of each recording", "own", "count"),
+    ("    if (s) copy_unlock_let_go(s);\n}",   # (release_copies': before its drain)
+     "    if (s) progs_count(s->let_go, s->nlet_go, -1), s->nlet_go = 0, copy_unlock_let_go(s);\n}", "deferred", "count"),
+    ("    ReleaseSRWLockExclusive(&sh->lock);\n%s    if (n) progs_count(s, n, -1);\n" % HOOK,
+     "%s    if (n) progs_count(s, n, -1);\n    ReleaseSRWLockExclusive(&sh->lock);\n" % HOOK, "deferred", "count"),
+    ("                memcpy(s->let_go + s->nlet_go, copy_progs(d.p), k * sizeof *s->let_go);\n                s->nlet_go += k;\n",
+     "                progs_count(copy_progs(d.p), k, -1);\n", "deferred", "count"),
     ("    progs_count(copy_progs(pre), pre->nprogs, 1);", "    (void)0;", "copy", "code"),
     ("if (!p || !host->nvn_program_bound(p->serial)) return r;", "if (!p) return r;", "unbound", "memory"),
     ("k != kept.end() && k->second.lowered.empty()) k->second.lowered = it->second;", "false) (void)0;", "drawn", "code"),
@@ -1353,7 +1362,7 @@ def sources():
         # (the copies: their lock, prefix, the dead list and the programs' serials; flatten; the held submits)
         between(nvn, "typedef struct rec_node", "static SRWLOCK copy_lock"),   # (release_copies' buckets)
         between(nvn, "static SRWLOCK copy_lock", "/* (longshot) The live handles"),
-        between(nvn, "static uint64_t dead_first", "/* Copies whose control memory"),   # (free_dead_copies, release_copies)
+        between(nvn, "/* (HOS_NVN_PROG_KEEP: the serials of the copies", "/* Copies whose control memory"),   # (free_dead_copies, release_copies)
         between(nvn, "#define COPY_MARK", "static size_t sweep_overwritten_copies(void) {"),   # (the sweep's)
         block(nvn, "static size_t sweep_overwritten_copies(void) {"),
         block(nvn, "static void put_hdr("),
@@ -1361,6 +1370,7 @@ def sources():
         block(nvn, "static uint8_t *cmd_alloc("),
         block(nvn, "static void hw_fix("),
         block(nvn, "static uint8_t *flatten("),
+        block(nvn, "static uint8_t *rec_hand_over("),
         block(nvn, "static uint8_t *recording_copy("),
         "static void check_handle(uint64_t h);",
         between(nvn, "typedef struct { int n; uint64_t h[64]", "NV(nvnQueueFenceSync)"),   # (the held submits)
@@ -1387,8 +1397,8 @@ def sources():
     parts = [x.replace(down, down + "\n    if (d < 0 && !fx_copy_lock_free()) fx_down_locked();") for x in parts]
     if sum(x.count("fx_down_locked();") for x in parts) != 1:
         raise SystemExit("test_nvn_program_keep: progs_count is not in the cut sources once")
-    walk = "static void free_dead_copies(int own_only) {"   # (a walk's start: nothing of an earlier walk still listed)
-    parts = [x.replace(walk, walk + "\n    if (nlet_go) fx_left_behind();", 1) for x in parts]
+    walk = "static void free_dead_copies(copy_shard *s, uint64_t done) {"   # (a walk's start: nothing of an earlier walk still listed)
+    parts = [x.replace(walk, walk + "\n    if (s->nlet_go) fx_left_behind();", 1) for x in parts]
     if sum(x.count("fx_left_behind();") for x in parts) != 1:
         raise SystemExit("test_nvn_program_keep: free_dead_copies is not in the cut sources once")
     hook = "        AcquireSRWLockShared(&prog_lock);\n        const prog_ref *e = prog_at(serial);"   # (nvn_program_bound's)

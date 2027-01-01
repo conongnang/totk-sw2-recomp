@@ -391,7 +391,7 @@ WATCHED = ("BindTextures", "BindTexturesDeferred")   # (the entries that call HO
 def fixture_source():
     nvn = (ROOT / "host" / "nvn_native.c").read_text(encoding="utf-8")
     hos = (ROOT / "host" / "hos.h").read_text(encoding="utf-8")
-    types = "\n".join((between(nvn, "#define OP_RESERVE", "\n"), between(nvn, "typedef struct { uint64_t owner;", "\n")))
+    types = "\n".join((between(nvn, "#define OP_RESERVE", "\n"), between(nvn, "typedef struct { uint64_t owner;", "\n#define PSEEN")))
     nvn_parts = [
         between(nvn, "#define NV(name)", "\n"),
         between(nvn, "#define NVN_OBJ_MIN", "\n"),

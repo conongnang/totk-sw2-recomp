@@ -184,4 +184,19 @@ constexpr uint64_t episode_want(uint64_t want, uint64_t deepest_shortfall, uint6
     return want < room ? want : room;
 }
 
+/// Whether the periodic look at glibc's heap (mallinfo2, then malloc_trim(0)) is due in a frame in play (RX_VK_TRIM_PRESSURE_ONLY).
+/// Both hold each arena's lock while they walk it, and the pages given back are unmapped on every core: Longshot saw the render
+/// thread held for 28 to 209 ms on handhelds (its f25553b0d, which this follows). Due when the memory cannot be read, when
+/// either reserve is less than kClearMargin away, or when the process's private memory grew by kTrimGrowth since the last look
+/// that was made, or the least seen since (base_bytes; 0: none yet). Otherwise it waits for a light frame (a loading screen)
+constexpr uint64_t kTrimGrowth = 512ull << 20;
+constexpr bool trim_due(bool have_meminfo, uint64_t avail_bytes, uint64_t swap_free_bytes, bool has_swap, uint64_t avail_res,
+                        uint64_t commit_res, uint64_t private_bytes, uint64_t base_bytes) {
+    if (!have_meminfo || !private_bytes) return true;
+    if (shortfall(avail_bytes, swap_free_bytes, avail_res ? avail_res + kClearMargin : 0, commit_res ? commit_res + kClearMargin : 0,
+                  has_swap))
+        return true;
+    return base_bytes && private_bytes >= base_bytes + kTrimGrowth;
+}
+
 } // namespace linux_pressure

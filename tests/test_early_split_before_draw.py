@@ -65,7 +65,9 @@ static struct {
 static bool dump_on() { return false; }
 // (maybe_split ends a part where the game has ended its render pass, from RX_VK_PART_MIN draws, and at RX_VK_PART_MAX
 // wherever it is: here a pass is always open, so a part ends at the ceiling, by its count, as it did every RX_VK_CHUNK)
-static bool draw_pass_open() { return true; }
+static bool pass_open = true;
+static bool draw_pass_open() { return pass_open; }
+static int env_on_or(const char*, int unset) { return unset; }   // (RX_VK_PART_LATE_PASS_END: on)
 static struct { int64_t at_pass_end = 0, ceiling = 0; } part_st;
 static void logf(const char*, ...) {}
 // (RX_VK_PART_ADAPTIVE, the run's: 0 off, 1 on, 2 on and checked)
@@ -173,6 +175,15 @@ int main(int argc, char** argv) {
         check(parts.size() == 1 && st_early_splits == 0, "no part ends after the writer");
         replay_stream(std::string(2 * kEvery + 10, 'd'));
         check(parts.size() == 3 && parts[0].size() == kEvery && parts[1].size() == kEvery, "maybe_split's ends, every 512 draws with a pass open");
+        if (part_adaptive_mode() == 1) {   // (the later parts are longer with RX_VK_PART_ADAPTIVE alone)
+        replay_stream(std::string(5 * kEvery + 10, 'd'));   // (the later parts look for a pass's end from 512 draws on)
+        check(parts.size() == 5 && parts[2].size() == kEvery && parts[3].size() == 2 * kEvery, "a later part waits for a pass's end, to 1024 draws at most");
+        pass_open = false;
+        replay_stream(std::string(32 + 120 + 240 + 2 * kEvery + 10, 'd'));
+        check(parts.size() == 6 && parts[0].size() == 32 && parts[1].size() == 120 && parts[2].size() == 240 && parts[3].size() == kEvery &&
+              parts[4].size() == kEvery, "with no pass open each part ends as soon as it is long enough");
+        pass_open = true;
+        }
     } else {
         check(false, "a mode: before-draw, at-once or off");
     }

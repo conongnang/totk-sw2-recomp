@@ -57,6 +57,9 @@ pub(crate) struct SettingsHostService {
     binds: u8,
     /// The steps made: [`super::settings_push::Fact::Live`]'s value.
     steps: u64,
+    /// When the last whole step was made with the menu closed, and the rows' list it saw (`None`: the menu was open):
+    /// [`SettingsHostService::at_rest`].
+    rested: Option<(i64, SameRows)>,
     /// The page last told to the renderer ([`tell_page`]).
     page_told: Option<String>,
     /// The Play recording page's (the host's input recordings).
@@ -80,6 +83,19 @@ pub(crate) struct SettingsHostService {
 }
 
 impl SettingsHostService {
+    /// Whether a step at `now` may be left out: the menu is closed and was at the last whole step, no preview counts
+    /// down, the rows' list is the one that step saw (a setting that changed swaps it), and that step is less than
+    /// [`CAPS_EVERY_NS`] ago. The step reads every hidden setting and the renderer's status to find what changed, 1.2 %
+    /// of the main thread's time at Lookout Landing at 96 frames a second, for rows nobody sees.
+    fn at_rest(&self, now: i64, menu_open: bool, rows: &SameRows) -> bool {
+        !menu_open
+            && !self.flow.previewing()
+            && self
+                .rested
+                .as_ref()
+                .is_some_and(|(at, seen)| seen == rows && (0..CAPS_EVERY_NS).contains(&now.saturating_sub(*at)))
+    }
+
     pub(crate) fn gone(&mut self, id: &ModId) {
         self.decls_cache.retain(|(owner, _, _), _| owner != id);
         self.device_choices.retain(|(owner, _), _| owner != id);
@@ -1504,11 +1520,18 @@ impl Services {
     /// status than the game's now, and `rowsChanged` with the rows it watches (read with `rows`) whose state really
     /// changed: only rows whose setting, a setting they read or a fact they read moved on are built again
     /// (`settings_push`). The acquire phase, after the game's moments; nothing is read while no mod holds
-    /// `settings.host`.
+    /// `settings.host`, and while the menu is closed a change of the renderer's or of a hidden setting is told within a
+    /// quarter of a second ([`SettingsHostService::at_rest`]).
     pub(crate) fn settings_host_step(&mut self, main: &MainThread, scripts: &mut dyn ScriptHost) {
         if !self.held_by_any_p(Permission::SettingsHost) {
             return;
         }
+        let (now, seen) = (host_sys::time::now_ns(), SameRows(self.menu_rows()));
+        let open = host_sys::settings_link::menu_open();
+        if self.perms.borrow().menu().waiting() == 0 && self.settings_host.borrow().at_rest(now, open, &seen) {
+            return;
+        }
+        self.settings_host.borrow_mut().rested = (!open).then_some((now, seen));
         let holders: Vec<ModId> = {
             let perms = self.perms.borrow();
             self.running
@@ -3097,6 +3120,46 @@ mod tests {
             Vec::new()
         }
         fn fire_handle(&mut self, _: &MainThread, _: &mut Services, _: u16, _: crate::Handle, _: &Value) {}
+    }
+
+    /// While the menu is closed the step is made four times a second, and at once when the rows' list changed or the
+    /// menu opens; while it is open, at every frame.
+    #[test]
+    fn the_step_rests_while_the_menu_is_closed_and_nothing_changed() {
+        use crate::manifest::{Reader, Version, parse_toml};
+        use crate::settings::decl::{SettingDecl, decl_of};
+        let _one = FAKE_RENDERER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        host_sys::fake::reset();
+        let main = MainThread::for_tests();
+        let path = format!("{}/../../mods/graphics/mod.toml", env!("CARGO_MANIFEST_DIR"));
+        let man = parse_toml(&std::fs::read(path).expect("graphics mod.toml"), Reader::System).expect("parse");
+        let decls: Vec<SettingDecl> = man.settings.iter().map(decl_of).collect();
+        let mut services = Services::for_tests(Arc::new(crate::disk::MemDisk::new()));
+        services.settings.borrow_mut().declare_native("system/graphics", Version::new(1, 0, 0), &decls);
+        services.settings.borrow_mut().fire(&main, &mut services.storage.borrow_mut(), &[]);
+        let menu = ModId::new("system/menu");
+        services.perms.get_mut().started(menu.as_str(), crate::perms::Grants::from_names(["settings.host"]));
+        services.running.get_mut().insert(menu, true);
+        let mut told = Told::default();
+        let mut steps = |services: &mut Services| {
+            services.settings_host_step(&main, &mut told);
+            services.settings_host.borrow().steps
+        };
+        assert_eq!(steps(&mut services), 1, "the first");
+        assert_eq!(steps(&mut services), 1, "nothing changed");
+        host_sys::fake::advance(CAPS_EVERY_NS - 1);
+        assert_eq!(steps(&mut services), 1, "not a quarter of a second yet");
+        host_sys::fake::advance(1);
+        assert_eq!(steps(&mut services), 2, "a quarter of a second later");
+        services.settings.borrow_mut().set_shown("system/graphics", false);
+        services.settings.borrow_mut().fire(&main, &mut services.storage.borrow_mut(), &[]);
+        assert_eq!(steps(&mut services), 3, "the rows changed");
+        assert_eq!(steps(&mut services), 3, "and no more");
+        let sv = services.settings_host.borrow();
+        let seen = sv.rested.clone().expect("rested").1;
+        let now = host_sys::time::now_ns();
+        assert!(sv.at_rest(now, false, &seen));
+        assert!(!sv.at_rest(now, true, &seen), "the menu opened");
     }
 
     /// #3277: a row read between two of the game's samples of the renderer (a quarter of a second apart) must not keep a

@@ -817,24 +817,30 @@ static int process_threads(void) {
     return threads;
 }
 
-/* Whether the threads off the frame's path spin short (hos_spin_ns) */
-static int short_spin_others(int threads) {
+/* How long the threads off the frame's path spin (hos_spin_ns), in us, on that many processors (0: not known); serial: the
+   serial threads' */
+enum { NO_SPIN_THREADS = 4 };
+static int64_t spin_others_us(int threads, int64_t serial) {
 #if defined(_WIN32)
-    return threads > SHORT_SLEEP_TIMER_THREADS;
+    if (threads > 0 && threads <= NO_SPIN_THREADS) return 0;
+    return threads > SHORT_SLEEP_TIMER_THREADS ? 5 : serial;
 #else
-    (void)threads;
-    return 1;
+    (void)threads, (void)serial;
+    return 5;
 #endif
 }
 /* How long a wait spins before it sleeps (nn_os_sync.c's events, queues and mutexes; hos_svc.c's mutexes), in ns, for the
    calling thread: HOS_SPIN_US (20 us) on the frame's serial threads, HOS_SPIN_OTHER_US (5 us, never more than HOS_SPIN_US)
-   on the others, where there are more than SHORT_SLEEP_TIMER_THREADS processors. With 6 or fewer (or not known), every
+   on the others, where there are more than SHORT_SLEEP_TIMER_THREADS processors. With 5 or 6 (or not known), every
    thread keeps HOS_SPIN_US unless HOS_SPIN_OTHER_US is set: there the short spin saved no CPU and cost 1.6 % fps (6 pairs,
    Hyrule, 6 of 16 processors), as a 24-thread run with only 2 pollers did (1.7 %). A sleeper runs again 6.6-8.4 us after its signal (HOS_WAKE_LAT, Hyrule), so a spin much longer than that
    mostly burns its thread's time: 90 % of the spin's 15 % of a core in Hyrule was on the job workers and the actor
    executors. 5 us for every thread cut the process's CPU a frame 3.3 % at the same fps (6 pairs, Hyrule, 16 threads); the
    serial threads keep 20 us, as their wait ends are on the frame's path. HOS_SPIN_OTHER_US=20: as before, one spin for all;
    HOS_SPIN_US=0: no spin.
+   On 4 processors or fewer (Windows) the others do not spin at all: another thread always waits for the one they spin on. TotK at
+   Lookout Landing on 2 cores and 4 threads, 3 runs each: 28.0, 28.1 and 28.3 ms of processor time a frame, 28.4, 28.7 and 30.0
+   with one spin for all, at the same frame rate (5 us: 28.0, 28.0 and 28.4).
    Linux: 5 us on the others whatever the processors, which process_threads does not count there: with one spin for all, TotK's job
    workers and actor executors spun 12 % of the game threads' cycles at Lookout Landing. On 4 cores and 8 threads the process takes
    4-5 % less CPU at the same frame rate (146.5 and 145.3 against 147.6 and 145.6 fps), on 2 and 4 2 % less (103.3 against
@@ -844,7 +850,7 @@ int64_t hos_spin_ns(void) {
     int64_t b = __atomic_load_n(&both, __ATOMIC_RELAXED);
     if (b < 0) {
         const char *e = getenv("HOS_SPIN_US"), *o = getenv("HOS_SPIN_OTHER_US");
-        int64_t s = e ? atoll(e) : 20, other = o ? atoll(o) : short_spin_others(process_threads()) ? 5 : s;   /* (us, clamped before they become ns) */
+        int64_t s = e ? atoll(e) : 20, other = o ? atoll(o) : spin_others_us(process_threads(), s);   /* (us, clamped before they become ns) */
         s = (s < 0 ? 0 : s > 1000000 ? 1000000 : s) * 1000;
         other = (other < 0 ? 0 : other > 1000000 ? 1000000 : other) * 1000;
         other = other > s ? s : other;

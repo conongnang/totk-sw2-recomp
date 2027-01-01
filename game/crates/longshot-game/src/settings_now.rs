@@ -29,7 +29,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -1336,7 +1336,13 @@ pub fn frame() -> bool {
     opened().is_some_and(|doc| {
         // SAFETY: a published snapshot is never freed in the run ([`DocOptions::publish_host`]); null before the first.
         if let Some(s) = unsafe { game_settings().as_ref() } {
-            if i64::from(s.layout_preset) == AUTO_LAYOUT {
+            // (four times a second: a controller that comes or goes is looked for, by its name)
+            static LOOKED: AtomicI64 = AtomicI64::new(i64::MIN);
+            let now = host_sys::time::now_ns();
+            if i64::from(s.layout_preset) == AUTO_LAYOUT
+                && now.saturating_sub(LOOKED.load(Ordering::Relaxed)) >= 250_000_000
+            {
+                LOOKED.store(now, Ordering::Relaxed);
                 doc.refresh_controller_layout();
             }
             api::services::devices::frame(s);

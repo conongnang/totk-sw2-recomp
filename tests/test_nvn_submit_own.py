@@ -231,17 +231,25 @@ void hos_renderer_wait(void) {}
 /* ---- the pool: malloc'd blocks, frees counted (not freed: a block a broken build lets go early stays readable) ---- */
 #define POOL_MAX 26
 int fx_frees;
+void *fx_last_put;
+unsigned fx_last_class;
 static volatile LONG64 seg_bytes, seg_count;
 static int pool_off(void) { return 0; }
-static unsigned pool_class(size_t n) { (void)n; return 0; }
+static unsigned pool_class(size_t n) {
+    unsigned c = 6;
+    while (c <= POOL_MAX && ((size_t)1 << c) < n) c++;
+    return c;
+}
 static void *pool_get(size_t n, unsigned *cls, const char *what) {
     (void)what;
-    *cls = 0;
-    void *b = malloc(n);
+    *cls = pool_class(n);
+    const size_t bytes = *cls > POOL_MAX ? n : (size_t)1 << *cls;
+    void *b = malloc(bytes);
     if (!b) exit(4);
+    memset(b, 0xa5, bytes);   /* (no byte a check wants by chance) */
     return b;
 }
-static void pool_put(void *b, unsigned cls) { (void)b, (void)cls; fx_frees++; }
+static void pool_put(void *b, unsigned cls) { fx_last_put = b, fx_last_class = cls; fx_frees++; }
 static uint64_t held_count(void);   /* (the held submits come after the copies in this file) */
 @TYPES@
 static cmd_rec host_rec;
@@ -299,6 +307,42 @@ uint64_t fx_recording(void) {   /* (the game's: deferred texture binds of stage 
     return fx_end((nvn_cmd *)(fx_mem + CMD_G));
 }
 void fx_present(void) { const uint64_t none = 0; rx_nvn_submit(&none, 0); }
+/* (HOS_NVN_REC_HANDOVER) A program bind, then the game's deferred binds again and again until the recording has `bytes` bytes or
+   (bytes 0) its first block has less room left than its `serials` take; ended and taken as EndRecording takes it. *seg, *cap,
+   *n: its segment, its block's size and its bytes right before that; its records copied to snap */
+uint64_t fx_big(size_t bytes, int serials, uint8_t **seg, size_t *cap, size_t *n, uint8_t *snap, size_t snap_cap) {
+    Ctx c;
+    memset(&c, 0, sizeof c);
+    nvn_cmd *o = (nvn_cmd *)(fx_mem + CMD_G);
+    c.x[0] = CMD_G;
+    n_nvnCommandBufferBeginRecording(&c, NULL);
+    for (int i = 0; i < serials; i++) rec_prog(&host_rec, 0x101 + (uint64_t)i);
+    if (!bytes) {   /* (one record that fills the block to 40 bytes short of its end; never replayed) */
+        const uint32_t pad = (uint32_t)(((size_t)(host_rec.end - host_rec.cur) - 40) & ~(size_t)7);
+        put_hdr(cmd_alloc(o, pad), NOP_BIND_STATE, pad);
+    }
+    while ((size_t)(host_rec.cur - host_rec.seg) + 8 < bytes) {
+        c.x[1] = 1, c.x[2] = 0, c.x[3] = 2, c.x[4] = TEX_G;
+        n_nvnCommandBufferBindSeparateTexturesDeferred(&c, NULL);
+        c.x[4] = BUFS_G;
+        n_nvnCommandBufferBindUniformBuffersDeferred(&c, NULL);
+    }
+    put_hdr(cmd_alloc(o, 8), NOP_END, 8);
+    o->hw_used -= 8;
+    o->recording = 0;
+    *seg = host_rec.seg, *cap = seg_cap(&host_rec), *n = (size_t)(host_rec.cur - host_rec.seg);
+    if (*n > snap_cap) exit(4);
+    memcpy(snap, host_rec.seg, *n);
+    return (uint64_t)(uintptr_t)recording_copy(&host_rec);
+}
+uint8_t *fx_seg(size_t *cap) { *cap = seg_cap(&host_rec); return host_rec.seg; }
+/* (the handle's block, its class, its records' bytes and its serials, as they must be for `serials` of fx_big's) */
+void *fx_block(uint64_t h, size_t *n, unsigned *cls, int serials, int *good) {
+    copy_prefix *p = (copy_prefix *)(uintptr_t)h - 1;
+    *n = (size_t)p->bytes - sizeof *p, *cls = p->cls, *good = p->nprogs == (uint32_t)serials;
+    for (int i = 0; *good && i < serials; i++) *good = copy_progs(p)[i] == 0x101 + (uint64_t)i;
+    return p;
+}
 uint64_t fx_inline_hw(void) {   /* (a recording with a program bind, called by another: what the call adds to GetCommandMemoryUsed) */
     Ctx c;
     memset(&c, 0, sizeof c);
@@ -346,9 +390,11 @@ long fx_replayed_in_lock(void) { return __atomic_load_n(&fx_replayed_locked, __A
 void fx_flush(void) { held_flush(); }
 const uint64_t *fx_job(uint64_t i, int *n) { *n = i < fx_pushed ? fx_jobs[i].n : 0; return fx_jobs[i].h; }
 void fx_free_dead(void) {
-    AcquireSRWLockExclusive(&copy_lock);
-    free_dead_copies(0);
-    ReleaseSRWLockExclusive(&copy_lock);
+    for (unsigned i = 0; i <= COPY_SHARDS; i++) {
+        AcquireSRWLockExclusive(&copy_shards[i].lock);
+        free_dead_copies(&copy_shards[i], rx_nvn_replayed());
+        ReleaseSRWLockExclusive(&copy_shards[i].lock);
+    }
 }
 uint64_t fx_token_now(void) { return SUBMIT_MARK | (uint64_t)submit_tokens; }   /* (the last submission's token) */
 void fx_token_on(uint64_t h) { ((copy_prefix *)(uintptr_t)h - 1)->queued = fx_token_now(); }
@@ -419,6 +465,11 @@ REPLAY = r'''#include <algorithm>
 #include "longshot_env.h"
 
 extern "C" {
+extern unsigned fx_last_class;
+extern void *fx_last_put;
+void *fx_block(uint64_t h, size_t *n, unsigned *cls, int serials, int *good);
+uint8_t *fx_seg(size_t *cap);
+uint64_t fx_big(size_t bytes, int serials, uint8_t **seg, size_t *cap, size_t *n, uint8_t *snap, size_t snap_cap);
 void fx_open(void);
 nvn_prog *fx_prog(void);
 void fx_arrays(uint64_t k);
@@ -534,6 +585,45 @@ static void own(const State &s, uint64_t k, const char *which) {   // (the handl
           (unsigned long long)(0x10000 * k + 0x100), (unsigned long long)(0x80 * k));
 }
 
+// (a finished recording: handed over as its handle when it fills more than a quarter of its block, else copied; the same bytes)
+static int handover_case(const char *k) {
+    static uint8_t snap[1 << 18], snap2[1 << 18];
+    const bool small = !std::strcmp(k, "handover-small"), tail = !std::strcmp(k, "handover-tail"), grow = !std::strcmp(k, "handover-grow");
+    const int serials = small ? 0 : 8;
+    uint8_t *seg = nullptr, *seg2 = nullptr;
+    size_t cap = 0, n = 0, cap2 = 0, n2 = 0, got = 0;
+    unsigned cls = 0;
+    int good = 0;
+    fx_arrays(1);
+    if (tail) fx_big(1000, 0, &seg, &cap, &n, snap, sizeof snap);   // (the first block made)
+    const uint64_t h = fx_big(tail ? 0 : small ? 1000 : grow ? 100000 : 20000, serials, &seg, &cap, &n, snap, sizeof snap);
+    const bool handed = h == reinterpret_cast<uint64_t>(seg);
+    const bool want = env_on_or("HOS_NVN_REC_HANDOVER", 1) && !small && !tail;
+    CHECK(cap == (grow ? 131072u : 65536u), "FAIL: own: the recording's block is %zu bytes", cap);
+    CHECK(handed == want, "FAIL: own: a recording of %zu bytes in a block of %zu was %s", n, cap, handed ? "handed over" : "copied");
+    void *block = fx_block(h, &got, &cls, serials, &good);
+    CHECK(got == n && !std::memcmp(reinterpret_cast<const uint8_t *>(h), snap, n), "FAIL: own: the handle's bytes are not the recording's");
+    CHECK(reinterpret_cast<const nvn_op_hdr *>(h)->op == NOP_BEGIN, "FAIL: own: the handle does not begin with its BEGIN");
+    CHECK(good, "FAIL: own: the handle's program serials are not the recording's");
+    if (handed) CHECK(cls == (grow ? 17u : 16u), "FAIL: own: the handle gives its block back as class %u", cls);
+    size_t cap1 = 0;
+    const uint8_t *seg1 = fx_seg(&cap1);
+    CHECK(cap1 == cap && (seg1 != seg) == handed, "FAIL: own: the command buffer's block after the end");
+    fx_arrays(2);   // (the command buffer records again: the first handle keeps its bytes)
+    fx_big(30000, 0, &seg2, &cap2, &n2, snap2, sizeof snap2);
+    CHECK(!std::memcmp(reinterpret_cast<const uint8_t *>(h), snap, n), "FAIL: own: the next recording wrote over the handle");
+    if (fails) return 1;   // (its records are not fit to replay)
+    if (!tail) {
+        fx_submit(h);
+        own(replay_job(0), 2, "the recording");
+    }
+    const int frees0 = fx_frees;
+    fx_release(h);
+    fx_free_dead();
+    CHECK(fx_frees == frees0 + 1 && fx_last_put == block && fx_last_class == cls, "FAIL: own: the handle's block did not go back to the pool");
+    if (!fails) std::printf("PASS: %s\n", k);
+    return fails ? 1 : 0;
+}
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const char *k = argv[1];
@@ -1033,6 +1123,7 @@ int main(int argc, char **argv) {
         if (!fails) std::printf("PASS: %s: the draw uses the program as it was at its bind\n", k);
         return fails ? 1 : 0;
     }
+    if (!std::strncmp(k, "handover", 8)) return handover_case(k);
     std::fprintf(stderr, "unknown case %s\n", k);
     return 2;
 }
@@ -1080,25 +1171,36 @@ CASES = [
     ("reader-slots", {}, True, None, None),
     ("inline", {}, True, None, None),
     ("inline", {"HOS_NVN_PROG_COPY": "0"}, True, None, None),
+    ("handover", {}, True, None, None),
+    ("handover", {"HOS_NVN_REC_HANDOVER": "0"}, True, None, None),
+    ("handover-grow", {}, True, None, None),
+    ("handover-small", {}, True, None, None),
+    ("handover-tail", {}, True, None, None),
 ]
-SWITCHES = ("HOS_NVN_DEFER_COPY", "HOS_NVN_HOLD", "HOS_NVN_PROG_COPY")
+SWITCHES = ("HOS_NVN_REC_HANDOVER", "HOS_NVN_DEFER_COPY", "HOS_NVN_HOLD", "HOS_NVN_PROG_COPY")
 # (the broken builds, one per change: an anchor of the cut sources, the host's or the replay's, what replaces it, and the cases
 # that must fail on that build)
 BROKEN = [
+    ("    r->seg = r->cur = r->end = NULL;\n    cmd_reserve_rec(r, cap - SEG_PFX - OP_RESERVE);", "    r->cur = r->seg;", ["handover"]),
+    ("    pre->cls = pool_off() ? POOL_MAX + 1 : pool_class(cap);", "    pre->cls = pool_class(cap / 2);", ["handover"]),
+    ("    if (tail) memcpy(r->cur, r->progs, tail);", "    (void)tail;", ["handover"]),
+    ("        memcpy(b + SEG_PFX, o->seg, used);", "        memcpy(b, o->seg, used);", ["handover-grow"]),
+    (" <= cap / 4 || (size_t)(r->end - r->cur) < tail) return NULL;", " <= cap / 4) return NULL;", ["handover-tail"]),
+    ("    if (!v || SEG_PFX + n + tail <= cap / 4 ||", "    if (!v ||", ["handover-small"]),
     ("if (o & SUBMIT_MARK) break;", "if (0) break;", ["concurrent-same"]),
     ("        AcquireSRWLockExclusive(&resolve_lock);\n        r = submit_resolve(h, tok, made, done, why, sizeof why);\n"
      "        ReleaseSRWLockExclusive(&resolve_lock);\n", "        r = submit_resolve(h, tok, made, done, why, sizeof why);\n",
      ["concurrent-write"]),
     ("if (done == ~0ull) return 0;", "if (done == ~0ull) done = rx_nvn_replayed();", ["resubmit"]),
-    ("const uint64_t at = mark > dead[i].after ? mark : dead[i].after;", "const uint64_t at = dead[i].after;",
+    ("const uint64_t at = mark > d.after ? mark : d.after;", "const uint64_t at = d.after;",
      ["release-held", "release-submitting", "release-pushed"]),
     ("const uint64_t again = at == ~0ull ? done : at;", "const uint64_t again = at == ~0ull ? done + 1 : at;", ["release-pushed"]),
     ("if (!first) continue;", "(void)first;", ["twice"]),
     ("first &= made[j] || own[j] != own[i];", "first &= made[j] == 1 || own[j] != own[i];", ["unheld-twice"]),
     ("        *made = 2;\n", "", ["unheld"]),
-    ("any |= made[i] == 1;\n    if (!any) return;\n    AcquireSRWLockExclusive(&copy_lock);\n    free_dead_copies(1);\n"
+    ("any |= made[i] == 1;\n    if (!any) return;\n    const uint64_t done = replayed_at(rx_nvn_pushed());\n    AcquireSRWLockExclusive(&own_shard->lock);\n    free_dead_copies(own_shard, done);\n"
      "    for (int i = 0; i < n; i++)\n        if (made[i] == 1) dead_copy_add",
-     "any |= made[i];\n    if (!any) return;\n    AcquireSRWLockExclusive(&copy_lock);\n    free_dead_copies(1);\n"
+     "any |= made[i];\n    if (!any) return;\n    const uint64_t done = replayed_at(rx_nvn_pushed());\n    AcquireSRWLockExclusive(&own_shard->lock);\n    free_dead_copies(own_shard, done);\n"
      "    for (int i = 0; i < n; i++)\n        if (made[i]) dead_copy_add", ["unheld"]),
     ("        if (made[i] == 1) continue;   /* (a copy's: its recording is not read again after the push) */\n"
      "        volatile uint64_t *q = &((copy_prefix *)(uintptr_t)own[i] - 1)->queued;\n        if (made[i]) {",
@@ -1110,8 +1212,8 @@ BROKEN = [
      "                if (__atomic_compare_exchange_n(q, &o, to, 0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) break;\n", "",
      ["held-inplace"]),
     ("!(o & SUBMIT_MARK) && o != to;)", "o != to;)", ["held-inplace-token"]),
-    ("    free_dead_copies(1);\n", "", ["concurrent"]),
-    ("copy_being_read(copy_reading, nreading, dead[i].p) ? ~0ull", "0 ? ~0ull", ["release-resolving", "release-called"]),
+    ("    free_dead_copies(own_shard, done);\n    for", "    for", ["concurrent"]),
+    ("copy_being_read(copy_reading, nreading, d.p) ? ~0ull", "0 ? ~0ull", ["release-resolving", "release-called"]),
     ("    copy_read_begin(h);   /* (until its last read below", "    copy_read_begin(0);   /* (until its last read below",
      ["release-called"]),
     ("        copy_read_begin(h[i]);", "        copy_read_begin(0);", ["release-resolving"]),
@@ -1157,6 +1259,8 @@ def sources():
         block(nvn, "static uint8_t *cmd_alloc("),
         block(nvn, "static void hw_fix("),
         block(nvn, "static uint8_t *flatten("),
+        block(nvn, "static uint8_t *rec_hand_over("),
+        block(nvn, "static uint8_t *recording_copy("),
         "static void check_handle(uint64_t h);",
         between(nvn, "typedef struct { int n; uint64_t h[64]", "NV(nvnQueueFenceSync)"),   # (the held submits)
         block(nvn, "NV(nvnCommandBufferBeginRecording) {"),
