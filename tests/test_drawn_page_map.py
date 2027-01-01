@@ -77,6 +77,7 @@ using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
 struct PackImage;   // (a texture pack's image, vk_texture.cpp: none here)
 struct AheadHold { AheadHold() {} };   // (RX_VK_DRAW_AHEAD: no helper here)
 struct Texture {   // (the fields the code cut out uses, as gpu/vk/vk_texture.h has them)
+    bool gpu_listed = false;   // (in gpu_textures)
     uint32_t width = 64, height = 64, layers = 1;
     bool sparse = false;
     uint64_t gpu = 0, guest = 0, guest_size = 0;
@@ -114,6 +115,7 @@ mkwvk::GpuOwnedBTree gpu_owned_btree;
 int tex_btree_fast_cur_mode() { static const int m = std::getenv("FAST") ? std::atoi(std::getenv("FAST")) : 0; return m; }
 void sync_gpu_owned_mode(int) {}
 std::vector<Texture*> rendered_targets;
+std::vector<Texture*> gpu_textures;   // (and what the GPU wrote once: texture_written adds to it)
 Texture* present_source = nullptr;
 uint64_t vk_retirement_value() { return rec_value; }
 void destroy_later(Texture&, uint64_t) {}
