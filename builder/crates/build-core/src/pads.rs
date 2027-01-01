@@ -1015,15 +1015,23 @@ pub fn steam_pads_without_valve(list: &str) -> Option<(String, usize)> {
 
 pub use sdl::{Sdl, VirtualPad};
 
-/// The controllers the system's SDL3 of this version (`SDL_GetVersion`'s number) should leave to the kernel's own driver, as
-/// its `SDL_HIDAPI_IGNORE_DEVICES`. `None`: none. Flydigi's Apex 6 and Apex 6 Pro: SDL's driver for them lets go of the
-/// controller and takes it again at each status that says it is free, without end, so its input stalls and comes by turns
-/// through it and through the Xbox pad SDL lists beside it, each holding its last stick. SDL mended it after 3.5.2
+/// Whether an SDL3 of this version (`SDL_GetVersion`'s number) stalls Flydigi's Apex 6 and Apex 6 Pro: its driver for them
+/// lets go of the controller and takes it again at each status that says it is free, without end, so the input comes by
+/// turns through it and through the Xbox pad SDL lists beside it, each holding its last stick. SDL mended it after 3.5.2
 /// (03d2d4224, 2026-12-29), and its 3.4 branch does not have that. Windows' `SDL3.dll` is mended and our own
-/// (third_party/sdl2/flydigi.patch). The kernel's driver gives the buttons, sticks and rumble, and no gyroscope.
+/// (third_party/sdl2/flydigi.patch), so this is asked of the system's (`system`) alone.
 #[must_use]
-pub fn left_to_the_kernel(system: bool, version: i32) -> Option<&'static str> {
-    (system && version < 3_005_003).then_some("0x37d7/0x2502")
+pub fn stalls_an_apex_6(system: bool, version: i32) -> bool {
+    system && version < 3_005_003
+}
+
+/// Whether an Apex 6 is plugged in, by the USB devices in `usb` (Linux's `/sys/bus/usb/devices`).
+#[must_use]
+pub fn apex_6_in(usb: &std::path::Path) -> bool {
+    let is = |d: &std::path::Path, f: &str, id: &str| std::fs::read_to_string(d.join(f)).is_ok_and(|s| s.trim() == id);
+    std::fs::read_dir(usb).is_ok_and(|all| {
+        all.flatten().any(|d| is(&d.path(), "idVendor", "37d7") && is(&d.path(), "idProduct", "2502"))
+    })
 }
 
 /// SDL3's simple message box, loaded as [`Sdl::load`] finds it ([`crate::message_box::show`]'s).
@@ -1412,8 +1420,9 @@ mod sdl {
     pub struct Sdl {
         calls: Option<Calls>,
         virt: Option<Virtual>,
-        /// What this SDL3 leaves to the kernel's drivers ([`super::left_to_the_kernel`]).
-        ignored: Option<&'static str>,
+        /// Whether this SDL3's Flydigi driver is still to be turned off once an Apex 6 is there
+        /// ([`super::stalls_an_apex_6`]).
+        stalls: std::sync::atomic::AtomicBool,
         started: std::sync::OnceLock<bool>,
         switches: Vec<(String, String)>,
         /// A controller's own sensors, read beside SDL from its HID device (SDL opens only Steam Input's stand-in pad
@@ -1441,12 +1450,12 @@ mod sdl {
             }
             let found = at.iter().find_map(|p| open(p).filter(|m| Calls::load(*m).is_some()).map(|m| (p, m)));
             let module = found.map(|(_, m)| m);
-            let ignored = found.and_then(|(p, m)| {
-                let get = symbol(m, c"SDL_GetVersion")?;
+            let stalls = found.is_some_and(|(p, m)| {
+                let Some(get) = symbol(m, c"SDL_GetVersion") else { return false };
                 // SAFETY: SDL3's export of this signature.
                 let version = unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> c_int>(get)() };
                 // (a bare name: the system's own, not one put beside a program)
-                super::left_to_the_kernel(p.as_os_str() == FILE, version)
+                super::stalls_an_apex_6(cfg!(target_os = "linux") && p.as_os_str() == FILE, version)
             });
             let calls = module.and_then(Calls::load);
             let virt = module.and_then(Virtual::load);
@@ -1454,7 +1463,7 @@ mod sdl {
             Self {
                 calls,
                 virt,
-                ignored,
+                stalls: stalls.into(),
                 started: std::sync::OnceLock::new(),
                 switches,
                 #[cfg(any(target_os = "linux", windows))]
@@ -1481,6 +1490,27 @@ mod sdl {
         #[must_use]
         pub fn started_ok(&self) -> bool {
             self.started.get() == Some(&true)
+        }
+
+        /// SDL's Flydigi driver turned off once an Apex 6 is plugged in, when this SDL3 stalls it: the kernel's driver gives its
+        /// buttons, sticks and rumble, and no gyroscope. Only then, as the switch is for all of Flydigi's controllers, and
+        /// the older ones' gyroscopes work. (SDL's list of devices to ignore, `SDL_HIDAPI_IGNORE_DEVICES`, is not read for
+        /// these controllers.) The player's own `SDL_JOYSTICK_HIDAPI_FLYDIGI` wins.
+        fn leave_an_apex_6(&self) {
+            const DRIVER: &str = "SDL_JOYSTICK_HIDAPI_FLYDIGI";
+            use std::sync::atomic::Ordering::Relaxed;
+            if !self.stalls.load(Relaxed) || !super::apex_6_in(std::path::Path::new("/sys/bus/usb/devices")) {
+                return;
+            }
+            self.stalls.store(false, Relaxed);
+            if std::env::var_os(DRIVER).is_some() || self.switches.iter().any(|(k, _)| k == DRIVER) {
+                return;
+            }
+            self.hint(DRIVER, "0", false);
+            tracing::info!(
+                target: super::TARGET,
+                "pads: a Flydigi Apex 6 is read as an Xbox pad, without its gyroscope: the system's SDL3 stalls it"
+            );
         }
 
         fn hint(&self, name: &str, value: &str, over: bool) {
@@ -1586,11 +1616,7 @@ mod sdl {
                 {
                     self.hint("SDL_GAMECONTROLLER_IGNORE_DEVICES", &kept, true);
                 }
-                // (before the player's own switches, which win: SDL_HIDAPI_IGNORE_DEVICES=none gives the controller back)
-                if let Some(devices) = self.ignored {
-                    self.hint("SDL_HIDAPI_IGNORE_DEVICES", devices, false);
-                    tracing::info!(target: super::TARGET, "pads: the system's SDL3 has no repaired Flydigi driver: an Apex 6 is read as an Xbox pad, without its gyroscope");
-                }
+                self.leave_an_apex_6();
                 for (k, v) in self.switches.iter().filter(|(k, _)| k.starts_with("SDL_")) {
                     self.hint(k, v, false);
                 }
@@ -1610,6 +1636,7 @@ mod sdl {
         }
         fn list(&self) -> Vec<u32> {
             let Some(c) = &self.calls else { return Vec::new() };
+            self.leave_an_apex_6();   // (one plugged in since: this is asked once a second)
             let mut n: c_int = 0;
             // SAFETY: SDL gives an array of n ids, freed with SDL_free.
             unsafe {
@@ -2446,10 +2473,23 @@ mod tests {
     #[test]
     fn an_apex_6_is_left_to_the_kernel_by_a_system_sdl_without_the_repair() {
         for version in [3_002_000, 3_004_022, 3_004_024, 3_005_002] {
-            assert_eq!(left_to_the_kernel(true, version), Some("0x37d7/0x2502"), "{version}");
-            assert_eq!(left_to_the_kernel(false, version), None, "{version}, our own");
+            assert!(stalls_an_apex_6(true, version), "{version}");
+            assert!(!stalls_an_apex_6(false, version), "{version}, our own");
         }
-        assert_eq!(left_to_the_kernel(true, 3_005_003), None);
+        assert!(!stalls_an_apex_6(true, 3_005_003));
+        let usb = std::env::temp_dir().join(format!("apex-6-{}", std::process::id()));
+        let plug = |at: &str, vendor: &str, product: &str| {
+            std::fs::create_dir_all(usb.join(at)).unwrap();
+            std::fs::write(usb.join(at).join("idVendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(usb.join(at).join("idProduct"), format!("{product}\n")).unwrap();
+        };
+        assert!(!apex_6_in(&usb));
+        plug("1-1", "04b4", "2412"); // (an older Flydigi keeps SDL's driver)
+        plug("1-2", "054c", "0ce6");
+        assert!(!apex_6_in(&usb));
+        plug("1-8.3", "37d7", "2502");
+        assert!(apex_6_in(&usb));
+        std::fs::remove_dir_all(&usb).unwrap();
     }
 
     #[test]
