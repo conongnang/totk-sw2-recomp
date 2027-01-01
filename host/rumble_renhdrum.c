@@ -392,10 +392,10 @@ static void effect_soften(uint8_t e[11], int percent) {
         for (int i = 0; i < 4; i++) e[3 + i] = (uint8_t)(out >> 8 * i);
     }
 }
-/* (totk) The shield on L2: a steady push from a tenth of the pull on, 5 of 8, so a blow's knock (7 or 8) is felt over it. It is
+/* (totk) The shield on L2: a steady push from a tenth of the pull on, 3 of 8 (5 was too heavy to play with), so a blow's knock (7 or 8) is felt over it. It is
    there before the pull, in play: Link's shield is up only some frames into it, and a quick pull would be at the bottom by
    then. A pull that raises no shield within 250 ms (none worn, climbing) gives the trigger back to the vibration's kicks */
-enum { SHIELD_PUSH = 5, SHIELD_WAIT_MS = 250 };
+enum { SHIELD_PUSH = 3, SHIELD_WAIT_MS = 250 };
 static int shield_pushes(Aim *a, const RhGame *game, uint32_t ms, int depth) {
     if (depth < 8) a->pulled = 0;
     else if (!a->pulled) a->pulled = ms ? ms : 1;

@@ -199,7 +199,7 @@ static int zone(int side, int z) {   /* 0 to 8: how hard this tenth of the pull 
     return (e[1] | e[2] << 8) >> z & 1 ? (int)(v >> 3 * z & 7) + 1 : 0;
 }
 static int pushing(void) {   /* (the shield's, weaker below 100 % as the rest) */
-    const int hard = strength < 100 ? 5 * strength / 100 : 5;
+    const int hard = strength < 100 ? (3 * strength / 100 > 1 ? 3 * strength / 100 : 1) : 3;
     return on_pad[0][0] == 0x21 && !zone(0, 0) && zone(0, 1) == hard && zone(0, 9) == hard;
 }
 static void drawn(void) {   /* a bow at full draw */
