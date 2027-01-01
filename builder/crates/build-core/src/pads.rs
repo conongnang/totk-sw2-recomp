@@ -1040,9 +1040,8 @@ pub fn stalls_an_apex_6(system: bool, version: i32) -> bool {
 #[must_use]
 pub fn apex_6_in(usb: &std::path::Path) -> bool {
     let is = |d: &std::path::Path, f: &str, id: &str| std::fs::read_to_string(d.join(f)).is_ok_and(|s| s.trim() == id);
-    std::fs::read_dir(usb).is_ok_and(|all| {
-        all.flatten().any(|d| is(&d.path(), "idVendor", "37d7") && is(&d.path(), "idProduct", "2502"))
-    })
+    std::fs::read_dir(usb)
+        .is_ok_and(|all| all.flatten().any(|d| is(&d.path(), "idVendor", "37d7") && is(&d.path(), "idProduct", "2502")))
 }
 
 /// SDL3's simple message box, loaded as [`Sdl::load`] finds it ([`crate::message_box::show`]'s).
@@ -1652,7 +1651,7 @@ mod sdl {
         }
         fn list(&self) -> Vec<u32> {
             let Some(c) = &self.calls else { return Vec::new() };
-            self.leave_an_apex_6();   // (one plugged in since: this is asked once a second)
+            self.leave_an_apex_6(); // (one plugged in since: this is asked once a second)
             let mut n: c_int = 0;
             // SAFETY: SDL gives an array of n ids, freed with SDL_free.
             unsafe {
@@ -2498,7 +2497,9 @@ mod tests {
     fn the_touchpads_are_held_as_asked_and_given_back_at_the_end() {
         let _one = serial();
         let dev = Fake::default();
-        let ask = |options| Request { motion: crate::hid_imu::Want { options, ..Default::default() }, ..Default::default() }.put();
+        let ask = |options| {
+            Request { motion: crate::hid_imu::Want { options, ..Default::default() }, ..Default::default() }.put()
+        };
         {
             let mut s = Session::new(&dev);
             for options in [OPTION_HOLD_TOUCHPADS, 1, 3] {

@@ -970,7 +970,8 @@ int game_builder_pad_touch(void *pad);
 // game/game.h `game_builder_hid_imu`: a controller's own sensors wanted of the builder from the next poll on, read
 // from its HID device (`families`: bit 0 the Steam Deck's built-in controls, 1 the Steam Controller, 2 the
 // DualSense, 0 none, which stops the builder's reader: a Deck's setting put back, a Steam Controller's sensors left
-// as they are; `options` bit 0: a Steam Controller's sensors may be turned on; `prefer`: the Steam
+// as they are; `options` bit 0: a Steam Controller's sensors may be turned on, bit 1: the touchpads are kept from the
+// desktop's mouse (Linux), whatever the families; `prefer`: the Steam
 // Input stand-in pad used last, `vendor << 16 | product`, or 0), and the last poll's reading into `accel` and `gyro`
 // (SDL's frame and units: m/s², rad/s), its `family`, `serial` (another each time the device read changes),
 // `input_age_ms` (since its own buttons or sticks last changed, `UINT32_MAX` never), `device` (the device's id, the
