@@ -101,6 +101,14 @@ The renderer's own part is small: 1.4 and 3.7 % of its cycles with both sides bu
   (`VK_KHR_dynamic_rendering_local_read`) could save them on a weak GPU. Not tried: it is the ground of issue 21.
 - **Left**: half of the game threads' time is the game's own code, flat (the hottest function 3.8 %); the C library's locks are 4 % of the render thread.
 
+## Crackling sound with the processor all taken
+
+The user, on the low-end PC made of this one: the sound is weird. The sound card's turns came every 10 ms and were missed, so a tenth of the sound was dropped in 5 ms
+pieces. The main output now asks for 21 ms at a time on Linux (`waveOutOpen`, host/posix/win32_posix.c), 11 ms later than before: over about a minute at one core's time, 24 fps,
+4,915 ms dropped before, 55 and 75 after. The log says when more than 100 ms were dropped. Measured one setting at a time: two games on one sound card share the smaller size.
+The mixer's own change of 2027-01-01 gives the same samples as before (160,000 random blocks), and the shorter spin made no difference. At full speed (144 fps) nothing was
+dropped before either, so a fault heard there is another one.
+
 ## Link jumping back and forth on slow frames
 
 The user, playing a low-end PC made of this one: a bounce "like high ping", and Link gone for a frame in a fall. He is not gone: the user saw

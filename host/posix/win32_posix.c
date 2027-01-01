@@ -1519,7 +1519,9 @@ MMRESULT waveOutOpen(HWAVEOUT *out, UINT device, const WAVEFORMATEX *f, DWORD_PT
     WaveOut *w = (WaveOut *)calloc(1, sizeof *w);
     if (!w) return MMSYSERR_ERROR;
     if (pthread_mutex_init(&w->mu, NULL)) { free(w); return MMSYSERR_ERROR; }
-    w->audio = hos_sdl_audio_open(device, (int)f->nSamplesPerSec, (int)f->nChannels, f->wBitsPerSample == 16, 0, wave_pull, w);
+    /* (1,024 frames at a time, 21 ms. At 480, 10 ms, a PC whose processor is all taken missed the sound card's turns: it took a tenth
+       less sound than was made, and the rest was dropped with a crackle, 20 pieces a second on one core's time. None at 1,024) */
+    w->audio = hos_sdl_audio_open(device, (int)f->nSamplesPerSec, (int)f->nChannels, f->wBitsPerSample == 16, 1024, wave_pull, w);
     if (!w->audio) {
         pthread_mutex_destroy(&w->mu);
         free(w);

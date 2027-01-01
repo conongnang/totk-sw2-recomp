@@ -1499,6 +1499,13 @@ static void output_frame(const int16_t *pcm) {
     if (fill_frames == 0) {
         if (!(h->dwFlags & WHDR_DONE)) {   /* the device is behind: this frame is dropped */
             const uint64_t now = au_ms();
+            static uint64_t told;
+            static unsigned dropped;
+            dropped++;
+            if (dropped >= 20 && now - told >= 30000) {   /* (heard as crackling: in the log at most twice a minute) */
+                hos_log("audio: %u ms of sound dropped so far: the sound card takes it too late (the processor is all taken?)", dropped * 5);
+                told = now;
+            }
             if (!out_stall_since) out_stall_since = now;
             else if (now - out_stall_since > 1500) output_reopen();
             return;
