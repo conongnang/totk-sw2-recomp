@@ -19,8 +19,23 @@ finding a later agent needs.
 
 - **Main has GitHub's 22 commits of 2027-01-01** (issues 40 and 41, the DualSense, Linux; written on the Linux PC), and builds and runs on Windows with them: run
   `resync-0101`, Lookout Landing, 60 fps, 0 skipped draws, the picture right. Not checked here: what those commits changed for a DualSense.
-- **Longshot and TotK Recomp read again** (2027-01-01, to Longshot `f322a623b` and TotK Recomp `934ff4c1`): [upstream-2027-01-01.md](upstream-2027-01-01.md), ranked, **none
-  taken yet**. Eight small faults that are in this fork too; for the Steam Deck first `RX_VK_FRAGMENT_PIN=lanes`, which needs no code, in the reporter's hands. Nothing for issues 21 and 33.
+- **Very weak PCs: faster with the same picture** (2027-01-01 and -02, the maintainer's direction: bug fixes and speed for them first, and no graphics lowered by
+  Auto or a preset). Five branches, all merged, none of it in a release yet and none of it run on a real weak PC:
+  - **Less processor time a frame** ([branch-lowcpu.md](branch-lowcpu.md)): big command recordings handed over in place, a submission cut where the game ends a pass, no needless spins and helper
+    threads on few cores.
+  - **Slower the longer it is played (issue 42): found and fixed** ([branch-slow42.md](branch-slow42.md)). Every tenth frame put all textures since the start in order, 32 ms on the reporter's
+    PC after 20 minutes. Now 0.6 ms here with 14,700 textures, 3.4 before. **Next**: an answer on the issue once the fix is on GitHub, then the reporter's own run.
+  - **A full 2 GB card** ([branch-lowvram.md](branch-lowvram.md)): the sun's shadow map stays in video memory, and textures pushed out come back: 165 frames a second where it was 123,
+    on this PC's card playing a small one. 3 and 4 GB were enough already at 720p.
+  - **Integrated GPUs** ([branch-lowgpu.md](branch-lowgpu.md)): the render thread there too, so Link no longer jumps back and forth on slow frames, 92 to 117 frames a second on 4
+    cores. TotK writes its objects' places over while a slow GPU still reads them: those are copied as submitted now. Fragment shaders at 64 lanes on the Steam Deck. **Next**: a run on a real one, Intel first.
+  - **Eight small faults** from Longshot's and TotK Recomp's newer fixes ([branch-lowbugs.md](branch-lowbugs.md)), 16:10 screens and a quick save cut off by closing among them.
+  - **Everything together against main `081c1f21e`** (Lookout Landing, 1280x720, a minute each, `end2` and `end4`): on 2 cores 118.6 -> 121.4 frames a second, 86.8 -> 94.7 at the slowest 1 %, 29.7 -> 27.8 ms of
+    processor time a frame; on 4 cores 149.7 -> 154.8, 114.6 -> 119.2 and 29.1 -> 27.7. Run in motion too, in four places. A fault that only the sum showed was mended: the GPU got its work too late,
+    and frames took 7.5 ms in place of 6.4 for seconds on end (branch-lowcpu.md, "The parts were too long").
+  - To measure: `scripts/totk_lowend.ps1` (few cores, small memory), `RX_VK_TEST_SLOW_GPU`, `RX_VK_TEST_INTEGRATED`, `RX_VK_TEST_VRAM_REFUSE`. **Left**: the replay thread is the limit at 2 cores, with a flat profile.
+- **Longshot and TotK Recomp read again** (2027-01-01, to Longshot `f322a623b` and TotK Recomp `934ff4c1`): [upstream-2027-01-01.md](upstream-2027-01-01.md), ranked, with what
+  came of it. Nothing for issues 21 and 33.
 - **Issue 41, the Steam Deck at 24 fps with judder: three faults fixed, not yet run on a Deck** (2027-01-01, [branch-deck41.md](branch-deck41.md)). The Render
   resolution did nothing up to 2560x1440, on any card, and the Deck's CPU and GPU took turns. On slow frames Link jumped a step
   back and forth against the camera without the render thread (30 to 48 times in 500 frames, none with it): Auto has it from 2 cores now. **Left**: the
