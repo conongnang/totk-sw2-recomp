@@ -144,6 +144,14 @@ jobs:
           "$WORK/longshot-builder" --version
           python -I scripts/longshot_builder.py check "$WORK/longshot-builder" --target linux
 
+      # (the system mods' compiled effects are in the game's Rust: gen/shaders, which is not checked in)
+      - name: Longshot's own shaders
+        run: |
+          rust=$(python -I scripts/release_github.py rust)
+          rustup toolchain install "$rust" --profile minimal
+          rustup default "$rust"
+          scripts/ci_shaders.sh
+
       - name: Build the game's Rust for Linux
         run: |
           python -I scripts/longshot_builder.py game-rust --target linux --cache "$WORK/builder-cache" --out "$WORK/game-rust"
