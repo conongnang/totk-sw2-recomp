@@ -1,8 +1,11 @@
-# The builder still builds: on each push to main and each pull request, longshot-builder compiled for Windows as a developer compiles it
+# The builder still builds: on each push to main and each pull request, longshot-builder compiled for Windows and for Linux. Windows' as a developer compiles it
 # (docs/totk/progress.md, "Build"): rustup's Rust of tools.lock's version with the x86_64-pc-windows-gnullvm target,
 # `scripts/dev.py tools`, `scripts/dev.py cargo -- build --release -p longshot-builder`. It reads no game and publishes
-# nothing; the release is release.yml's (docs/totk/branch-ci.md). A pull request's run has a token that only reads.
-# Beside it, the checks of the issue forms: a form edited on GitHub must still fit the links the program opens it with.
+# nothing. Linux's as the release's first step makes it (scripts/release_github.py bootstrap_builder): tools.lock's Rust, clang and
+# glibc 2.35, nothing of the machine's. Then the game's own Rust for Linux, which needs no game either. The renderer's and the host's C++ are
+# compiled with the game alone, so a break there is not seen here. The release is release.yml's (docs/totk/branch-ci.md). A pull request's run has a token that only reads.
+# Beside them, the checks of the issue forms (a form edited on GitHub must still fit the links the program opens it with) and of
+# recomplauncher.json (its settings are menu rows, its ticks the builder's options).
 name: Build
 
 on:
@@ -35,6 +38,12 @@ jobs:
 
       - name: The triage script
         run: python3 -I -B tests/test_issue_triage.py
+
+      - name: RecompLauncher's file agrees with the menu and the builder
+        run: python3 -I -B tests/test_recomplauncher_json.py
+
+      - name: Linux's files have every window function they call
+        run: python3 -I -B tests/test_display_functions_linux.py
 
   builder:
     name: longshot-builder (Windows)
@@ -86,3 +95,55 @@ jobs:
         run: |
           & target/x86_64-pc-windows-gnullvm/release/longshot-builder.exe --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  builder-linux:
+    name: longshot-builder (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+      WORK: ${{ github.workspace }}/work
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # (downloads only, each checked by its SHA-256 when it is used)
+      - name: Cache the downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.WORK }}/builder-cache/*.tar.*
+            ${{ env.WORK }}/builder-cache/crates
+          key: downloads-linux-${{ hashFiles('tools.lock', 'Cargo.lock') }}
+          restore-keys: downloads-linux-
+
+      - name: tools.lock's clang and sysroot
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends zstd
+          python -I scripts/longshot_builder.py link-tools "$WORK/linktools"
+
+      - name: Build longshot-builder
+        run: |
+          python -I scripts/longshot_builder.py build --target linux --profile release \
+            --linker "$WORK/linktools/llvm/bin/clang" --sysroot "$WORK/linktools/sysroot" \
+            --cache "$WORK/builder-cache" --out "$WORK/longshot-builder"
+
+      - name: It runs, and asks for no library a player lacks
+        run: |
+          "$WORK/longshot-builder" --version
+          python -I scripts/longshot_builder.py check "$WORK/longshot-builder" --target linux
+
+      - name: Build the game's Rust for Linux
+        run: |
+          python -I scripts/longshot_builder.py game-rust --target linux --cache "$WORK/builder-cache" --out "$WORK/game-rust"
