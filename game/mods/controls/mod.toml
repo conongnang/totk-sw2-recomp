@@ -463,8 +463,8 @@ place = { tab = "controls", section = "controller", order = 96 }
 id = "touchpad_map_pause"
 type = "toggle"
 default = false
-label = "Touchpad opens Map and Pause"
-help = "A click on the left half of a DualSense or DualShock 4 touchpad presses Minus, on the right half Plus. The touchpad then no longer opens the Insert menu."
+label = "Touchpad opens the map"
+help = "A click anywhere on a DualSense or DualShock 4 touchpad presses Minus, which opens the map. The touchpad then no longer opens the Insert menu."
 store = "options"
 presetExempt = true
 abi = ["host"]

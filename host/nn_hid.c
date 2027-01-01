@@ -1484,12 +1484,12 @@ static void read_input(uint64_t *buttons, uint64_t *taps, int32_t stick[4]) {
                     "the game's window behind another one, and the player's keyboard and mouse stay out");
     }
     input_in_front = script_devices ? 1 : game_in_front();   /* (the script's keyboard and mouse: in front, script_devices) */
-    {   /* (longshot) a DualSense's or DualShock 4's touchpad as Map and Pause (pad_sdl.c; the Controls page's row): held as
-           Minus and Plus while the click is, where the pads count and not over the Insert menu */
+    {   /* (longshot) a DualSense's or DualShock 4's touchpad as the map's button (pad_sdl.c; the Controls page's row): held as
+           Minus while the click is, where the pads count and not over the Insert menu */
         int hos_pad_touch_presses(void);
         const int touched = hos_pad_touch_presses();
         if (touched && !hos_input_held() && (input_in_front || pads_in_background(getenv("HOS_INPUT_BACKGROUND"), PADS_IN_BACKGROUND_SETTING)))
-            *buttons |= (touched & 1 ? 1ULL << B_MINUS : 0) | (touched & 2 ? 1ULL << B_PLUS : 0);
+            *buttons |= 1ULL << B_MINUS;
     }
 
     /* (totk) whether the keyboard and mouse or a controller were used last: the game's menus have the mouse's pointer only

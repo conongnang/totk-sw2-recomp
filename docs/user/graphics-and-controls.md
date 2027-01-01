@@ -149,7 +149,7 @@ it applies: after a restart, only on some graphics cards, or only while another 
 | | Test vibration | an action: Confirm buzzes the controller used last; the value says what plays it | Motors |
 | | DualSense HD Haptics | Off, On | On |
 | | DualSense triggers: bow and shield | Off, On (with DualSense HD Haptics on) | Off |
-| | Touchpad opens Map and Pause | Off, On | Off |
+| | Touchpad opens the map | Off, On | Off |
 | | Motion | Opens the Motion page: Motion controls (Off, On; On), Motion sensitivity X (10% to 600%) and Y (10% to 300%, in steps of 10; 100%), Invert motion X and Y (Off, On; Off), Motion deadzone (Low, Standard, High; Standard), Motion from a DSU server (Off, On; Off), and while it is on DSU server address (127.0.0.1:26760) and DSU server controller (Auto, 1 to 4; Auto) | |
 | | DualSense: accent each note | Off, On | On |
 | | Lift weak rumble | 0% to 100%, in steps of 5 | 0% |
@@ -360,8 +360,8 @@ pages of the Mods tab.
   them lighter. It works on a cable and over Bluetooth, with **Vibration** on Auto or Basic, and does nothing on other controllers.
 - **A DualSense that doesn't vibrate on its cable:** set **Vibration** to Basic. Auto plays the vibration through the controller's
   sound card, and some DualSenses stay still there; Basic uses its motors.
-- **Touchpad opens Map and Pause** (off): the left half of a DualSense or DualShock 4 touchpad presses Minus, the right
-  half Plus, and the touchpad no longer opens the menu. A click with no finger on the pad, as some bridge programs send, is Minus (the map).
+- **Touchpad opens the map** (off): a click anywhere on a DualSense or DualShock 4 touchpad presses Minus, which opens the
+  map, and the touchpad no longer opens the menu. Create (Share) opens the map and Options the inventory either way.
 - **Lift weak rumble** makes faint vibration easier to feel, and **Xbox direct rumble** (off) mixes the game's vibration
   straight onto an Xbox pad's four motors.
 - **Motion** (a page on the Controls tab): the gyroscope aims where the game uses motion, with Switch Pro controllers,

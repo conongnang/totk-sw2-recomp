@@ -41,10 +41,10 @@ def main():
     start = pad.index("            uint64_t sig = 0;\n            for (int k = BTN_A; k <= BTN_RIGHT; k++)")
     end = pad.index("            /* (longshot) A trigger presses once it has", start)
     block = pad[start:end]
-    # (issue 40: the touchpad as Map and Pause, with a finger on either half and with none read)
-    zone = re.search(r"^static int touch_press_of\(int finger\) \{.*\}$", pad, re.M)
+    # (issue 40: the touchpad as the map's button, wherever the click is, and with no finger read)
+    zone = re.search(r"^static int touch_is_map\(int on, int click\) \{.*\}$", pad, re.M)
     if not zone:
-        raise SystemExit("FAIL: host/pad_sdl.c: no touch_press_of: a touchpad click with no finger opens neither Map nor Pause")
+        raise SystemExit("FAIL: host/pad_sdl.c: no touch_is_map: a touchpad click opens the map only on one half, or not at all")
     fixture = r'''#include "gpu/vk/vk_api.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -72,9 +72,7 @@ int main(void) {
     CHECK(poll_button(17) == 1ULL << HOS_PAD_LPADDLE1);
     CHECK(poll_button(18) == 1ULL << HOS_PAD_RPADDLE2);
     CHECK(poll_button(19) == 1ULL << HOS_PAD_LPADDLE2);
-    CHECK(touch_press_of(0) == 1 && touch_press_of(499) == 1);      /* (the left half: Minus, the map) */
-    CHECK(touch_press_of(500) == 2 && touch_press_of(1000) == 2);   /* (the right: Plus) */
-    CHECK(touch_press_of(-1) == 1);                                 /* (no finger read: the map) */
+    CHECK(touch_is_map(1, 1) && !touch_is_map(1, 0) && !touch_is_map(0, 1));
     printf("PASS: SDL's touchpad click sets its own bit, past the bindable inputs\n");
     return 0;
 }
@@ -99,6 +97,8 @@ int main(void) {
     choices = re.findall(r'"([^"]*)"', o.group(1))
     if choices != ["None", "Home", "Back left (GL)", "Back right (GR)", "Touchpad"]:
         raise SystemExit("FAIL: mod.toml: Controller menu button does not offer Touchpad as its fifth choice: %r" % choices)
+    if "hos_sdl_pad_touch" in pad or "B_PLUS" in re.search(r"const int touched = .*?\n    \}", (ROOT / "host/nn_hid.c").read_text(encoding="utf-8"), re.S).group(0):
+        raise SystemExit("FAIL: where the finger is still decides what a touchpad click opens")
     print("PASS: Controller menu button offers Touchpad, value 4")
 
 

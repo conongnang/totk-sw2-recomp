@@ -101,7 +101,6 @@ static struct {
     uint8_t bar[3], bar_told, mic, mic_told;
     int64_t light_ns;
     uint8_t xbox_direct;   /* (the Xbox mix it was opened with) */
-    uint8_t touch_was, touch_press;   /* (the touchpad's click last poll; Map and Pause's press: 1 Minus, 2 Plus) */
 } pads[MAX_PADS];
 /* (longshot) R2's pull, 0 to 1000, the deepest of the pads' (the Hookshot's squeeze, nn_hid.c), and the touchpad's Map
    and Pause press held (1 Minus, 2 Plus) */
@@ -279,10 +278,10 @@ static int rumble_spaced(unsigned vendor, uint16_t m[2], uint16_t top[2], long l
     return 1;
 }
 
-/* The touchpad as Map and Pause: what a click that begins now holds while it lasts, by the finger across the pad (0 to 1000,
-   -1 none read): 1 Minus (Map), 2 Plus (Pause). With no finger it is Map: a bridge that shows another controller as a
-   DualSense clicks the touchpad for its View button and says no finger, and neither half opened there (issue 40). */
-static int touch_press_of(int finger) { return finger < 500 ? 1 : 2; }
+/* The touchpad as the map's button (the Controls page's row): whether the click is Minus, held while it lasts. Anywhere on
+   the pad, with a finger read or none: its halves were Minus and Plus, and a click a little right of the middle opened the
+   inventory; a bridge that shows another controller as a DualSense clicks with no finger (issue 40). */
+static int touch_is_map(int on, int click) { return on && click; }
 
 /* The Insert menu's Rumble strength (percent; 0 Off) on the motors' 0..65535, heavy and light together: up to 100 each
    motor is scaled on its own (100 sends them as they are); above, when the stronger would pass the motor's top, both
@@ -929,7 +928,6 @@ static void pads_poll(void) {
                 pads[slot].vib = -1, pads[slot].vib_failed = -1, pads[slot].vib_retry_ns = 0;
                 pads[slot].usb_token = -1, pads[slot].usb_next_look = 0;
                 pads[slot].bar_told = pads[slot].mic = pads[slot].mic_told = 0, pads[slot].light_ns = 0;
-                pads[slot].touch_was = pads[slot].touch_press = 0;
                 pads[slot].product = hos_sdl_pad_product(gc);
                 pads[slot].vib_kind = (int8_t)vibration_pad_kind(pad_types_sdl(), hos_sdl_pad_type(gc), hos_sdl_pad_name(gc),
                                                                  hos_sdl_pad_vendor(gc), pads[slot].product);
@@ -1011,8 +1009,8 @@ static void pads_poll(void) {
         const int lights = HOS_SETTING(dualsense_light_bar, 1) != 0;
         uint8_t rgb[3];
         const int have_rgb = lights && game_pad_light(rgb);
-        const int zones = HOS_SETTING(touchpad_map_pause, 0) != 0;
-        int pulled = 0, presses = 0;   /* (R2's deepest pull; the touchpad's Map and Pause) */
+        const int touch_map = HOS_SETTING(touchpad_map_pause, 0) != 0;
+        int pulled = 0, presses = 0;   /* (R2's deepest pull; whether the touchpad holds Minus) */
         /* (game-aware R2: what Link holds on ZR, host/rumble_renhdrum.c's trigger director; let go in the Insert menu) */
         static int hits;   /* (Link's hits so far: kept through a menu, so none pulses on the way back) */
         RhGame aim = {HOS_SETTING(dualsense_hd_triggers, 1) != 0, 1, RENHDRUM_ITEM_NONE, -1, 0};
@@ -1143,18 +1141,8 @@ static void pads_poll(void) {
             /* (longshot) what plays its vibration: chosen again each poll (host/vibration.h), then played */
             if (pull[1] * 1000 / 32767 > pulled) pulled = pull[1] * 1000 / 32767;
             lights_poll(i, lights, have_rgb ? rgb : NULL, now);
-            {   /* (the touchpad as Map and Pause, when asked: the half the finger is on as the click begins, held as the
-                   click is, and the click then no longer the Insert menu's) */
-                const int click = hos_sdl_pad_button(gc, BTN_TOUCHPAD) != 0;
-                if (!zones || !click) {
-                    pads[i].touch_press = 0;
-                } else if (!pads[i].touch_was) {
-                    pads[i].touch_press = (uint8_t)touch_press_of(hos_sdl_pad_touch(gc));
-                }
-                pads[i].touch_was = (uint8_t)click;
-                presses |= pads[i].touch_press;
-                if (pads[i].touch_press) b &= ~(1ULL << HOS_PAD_TOUCHPAD);
-            }
+            if (touch_is_map(touch_map, hos_sdl_pad_button(gc, BTN_TOUCHPAD) != 0))   /* (no longer the Insert menu's) */
+                presses = 1, b &= ~(1ULL << HOS_PAD_TOUCHPAD);
             vib_choose(i, mode, now);
             if (pads[i].used_ns >= status_used) status_used = pads[i].used_ns, status_pad = i;
             if (pads[i].vib == VIB_NONE) continue;

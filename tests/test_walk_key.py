@@ -124,7 +124,7 @@ int setting_value(const char *field, int otherwise) {
 /* (the ocarina's note wait, game.h: none here) */
 int game_note_wait(void) { return 0; }
 int game_note_wait_poll(void) { return 0; }
-int hos_pad_touch_presses(void) { return 0; }   /* (pad_sdl.c's touchpad as Map and Pause) */
+int hos_pad_touch_presses(void) { return 0; }   /* (pad_sdl.c's touchpad as the map's button) */
 int game_note_kind(void) { return 0; }
 /* (the input script's keyboard and mouse, host/nn_hid.c script_devices: off here) */
 static volatile long script_devices;

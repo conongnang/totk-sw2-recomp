@@ -135,9 +135,9 @@ squeeze to fire: past 95 % of an analog right trigger, ZR is let go for the game
 let go to cancel: ZR held 250 ms or more, never squeezed to fire, then let go, gives the game ZR and B for 100 ms and ZR
 alone for 50 ms more.
 
-**Touchpad as Map and Pause** (`touchpad_map_pause=`, off): a click's half, by where the finger is as it begins, holds
-Minus (left) or Plus (right) while the click does; that click then opens no menu. A click whose finger cannot be read is
-Map (`touch_press_of`): a bridge such as ApexSenseBridge clicks a virtual DualSense's touchpad with no finger on it (issue 40).
+**Touchpad opens the map** (`touchpad_map_pause=`, off): a click anywhere on it holds Minus while it lasts (`touch_is_map`), and
+opens no menu. Up to v0.8.0 its left half was Minus and its right Plus, and a click with no finger read, as ApexSenseBridge's
+virtual DualSense sends, neither (issue 40). The setting keeps its name.
 
 **RenHDrum's options:** *DualSense: accent each note* (`dualsense_crisp_notes=`, on, a USB cable only: RenHDrum's C ABI has no
 setting for its Bluetooth accents, which stay off), *Lift weak

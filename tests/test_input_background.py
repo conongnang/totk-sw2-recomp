@@ -156,7 +156,7 @@ void hos_gameplay_hud_toggle(void) { CHECK(hud_on_mouse && "unexpected HUD toggl
     # the mouse by: not looked at. Its presses, hos_hid_tap and host_taps, are production's, below)
     host_spies = """
 static void host_stick_read(int32_t stick[4]) { (void)stick; }
-int hos_pad_touch_presses(void) { return 0; }   /* (pad_sdl.c's touchpad as Map and Pause, and R2 for the Hookshot) */
+int hos_pad_touch_presses(void) { return 0; }   /* (pad_sdl.c's touchpad as the map's button, and R2 for the Hookshot) */
 int hos_pad_r2_pull(void) { return 0; }
 static int32_t pad_aim[2];   /* (Invert aiming's record of the pads' right stick, #1084: test_aim_invert.py) */
 static void pads_stick_in(int32_t stick[4], const int32_t ps[4]);
