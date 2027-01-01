@@ -210,8 +210,12 @@ inline uint64_t target_block(uint64_t heap) { return heap <= vram_compact::GLOBA
 
 /// The background workers (vk_jobs.cpp start): 6 from 16 hardware threads, else a third of them, 2 to 4
 inline unsigned workers(unsigned cpus) { return cpus >= 16 ? 6u : std::clamp(cpus / 3, 2u, 4u); }
-/// The capture's copy helpers (vk_memory.cpp capture_copy_helpers; none with RX_VK_LOW_SPEC): four where the threads are spare
-inline unsigned capture_helpers(unsigned cpus) { return cpus >= 12 ? 4u : 2u; }
+/// The capture's copy helpers (vk_memory.cpp capture_copy_helpers; none with RX_VK_LOW_SPEC), by the logical processors the process may
+/// run on (its affinity's, not the PC's): none on 8 or fewer, where the game's and the renderer's threads take them all, and a helper's
+/// wake puts one of those off for longer than it copies. Lookout Landing held to 4 cores and 8 threads: 144, 154 and 152 fps with none,
+/// 140, 142 and 151 with two in the same rounds; on 2 cores and 4 threads 29.0, 29.1 and 27.5 ms of processor time a frame with none,
+/// 30.0, 29.4 and 29.0 with two
+inline unsigned capture_helpers(unsigned cpus) { return cpus >= 12 ? 4u : cpus > 8 ? 2u : 0u; }
 /// The threads that scan and unswizzle a big texture (vk_texture.cpp upload_all_zero, upload_inner) and gather a big sparse
 /// one's pages (guest_bytes): half the CPUs, 1 to 8 and 1 to 6
 inline unsigned texture_threads(unsigned cpus) { return std::clamp(cpus / 2, 1u, 8u); }
@@ -913,7 +917,7 @@ inline DevicePolicy device_policy(const DeviceFacts& f) {
     p.rtx = f.nvidia() && std::strstr(f.device_name, "RTX");
     p.rdna4 = f.rdna4();
     p.workers = workers(f.cpus_all);
-    p.capture_helpers = capture_helpers(f.cpus_all);
+    p.capture_helpers = capture_helpers(f.cpus_usable);
     p.texture_threads = texture_threads(f.cpus_all);
     p.texture_gather_threads = texture_gather_threads(f.cpus_all);
     p.program_workers_in_play = program_workers_in_play(f.cpus_all, f.cpus_usable);

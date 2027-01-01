@@ -120,7 +120,7 @@ PCS = [
          on="acquire_ahead inline_deku_web_loads dma_buf_imports allowance_at_count_rule mirrors split_ub_flush "
             "small_vram_textures astc_bc_all room_in_blocks_rule squeeze_damped dlss_cnn threaded_auto_render "
             "threaded_auto_recorder drop_modules_small_ram",
-         num=(0, 0, 0, 1, 85, 4, 2200, 1365, 325, 64, 487, 32, 128, 10, 32, 16, 97, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 0, 0, 1, 85, 4, 2200, 1365, 325, 64, 487, 32, 128, 10, 32, 16, 97, 1, 2, 0, 4, 4, 2, 0)),
     # (Navi 22: task + mesh draws on the compute fallback, and with it the retry without the optimizer)
     dict(name="RX 6700 XT, AMD's Windows driver (RDNA 2 compiler)",
          facts=(0x1002, 0x73DF, "AMD_PROPRIETARY", 0x800161, "DISCRETE_GPU", "26.10.1 " + AMD_OLD, "AMD Radeon RX 6700 XT", 1, 0,
@@ -182,7 +182,7 @@ PCS = [
          on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
             "split_ub_flush warp64 mma_unroll_try fsr4_tune astc_bc_all room_in_blocks_rule squeeze_damped "
             "threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
-         num=(0, 2, 50000, 1, 85, 4, 4778, 2048, 666, 125, 1000, -1, 256, 24, 32, 16, 97, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 2, 50000, 1, 85, 4, 4778, 2048, 666, 125, 1000, -1, 256, 24, 32, 16, 97, 1, 2, 0, 4, 4, 2, 0)),
     # (corrected: batched submits are on. Vega is GFX9, not GCN 1-4: it has 16-bit stage inputs, which is the one
     # definition of GCN (DeviceFacts::radv_gcn); batch_on's own, no stage pinned to 32 lanes and 64-lane waves, took it
     # for GCN and left them off. Nothing was measured on Vega either way. Its CPU here has 8 cores without SMT: Threaded
@@ -193,7 +193,7 @@ PCS = [
          on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors split_ub_flush "
             "warp64 batch_submits mma_unroll_try fsr4_tune astc_bc_all room_in_blocks_rule squeeze_damped "
             "threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
-         num=(0, 2, 0, 1, 85, 4, 4769, 2044, 658, 123, 987, -1, 256, 12, 32, 16, 97, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 2, 0, 1, 85, 4, 4769, 2044, 658, 123, 987, -1, 256, 12, 32, 16, 97, 1, 2, 0, 4, 4, 2, 0)),
     # (mirrors since issue 41, for the render thread they allow, so 4 MB chunks.
     # Corrected: fault_gate_serial is off on RADV. Its 4 cores and 8 threads: Threaded rendering's Auto by the 4 cores is the
     # render thread and the recorder thread)
@@ -203,7 +203,7 @@ PCS = [
          on="self_read_targets bc_small_runs acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant dma_buf_imports allowance_at_count_rule mirrors "
             "split_ub_flush warp64 batch_submits mma_unroll_try mma_stage_b_try fsr4_tune gpu_clock_peak readback_late_newest small_vram_textures astc_bc_all "
             "squeeze_damped linux_hold_caps_budget threaded_auto_render threaded_auto_recorder drop_modules_small_ram",
-         num=(0, 2, 0, 1, 85, 4, 2560, 1792, 566, 106, 512, -1, 256, 0, 32, 16, 90, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 2, 0, 1, 85, 4, 2560, 1792, 566, 106, 512, -1, 256, 0, 32, 16, 90, 1, 2, 0, 4, 4, 2, 0)),
     # (corrected, twice: mesh_mode is Automatic (0), so its own mesh shaders, as the deadlock of issue 2245 is RADV's and
     # the rule now asks for RADV; "AMD off Windows" gave AMDVLK Compute. And fault_gate_serial is off, as on RADV.
     # LLPC's task and mesh programs still go unoptimized here, which the study doubts)
@@ -222,7 +222,7 @@ PCS = [
          on="acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant intel_compile_gate compute_builds_serial pcache_fetch_lock "
             "split_before_draw allowance_at_count_rule ub_snapshot small_vram_textures astc_bc_all squeeze_damped "
             "auto_render_third threaded_auto_render threaded_auto_recorder native_zstd_keep_core",
-         num=(64, 0, 0, 2, 0, 16, 2560, 2025, 616, 115, 512, -1, 256, 0, 32, 16, 90, 1, 2, 2, 2, 2, 2, 0)),
+         num=(64, 0, 0, 2, 0, 16, 2560, 2025, 616, 115, 512, -1, 256, 0, 32, 16, 90, 1, 2, 0, 2, 2, 2, 0)),
     # (Lunar Lake's Arc 140V, the facts its log gives. No margin on the colour passes' EQUAL: with the game's EQUAL the
     # ground has no holes in Kokiri Forest, and the margin's LESS_OR_EQUAL drew the ivy's, leaves' and grass's whole quads)
     dict(name="Arc 140V (Core Ultra 7 258V, Lunar Lake), Intel's Windows driver 101.8991",
@@ -231,7 +231,7 @@ PCS = [
          on="acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant intel_compile_gate compute_builds_serial "
             "pcache_fetch_lock split_before_draw allowance_at_count_rule ub_snapshot native_float_add astc_bc_all "
             "threaded_auto_render threaded_auto_recorder native_zstd_keep_core",
-         num=(0, 0, 0, 2, 0, 16, 4096, 3072, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 0, 0, 2, 0, 16, 4096, 3072, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 2, 0, 4, 4, 2, 0)),
     # (Battlemage from 101.9154: side by side, so no gate, and the float add; equal_depth_bias stays 0 so alpha-tested
     # Z-prepass cutouts do not render opaque. Compute builds stay one at a time though the gate is open, which the study
     # doubts and a B580 would have to say)
@@ -270,7 +270,7 @@ PCS = [
          on="acquire_ahead fetch_bounds networks_left_out gather_offset position_invariant split_before_draw dma_buf_imports "
             "allowance_at_count_rule ub_snapshot mesh_shared_warp global_table_loop small_vram_textures astc_bc_all linux_hold_caps_budget "
             "threaded_auto_render threaded_auto_recorder drop_modules_small_ram native_zstd_keep_core",
-         num=(0, 0, 20000, 1, 85, 16, 2560, 2048, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 2, 2, 4, 4, 2, 0)),
+         num=(0, 0, 20000, 1, 85, 16, 2560, 2048, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 2, 0, 4, 4, 2, 0)),
     # (neither discrete nor integrated: no mirrors, yet a dedicated card's budgets, blocks at the start and 97% line.
     # The study doubts it: the two tests are not a partition)
     dict(name="llvmpipe",
@@ -321,7 +321,7 @@ PCS = [
          on="self_read_targets compute_gate_amd bc_small_runs acquire_ahead fetch_bounds networks_left_out nan_bits mesh_fallback_strict_fmul bc_copy_per_layer gather_offset frag_shuffle_fallback position_invariant mesh_no_optimizer "
             "amd_cloth_no_optimizer fault_gate_serial allowance_at_count_rule split_ub_flush warp64 fsr4_tune fsr4_arrays_to_buffer fsr4_compact_builds "
             "astc_bc_all threaded_auto_render threaded_auto_recorder",
-         num=(0, 0, 0, 2, 0, 16, 4096, 3072, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 6, 4, 8, 6, 4, 0)),
+         num=(0, 0, 0, 2, 0, 16, 4096, 3072, 768, 128, 512, -1, 256, 0, 64, 32, 90, 1, 6, 0, 8, 6, 4, 0)),
     # (Krackan Point gfx1152: native mesh and native float atomics from 0x8001a0 on Windows)
     dict(name="Radeon 860M (0x1002:0x1114), AMD's Windows driver 26.10.1 (LLPC)",
          facts=(0x1002, 0x1114, "AMD_PROPRIETARY", 0x8001a0, "INTEGRATED_GPU", "26.10.1 (LLPC)", "AMD Radeon(TM) 860M Graphics", 1, 0,
@@ -570,6 +570,9 @@ RULES = [
     ("(long long)policy_rule::workers(9)", 3),
     ("(long long)policy_rule::workers(15)", 4),
     ("(long long)policy_rule::workers(16)", 6),
+    ("(long long)policy_rule::capture_helpers(1)", 0),
+    ("(long long)policy_rule::capture_helpers(8)", 0),   # (the game and the renderer take them all)
+    ("(long long)policy_rule::capture_helpers(9)", 2),
     ("(long long)policy_rule::capture_helpers(11)", 2),
     ("(long long)policy_rule::capture_helpers(12)", 4),
     ("(long long)policy_rule::texture_threads(0)", 1),

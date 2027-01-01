@@ -47,7 +47,6 @@ def main():
              block(source, "void copy_part(const CopyPart& w)"),
              block(source, "struct CopyHelpers {", ";"),
              block(source, "void copy_helper_main()"),
-             block(source, "int capture_copy_helpers_for(unsigned cpus)"),
              block(source, "int capture_copy_helpers()"),
              block(source, "void copy_split(CopyPart whole"),
              block(source, "void copy_pages(const uint32_t* pages"),
@@ -89,11 +88,10 @@ static void copy_fence() {}   // (#1619's fence after a page-by-page retry: the 
 static int GetCurrentThread() { return 0; }
 static void SetThreadDescription(int, const wchar_t*) {}
 static unsigned usable_cpus() { return 32; }
+namespace policy_rule { static unsigned capture_helpers(unsigned) { return 4; } }   // (the rule itself: test_device_policy.py)
 ''' + "\n".join(parts) + r'''
 static void fill(uint8_t* p, uint32_t seed) { for (int i = 0; i < 4096; i += 4) { uint32_t v = seed * 2654435761u + i; std::memcpy(p + i, &v, 4); } }
 int main() {
-    CHECK(capture_copy_helpers_for(1) == 0 && capture_copy_helpers_for(4) == 0 && capture_copy_helpers_for(8) == 0);
-    CHECK(capture_copy_helpers_for(10) == 2 && capture_copy_helpers_for(12) == 4);
     for (uint32_t pg = 0; pg < 4096; pg++) fill(guest.data() + (uint64_t)pg * 4096, pg + 1);
     std::atomic<bool> stop{false};
     // (another thread keeps the helpers busy with captures of guest pages, as the replay thread's would)
