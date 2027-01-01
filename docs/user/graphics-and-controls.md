@@ -361,7 +361,7 @@ pages of the Mods tab.
 - **A DualSense that doesn't vibrate on its cable:** set **Vibration** to Basic. Auto plays the vibration through the controller's
   sound card, and some DualSenses stay still there; Basic uses its motors.
 - **Touchpad opens Map and Pause** (off): the left half of a DualSense or DualShock 4 touchpad presses Minus, the right
-  half Plus, and the touchpad no longer opens the menu.
+  half Plus, and the touchpad no longer opens the menu. A click with no finger on the pad, as some bridge programs send, is Minus (the map).
 - **Lift weak rumble** makes faint vibration easier to feel, and **Xbox direct rumble** (off) mixes the game's vibration
   straight onto an Xbox pad's four motors.
 - **Motion** (a page on the Controls tab): the gyroscope aims where the game uses motion, with Switch Pro controllers,
@@ -430,6 +430,8 @@ Flydigi Space Station turn on **Allow third-party apps to take over mappings**, 
 with older firmware up and down are swapped with left and right. The game then takes the whole controller and sends it the
 rumble itself, so Flydigi's X-Haptics, which works from XInput, may do nothing meanwhile. To keep X-Haptics, leave that
 setting off and use a DSU server, as above. Close other programs that take the controller, such as Steam.
+On Linux the game uses the system's SDL3, whose support for this controller stalls up to version 3.5.2. There the controller is
+read as an Xbox pad instead: buttons, sticks and vibration, without its own gyroscope.
 
 **The Switch 2 Pro Controller over USB or Bluetooth:** the game reads it itself, with its motion
 sensor and rumble. Choose its own Layout preset for its buttons and icons; its Home button opens this menu (**Controller

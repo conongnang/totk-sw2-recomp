@@ -1015,6 +1015,17 @@ pub fn steam_pads_without_valve(list: &str) -> Option<(String, usize)> {
 
 pub use sdl::{Sdl, VirtualPad};
 
+/// The controllers the system's SDL3 of this version (`SDL_GetVersion`'s number) should leave to the kernel's own driver, as
+/// its `SDL_HIDAPI_IGNORE_DEVICES`. `None`: none. Flydigi's Apex 6 and Apex 6 Pro: SDL's driver for them lets go of the
+/// controller and takes it again at each status that says it is free, without end, so its input stalls and comes by turns
+/// through it and through the Xbox pad SDL lists beside it, each holding its last stick. SDL mended it after 3.5.2
+/// (03d2d4224, 2026-12-29), and its 3.4 branch does not have that. Windows' `SDL3.dll` is mended and our own
+/// (third_party/sdl2/flydigi.patch). The kernel's driver gives the buttons, sticks and rumble, and no gyroscope.
+#[must_use]
+pub fn left_to_the_kernel(system: bool, version: i32) -> Option<&'static str> {
+    (system && version < 3_005_003).then_some("0x37d7/0x2502")
+}
+
 /// SDL3's simple message box, loaded as [`Sdl::load`] finds it ([`crate::message_box::show`]'s).
 pub(crate) fn sdl_message_box(title: &str, text: &str) -> bool {
     sdl::message_box(title, text)
@@ -1401,6 +1412,8 @@ mod sdl {
     pub struct Sdl {
         calls: Option<Calls>,
         virt: Option<Virtual>,
+        /// What this SDL3 leaves to the kernel's drivers ([`super::left_to_the_kernel`]).
+        ignored: Option<&'static str>,
         started: std::sync::OnceLock<bool>,
         switches: Vec<(String, String)>,
         /// A controller's own sensors, read beside SDL from its HID device (SDL opens only Steam Input's stand-in pad
@@ -1426,13 +1439,22 @@ mod sdl {
             if cfg!(unix) {
                 at.push(FILE.into());
             }
-            let module = at.iter().find_map(|p| open(p).filter(|m| Calls::load(*m).is_some()));
+            let found = at.iter().find_map(|p| open(p).filter(|m| Calls::load(*m).is_some()).map(|m| (p, m)));
+            let module = found.map(|(_, m)| m);
+            let ignored = found.and_then(|(p, m)| {
+                let get = symbol(m, c"SDL_GetVersion")?;
+                // SAFETY: SDL3's export of this signature.
+                let version = unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> c_int>(get)() };
+                // (a bare name: the system's own, not one put beside a program)
+                super::left_to_the_kernel(p.as_os_str() == FILE, version)
+            });
             let calls = module.and_then(Calls::load);
             let virt = module.and_then(Virtual::load);
             // (no SDL3 is said in each run's log by the pads' greeting: crate::pads::greeted)
             Self {
                 calls,
                 virt,
+                ignored,
                 started: std::sync::OnceLock::new(),
                 switches,
                 #[cfg(any(target_os = "linux", windows))]
@@ -1563,6 +1585,11 @@ mod sdl {
                     && dropped > 0
                 {
                     self.hint("SDL_GAMECONTROLLER_IGNORE_DEVICES", &kept, true);
+                }
+                // (before the player's own switches, which win: SDL_HIDAPI_IGNORE_DEVICES=none gives the controller back)
+                if let Some(devices) = self.ignored {
+                    self.hint("SDL_HIDAPI_IGNORE_DEVICES", devices, false);
+                    tracing::info!(target: super::TARGET, "pads: the system's SDL3 has no repaired Flydigi driver: an Apex 6 is read as an Xbox pad, without its gyroscope");
                 }
                 for (k, v) in self.switches.iter().filter(|(k, _)| k.starts_with("SDL_")) {
                     self.hint(k, v, false);
@@ -2414,6 +2441,15 @@ mod tests {
         let mut s = Session::new(&full);
         s.serve(&Request::default().put(), 1);
         assert_eq!(s.out(&out(1, op::HID_WRITE, &report(0x32, 142)).put()).0, BUSY);
+    }
+
+    #[test]
+    fn an_apex_6_is_left_to_the_kernel_by_a_system_sdl_without_the_repair() {
+        for version in [3_002_000, 3_004_022, 3_004_024, 3_005_002] {
+            assert_eq!(left_to_the_kernel(true, version), Some("0x37d7/0x2502"), "{version}");
+            assert_eq!(left_to_the_kernel(false, version), None, "{version}, our own");
+        }
+        assert_eq!(left_to_the_kernel(true, 3_005_003), None);
     }
 
     #[test]
