@@ -27,6 +27,15 @@ inline uint64_t default_mb(uint64_t allowed) {
     return std::clamp<uint64_t>((allowed >> 20) / 12, kMinMB, kMaxMB);
 }
 
+/// The bound while VRAM is short (`level`, the arbiter's: 1 past 90% of what the driver allows, 2 past 97%): half of it, then kFloorMB
+/// (after Longshot's #4175). It was nothing at all at level 2, so on a card that stays there every transient target was destroyed as
+/// it came in and made again a frame later, and that gave the driver next to nothing back: their memory is shares of 16 MB blocks
+/// other targets still stand in
+inline constexpr uint64_t kFloorMB = 48;
+inline uint64_t pressure_cap(uint64_t full, uint8_t level, uint64_t floor = kFloorMB << 20) {
+    return level >= 2 ? std::min(full / 2, floor) : level == 1 ? full / 2 : full;
+}
+
 /// Whether an image put into the pool at present `since` has waited too long at present `now`
 inline bool idle_out(uint64_t now, uint64_t since, uint64_t idle) { return now - since > idle; }
 

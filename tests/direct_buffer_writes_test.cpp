@@ -19,6 +19,7 @@ using VmaAllocation = void*;
 struct VkMemoryRequirements { uint64_t size, alignment; uint32_t memoryTypeBits; };   // (Pool::shadow_req)
 constexpr VkBuffer VK_NULL_HANDLE = 0;
 #include "settings_stand_in.h"   // (settings_start(): the mirrors' heat cap, mirror_heat_cap_kb)
+#include "../gpu/vk/mirror_retry.h"   // (struct Pool has one)
 #include "direct_write_types.inc"
 
 static Pool pool;

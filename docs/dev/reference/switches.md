@@ -558,6 +558,8 @@ scene's parts, the two memory budgets, the debug pictures and the log) are liste
 |---|---|
 | `RX_VK_VRAM_MB=<MB>` | The texture budget, in place of the hardware rule |
 | `RX_VK_TEST_VRAM_MB=<MiB>` | Treat the card as having at most this much VRAM, the driver's allowance included, to play a smaller card's whole policy (4096 makes a small card: the textures' smaller top levels, half-float HDR nits) |
+| `RX_VK_TARGET_VRAM_RETRY=0`, `RX_VK_VRAM_RETURN=0` | Kill switches, on by default, for a card whose memory is full: a render target gets memory of its own or the room of images on their way out, pooled targets and idle staging arenas before it goes to system memory; textures in use that went there are copied back a few at a time once there is room |
+| `RX_VK_TEST_VRAM_REFUSE=1` | With `RX_VK_TEST_VRAM_MB`: the allocator sees the small card's budget too, and a device-local allocation past the card's size is refused, as a full card's driver refuses it |
 | `RX_VK_TEST_ALLOWED_MB=<MiB>` | Cap the VRAM allowance the renderer sees, to exercise eviction |
 | `RX_VK_LOW_SPEC=1` | A first run (no settings file yet) starts on Minimum (4GB) with frame generation and the upscaling filter off, keeps no staging blocks and uses no capture copy helpers |
 | `RX_VK_WB_MAX_KB=<KB>` | Size from which a GPU-written binding is written back only where the CPU reads or writes it (1024; `0`: every written binding written back whole) |

@@ -53,7 +53,8 @@ class TargetImagePoolTests(unittest.TestCase):
         self.assertIn("target && target_images_pool() ? target_images_pool() : images_pool()", image)
         pool = block(vma, "VmaPool target_images_pool()")
         self.assertIn("pi.blockSize = block_size;", pool)
-        self.assertIn("std::min<uint64_t>(image_block(), 16ull << 20)", pool)
+        self.assertIn("const uint64_t block_size = target_block_bytes();", pool)
+        self.assertIn("std::min<uint64_t>(image_block(), 16ull << 20)", vma)
         self.assertIn("void vma_log_image_blocks()", vma)
 
     def test_the_dead_targets_are_swept_every_present_after_one_unused(self):
@@ -99,7 +100,7 @@ class TargetImagePoolTests(unittest.TestCase):
 
     def test_the_trim_is_bounded_a_present_and_gives_back_idle_and_excess_images(self):
         trim = block(self.tex, "size_t pool_trim()")
-        self.assertIn("(pool_pressure >= 2) ? 0 : (pool_pressure == 1) ? (full_cap / 2) : full_cap", trim)
+        self.assertIn("target_pool::pressure_cap(full_cap, pool_pressure", trim)
         self.assertIn("(pool_pressure > 0) ? 64 : 16", trim)
         self.assertIn("!target_pool::idle_out(frame_no, oldest.since, idle)", trim)   # (RX_VK_POOL_IDLE, 8 presents: target_pool.h)
         self.assertIn("pool_bytes <= cap", trim)

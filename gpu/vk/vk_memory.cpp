@@ -52,6 +52,7 @@
 #include "retired_give_back.h"
 #include "sparse_mirror.h"
 #include "sparse_spare.h"
+#include "mirror_retry.h"
 #include "linux_pressure.h"
 #include "page_marks.h"   // (wb_ever: invalidate_quick)
 #include "page_table_census.h"   // (the page table's windows, and the census of the pools outside them)
@@ -117,6 +118,7 @@ struct Pool {
     // (longshot) its mirror's VRAM refused by the driver (a full or cut-up 4 GB card): tried again from this submission on, as the
     // texture cache gives VRAM back, instead of never (mirror_heat Off: never, as before)
     uint64_t retry_epoch = 0;
+    mirror_retry::Refused over_budget;   // (the same over the budget: the answer while the mirror it would take still does not fit)
     uint8_t refusals = 0;
     static uint64_t heat_of(uint64_t size) {
         return read_span_heat_of(size);
@@ -7535,6 +7537,18 @@ bool mirror_make(Pool& pool) {
         // (longshot: RX_VK_MIRROR_TIGHT=1, none while VRAM is 90% full. Off: 8 GB cards sit there all the time, and without their mirrors
         // the GPU read game memory over PCIe)
         static const bool tight_rule = env_on("RX_VK_MIRROR_TIGHT") || dev.policy.mirror_small;   // (device_policy.h)
+        // (longshot) the last mirror_small_pct (70) % of the budget only for a pool the GPU binds much (its heat, at least
+        // mirror_hot_mb (64) MB of bound bytes, decayed: mirror_hot_bytes). Holding only the pools under 32 MB to 70 %, pools of
+        // 44 to 68 MB took the rest before the 132 MB one
+        const auto in_budget = [&](uint64_t bytes) {
+            return mirror_bytes + bytes <= mirror_budget() &&
+                   !(mirror_heat_on() && __atomic_load_n(&p->heat, __ATOMIC_RELAXED) < mirror_hot_bytes() &&
+                     mirror_bytes + bytes > mirror_small_cap());
+        };
+        if (p->over_budget.answers(mirror_epoch, in_budget)) {   // (refused not long ago, and there is still no room: mirror_retry.h)
+            p->mstate = Pool::MIRROR_NONE;
+            return false;
+        }
         uint64_t used = 0, allowed = 0;
         const bool tight = tight_rule && vram_usage(&used, &allowed) && allowed && used > allowed / 100 * 90;
         // (longshot, RX_VK_MIRROR_SPARSE) memory only for the blocks a game pool is in: what it takes is theirs
@@ -7554,12 +7568,9 @@ bool mirror_make(Pool& pool) {
                 take = (uint64_t)std::count(live.begin(), live.end(), (uint8_t)1) * sparse_req.alignment;
             }
         }
-        // (longshot) the last mirror_small_pct (70) % of the budget only for a pool the GPU binds much (its heat, at least
-        // mirror_hot_mb (64) MB of bound bytes, decayed: mirror_hot_bytes). Holding only the pools under 32 MB to 70 %, pools of
-        // 44 to 68 MB took the rest before the 132 MB one
-        const bool small_full = mirror_heat_on() && __atomic_load_n(&p->heat, __ATOMIC_RELAXED) < mirror_hot_bytes() &&
-                                mirror_bytes + take > mirror_small_cap();
-        if (mirror_bytes + take > mirror_budget() || n > (1ull << 30) || tight || small_full) {
+        const bool fits = in_budget(take);
+        if (!fits || n > (1ull << 30) || tight) {
+            if (!fits) p->over_budget.note(mirror_epoch, take);
             if (sparse_buf) sparse_buffer_unused(sparse_buf, n, sparse_req, spare_after);
             p->mstate = n > (1ull << 30) ? Pool::MIRROR_REFUSED : Pool::MIRROR_NONE;
             static int logged;

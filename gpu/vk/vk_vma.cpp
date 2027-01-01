@@ -21,8 +21,10 @@
 #include "longshot_env.h"
 #endif
 #include "vram_compact.h"
+#include "low_vram.h"
 #include "vram_size_class.h"
 #include "vram_headroom.h"
+#include "vram_spill_retry.h"
 #include "memory_priority.h"
 #include "target_pool.h"
 #include "settings/settings.h"   // (settings_start: image_block_mb, image_prealloc_blocks)
@@ -76,6 +78,7 @@ bool vma_init(PFN_vkGetInstanceProcAddr gipa) {
     ci.pVulkanFunctions = &f;
     // (64 MB blocks on > 8 GB cards; 32 MB on <= 8 GB cards to halve fragmentation in default heap 0 blocks)
     ci.preferredLargeHeapBlockSize = device_local_heap_bytes() <= vram_compact::GLOBAL_MIN_GRAPHICS_REQ ? (32ull << 20) : (64ull << 20);
+    ci.preferredLargeHeapBlockSize = low_vram::default_block(device_local_heap_bytes(), ci.preferredLargeHeapBlockSize);   // (16 MB on 2 and 3 GB)
     if (vmaCreateAllocator(&ci, &vma) != VK_SUCCESS) return false;
     headroom_start(ci.preferredLargeHeapBlockSize);
     return true;
@@ -87,11 +90,12 @@ bool vma_init(PFN_vkGetInstanceProcAddr gipa) {
 // memory type the pool's is not, are allocated as before.
 VmaPool image_pool = VK_NULL_HANDLE;
 bool image_pool_tried = false;
-// (the image_block_mb setting, RX_VK_IMAGE_BLOCK_MB=<n>, 16 and up: the block's size; 0 Auto, 32. VMA keeps one block empty for
+// (the image_block_mb setting, RX_VK_IMAGE_BLOCK_MB=<n>, 16 and up: the block's size; 0 Auto, 32, and 16 on a card of 3.5 GB or less. VMA keeps one block empty for
 // the next image, 128 MB of VRAM that a 64 MB block would halve, at twice the memory objects: the driver allows ~4096, the
 // imported pools take ~2400. Read at the first pool, not at the start of the library: the settings are not there yet)
 uint64_t image_block() {
-    static const uint64_t v = (uint64_t)(settings_start().image_block_mb > 0 ? std::max(16, settings_start().image_block_mb) : 32) << 20;
+    static const uint64_t v = settings_start().image_block_mb > 0 ? (uint64_t)std::max(16, settings_start().image_block_mb) << 20
+                                                                  : low_vram::texture_block(device_local_heap_bytes(), 32ull << 20);
     return v;
 }
 
@@ -120,8 +124,7 @@ VmaPool target_images_pool() {
     uint32_t type = 0;
     if (vmaFindMemoryTypeIndexForImageInfo(vma, &rep, &ai, &type) != VK_SUCCESS) return VK_NULL_HANDLE;
     target_image_pool_type = type;
-    const uint64_t block_size =
-        device_local_heap_bytes() <= vram_compact::GLOBAL_MIN_GRAPHICS_REQ ? std::min<uint64_t>(image_block(), 16ull << 20) : image_block();
+    const uint64_t block_size = target_block_bytes();
     VmaPoolCreateInfo pi{};
     pi.memoryTypeIndex = type;
     pi.blockSize = block_size;
@@ -210,15 +213,16 @@ VmaPool textures_pool() {
     texture_pool_kept = make_pool(pi, blocks_at_start(true), texture_pool) * image_block();
     VmaPoolCreateInfo spi{};
     spi.memoryTypeIndex = type;
-    spi.blockSize = vram_size_class::kSmallBlockBytes;
+    const uint64_t small_block = std::min<uint64_t>(image_block(), vram_size_class::kSmallBlockBytes);
+    spi.blockSize = small_block;
     spi.priority = memory_tiers().textures;
     make_pool(spi, 0, texture_small_pool);
     if (texture_pool) headroom_pool(texture_pool, type, image_block());   // (their next blocks made ahead of need)
-    if (texture_small_pool) headroom_pool(texture_small_pool, type, vram_size_class::kSmallBlockBytes);
+    if (texture_small_pool) headroom_pool(texture_small_pool, type, small_block);
     logf("vk: textures from size-class pools: large %llu MB blocks (%llu at start), small <=%llu KB in %llu MB blocks%s",
          (unsigned long long)(image_block() >> 20), (unsigned long long)(texture_pool_kept / image_block()),
          (unsigned long long)(vram_size_class::kSmallMaxBytes >> 10),
-         (unsigned long long)(vram_size_class::kSmallBlockBytes >> 20), texture_pool ? "" : ": not made");
+         (unsigned long long)(small_block >> 20), texture_pool ? "" : ": not made");
     return texture_pool;
 }
 // (longshot, RX_VK_SIZE_CLASS_REAL=1) The pool picked by the size the driver gives the image, not by 4 bytes a texel whatever its
@@ -393,11 +397,50 @@ void hr_tell(const char* why) {
          hr_other.max_ns.load(std::memory_order_relaxed) / 1e6, by, (unsigned long long)ah, hr_ahead.ns.load(std::memory_order_relaxed) / 1e6);
 }
 
+// ---- RX_VK_TEST_VRAM_REFUSE=1: a small card's allocator, on a large card ----
+// RX_VK_TEST_VRAM_MB alone bounds what the renderer's rules see. VMA still saw the card's own budget and the driver refused nothing,
+// so what happens once VRAM is really full (the budgeted tries that fail, an image put in system memory, the headroom's hold) was
+// never run. With both, VMA is told the small card's budgets (RX_VK_TEST_ALLOWED_MB's too), and a device-local allocation that
+// would take the driver's count past the small card's size is refused as a full card's driver refuses it
+PFN_vkGetPhysicalDeviceMemoryProperties2 test_real_properties = nullptr;
+bool test_refuse_on() {
+    static const bool on = env_on("RX_VK_TEST_VRAM_REFUSE");
+    return on;
+}
+VKAPI_ATTR void VKAPI_CALL test_card_properties(VkPhysicalDevice physical, VkPhysicalDeviceMemoryProperties2* p) {
+    test_real_properties(physical, p);
+    static const uint64_t allowed = getenv("RX_VK_TEST_ALLOWED_MB") ? (uint64_t)atoi(getenv("RX_VK_TEST_ALLOWED_MB")) << 20 : 0;
+    for (auto* n = (VkBaseOutStructure*)p->pNext; n; n = n->pNext) {
+        if (n->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT) continue;
+        auto* b = (VkPhysicalDeviceMemoryBudgetPropertiesEXT*)n;
+        for (uint32_t h = 0; h < p->memoryProperties.memoryHeapCount; h++) {
+            if (!(p->memoryProperties.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) continue;
+            b->heapBudget[h] = std::min<uint64_t>(b->heapBudget[h], test_vram_bytes(p->memoryProperties.memoryHeaps[h].size));
+            if (allowed) b->heapBudget[h] = std::min<uint64_t>(b->heapBudget[h], allowed);
+        }
+    }
+}
+bool test_card_full(const VkMemoryAllocateInfo& info) {
+    if (!test_refuse_on() || !test_real_properties || !dev.memory_budget) return false;
+    const uint32_t h = dev.memory.memoryTypes[info.memoryTypeIndex].heapIndex;
+    if (!(dev.memory.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) return false;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &b};
+    test_real_properties(dev.physical, &p);
+    if (b.heapUsage[h] + info.allocationSize <= test_vram_bytes(dev.memory.memoryHeaps[h].size)) return false;
+    static std::atomic<uint64_t> refused{0};
+    const uint64_t n = refused.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 8 || n % 100 == 0)
+        logf("vk: test card full (RX_VK_TEST_VRAM_REFUSE): %llu KB refused at %llu MB used (%llu so far)",
+             (unsigned long long)(info.allocationSize >> 10), (unsigned long long)(b.heapUsage[h] >> 20), (unsigned long long)n);
+    return true;
+}
+
 // (VMA's vkAllocateMemory) timed; a block another thread made wakes the headroom thread for its memory type
 VKAPI_ATTR VkResult VKAPI_CALL hr_allocate(VkDevice device, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks* cb,
                                            VkDeviceMemory* memory) {
     const int64_t t0 = hr_now_ns();
-    const VkResult r = hr_real_allocate(device, info, cb, memory);
+    const VkResult r = test_card_full(*info) ? VK_ERROR_OUT_OF_DEVICE_MEMORY : hr_real_allocate(device, info, cb, memory);
     if (info->allocationSize < vram_headroom::kWakeBytes) return r;
     if (r != VK_SUCCESS) {
         if (!hr_on_thread && hr_on.load(std::memory_order_relaxed)) {   // (the spare blocks go, and none is kept for a while)
@@ -511,6 +554,10 @@ void hr_main() {
 static void headroom_wrap(VmaVulkanFunctions& f) {
     hr_real_allocate = (PFN_vkAllocateMemory)vkGetDeviceProcAddr(dev.device, "vkAllocateMemory");
     if (hr_real_allocate) f.vkAllocateMemory = hr_allocate;   // (VMA fetches the rest itself: VMA_DYNAMIC_VULKAN_FUNCTIONS)
+    if (test_refuse_on() && f.vkGetInstanceProcAddr) {
+        test_real_properties = (PFN_vkGetPhysicalDeviceMemoryProperties2)f.vkGetInstanceProcAddr(dev.instance, "vkGetPhysicalDeviceMemoryProperties2");
+        if (test_real_properties) f.vkGetPhysicalDeviceMemoryProperties2KHR = test_card_properties;
+    }
 }
 static void headroom_start(uint64_t default_block) {
     hr_default_block = default_block;
@@ -551,6 +598,8 @@ bool target_pool_takes(const VkImageCreateInfo& ci, ImageNeed* need) {
     const VkMemoryRequirements* mr = need ? need->get() : image_requirements(ci, &asked) ? &asked : nullptr;
     return !mr || (mr->memoryTypeBits >> target_image_pool_type & 1);
 }
+static std::atomic<bool> spilled{false};
+bool images_spilled() { return spilled.load(std::memory_order_relaxed); }
 bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool dedicated, bool target, bool textures,
                   ImageNeed* need) {
     const auto made = [&] {
@@ -563,6 +612,28 @@ bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& al
     ai.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     ai.priority = memory_priority::image(memory_tiers(), target, textures);   // (a memory object of its own; a pool's block has its pool's)
     if (dev.memory_budget) ai.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+    // (a sampled texture where the card's last memory begins: into free space of the textures' blocks, or to system memory. With
+    // RX_VK_VRAM_RETURN=0, which would leave it there for good, as before)
+    static const bool keep_last = env_on_or("RX_VK_VRAM_RETURN", 1) && env_on_or("RX_VK_TARGET_VRAM_RETRY", 1) && system_heap_exists() &&
+                                  vram_spill_retry::keeps_last(device_local_heap_bytes());
+    if (textures && keep_last && textures_pool()) {
+        VmaBudget b[VK_MAX_MEMORY_HEAPS]{};
+        vmaGetHeapBudgets(vma, b);
+        const VmaBudget& h = b[dev.memory.memoryTypes[target_images_pool() ? target_image_pool_type : 0].heapIndex];
+        ImageNeed asked{&ci};
+        const VkMemoryRequirements* mr = (need ? need : &asked)->get();
+        if (mr && vram_spill_retry::for_targets(h.usage, h.budget, mr->size, device_local_heap_bytes())) {
+            if (create_image_in_vram(ci, false, image, allocation)) return true;   // (counted there)
+            if (create_image_in_system(ci, image, allocation)) {
+                static std::atomic<uint64_t> told{0};
+                if (const uint64_t n = told.fetch_add(1, std::memory_order_relaxed) + 1; n <= 4 || n % 500 == 0)
+                    logf("vk: VRAM nearly full (%llu of %llu MB): a %ux%u texture (format %d, %llu KB) in system memory, the rest is the render "
+                         "targets' (%llu so far)", (unsigned long long)(h.usage >> 20), (unsigned long long)(h.budget >> 20), ci.extent.width,
+                         ci.extent.height, (int)ci.format, (unsigned long long)(mr->size >> 10), (unsigned long long)n);
+                return true;   // (counted there)
+            }
+        }
+    }
     if (dedicated) {   // (a memory object of its own, which freeing gives back whole: a pool's block is kept by VMA when it empties)
         VmaAllocationCreateInfo dai = ai;
         dai.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
@@ -592,15 +663,90 @@ bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& al
         vai.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
         if (vmaCreateImage(vma, &ci, &vai, &image, &allocation, nullptr) == VK_SUCCESS) return made();
     }
+    // (a render target: what can make room at once is asked first, vram_spill_retry.h. RX_VK_TARGET_VRAM_RETRY=0: to system memory, as before)
+    static const bool retry = env_on_or("RX_VK_TARGET_VRAM_RETRY", 1);
+    VkMemoryRequirements asked{};
+    if (target && retry && (image_requirements(ci, &asked), asked.size)) {
+        const auto try_alloc = [&](bool own) {
+            VmaAllocationCreateInfo rai = ai;
+            rai.flags = own ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT : 0;
+            if (!own && target_images_pool() && target_pool_takes(ci, need)) {
+                VmaAllocationCreateInfo pai = rai;
+                pai.pool = target_images_pool(), pai.usage = VMA_MEMORY_USAGE_UNKNOWN, pai.pUserData = &target_blocks_tag;
+                if (vmaCreateImage(vma, &ci, &pai, &image, &allocation, nullptr) == VK_SUCCESS) return true;
+            }
+            return vmaCreateImage(vma, &ci, &rai, &image, &allocation, nullptr) == VK_SUCCESS;
+        };
+        const auto reap_vram = [](uint64_t want) {   // (reap_now returns what the driver gets back: a share of a block freed is room too)
+            uint64_t i0[2]{}, b0[2]{}, i1[2]{}, b1[2]{};
+            reaper_bytes(i0, b0);
+            const uint64_t got = reap_now(want, true);
+            reaper_bytes(i1, b1);
+            const uint64_t was = i0[0] + b0[0], is = i1[0] + b1[0];
+            return std::max(got, was - std::min(was, is));
+        };
+        const auto o = vram_spill_retry::try_device_local(asked.size, try_alloc, reap_vram, pool_drain_for_vram, staging_drain_for_vram);
+        if (o != vram_spill_retry::Outcome::failed) {
+            static std::atomic<uint64_t> kept{0};
+            if (const uint64_t n = kept.fetch_add(1, std::memory_order_relaxed) + 1; n <= 8 || n % 100 == 0)
+                logf("vk: VRAM full: room for a %ux%u render target (format %d, %llu KB) made by %s (%llu so far)", ci.extent.width, ci.extent.height,
+                     (int)ci.format, (unsigned long long)(asked.size >> 10), vram_spill_retry::outcome_name(o), (unsigned long long)n);
+            return made();
+        }
+    }
     // (longshot) VRAM is full (a 4 GB card at a high resolution, #96): an image left unmade is a black screen, so it goes
     // to system memory instead, slow but drawn
     VmaAllocationCreateInfo sai{};
     sai.usage = VMA_MEMORY_USAGE_AUTO;
     sai.priority = ai.priority;
     if (vmaCreateImage(vma, &ci, &sai, &image, &allocation, nullptr) != VK_SUCCESS) return false;
-    static std::atomic<int> told{0};
-    if (told++ < 4) logf("vk: VRAM full: a %ux%u image (format %d) in system memory", ci.extent.width, ci.extent.height, (int)ci.format);
+    spilled.store(true, std::memory_order_relaxed);
+    static std::atomic<uint64_t> told{0};
+    if (const uint64_t n = told.fetch_add(1, std::memory_order_relaxed) + 1; n <= 4 || n % 100 == 0)
+        logf("vk: VRAM full: a %ux%u image (format %d) in system memory (%llu so far)", ci.extent.width, ci.extent.height, (int)ci.format, (unsigned long long)n);
     return made();
+}
+bool create_image_in_vram(const VkImageCreateInfo& ci, bool new_block, VkImage& image, VmaAllocation& allocation) {
+    VmaAllocationCreateInfo ai{};
+    ai.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    ai.priority = memory_priority::image(memory_tiers(), false, true);
+    ai.flags = new_block ? (dev.memory_budget ? VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT : 0) : VMA_ALLOCATION_CREATE_NEVER_ALLOCATE_BIT;
+    ImageNeed need{&ci};
+    ai.pool = textures_pool() ? textures_pool_for(ci, &need) : images_pool();
+    if (!ai.pool) return false;
+    const VkMemoryRequirements* mr = need.get();
+    if (!mr || (new_block && mr->size > image_block())) {   // (over a block: memory of its own)
+        if (!new_block) return false;
+        ai.pool = VK_NULL_HANDLE, ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, ai.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    }
+    if (vmaCreateImage(vma, &ci, &ai, &image, &allocation, nullptr) != VK_SUCCESS) return image = VK_NULL_HANDLE, allocation = nullptr, false;
+    image_bytes[0].fetch_add(allocation_size(allocation), std::memory_order_relaxed);
+    return true;
+}
+bool create_target_in_vram(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation) {
+    VmaAllocationCreateInfo ai{};
+    ai.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    ai.priority = memory_priority::image(memory_tiers(), true, false);
+    VkMemoryRequirements mr{};
+    image_requirements(ci, &mr);
+    if (mr.size && mr.size <= target_block_bytes() && target_images_pool() && target_pool_takes(ci, nullptr)) {
+        ai.pool = target_images_pool(), ai.pUserData = &target_blocks_tag;
+    } else {
+        ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, ai.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    }
+    if (vmaCreateImage(vma, &ci, &ai, &image, &allocation, nullptr) != VK_SUCCESS) return image = VK_NULL_HANDLE, allocation = nullptr, false;
+    image_bytes[0].fetch_add(allocation_size(allocation), std::memory_order_relaxed);
+    return true;
+}
+bool create_image_in_system(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation) {
+    if (!system_heap_exists()) return false;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    ai.priority = memory_tiers().textures;
+    if (vmaCreateImage(vma, &ci, &ai, &image, &allocation, nullptr) != VK_SUCCESS) return image = VK_NULL_HANDLE, allocation = nullptr, false;
+    spilled.store(true, std::memory_order_relaxed);
+    image_bytes[allocation_in_vram(allocation) ? 0 : 1].fetch_add(allocation_size(allocation), std::memory_order_relaxed);
+    return true;
 }
 void destroy_image(VkImage image, VmaAllocation allocation) {
     image_bytes[allocation_in_vram(allocation) ? 0 : 1].fetch_sub(allocation_size(allocation), std::memory_order_relaxed);
@@ -829,7 +975,8 @@ bool image_requirements(const VkImageCreateInfo& ci, VkMemoryRequirements* mr) {
 }
 uint64_t target_block_bytes() {
     static const uint64_t v =
-        device_local_heap_bytes() <= vram_compact::GLOBAL_MIN_GRAPHICS_REQ ? std::min<uint64_t>(image_block(), 16ull << 20) : image_block();
+        low_vram::target_block(device_local_heap_bytes(),
+                               device_local_heap_bytes() <= vram_compact::GLOBAL_MIN_GRAPHICS_REQ ? std::min<uint64_t>(image_block(), 16ull << 20) : image_block());
     return v;
 }
 uint32_t device_local_types() {

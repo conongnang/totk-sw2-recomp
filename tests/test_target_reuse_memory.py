@@ -489,7 +489,10 @@ int run() {
         CHECK("over the bound: held images go too", pool_n == 1 && pool_bytes == 4 * MB);
         cap_bytes = 1ull << 30, pool_pressure = 2;
         pool_trim();
-        CHECK("VRAM critical: held images go too", pool_n == 0);
+        CHECK("VRAM critical: what the floor holds stays", pool_n == 1);
+        cap_bytes = 4 * MB;
+        pool_trim();
+        CHECK("VRAM critical, past half the bound: held images go too", pool_n == 0);
         pool_pressure = 0;
         // (a shape not asked for in the window is forgotten at the next multiple of the window)
         frame_no = 7202 + target_pool::Demand::kWindow + 1;

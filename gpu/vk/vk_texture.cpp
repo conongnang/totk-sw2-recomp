@@ -74,6 +74,7 @@
 #include "host_shaders/bc7_encoder_comp_spv.h"
 #include "bc_levels.h"
 #include "astc_bc_policy.h"
+#include "vram_return.h"
 #include "astc_opaque.h"
 #include "astc_reuse.h"
 #include "texture_pack.h"   // (longshot: texture packs replaced at upload)
@@ -647,7 +648,7 @@ size_t pool_trim() {
                                                             dev.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
     std::lock_guard lk(pool_mu);
     const uint64_t full_cap = pool_cap();
-    const uint64_t cap = (pool_pressure >= 2) ? 0 : (pool_pressure == 1) ? (full_cap / 2) : full_cap;
+    const uint64_t cap = target_pool::pressure_cap(full_cap, pool_pressure);
     const size_t most = (pool_pressure > 0) ? 64 : 16;
     size_t n = 0;
     // (over the bound: the oldest, held or not; then the idle ones from the oldest, but the images held for their shape stay:
@@ -678,6 +679,41 @@ size_t pool_trim() {
         t = target_pool::idle_out(frame_no, t->second, idle) ? taken_by_size.erase(t) : std::next(t);
     return n;
 }
+
+// (set around create()'s own image, where replay_mu is held: pool_drain_for_vram and staging_drain_for_vram do nothing elsewhere)
+thread_local bool in_target_create = false;
+struct TargetCreate {
+    const bool was = std::exchange(in_target_create, true);
+    ~TargetCreate() { in_target_create = was; }
+};
+/// (pool_drain_for_vram) the longest pooled images in VRAM, destroyed at once: not on the reaper's thread, which would free them later
+uint64_t pool_drain(uint64_t want) {
+    if (!want || !in_target_create) return 0;
+    uint64_t freed = 0;
+    std::lock_guard lk(pool_mu);
+    for (auto at = pool_by_age.begin(); at != pool_by_age.end() && freed < want;) {
+        Pooled& p = *at;
+        if (!allocation_in_vram(p.allocation)) {
+            ++at;
+            continue;
+        }
+        pool_unindex(at);
+        if (auto bucket = target_pool.find(p.key); bucket != target_pool.end()) {
+            if (auto it = std::find(bucket->second.begin(), bucket->second.end(), at); it != bucket->second.end()) bucket->second.erase(it);
+            if (bucket->second.empty()) target_pool.erase(bucket);
+        }
+        for (auto& kv : p.views)
+            if (kv.second) vkDestroyImageView(dev.device, kv.second, nullptr);
+        destroy_image(p.image, p.allocation);
+        freed += p.alloc_bytes ? p.alloc_bytes : p.bytes;
+        pool_bytes -= std::min(pool_bytes, p.bytes), pool_n--, st_pool_destroyed++;
+        at = pool_by_age.erase(at);
+    }
+    return freed;
+}
+}  // namespace
+uint64_t pool_drain_for_vram(uint64_t want) { return pool_drain(want); }
+namespace {
 
 // (each thread's own: the display thread's present records barriers too; declared before upload_astc_gpu resets it)
 thread_local VkCommandBuffer last_barrier_cmd = VK_NULL_HANDLE;   // (the command buffer this thread's last full barrier went into, and the work count then)
@@ -726,6 +762,23 @@ struct Staging {
     VmaAllocation allocation = nullptr;
 };
 uint64_t completed_value = 0;
+}  // namespace
+/// (vk_internal.h) the idle arenas that are VRAM (behind resizable BAR), destroyed at once
+uint64_t staging_drain_for_vram(uint64_t want) {
+    if (!want || !in_target_create) return 0;
+    uint64_t freed = 0;
+    for (auto it = arenas.begin(); it != arenas.end() && freed < want;) {
+        if (it->value > completed_value || it->value == rec_value || !allocation_in_vram(it->allocation)) {
+            ++it;
+            continue;
+        }
+        freed += it->size;
+        destroy_buffer(it->buffer, it->allocation);
+        it = arenas.erase(it);
+    }
+    return freed;
+}
+namespace {
 // (GPU writes into guest memory by buffers: GPU address -> (end, the submission that wrote it last))
 GpuWriteHistory gpu_wrote;
 GpuWriteHistoryBTree gpu_wrote_btree;
@@ -4889,6 +4942,7 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
     const uint64_t reused_before = st_pool_reused, resized_before = st_pool_resized;
     x.create_flags = ci.flags;
     ImageNeed need{&ci};   // (a render target's requirements, asked once: the take by size and the size class read them)
+    const TargetCreate making;   // (from here on this thread may have room made for it: vram_spill_retry.h)
     // (longshot, RX_VK_COMPACT) an image that is not a render target's: from the textures' own pool, the one compacted
     const bool in_textures = compact_on() && !x.sparse && !(as_target && !is_bc(x.format) && !is_astc(x.format));
     if (!x.sparse) take_output_trial_image(t, ci, x.image, x.allocation);
@@ -7799,6 +7853,151 @@ void compact_step(uint64_t completed) {
 }
 
 
+/// A texture's image as create() made it, for another one in other memory
+static VkImageCreateInfo image_again(const Texture& t, self_read::Chain& self_read_chain) {
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.flags = t.create_flags;
+    ci.imageType = t.type;
+    ci.format = t.format;
+    ci.extent = {t.width, t.height, t.depth};
+    ci.mipLevels = t.levels;
+    ci.arrayLayers = t.layers;
+    ci.samples = t.samples;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = t.usage;
+    ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (t.self_read) self_read::chain(dev.self_read, ci, self_read_chain);
+    return ci;
+}
+/// The texture on a new image, its texels copied there on the GPU, as a compaction moves one (compact_step); the old image goes once
+/// the GPU is done with it. In texture_frame: every draw of the frame is in an earlier recording
+static void texture_move(Texture* t, VkImage image, VmaAllocation allocation, VkCommandBuffer& cmd) {
+    if (!cmd) {
+        cmd = upload_cmd();
+        full_barrier(cmd, "textures to other memory: before the copies");
+    }
+    const bool depth = is_depth_texture(t);
+    const VkImageLayout from = depth ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+    const VkImageLayout to = depth ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+    if (depth) texture_transition_layout(cmd, t, from);
+    VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    b.newLayout = to;
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = image;
+    b.subresourceRange = {t->aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.imageMemoryBarrierCount = 1;
+    di.pImageMemoryBarriers = &b;
+    vkCmdPipelineBarrier2(cmd, &di);
+    std::vector<VkImageCopy> regions;
+    for (uint32_t l = 0; l < t->levels; l++) {
+        VkImageCopy r{};
+        r.srcSubresource = r.dstSubresource = {t->aspect, l, 0, t->layers};
+        r.extent = {std::max(1u, t->width >> l), std::max(1u, t->height >> l), std::max(1u, t->depth >> l)};
+        regions.push_back(r);
+    }
+    vkCmdCopyImage(cmd, t->image, from, image, to, (uint32_t)regions.size(), regions.data());
+    t->last_value = std::max(t->last_value, rec_value);   // (the old image's end, and its own if it goes now, wait for the copy)
+    Dead d{t->last_value, t->image, t->allocation, {}, {}};
+    for (auto& kv : t->views)
+        if (kv.second) d.views.push_back(kv.second);
+    t->views.clear();   // (made again when next asked for)
+    dead.push_back(std::move(d));
+    gone_note(t->id);   // (what was resolved to its views is stale)
+    t->image = image, t->allocation = allocation, t->layout = to;
+}
+/// (vram_return.h; texture_frame, every 10 presents) What went to system memory while VRAM was full and is in use comes back. First the
+/// render targets, which the GPU draws and reads whole in every frame: where there is no room for one, a sampled texture of its size goes
+/// to system memory in its place. Then the textures, a few at a time, while there is room. Never while a compaction is under way.
+/// RX_VK_VRAM_RETURN=0: they stay there, as before
+static void textures_return(uint64_t used, uint64_t allowed) {
+    static const bool on = env_on_or("RX_VK_VRAM_RETURN", 1);
+    static uint64_t rest_until = 0, swap_after = 0, returned = 0, returned_bytes = 0, targets_back = 0, swapped = 0;
+    if (!on || !allowed || compact.in_pass || image_compact_active()) return;
+    if (!images_spilled()) return;   // (none ever went there: nothing looked at)
+    const VkImageUsageFlags both = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    static std::vector<Texture*> in_ram, targets, in_vram;
+    static std::vector<vram_return::Candidate> order, holders;
+    in_ram.clear(), targets.clear(), in_vram.clear(), order.clear(), holders.clear();
+    for (auto& kv : textures) {
+        Texture* t = kv.second.get();
+        if (!t->image || !t->allocation || t->sparse || t->image_empty || t->retiring || t->reuse_retire || t == present_source ||
+            !t->block_attachments.empty() || t->samples != VK_SAMPLE_COUNT_1_BIT || (t->usage & both) != both || t->layout_cmd_rec == up_rec_id)
+            continue;
+        const uint64_t unused = frame_no - std::min(frame_no, t->last_frame);
+        const bool vram = allocation_in_vram(t->allocation);
+        if (t->gpu_written) {
+            if (!vram && unused <= vram_return::kUsedWithin) targets.push_back(t);
+        } else if (t->uploaded && !t->pool_key && !is_depth_texture(t) && t->layout == VK_IMAGE_LAYOUT_GENERAL) {
+            if (!vram) order.push_back({unused, t->bytes + t->pad, in_ram.size()}), in_ram.push_back(t);
+            else if (allocation_dedicated(t->allocation)) holders.push_back({unused, allocation_size(t->allocation), in_vram.size()}), in_vram.push_back(t);
+        }
+    }
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    self_read::Chain chain;
+    std::sort(targets.begin(), targets.end(), [](const Texture* a, const Texture* b) { return a->bytes > b->bytes; });
+    uint64_t left = allowed > used ? allowed - used : 0;   // (the targets': up to all the driver allows)
+    bool waiting = false;   // (a large one still there)
+    size_t moved = 0;
+    for (Texture* t : targets) {
+        if (moved >= vram_return::kLookTextures) break;
+        const uint64_t size = allocation_size(t->allocation);
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation allocation = nullptr;
+        if (size <= left && create_target_in_vram(image_again(*t, chain), image, allocation)) {
+            texture_move(t, image, allocation, cmd);
+            left -= size, targets_back++, moved++;
+            static int told;
+            if (told++ < 16)
+                logf("vk: render target %#llx %ux%u x%u (%llu KB) back in VRAM from system memory (%llu so far)", (unsigned long long)t->gpu,
+                     t->width, t->height, t->layers, (unsigned long long)(size >> 10), (unsigned long long)targets_back);
+            continue;
+        }
+        if (size < vram_return::kSwapFrom) break;   // (nor for the smaller ones after it)
+        waiting = true;
+        if (frame_no < swap_after) continue;
+        const size_t v = vram_return::holder(holders, size - std::min(size, left));
+        if (v == SIZE_MAX) continue;
+        Texture* out = in_vram[v];
+        if (!create_image_in_system(image_again(*out, chain), image, allocation)) continue;
+        texture_move(out, image, allocation, cmd);
+        swapped++;
+        swap_after = frame_no + vram_return::kRest;   // (its memory is free once the GPU is past the copy: the target comes at a look after that)
+        static int told;
+        if (told++ < 16)
+            logf("vk: texture %#llx %ux%u x%u to system memory: its VRAM is for render target %#llx %ux%u x%u (%llu so far)",
+                 (unsigned long long)out->gpu, out->width, out->height, out->layers, (unsigned long long)t->gpu, t->width, t->height, t->layers,
+                 (unsigned long long)swapped);
+        break;
+    }
+    size_t n = 0;
+    if (!waiting && frame_no >= rest_until) {   // (while a large target waits the room is its)
+        uint64_t room = vram_return::room(used, allowed);
+        vram_return::choose(order, room);
+        for (const auto& c : order) {
+            Texture* t = in_ram[c.index];
+            VkImage image = VK_NULL_HANDLE;
+            VmaAllocation allocation = nullptr;
+            const uint64_t size = allocation_size(t->allocation);
+            if (!create_image_in_vram(image_again(*t, chain), size <= room, image, allocation)) continue;
+            texture_move(t, image, allocation, cmd);
+            room -= std::min(room, size);   // (at most: the count is read again at the next look)
+            n++, returned++, returned_bytes += size;
+        }
+        if (!order.empty() && !n) rest_until = frame_no + vram_return::kRest;
+    }
+    if (cmd) full_barrier(cmd, "textures to other memory: after the copies");
+    static uint64_t told_at;
+    if (n && (!told_at || frame_no - told_at >= 600)) {
+        told_at = frame_no;
+        logf("vk: textures back in VRAM from system memory: %llu so far (%llu MB); %zu still there (RX_VK_VRAM_RETURN=0: they stay)",
+             (unsigned long long)returned, (unsigned long long)(returned_bytes >> 20), in_ram.size() - n);
+    }
+}
+
 Texture* texture_for_present(const nvn_tex* t) {
     Texture* tex = texture_get(t, false);
     if ((t && t->output_preview) || (tex && tex->gpu_written)) return present_source = tex, tex;
@@ -8662,6 +8861,7 @@ void texture_frame(uint64_t completed) {
     // stays while a spare buffer or a pooled image can go in its place. Not off the 97% rule's: there the driver is about to
     // page, and space freed inside a block is not yet the driver's)
     const uint64_t given_back = asked.level ? account_ask(asked, used, allowed) : 0;
+    textures_return(used, known ? allowed : 0);
     const uint64_t size_budget = budget;   // (the budget as a size, before the rules that take an excess off it: rule_target)
     ahead_budget_bytes = size_budget;      // (and what textures prepared ahead stay under: texture_ahead_run)
     if (known && pressure > allowed / 10 * 9) {
@@ -8917,10 +9117,11 @@ void texture_frame(uint64_t completed) {
              (long long)(st_reuse_hash_bytes.load() >> 20), (long long)(st_reuse_hash_ns.load() / 1000000),
              (long long)(hash_memo_hit_bytes.load() >> 20), (long long)hash_memo_hits.load(), (long long)hash_memo_misses.load());
         for (size_t i = 0; i < big.size() && i < 8; i++)
-            logf("vk:   %llu MB: %#llx %ux%ux%u x%u levels %u NVN %#x%s%s, last used %llu presents ago",
+            logf("vk:   %llu MB: %#llx %ux%ux%u x%u levels %u NVN %#x%s%s%s, last used %llu presents ago",
                  (unsigned long long)(big[i]->bytes >> 20), (unsigned long long)big[i]->gpu, big[i]->width, big[i]->height,
                  big[i]->depth, big[i]->layers, big[i]->levels, big[i]->nvn_format, big[i]->astc ? " ASTC" : "",
-                 big[i]->gpu_written ? " rendered" : "", (unsigned long long)(frame_no - big[i]->last_frame));
+                 big[i]->gpu_written ? " rendered" : "", big[i]->allocation && !allocation_in_vram(big[i]->allocation) ? " in system memory" : "",
+                 (unsigned long long)(frame_no - big[i]->last_frame));
     }
     if (memory_verify_on()) verify_textures_frame();
     if (verify_dim().first && frame_no % 300 == 0) {

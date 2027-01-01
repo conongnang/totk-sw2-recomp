@@ -194,6 +194,7 @@ FIXTURE = r"""
 #include "ub_index.h"
 #include "page_marks.h"
 #include "sparse_mirror.h"
+#include "mirror_retry.h"
 
 namespace mkwvk {
 

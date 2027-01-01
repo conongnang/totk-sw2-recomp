@@ -17,6 +17,7 @@
 #include <vector>
 #if HAVE_REACH
 #include "gpu/vk/import_reach.h"
+#include "gpu/vk/mirror_retry.h"   // (struct Pool has one)
 #endif
 #include "gpu/vk/import_hold.h"   // (pool_lookup's held-retry line names ImportHolds::kGapMs)
 

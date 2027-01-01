@@ -635,6 +635,17 @@ void reaper_bytes(uint64_t images[2], uint64_t buffers[2]);
 /// they give back to the driver (their dedicated allocations) covers `want`; none while a compaction pass is open. Returns that:
 /// a share of a block freed gives the driver nothing back, so the arbiter goes on asking the other pools
 uint64_t reap_now(uint64_t want, bool vram);
+/// What create_image may ask for VRAM at once before a render target goes to system memory (vram_spill_retry.h; vk_texture.cpp's): each
+/// frees up to `want` bytes and returns what went, 0 where the calling thread may not (it is not making a texture's image)
+uint64_t pool_drain_for_vram(uint64_t want);
+uint64_t staging_drain_for_vram(uint64_t want);
+/// Whether an image of any kind went to system memory for want of VRAM in this run
+bool images_spilled();
+/// A sampled texture's image in VRAM or not at all, with nothing done to make room (vram_return.h); new_block: a block may be made for it
+bool create_image_in_vram(const VkImageCreateInfo& ci, bool new_block, VkImage& image, VmaAllocation& allocation);
+/// A render target's the same, from the targets' blocks or memory of its own; and a texture's image in system memory, where there is one
+bool create_target_in_vram(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation);
+bool create_image_in_system(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation);
 /// What an allocation really takes (VkMemoryRequirements.size: padding, alignment, the driver's metadata), 0 for none
 uint64_t allocation_size(VmaAllocation allocation);
 /// A memory object of its own (VMA's dedicated memory), which its free gives back to the driver whole; false for a share of a
