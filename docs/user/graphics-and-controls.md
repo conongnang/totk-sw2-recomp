@@ -355,7 +355,7 @@ pages of the Mods tab.
   **Test vibration** says what plays the controller you used last. **DualSense HD Haptics** (on) adds the DualSense's
   speaker and its L2/R2 to that: soft taps from the speaker, and a kick in a trigger you hold when something hits.
 - **DualSense triggers: bow and shield** (off): R2 gets heavier the further you draw the bow and lets go on the shot, and L2
-  knocks back once when your shield takes a hit, harder for a heavy one. Both let go in menus, on the map, in dialogue, in
+  pushes back as you raise your shield and knocks once when it takes a hit, harder for a heavy one. Both let go in menus, on the map, in dialogue, in
   the scope and the camera, and when another window is in front or the game closes. A **Vibration strength** below 100% makes
   them lighter. It works on a cable and over Bluetooth, with **Vibration** on Auto or Basic, and does nothing on other controllers.
 - **A DualSense that doesn't vibrate on its cable:** set **Vibration** to Basic. Auto plays the vibration through the controller's

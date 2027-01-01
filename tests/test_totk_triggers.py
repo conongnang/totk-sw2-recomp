@@ -5,7 +5,8 @@ Link's five action verbs where the game keeps them. What it answers goes through
 (taken from the file) and RenHDrum's own trigger director (third_party/renhdrum, compiled here), as at a poll of the pads.
 
 - which verbs are the bow, the shield, a blow on it, and which let the triggers go;
-- a draw stiffens R2 with the pull, a release or a shot lets it go at once, a blow is one short push on L2;
+- a draw stiffens R2 with the pull, a release or a shot lets it go at once;
+- L2 pushes back as the shield is raised and while it is up, is let go by a pull that raises none, and a blow is one short knock over it;
 - both triggers are Off after every way out: a menu, dialogue, the map, the window behind, no Link, the game held in the
   background, the game that stopped reading its pad, the row turned off; and stay so with a trigger held and the pad
   vibrating;
@@ -197,11 +198,15 @@ static int zone(int side, int z) {   /* 0 to 8: how hard this tenth of the pull 
     CHECK(e[0] == 0x21);
     return (e[1] | e[2] << 8) >> z & 1 ? (int)(v >> 3 * z & 7) + 1 : 0;
 }
+static int pushing(void) {   /* (the shield's, weaker below 100 % as the rest) */
+    const int hard = strength < 100 ? 5 * strength / 100 : 5;
+    return on_pad[0][0] == 0x21 && !zone(0, 0) && zone(0, 1) == hard && zone(0, 9) == hard;
+}
 static void drawn(void) {   /* a bow at full draw */
     verbs(1, 59, 1, 1, 1), rt = 255, lt = 0, polls(300);
     CHECK(!off(1) && zone(1, 9) > 0 && off(0));
 }
-static void in_play(void) { verbs(1, 1, 1, 1, 1), screen = paused = stopped = lt = rt = 0, counts = row = 1, rumble(0), polls(600); CHECK(off(0) && off(1)); }
+static void in_play(void) { verbs(1, 1, 1, 1, 1), screen = paused = stopped = lt = rt = 0, counts = row = 1, rumble(0), polls(600); CHECK(pushing() && off(1)); }
 static void stays_off(const char *what) {   /* held and shaken, both triggers stay let go */
     lt = rt = 255, shaking(800);
     if (!off(0) || !off(1)) printf("FAIL: %s: a trigger is not let go\n", what), exit(1);
@@ -217,7 +222,7 @@ int main(int argc, char **argv) {
         for (int k = 0; k < 4; k++) v[i] = quiet[k], CHECK(totk_trigger_state(v, 1, 0) == TOTK_TRIG_QUIET);
         v[i] = 57, CHECK(totk_trigger_state(v, 1, 0) == (i == 1 ? TOTK_TRIG_GUARD : TOTK_TRIG_NONE)), v[i] = 1;
     }
-    CHECK(totk_trigger_block(1, 160) == 60 && totk_trigger_block(1, 151) == 100 && totk_trigger_block(1, 162) == 100);
+    CHECK(totk_trigger_block(1, 160) == 85 && totk_trigger_block(1, 151) == 100 && totk_trigger_block(1, 162) == 100);
     CHECK(!totk_trigger_block(160, 160) && !totk_trigger_block(160, 151) && !totk_trigger_block(160, 1) && !totk_trigger_block(1, 57));
 
     if (argc > 1) {   /* (another build's code: Link is never found) */
@@ -242,15 +247,17 @@ int main(int argc, char **argv) {
     drawn(), verbs(1, 1, 1, 1, 1), polls(120), CHECK(off(1));   /* the shot, ZR still down */
     drawn(), verbs(1, 0x11c, 1, 1, 1), put32(SLOT(1) + 0x4c, 59), polls(200), CHECK(!off(1));   /* (the verb before an invalid one) */
 
-    /* the shield: L2 free while it is up, one push of 50 ms a blow, harder for a heavy one */
-    in_play(), verbs(1, 57, 1, 1, 1), lt = 255, polls(400), CHECK(off(0) && off(1));
+    /* the shield: L2 pushes back before the pull and while it is up, and is let go if the pull raises none */
+    in_play(), lt = 255, polls(200), CHECK(pushing()), polls(100), CHECK(off(0)), lt = 0, polls(16), CHECK(pushing());
+    /* one push of 50 ms a blow over it, harder for a heavy one */
+    in_play(), lt = 255, polls(100), verbs(1, 57, 1, 1, 1), polls(400), CHECK(pushing() && off(1));
     verbs(160, 57, 1, 1, 1), polls(16);
     const int push = zone(0, 0);
-    CHECK(push > 0 && zone(0, 9) == push && off(1));
-    polls(80), CHECK(off(0));
-    polls(400), CHECK(off(0));                                   /* (the same blow is one push) */
+    CHECK(push > 5 && zone(0, 9) == push && off(1));
+    polls(80), CHECK(pushing());
+    polls(400), CHECK(pushing());                                   /* (the same blow is one push) */
     verbs(1, 57, 1, 1, 1), polls(100), verbs(151, 57, 1, 1, 1), polls(16), CHECK(zone(0, 0) == 8 && push < 8);
-    polls(80), CHECK(off(0));
+    polls(80), CHECK(pushing());
 
     /* every way out, from a bow at full draw and a blow just taken; and it comes back after */
     enum { MENU, FOCUS, PAUSED, STOPPED, NO_LINK, TALK, SCOPE, CHANGING, OFF, WAYS };
@@ -275,8 +282,8 @@ int main(int argc, char **argv) {
         in_play(), drawn();
     }
     /* a blow while a menu is open is not given back when it closes; nor the ones before the row was turned on */
-    in_play(), screen = 1, polls(100), verbs(162, 1, 1, 1, 1), polls(100), screen = 0, polls(16), CHECK(off(0));
-    in_play(), row = 0, polls(200), row = 1, polls(16), CHECK(off(0));
+    in_play(), screen = 1, polls(100), verbs(162, 1, 1, 1, 1), polls(100), screen = 0, polls(16), CHECK(pushing());
+    in_play(), row = 0, polls(200), CHECK(off(0)), row = 1, polls(16), CHECK(pushing());
 
     /* a broken game: no Link */
     put64(ACTOR, H), verbs(1, 59, 1, 1, 1), rt = 255, polls(200), CHECK(off(1));

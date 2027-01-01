@@ -11,7 +11,8 @@ by default, shown with HD Haptics on:
 | Moment | How it is known | Trigger |
 |---|---|---|
 | The bow is drawn | verb 58, 59 or 205 in any of Link's five action slots | R2 stiffens with the pull, let go on the shot or the release |
-| A blow on the shield | the first slot's verb becomes 160 (0.6), 151 or 162 (1.0) | L2 one push of 50 ms |
+| The shield is raised (2027-01-01) | in play with no bow, before the pull; then verb 57 in the second slot within 250 ms of it | L2 pushes back, 5 of 8 |
+| A blow on the shield | the first slot's verb becomes 160 (0.85, 0.6 before), 151 or 162 (1.0) | L2 one push of 50 ms, 7 or 8 of 8 |
 | A menu, the map, a strip, the camera, dialogue, the scope; no Link; the window behind; the Insert menu; Pause in background; the game not reading its pad for 500 ms | the open screens (`host/totk_menu.c`), verbs 52, 53, 88, 89, the pad's reads | both let go, the vibration's kicks too |
 
 A Vibration strength below 100 % softens the bow and the push. If the game crashes or is killed, the builder, which has the
@@ -74,4 +75,4 @@ The numbers are the same in both builds: each has 678 places that compare a verb
 - **On a DualSense**: nothing was felt, on a cable or over Bluetooth, and no pad was connected.
 - In the game: dialogue, the scope and the camera, verbs 160 and 162, the window behind, a crash. Tests cover the
   code for them; the verbs' numbers are upstream's.
-- Linux.
+- Linux: on the cable L2's push arrives (2027-01-01; the pad's own report says its motor moves). Bluetooth not tried.

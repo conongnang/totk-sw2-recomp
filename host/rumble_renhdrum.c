@@ -133,6 +133,9 @@ typedef struct {
     int quiet;          /* (told a menu is open) */
     int holds[2];       /* (its effect is on L2, R2: the reactive trigger waits there) */
     uint8_t sent[2][11];
+    uint8_t told[2][11];   /* (the director's own last word, under the shield's push) */
+    int shield;            /* (L2 pushes back for the shield) */
+    uint32_t pulled;       /* (since when L2 is pulled, ms; 0 it is not) */
     int hits;           /* (the game's count of Link's hits, as last seen) */
     int knocks;         /* (and of the blows his shield took, 0 not told) */
 } Aim;
@@ -389,11 +392,28 @@ static void effect_soften(uint8_t e[11], int percent) {
         for (int i = 0; i < 4; i++) e[3 + i] = (uint8_t)(out >> 8 * i);
     }
 }
-/* (lk held) Both triggers as the director has them: R2 for what Link holds on ZR, L2 a pulse as he is hit. A bit per side
+/* (totk) The shield on L2: a steady push from a tenth of the pull on, 5 of 8, so a blow's knock (7 or 8) is felt over it. It is
+   there before the pull, in play: Link's shield is up only some frames into it, and a quick pull would be at the bottom by
+   then. A pull that raises no shield within 250 ms (none worn, climbing) gives the trigger back to the vibration's kicks */
+enum { SHIELD_PUSH = 5, SHIELD_WAIT_MS = 250 };
+static int shield_pushes(Aim *a, const RhGame *game, uint32_t ms, int depth) {
+    if (depth < 8) a->pulled = 0;
+    else if (!a->pulled) a->pulled = ms ? ms : 1;
+    if (game->quiet || !game->shield) return 0;
+    return game->shield == 2 || !a->pulled || ms - a->pulled < SHIELD_WAIT_MS;
+}
+static void shield_effect(uint8_t e[11]) {
+    uint32_t zones = 0;
+    for (int z = 1; z < 10; z++) zones |= (uint32_t)(SHIELD_PUSH - 1) << 3 * z;
+    memset(e, 0, 11);
+    e[0] = 0x21, e[1] = 0xfe, e[2] = 0x03;
+    for (int i = 0; i < 4; i++) e[3 + i] = (uint8_t)(zones >> 8 * i);
+}
+/* (lk held) Both triggers as the director has them: R2 for what Link holds on ZR, L2 a pulse as he is hit, and the shield's push under it. A bit per side
    (1 L2, 2 R2) for each whose 11 bytes in effect changed. a->holds says whether a trigger is still the director's (the
    reactive trigger's effects are then left out there). Without a game (game->aware 0: the row off), nothing, and each
    trigger it had is let go once. */
-static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_t effect[2][11]) {
+static int aim_update(Aim *a, const RhGame *game, uint32_t ms, const int depths[2], uint8_t effect[2][11]) {
     static const uint8_t off[11] = {0x05};
     if (!game || !game->aware) {
         int held = 0;
@@ -405,7 +425,7 @@ static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_
     if (!a->d) {
         a->d = rh.trigger_director_create();
         if (!a->d) return 0;
-        for (int s = 0; s < 2; s++) memcpy(a->sent[s], off, sizeof off);
+        for (int s = 0; s < 2; s++) memcpy(a->sent[s], off, sizeof off), memcpy(a->told[s], off, sizeof off);
         a->hits = game->hits;
         a->knocks = game->knocks;
     }
@@ -431,16 +451,22 @@ static int aim_update(Aim *a, const RhGame *game, uint32_t ms, int depth, uint8_
     }
     rh.trigger_director_item(a->d, 1, (uint8_t)game->item);
     rh.trigger_director_ammo(a->d, 1, game->ammo);
-    rh.trigger_director_pull(a->d, 1, (float)depth / 255.0f, ms);
+    rh.trigger_director_pull(a->d, 1, (float)depths[1] / 255.0f, ms);
+    const int push = shield_pushes(a, game, ms, depths[0]), pushed = a->shield;
+    a->shield = push;
     int changed = 0;
     for (int s = 0; s < 2; s++) {
         uint8_t out[11];
-        if (rh.trigger_director_tick(a->d, (uint8_t)s, ms, out) != 1) continue;   /* (nothing new: held, or never had it) */
+        const int news = rh.trigger_director_tick(a->d, (uint8_t)s, ms, out) == 1;
+        if (!news && (s || push == pushed)) continue;   /* (nothing new: held, or never had it) */
+        if (news) memcpy(a->told[s], out, sizeof out);
+        else memcpy(out, a->told[s], sizeof out);
+        if (!s && push && out[0] == off[0]) shield_effect(out);
         a->holds[s] = out[0] != off[0];
         if (game->strength > 0 && game->strength < 100) effect_soften(out, game->strength);
         /* (the director says Off again after 100 and 250 ms, in case the first was lost: passed on where the vibration's
            kicks are let go too, so it cuts none short) */
-        if (!memcmp(out, a->sent[s], sizeof out) && !(game->mute && !a->holds[s])) continue;
+        if (!memcmp(out, a->sent[s], sizeof out) && !(news && game->mute && !a->holds[s])) continue;
         memcpy(a->sent[s], out, sizeof out);
         memcpy(effect[s], out, sizeof out);
         changed |= 1 << s;
@@ -468,7 +494,7 @@ static int triggers_next(Link *l, int usb, int64_t now, int left_depth, int righ
     AcquireSRWLockExclusive(&lk);
     uint8_t aimed[2][11];
     const int held_before[2] = {l->aim.holds[0], l->aim.holds[1]};
-    const int moved = l->tri[0] && l->tri[1] ? aim_update(&l->aim, game, ms, depth[1], aimed) : 0;
+    const int moved = l->tri[0] && l->tri[1] ? aim_update(&l->aim, game, ms, depth, aimed) : 0;
     for (int s = 0; s < 2; s++)
         if (moved & (1 << s)) trigger_put(l, usb, s, aimed[s], send, &sends);
     for (int s = 0; s < 2; s++) {

@@ -31,6 +31,7 @@ typedef struct {
     int knocks;  /* how many blows the shield has taken, from 1 (0: not told): L2 knocks back as it grows */
     int knock;   /* how hard the last was, percent */
     int strength;   /* below 100, how hard the director's effects push, percent (the Vibration strength); 0: as made */
+    int shield;    /* (totk) L2 pushes back: 1 in play, for the pull that raises the shield; 2 the shield is up; 0 not */
 } RhGame;
 void rh_ds_triggers(void *pad, int64_t now, int left_depth, int right_depth, int other_held, const RhGame *game);
 /* the same for a DualSense whose motors play (low, high: as SDL was last given them), which its blocks keep going; on 0: let go,

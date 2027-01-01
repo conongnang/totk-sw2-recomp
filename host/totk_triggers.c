@@ -1,5 +1,6 @@
 /* (totk) The moments a DualSense's triggers follow in TotK (the row "DualSense triggers: bow and shield",
-   totk_dualsense_triggers, off by default): R2 draws with the bow, L2 knocks as the shield takes a blow, and both are let go
+   totk_dualsense_triggers, off by default): R2 draws with the bow, L2 pushes back as the
+   shield is raised and knocks as it takes a blow, and both are let go
    wherever Link is not being played. What the triggers then do is RenHDrum's trigger director's (host/rumble_renhdrum.c).
 
    The game's thread reads Link's action verbs (what each of the five action slots of his animation is doing) and the open
@@ -62,7 +63,7 @@ int totk_trigger_state(const int v[TOTK_VERBS], int found, int away) {
     if (has(v, VERB_BOW) || has(v, VERB_BOW_FULL) || has(v, VERB_BOW_DRAWN)) return TOTK_TRIG_BOW;
     return v[1] == VERB_GUARD ? TOTK_TRIG_GUARD : TOTK_TRIG_NONE;
 }
-static int blow(int verb) { return verb == VERB_BLOCK ? 60 : verb == VERB_BLOCK_HEAVY || verb == VERB_BLOCK_BREAK ? 100 : 0; }
+static int blow(int verb) { return verb == VERB_BLOCK ? 85 : verb == VERB_BLOCK_HEAVY || verb == VERB_BLOCK_BREAK ? 100 : 0; }
 int totk_trigger_block(int was, int is) { return blow(was) ? 0 : blow(is); }
 
 /* ---- Link, read from the game ---- */
@@ -150,6 +151,7 @@ int hos_totk_triggers(int64_t now, int paused, int strength, RhGame *game) {
     ReleaseSRWLockShared(&lock);
     const int quiet = paused || !at || now - at > STALE_NS || state == TOTK_TRIG_QUIET;
     *game = (RhGame){.aware = 1, .quiet = quiet, .item = !quiet && state == TOTK_TRIG_BOW ? RENHDRUM_ITEM_BOW : RENHDRUM_ITEM_NONE,
-                     .ammo = -1, .hits = game->hits, .mute = quiet, .knocks = knocks, .knock = knock, .strength = strength};
+                     .ammo = -1, .hits = game->hits, .mute = quiet, .knocks = knocks, .knock = knock, .strength = strength,
+                     .shield = quiet ? 0 : state == TOTK_TRIG_GUARD ? 2 : state == TOTK_TRIG_NONE ? 1 : 0};
     return 1;
 }

@@ -93,7 +93,8 @@ effects are on the physical R2, whatever it is bound to. The game's input is nev
 [`host/totk_triggers.c`](../../../host/totk_triggers.c)) use the same director. While a DualSense asks, the game's thread
 reads Link's five action verbs and the open screens (`hos_totk_menu_open`) at each read of the pad and leaves the answer for
 the pads' thread. A bow drawn (verbs 58, 59, 205) is RenHDrum's bow on R2. The first verb becoming 160, 151 or 162, a blow on
-the shield, is its knock on L2 (50 ms; 0.6 for 160, else 1). Both triggers are let go, the vibration's kicks too
+the shield, is its knock on L2 (50 ms; 0.85 for 160, else 1), over a steady push of 5 of 8 (`shield_pushes`) that is there in play before the pull, stays
+while the shield is up (verb 57), and goes if a pull raises none in 250 ms. Both triggers are let go, the vibration's kicks too
 (`RhGame.mute`), with a menu, the map, a strip, the Purah Pad's camera or a dialogue box open, in the scope, while Link talks,
 with no Link, while the window is not in front or the Insert menu is open, in Pause in background, and when the game has not
 read its pad for 500 ms. A Vibration strength below 100 % makes the director's effects weaker (`effect_soften`). With the row
