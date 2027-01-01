@@ -47,6 +47,7 @@ FIXTURE = r"""
 #include <vector>
 
 #include "sieve_evict.h"
+#include "flush_left.h"
 #include "evict_reason.h"
 
 // ---- a stub Vulkan: only what the code cut out calls ----
@@ -317,7 +318,7 @@ def main():
     tail = between(frame, "    evict_reason::Tally tally;", "    if (n_dead && frame_no >= dead_logged_at")
     fixture = (FIXTURE.replace("/* DEAD */", block(source, "struct Dead {") + ";")
                .replace("/* READBACK */", readback)
-               .replace("/* FLUSH */", block(source, "struct Flush {") + ";")
+               .replace("/* FLUSH */", "using mkwvk::FlushLeft;\n" + block(source, "struct Flush {") + ";")
                .replace("/* FLUSH_TEXTURES */", block(source, "void flush_textures(std::vector<Flush>& fs)"))
                .replace("/* EVICT_STRUCT */", evict_struct)
                .replace("/* EVICT_TAIL */", tail))

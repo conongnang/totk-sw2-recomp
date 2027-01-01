@@ -10,6 +10,7 @@
 //   quick[-*]  invalidate_quick: kept (1, the read noted) only with nothing in the range, else 0 and nothing noted; the
 //              switches that turn it off (the test sets them in the environment)
 #include "gpu/vk/compat/longshot_env.h"
+#include "gpu/vk/flush_left.h"
 #include "gpu/vk/page_marks.h"
 #include <algorithm>
 #include <atomic>
@@ -27,6 +28,7 @@
 #include <vector>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
+using mkwvk::FlushLeft;
 using mkwvk::PageMarks;
 
 // ---- vk_memory.cpp: the write-back pages (small: 16 chunks of 64 pages) ----
@@ -41,9 +43,9 @@ namespace vwt {
 struct Texture {
     uint64_t gpu = 0, guest_size = 0;
     bool vw_listed = false;
+    FlushLeft vw_left;
 };
 bool flushable(const Texture&) { return true; }
-std::unordered_multimap<uint64_t, Texture*> by_gpu;
 #include "quick_vw.inc"
 }   // namespace vwt
 
@@ -104,8 +106,8 @@ static bool vw_agrees(uint64_t g, uint64_t size) {
     bool listed = false;
     if (size) {
         std::lock_guard lk(vwt::vw_mu);
-        for (const auto& [lo, hi] : vwt::vw)
-            if (lo < g + size && hi > g) { listed = true; break; }
+        for (const auto& [key, hi] : vwt::vw)
+            if (key.first < g + size && hi > g) { listed = true; break; }
     }
     return !listed || vwt::texture_gpu_written_ever(g, size);
 }
@@ -147,13 +149,13 @@ static void agree_vw() {
     vwt::vw_ever.mark(0x14, 0x14);
     {
         std::lock_guard lk(vwt::vw_mu);
-        vwt::vw[0x14000] = 0x16000;
+        vwt::vw[{0x14000, nullptr}] = 0x16000;
     }
     CHECK(vw_agrees(0x14000, 1) && !vw_agrees(0x15000, 1));
     {
         std::lock_guard lk(vwt::vw_mu);
-        vwt::vw.erase(0x14000);
-        vwt::vw.erase(covered.gpu);
+        vwt::vw.erase({0x14000, nullptr});
+        vwt::vw.erase({covered.gpu, &covered});
     }
     auto addr = [&] { return r() % 4 ? r() % (64ull << 20) : top - (r() % (8ull << 20)); };   // (some at 512 GB's edge)
     for (int round = 0; round < 6000; round++) {
@@ -161,19 +163,19 @@ static void agree_vw() {
         if (k < 3) {   // (a texture the GPU wrote, listed)
             auto t = std::make_unique<vwt::Texture>();
             t->gpu = addr() & ~0xffull, t->guest_size = 0x100 + r() % (2ull << 20);
-            vwt::by_gpu.emplace(t->gpu, t.get());
             vwt::vw_note(*t);
             ts.push_back(std::move(t));
         } else if (k == 3 && !ts.empty()) {   // (one destroyed: off the list)
             const size_t i = r() % ts.size();
             vwt::vw_forget(*ts[i]);
-            auto [a, b] = vwt::by_gpu.equal_range(ts[i]->gpu);
-            for (auto it = a; it != b; ++it)
-                if (it->second == ts[i].get()) { vwt::by_gpu.erase(it); break; }
             ts.erase(ts.begin() + (long)i);
-        } else if (k == 4 && !vwt::vw.empty()) {   // (texels written back: texture_flush_to_guest takes the entry off)
-            std::lock_guard lk(vwt::vw_mu);
-            vwt::vw.erase(vwt::vw.begin());
+        } else if (k == 4 && !ts.empty()) {   // (texels written back: texture_flush_to_guest lists what is left of them)
+            vwt::Texture& t = *ts[r() % ts.size()];
+            const FlushLeft::Range all{t.gpu, t.gpu + t.guest_size};
+            vwt::vw_forget(t);
+            const uint64_t lo = t.gpu + r() % t.guest_size, hi = r() % 2 ? all.second : lo + 1 + r() % 0x10000;
+            for (const FlushLeft::Range& part : t.vw_left.within(all, lo, hi)) t.vw_left.take(all, part, true, 1);
+            vwt::vw_list(t);
         }
         const uint64_t g = addr(), size = r() % 5 ? 1 + r() % 0x20000 : 0;
         // (an empty range: invalidate returns before it asks, and texture_gpu_written_in answers for the point lo)

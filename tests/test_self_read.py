@@ -57,6 +57,8 @@ def check_sources(draw):
           "depth_first_state(cmd, 1);", call, "if (twice) depth_first_state(cmd, 2);"])
     need(block(draw, "void draw_begin_recording("), "draw_begin_recording()", ["self_read_begin_recording();"])
     begin = block(draw, "void self_read_begin_recording()")
+    need(begin, "self_read_begin_recording()", ["self_read::drops_draws(dev.driver_id, dev.props.deviceType, dev.props.driverVersion)",
+                                                'env_on_or("RX_VK_SELF_READ_DEPTH_FIRST", dev.policy.equal_depth_bias > 0 || drops ? 0 : 1)'])
     need(begin, "self_read_begin_recording()", ['ab("RX_VK_SELF_READ_PASS", pass_env)', 'ab("RX_VK_SELF_READ_DEPTH_FIRST", first_env) && dev.eds3_blend'])
     switches = (VK / "switches.def").read_text(encoding="utf-8")
     for name in ("RX_VK_SELF_READ_TARGETS, kill", "RX_VK_SELF_READ_PASS, kill", "RX_VK_SELF_READ_DEPTH_FIRST, kill", "RX_VK_TARGET_COMPRESS, diag"):

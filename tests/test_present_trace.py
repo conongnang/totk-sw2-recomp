@@ -112,6 +112,7 @@ static void rx_close_asked() {}
 static void hos_input_movie_close() {}
 static void hos_pad_speaker_shutdown() {}
 static void hos_fs_wait_writes() {}
+static void hos_totk_quicksave_finish() {}
 static void hos_fs_hold_saves() {}
 static void hos_sdl_vibration_shutdown() {}
 static void hos_ab_end() {}

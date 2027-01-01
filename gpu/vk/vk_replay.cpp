@@ -35,6 +35,7 @@
 #include "vk_world_layer.h"   // (longshot: world_layer_poll, once a present)
 #include "vk_program_hooks.h"   // (longshot: program_hooks_poll, once a present)
 #include "vk_dlssg.h"   // (NVIDIA DLSS Frame Generation through Streamline)
+#include "unseen_acquire.h"   // (Linux: a hidden window on Wayland, and its coming back)
 #include "vk_fsr3_inputs.h"   // (the camera jitter while AMD FSR 3.1 upscales)
 #include "status_line.h"
 #include "vk_reflex.h"
@@ -7946,20 +7947,23 @@ void present_image_with_trial(VkImage src, uint32_t sw, uint32_t sh, const int c
     uint32_t index = 0;
     const int64_t acquire_t0 = fence_t0 ? fps_clock() : 0;   // (then the swapchain's image: the display's pace)
     if (fence_t0) fps_wait(fps_stats::kGpuWait, acquire_t0 - fence_t0);
-#ifdef _WIN32
-    const uint64_t acquire_timeout = UINT64_MAX;
-#else
+#ifndef _WIN32
     // (linux: a Wayland compositor gives no image back while the window cannot be seen: its screen asleep, another workspace. A wait
     // without end there held the presentation thread, and with it the game, until the screen came back. 100 ms, then the window is
     // taken as not shown: frames are not waited for and not shown, and the game goes on at its speed, as on Windows, until an image
-    // comes back)
-    static bool unseen = false;
-    const uint64_t acquire_timeout = unseen ? 0 : 100000000ull;
+    // comes back. Every 250 ms one acquire may wait for 5 ms: some drivers read what the compositor sends only in one that may
+    // wait, and never learnt that an image was free again: unseen_acquire.h)
+    static unseen_acquire::State unseen_state;
 #endif
     if (held_image.held && held_image.generation != dev.swapchain_generation) held_image_drop();   // (its swapchain is gone)
     const bool was_held = held_image.held;
     const bool was_ahead = was_held && held_image.ahead;   // (acquire ahead: asked for on the presenter right after the present before)
     if (!was_held && !acquire_fence_ready()) return;   // (no fence to acquire with: the frame is not shown)
+#ifdef _WIN32
+    const uint64_t acquire_timeout = UINT64_MAX;
+#else
+    const uint64_t acquire_timeout = unseen_state.timeout_for(dev.swapchain_generation, unseen_state.unseen ? (uint64_t)fps_clock() : 0);
+#endif
     if (was_held) index = held_image.index;   // (acquired at an earlier present, not free then: no other acquire meanwhile)
     VkResult res = VK_SUCCESS;
     const bool image_count = acquire_ahead_counted();   // (image_waits: acquire_ahead set only, the default costs nothing)
@@ -7979,14 +7983,11 @@ void present_image_with_trial(VkImage src, uint32_t sw, uint32_t sh, const int c
 #ifndef _WIN32
     if (res == VK_TIMEOUT || res == VK_NOT_READY) {
         if (image_count) image_waits_note(fps_clock() - image_t0);   // (the 100 ms waited, though no frame is shown)
-        if (!unseen) logf("vk: the window is not shown (no image back in 100 ms): frames are not shown until it is");
-        unseen = true;
+        if (unseen_state.mark_unseen((uint64_t)fps_clock()))
+            logf("vk: the window is not shown (no image back in 100 ms): frames are not shown until it is");
         return;
     }
-    if (unseen && (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)) {
-        unseen = false;
-        logf("vk: the window is shown again");
-    }
+    if ((res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR) && unseen_state.mark_shown()) logf("vk: the window is shown again");
 #endif
     if (res == VK_ERROR_OUT_OF_DATE_KHR) {
         present_thread_drain();
@@ -8807,6 +8808,8 @@ bool swapchain_made_ready() {
 namespace {
 
 void set_texture_pool_size(int) {}
+/// nvnTextureReadTexels: a region of a texture into the game's buffer. On the console the texels the GPU drew are in the texture's
+/// memory once that work is done. Here they are in its image, so they go into that memory first (Longshot's 8a543ac30)
 void read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* dst, uint64_t row,
                  uint64_t img) {
     catchup::Held held(catchup::kReadTexels, t ? t->gpu : 0, t ? t->L.size : 0);
@@ -8822,17 +8825,17 @@ void read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcop
     }
     finish();   // (what the submits before it wrote)
     std::lock_guard lk(replay_mu);
+    const bool drawn = t && t->gpu && texture_gpu_written_in(t->gpu, t->L.size);
+    if (drawn) texture_flush_to_guest(t->gpu, t->L.size);
     {   // (RX_VK_LOG_READ_TEXELS=1: the CPU reading textures back, 200 lines: are they ones the GPU wrote?)
         static const bool log_reads = env_on("RX_VK_LOG_READ_TEXELS");
         static int logged;
         if (log_reads && t && logged < 200) {
             logged++;
-            Texture* tex = texture_get(t, false);
             logf("vk: ReadTexels %#llx %ux%ux%u NVN %#x level %u layer %u region (%d,%d,%d %dx%dx%d) row %llu: %s", (unsigned long long)t->gpu,
                  t->d.width, t->d.height, t->d.depth, t->d.format, level, layer0, r ? r->xoffset : 0, r ? r->yoffset : 0,
                  r ? r->zoffset : 0, r ? r->width : 0, r ? r->height : 0, r ? r->depth : 0, (unsigned long long)row,
-                 !tex ? "no image" : tex->gpu_written ? (tex->released ? "rendered, finalized" : "RENDERED (guest memory is stale)")
-                                                     : "uploaded");
+                 drawn ? "the GPU's texels, written back first" : "guest memory's");
         }
     }
     texture_read_texels(t, level, layer0, r, dst, row, img, false);

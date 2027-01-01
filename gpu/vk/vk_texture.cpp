@@ -6463,7 +6463,8 @@ static void drawn_cpu_note(const Texture& t, const char* what);
 namespace {
 constexpr uint64_t kFlushMax = 16ull << 20;   // (the small ones: render targets that size and more are not)
 std::mutex vw_mu;
-std::map<uint64_t, uint64_t> vw;   // (storage start -> end of the GPU-written textures of virtual pools that may be flushed)
+/// The storage of the GPU-written textures that may be flushed, as far as it is not written yet: {start, the texture} -> end
+std::map<std::pair<uint64_t, const Texture*>, uint64_t> vw;
 // (longshot) and the 4 KB pages (GPU addresses below 512 GB) of every texture ever listed there, read without vw_mu: for
 // invalidate_quick (vk_replay.cpp), on the game's thread with its virtual core held. Marked under vw_mu as a texture is listed,
 // never taken off (page_marks.h: the order)
@@ -6480,24 +6481,23 @@ bool flushable(const Texture& t) {
     widened(t.d.format ? vk_format(t.nvn_format).format : t.format, &from);
     return !from;   // (the image's texels as the storage's: no 3-byte formats kept as four)
 }
-void vw_note(Texture& t) {
-    if (t.vw_listed || !flushable(t)) return;
-    std::lock_guard lk(vw_mu);
-    vw_ever.mark(t.gpu >> 12, (t.gpu + t.guest_size - 1) >> 12);
-    uint64_t& end = vw[t.gpu];
-    end = std::max(end, t.gpu + t.guest_size);
-    t.vw_listed = true;
-}
-void vw_forget(const Texture& t) {   // (the entry goes; other listed textures at that start stay listed)
+void vw_forget(const Texture& t) {   // (its entries go; other textures' stay, at the same start too)
     if (!t.vw_listed) return;
     std::lock_guard lk(vw_mu);
-    vw.erase(t.gpu);
-    auto [a, b] = by_gpu.equal_range(t.gpu);
-    for (auto it = a; it != b; ++it)
-        if (it->second != &t && it->second->vw_listed) {
-            uint64_t& end = vw[t.gpu];
-            end = std::max(end, t.gpu + it->second->guest_size);
-        }
+    for (const auto& [lo, hi] : t.vw_left.within({t.gpu, t.gpu + t.guest_size}, 0, UINT64_MAX)) vw.erase({lo, &t});
+}
+/// What a flush left of a texture, listed (nothing left: off the list)
+void vw_list(Texture& t) {
+    const std::vector<FlushLeft::Range> left = t.vw_left.within({t.gpu, t.gpu + t.guest_size}, 0, UINT64_MAX);
+    std::lock_guard lk(vw_mu);
+    for (const auto& [lo, hi] : left) vw_ever.mark(lo >> 12, (hi - 1) >> 12), vw[{lo, &t}] = hi;
+    t.vw_listed = !left.empty();
+}
+void vw_note(Texture& t) {
+    if ((t.vw_listed && !t.vw_left.in_part()) || !flushable(t)) return;
+    vw_forget(t);
+    t.vw_left.reset();   // (drawn anew: what was written is old)
+    vw_list(t);
 }
 // (a command buffer of its own for the read-backs, submitted and waited for at once)
 VkCommandPool rb_pool = VK_NULL_HANDLE;
@@ -6585,6 +6585,7 @@ bool readback_submit_wait() {
 struct Flush {
     Texture* t;
     uint64_t clip_lo, clip_hi;
+    std::vector<FlushLeft::Range> only{};   // (of the clip, these alone: what an earlier flush left; none: all of it)
     struct Part { uint32_t level, layer; uint64_t at, n; LevelGeo g; };
     std::vector<Part> parts;
     uint64_t total = 0;
@@ -6592,6 +6593,8 @@ struct Flush {
     VmaAllocation alloc = nullptr;
     void* map = nullptr;
     bool ok = false;
+    bool read_back = false;        // (the image's texels came: what is not written then has no memory)
+    uint64_t kept = 0;             // (the bytes the CPU's pages kept)
     bool busy = false;             // (not written back: a read-back is still on the GPU (rb_pending), to be tried again later)
     bool only_untouched = false;   // (drawn_writeback.h: only into memory still all zero, or holding its own last write-back)
     bool touched = false;          // (and it was neither, or a guest thread wrote it during the write: the CPU's, nothing written)
@@ -6707,8 +6710,8 @@ bool flush_finish(Flush& f, bool gpu_ok) {
     // (and only into the pages being remapped: those are what the texture's content would be lost from. The rest of it stays where
     // the game may have put other things since. The watch above does not catch all of those: the game's SceneLowPriority crash, walking
     // in Kokiri Forest, was texels landing right beside the remapped pages, on scene data)
-    const auto write_back = [&](uint64_t whole_gpu, const uint8_t* whole_src, uint64_t whole_n) {
-        const uint64_t from = std::max(whole_gpu, clip_lo), to = std::min(whole_gpu + whole_n, clip_hi);
+    const auto write_clip = [&](uint64_t whole_gpu, const uint8_t* whole_src, uint64_t whole_n, uint64_t lo_of, uint64_t hi_of) {
+        const uint64_t from = std::max(whole_gpu, lo_of), to = std::min(whole_gpu + whole_n, hi_of);
         if (from >= to) return true;
         const uint64_t gpu = from, n = to - from;
         const uint8_t* src = whole_src + (from - whole_gpu);
@@ -6730,6 +6733,12 @@ bool flush_finish(Flush& f, bool gpu_ok) {
             if (at >= hi) break;
         }
         if (at < hi) w &= put(at, src + (at - lo), hi - at);
+        return w;
+    };
+    const auto write_back = [&](uint64_t whole_gpu, const uint8_t* whole_src, uint64_t whole_n) {
+        if (f.only.empty()) return write_clip(whole_gpu, whole_src, whole_n, clip_lo, clip_hi);
+        bool w = true;
+        for (const auto& [a, b] : f.only) w &= write_clip(whole_gpu, whole_src, whole_n, a, b);
         return w;
     };
     // (only_untouched) the staged texels into memory: the snapshot once more, since the unswizzle took its time, then
@@ -6756,6 +6765,7 @@ bool flush_finish(Flush& f, bool gpu_ok) {
         f.written_hash = drawn_writeback::hash(again.data(), again.size());
     };
     const auto log_kept = [&] {
+        f.kept = kept_cpu;
         static int logged;
         if (kept_cpu && logged++ < 20)
             logf("vk: write-back of #%u %#llx: %llu KB the CPU wrote since the GPU kept", t.id, (unsigned long long)t.gpu,
@@ -6836,13 +6846,19 @@ void flush_textures(std::vector<Flush>& fs) {
         }
     }
     const bool busy = rb_pending && (!begun || (any && !gpu_ok));   // (this batch's wait timed out, or one before it is still running)
-    for (Flush& f : fs) f.ok = flush_finish(f, gpu_ok), f.busy = busy && !f.ok;
+    for (Flush& f : fs) f.read_back = f.ok && gpu_ok, f.ok = flush_finish(f, gpu_ok), f.busy = busy && !f.ok;
 }
-bool flush_texture(Texture& t, uint64_t clip_lo, uint64_t clip_hi) {
+/// How much of the ranges a flush wrote: none (the image was not read back: to be tried again), what is mapped of it, all but
+/// the pages the CPU wrote since the drawing, or all
+enum class Flushed { No, Part, Kept, All };
+/// The ranges in order; one read-back for all of them
+Flushed flush_texture(Texture& t, const std::vector<FlushLeft::Range>& ranges) {
     std::vector<Flush> one;
-    one.push_back(Flush{&t, clip_lo, clip_hi});
+    one.push_back(Flush{&t, ranges.front().first, ranges.back().second});
+    if (ranges.size() > 1) one[0].only = ranges;
     flush_textures(one);
-    return one[0].ok;
+    if (one[0].ok) return one[0].kept ? Flushed::Kept : Flushed::All;
+    return one[0].read_back ? Flushed::Part : Flushed::No;
 }
 // (longshot) Small mip-chained textures the GPU drew in one frame: their texels into their memory, from two frames later
 // (drawn_writeback.h has the rule and why: the game copies a drawn terrain tile's memory on the CPU, and the copy was all
@@ -7054,7 +7070,7 @@ bool texture_gpu_written_in(uint64_t lo, uint64_t size) {
     if (size && !texture_gpu_written_ever(lo, size)) return false;
     const uint64_t hi = lo + size;
     std::lock_guard lk(vw_mu);
-    for (auto it = vw.lower_bound(lo > kFlushMax ? lo - kFlushMax : 0); it != vw.end() && it->first < hi; ++it)
+    for (auto it = vw.lower_bound({lo > kFlushMax ? lo - kFlushMax : 0, nullptr}); it != vw.end() && it->first.first < hi; ++it)
         if (it->second > lo) return true;
     return false;
 }
@@ -7076,36 +7092,52 @@ int texture_flush_to_guest(uint64_t lo, uint64_t size) {
     for (auto& kv : textures) {
         Texture* t = kv.second.get();
         if (t->gpu >= hi || t->gpu + t->guest_size <= lo) continue;
-        t->vw_listed = false;
+        vw_forget(*t), t->vw_listed = false;
         if (t->gpu_written && flushable(*t)) todo.push_back(t);
     }
-    {
+    {   // (and any entry there of a texture that is not in the cache)
         std::lock_guard lk(vw_mu);
-        for (auto it = vw.lower_bound(lo > kFlushMax ? lo - kFlushMax : 0); it != vw.end() && it->first < hi;)
+        for (auto it = vw.lower_bound({lo > kFlushMax ? lo - kFlushMax : 0, nullptr}); it != vw.end() && it->first.first < hi;)
             it = it->second > lo ? vw.erase(it) : std::next(it);
     }
-    int done = 0;
+    // (where two lie over each other, the one drawn last is what the console's memory holds: it goes in last)
+    std::sort(todo.begin(), todo.end(), [](const Texture* a, const Texture* b) {
+        return std::tie(a->last_written, a->gpu_gen, a->gpu_draw_value, a->id) < std::tie(b->last_written, b->gpu_gen, b->gpu_draw_value, b->id);
+    });
+    int done = 0, parts = 0;
     uint64_t bytes = 0;
     for (Texture* t : todo) {
-        if (!flush_texture(*t, lo, hi)) continue;
-        done++, bytes += t->guest_size;
-        if (t->gpu < lo || t->gpu + t->guest_size > hi) continue;   // (a part of it: the rest is still only in the image)
-        // (its memory is its content now: CPU writes to it count again, and an image made over it uploads it)
+        // (flush_left.h: what no range asked for, or the GPU did not give, is still only in the image and stays listed; what an
+        // earlier flush wrote is not written again, its memory may be the CPU's or another texture's by now)
+        const FlushLeft::Range all{t->gpu, t->gpu + t->guest_size};
+        const bool more = t->vw_left.in_part();
+        const std::vector<FlushLeft::Range> ranges = t->vw_left.within(all, lo, hi);
+        const Flushed f = ranges.empty() ? Flushed::No : flush_texture(*t, ranges);
+        const bool at_once = !more && lo <= all.first && hi >= all.second;
+        const bool wrote = f == Flushed::All || f == Flushed::Kept;
+        if (f != Flushed::No)
+            for (const FlushLeft::Range& r : ranges) t->vw_left.take(all, r, f == Flushed::All || (wrote && at_once), memory_generation());
+        vw_list(*t);
+        if (!wrote) continue;
+        done++, bytes += t->guest_size, parts += !at_once;
+        if (!t->vw_left.finished()) continue;
+        // (its memory is its content now: CPU writes to it count again, those since its first part was written too, and an image
+        // made over it uploads it)
         t->gpu_written = false;
         t->uploaded = true;
-        t->upload_gen = memory_generation();
-        if (memory_verify_on()) verify_uploaded(*t);   // (its memory is its image, as after an upload)
+        t->upload_gen = more ? t->vw_left.since() : memory_generation();
+        if (!more && memory_verify_on()) verify_uploaded(*t);   // (its memory is its image, as after an upload)
         watch_tex(t, "written back into its memory");
     }
-    static int64_t flushes, all_bytes;
+    static int64_t flushes, all_bytes, all_parts;
     static double all_ms;
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    flushes += done, all_bytes += (int64_t)bytes, all_ms += ms;
+    flushes += done, all_bytes += (int64_t)bytes, all_ms += ms, all_parts += parts;
     static int logged;
     if (done && (logged++ < 12 || logged % 200 == 0))
-        logf("vk: virtual pages %#llx..%#llx remapped: %d texture(s) the GPU wrote there written back into their memory "
-             "(%llu KB, %.1f ms; %lld in all, %lld MB, %.0f ms)", (unsigned long long)lo, (unsigned long long)hi, done,
-             (unsigned long long)(bytes >> 10), ms, (long long)flushes, (long long)(all_bytes >> 20), all_ms);
+        logf("vk: memory %#llx..%#llx remapped or read by the CPU: %d texture(s) the GPU wrote there written back into it "
+             "(%llu KB, %.1f ms; %lld in all, %lld of them a part, %lld MB, %.0f ms)", (unsigned long long)lo, (unsigned long long)hi, done,
+             (unsigned long long)(bytes >> 10), ms, (long long)flushes, (long long)all_parts, (long long)(all_bytes >> 20), all_ms);
     return done;
 }
 
@@ -9357,8 +9389,8 @@ bool texels_fit(const nvn_tex* t, const NVNcopyRegion* r, uint64_t row, uint64_t
 /// ReadTexels / WriteTexels: the CPU's copy of a region in guest memory (block linear, the Switch 2 GOB swizzle, or
 /// the Switch 1 one for a storage marked nx_gob, rx_nvn.h: the GOB every other path reads and writes it in, so TotK's
 /// save thumbnails and fused weapons' icons, which it writes with WriteTexels, are not read back scrambled).
-/// A write also stamps the pages, so the image is uploaded again; a texture the GPU wrote is read from guest memory
-/// as it is (its newest texels are in the image: not yet read back). False: nothing copied (no texture, region or block size)
+/// A write also stamps the pages, so the image is uploaded again; a read takes guest memory as it is: what the GPU drew
+/// is written back there first by the caller (read_texels, vk_replay.cpp). False: nothing copied (no texture, region or block size)
 bool texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* data,
                          uint64_t row, uint64_t img, bool write, bool bookkeeping, TexelRuns* wrote) {
     if (!t || !t->gpu || !r) return false;

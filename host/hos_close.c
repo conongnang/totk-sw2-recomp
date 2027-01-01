@@ -40,6 +40,10 @@ void hos_close_finish(void) {
     hos_pad_speaker_shutdown();
     void hos_fs_wait_writes(void);   /* (nn_fs.c: a file the game is writing, up to 3 s) */
     hos_fs_wait_writes();
+    /* (totk_quicksave.c: a quick save being made, up to 3 s. Before the next, which lets no Commit start: a quick save just
+       asked for needs the game's) */
+    void hos_totk_quicksave_finish(void);
+    hos_totk_quicksave_finish();
     void hos_fs_hold_saves(void);   /* (nn_fs.c: then a save being committed, up to 3 s; none starts after) */
     hos_fs_hold_saves();
     void hos_sdl_vibration_shutdown(void);

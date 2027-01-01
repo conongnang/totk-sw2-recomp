@@ -12,7 +12,8 @@ gpu/vk/tests/replay/write_texels_no_wait.cpp and texture/write_texels_guest.cpp 
 
 3. TotK NS2E: the write's bookkeeping takes only the storage it touched as written (RX_VK_TEXELS_PART): the runs texture_read_texels
    gives hold every byte written, in block linear and linear textures, and of TotK's 5120x5120 atlas a cell's are 64 KB of its 17 MB.
-   And a ReadTexels of a texture the GPU never wrote waits for nothing (RX_VK_READ_TEXELS_NO_WAIT).
+   And a ReadTexels of a texture the GPU never wrote waits for nothing (RX_VK_READ_TEXELS_NO_WAIT); one of a texture the GPU
+   drew gives the drawn texels: they are only in its image, and go into its memory after the GPU's work and before the copy.
 
 Each way to get it wrong (MUTANTS) fails. Why a page written back before must wait: tests/test_wb_diff_stale_shadow.py.
 
@@ -26,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from srccut import block  # noqa: E402
+from srccut import between, block  # noqa: E402
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +45,7 @@ HEAD = r"""
 #include <memory>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <vector>
 static int failures;
 #define CHECK(ok) do { if (!(ok)) std::printf("FAIL line %d: %s\n", __LINE__, #ok), failures++; } while (0)
@@ -83,13 +85,25 @@ static int switch_value = -1;   // (-1: unset)
 [[maybe_unused]] static bool env_on(const char*) { return false; }
 [[maybe_unused]] static Texture* texture_get(const nvn_tex*, bool) { return nullptr; }
 static int finishes;
-static void finish() { finishes++; }
+static void finish() {
+    CHECK(!replay_mu.held);
+    finishes++;
+}
+static bool listed = false;   // (the texture at drawn_at is among those whose drawn texels are not in memory yet)
+static int flushes = 0, memory_holds = 1;   // (1: what was there before the drawing, 7: the drawn texels)
+[[maybe_unused]] static bool texture_gpu_written_in(uint64_t gpu, uint64_t size) { return listed && texture_gpu_written_ever(gpu, size); }
+[[maybe_unused]] static int texture_flush_to_guest(uint64_t gpu, uint64_t size) {
+    CHECK(finishes == 1 && replay_mu.held && gpu == 0x1000 && size == 4096);
+    flushes++, memory_holds = 7, listed = false;
+    return 1;
+}
 struct Call { bool write, bookkeeping, locked; };
 static std::vector<Call> calls;
-static bool texture_read_texels(const nvn_tex* t, unsigned, unsigned, const NVNcopyRegion*, uint8_t*, uint64_t, uint64_t, bool write,
+static bool texture_read_texels(const nvn_tex* t, unsigned, unsigned, const NVNcopyRegion*, uint8_t* data, uint64_t, uint64_t, bool write,
                                 bool bookkeeping = true, TexelRuns* wrote = nullptr) {
     calls.push_back({write, bookkeeping, replay_mu.held});
     if (wrote) wrote->push_back({64, 128});
+    if (!write) *data = (uint8_t)memory_holds;
     return t && t->gpu;   // (false: nothing copied)
 }
 struct Written { int id; bool locked; TexelRuns wrote; };
@@ -123,7 +137,7 @@ static int write(bool render_thread, int value, uint64_t gpu = 0x1000) {
     CHECK(calls[0].write);
     return 0;
 }
-static void read(bool render_thread, int value) {
+static int read(bool render_thread, int value) {
     async = render_thread, switch_value = value;
     finishes = 0, calls.clear();
     const nvn_tex t{0x1000, 7};
@@ -131,6 +145,7 @@ static void read(bool render_thread, int value) {
     uint8_t texels[64];
     read_texels(&t, 0, 0, &r, texels, 16, 64);
     CHECK(calls.size() == 1 && !calls[0].write && calls[0].locked == (finishes == 1));
+    return texels[0];
 }
 static void waited() {   // (all GPU work first, then the write and its bookkeeping under replay_mu)
     CHECK(finishes == 1);
@@ -196,8 +211,16 @@ int main() {
     // a ReadTexels waits only where the GPU wrote: a drawn texture, or a page written back
     read(true, -1);
     CHECK(finishes == 0);
-    drawn_at = 0x1000 + 100, read(true, -1), drawn_at = 0;
-    CHECK(finishes == 1);
+    drawn_at = 0x1000 + 100, read(true, -1);
+    CHECK(finishes == 1 && flushes == 0);   // (its texels went into memory before)
+    // and one whose texels are only in its image gets them, with the render thread and without
+    listed = true;
+    CHECK(read(true, -1) == 7 && flushes == 1);
+    listed = true, memory_holds = 1;
+    CHECK(read(false, -1) == 7 && flushes == 2);
+    drawn_at = 0x1000 + 4096, listed = true, memory_holds = 1;
+    CHECK(read(false, -1) == 1 && flushes == 2);   // (another texture's)
+    drawn_at = 0, listed = false;
     written_back_at = Host::gpu_guest(0x1000) + 100, read(true, -1), written_back_at = 0;
     CHECK(finishes == 1);
     read(true, 0);
@@ -211,7 +234,10 @@ int main() {
 
 TEXTURE = HEAD + r"""
 using TexelRuns = std::vector<std::pair<uint64_t, uint64_t>>;
+#include "flush_left.h"
 #include "page_marks.h"
+using mkwvk::FlushLeft;
+using mkwvk::PageMarks;
 struct Layout { uint64_t size = 64, layer_size = 64; };
 struct nvn_texdesc { int format = 4, target = 0; unsigned width = 4, height = 4, stride = 16; bool nx_gob = false; };
 struct nvn_tex { uint64_t gpu = 0; Layout L{}; nvn_texdesc d{}; };
@@ -222,22 +248,22 @@ static int block_px = 1;
 [[maybe_unused]] static bool env_on_or(const char* name, int) { CHECK(std::string(name) == "RX_VK_TEXELS_PART"); return part_switch; }
 enum { NVN_TEXTURE_TARGET_1D = 1, NVN_TEXTURE_TARGET_1D_ARRAY, NVN_TEXTURE_TARGET_3D };
 struct Texture {
-    uint64_t gpu = 0, guest_size = 0, upload_gen = 0, checked_epoch = 9;
+    uint64_t gpu = 0, guest_size = 0, upload_gen = 0, checked_epoch = 9, last_written = 0, gpu_gen = 0, gpu_draw_value = 0;
+    uint32_t id = 0;
     bool vw_listed = false, gpu_written = false, uploaded = false;
+    FlushLeft vw_left;
 };
-[[maybe_unused]] constexpr uint64_t kFlushMax = 16ull << 20;
-static std::mutex vw_mu;
-static std::map<uint64_t, uint64_t> vw;
 static std::map<int, std::unique_ptr<Texture>> textures;
 static std::multimap<uint64_t, Texture*> by_gpu;
-static mkwvk::PageMarks<(1ull << 39 >> 12), (1ull << 16)> vw_ever;
 static void retire_cancel_remapped(uint64_t, uint64_t) {}
 static bool flushable(const Texture&) { return true; }
+@LIST@
 static uint64_t memory_generation() { return 5; }
 [[maybe_unused]] static void watch_tex(Texture*, const char*) {}
 template <class... A> static void logf(const char*, A...) {}
 static std::function<void()> during_copy;
-static bool flush_texture(Texture&, uint64_t, uint64_t) { return during_copy(), true; }
+enum class Flushed { No, Part, Kept, All };   // (what each means for the texture: tests/test_flush_parts.py)
+static Flushed flush_texture(Texture&, const std::vector<FlushLeft::Range>&) { return during_copy(), Flushed::All; }
 [[maybe_unused]] static bool memory_verify_on() { return false; }   // (RX_VK_VERIFY_WRITES)
 [[maybe_unused]] static void verify_uploaded(const Texture&) {}
 static std::vector<uint8_t> memory(4096);
@@ -267,9 +293,8 @@ static @READ@
 static @WRITTEN@
 static Texture* add(int id, uint64_t gpu, uint64_t size) {   // (drawn by the GPU, and listed)
     Texture* t = (textures[id] = std::make_unique<Texture>()).get();
-    t->gpu = gpu, t->guest_size = size, t->vw_listed = t->gpu_written = true;
-    vw[gpu] = gpu + size;
-    vw_ever.mark(gpu >> 12, (gpu + size - 1) >> 12);   // (as vw_note)
+    t->gpu = gpu, t->guest_size = size, t->id = (uint32_t)id, t->gpu_written = true;
+    vw_note(*t);
     by_gpu.emplace(gpu, t);
     return t;
 }
@@ -303,13 +328,13 @@ int main() {
             copies++;
             CHECK(texture_gpu_written_ever(0x10000, 0x4000));   // (a WriteTexels now waits)
         };
-        CHECK(texture_flush_to_guest(0x10000, 0x1000) == 1);   // (its first page: the rest is only in the image, off the list)
+        CHECK(texture_flush_to_guest(0x10000, 0x1000) == 1);   // (its first page: the rest is only in the image, and listed)
         CHECK(a->gpu_written);
-        CHECK(vw.empty());
+        CHECK(!vw.empty());
         CHECK(texture_gpu_written_ever(0x12000, 0x100));
         CHECK(texture_flush_to_guest(0x10000, 0x4000) == 1);
         CHECK(copies == 2);
-        CHECK(!a->gpu_written);
+        CHECK(!a->gpu_written && vw.empty());
         CHECK(!texture_gpu_written_ever(0x20000, 0x4000));   // (never drawn there: no wait)
     }
     // a texture in a virtual pool always waits
@@ -406,6 +431,8 @@ MUTANTS = [
     ("what was written is not handed on", "JOB", ", j.wrote = std::move(wrote)", ", (void)wrote"),
     ("a read of a texture the GPU never wrote waits", "READS", "if (no_wait && t && t->gpu &&", "if (no_wait && !t && t->gpu &&"),
     ("a read of a drawn texture does not wait", "READS", " && !texture_gpu_written_ever(t->gpu, t->L.size)", ""),
+    ("a read of a drawn texture gives the memory as it was", "READS", "if (drawn) texture_flush_to_guest(t->gpu, t->L.size);", "(void)drawn;"),
+    ("every read writes textures back", "READS", "texture_gpu_written_in(t->gpu, t->L.size)", "true"),
     ("a read of a page written back does not wait", "READS", "!memory_writeback_ever(host->gpu_guest(t->gpu), t->L.size) && ", ""),
     ("a row of blocks not begun is not taken", "READ", "(linear || !y || !(yy & ((8u << th) - 1)))", "(linear || !y)"),
     ("the last block of a row left out", "READ", "(((x_hi - 1) >> 6) - (x_lo >> 6) + 1) * block", "(((x_hi - 1) >> 6) - (x_lo >> 6)) * block"),
@@ -428,6 +455,8 @@ def main():
         "WRITE": write.replace("static const bool no_wait", "const bool no_wait"),
         "JOB": block(replay, "void texels_written_job(const nvn_tex* t, TexelRuns&& wrote) {"),
         "CASE": block(replay, "case JOB_TEXELS_WRITTEN: {"),
+        "LIST": "\n".join([between(texture, "constexpr uint64_t kFlushMax", "#ifndef MKWVK_API_VERSION")] + [
+            block(texture, head) for head in ("void vw_forget(const Texture& t) {", "void vw_list(", "void vw_note(")]),
         "EVER": block(texture, "bool texture_gpu_written_ever(uint64_t lo, uint64_t size) {"),
         "FLUSH": block(texture, "int texture_flush_to_guest(uint64_t lo, uint64_t size) {"),
         "READ": block(texture, "bool texture_read_texels("),

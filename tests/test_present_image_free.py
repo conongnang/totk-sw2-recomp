@@ -52,7 +52,10 @@ def platform_side(text, windows):
     return "\n".join(out) + "\n"
 
 
-FIXTURE_HEAD = r'''
+# (the Linux side's acquire timeout: gpu/vk/unseen_acquire.h, tests/test_unseen_acquire.py)
+UNSEEN_ACQUIRE = '#include "%s"\nnamespace unseen_acquire = mkwvk::unseen_acquire;\n' % (ROOT / "gpu/vk/unseen_acquire.h").as_posix()
+
+FIXTURE_HEAD = UNSEEN_ACQUIRE + r'''
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

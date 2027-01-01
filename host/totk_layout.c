@@ -299,10 +299,11 @@ static void tall_edits(Edits *l, double k) {
     add(l, "MessageLog_01", "P_Capture_00", F_Y, h);
     add(l, "PaExtraStaminaGauge_00", "N_BasePattern_00", F_Y, h), add(l, "PaExtraStaminaGauge_00", "N_GaugeMainPattern_00", F_Y, h);
     add(l, "Pouch_00", "N_Info_00", F_Y, -h), add(l, "Pouch_00", "Pa_ExtraStamina_00", F_Y, -h);
-    add(l, "ShopMenu_00", "A_AlignGuide_00", F_Y, -(477 + h));
+    /* (these roots are moved up by k * h to the top edge: what is at the bottom edge goes down 2 * h, what fills the screen h) */
+    add(l, "ShopMenu_00", "A_AlignGuide_00", F_Y, -(477 + 2 * h)), add(l, "ShopMenu_00", "N_BG_00", F_Y, -h);
     add(l, "SystemActionGuide_00", "N_SystemBG_00", F_Y, -h);
     for (int i = 0; i < 3; i++) add(l, SYSTEM_MENUS[i], "N_SystemBG_00", F_Y, -h);
-    add(l, "SystemLoadList_00", "Pa_Guide_00", F_Y, -(474 + h)), add(l, "SystemOption_00", "A_Guide_00", F_Y, -(474 + h));
+    add(l, "SystemLoadList_00", "Pa_Guide_00", F_Y, -(474 + 2 * h)), add(l, "SystemOption_00", "A_Guide_00", F_Y, -(474 + 2 * h));
 }
 
 /* ---- BFLAN keys: the offsets of the keys (frame, value, slope: 12 bytes each) of the hermite curves of one pane's tag

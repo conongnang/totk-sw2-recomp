@@ -39,11 +39,10 @@ def checks(memory, texture, replay, backend):
     assert lock < mark < first, "wb_pages_note must mark wb_ever under wb_pages_mu, before the pages' values"
     assert memory.count("wb_pages.set(") == 1, "a page's write-back value is set outside wb_pages_note: does it mark wb_ever?"
     assert re.findall(r"\bwb_ever\.\w+", memory) == ["wb_ever.mark", "wb_ever.any"], "wb_ever is marked or read elsewhere"
-    listing = block(texture, "void vw_note(")
-    assert listing.index("std::lock_guard lk(vw_mu);") < listing.index("vw_ever.mark(") < listing.index("vw[t.gpu]"), \
-        "vw_note must mark vw_ever under vw_mu as it lists the texture"
-    # (vw_note lists a texture; vw_forget lists again the others at that start, which vw_note marked)
-    assert texture.count("vw[t.gpu]") == 2 and "vw[t.gpu]" in block(texture, "void vw_forget(const Texture& t) {"), \
+    listing = block(texture, "void vw_list(")
+    assert listing.index("std::lock_guard lk(vw_mu);") < listing.index("vw_ever.mark(") < listing.index("vw[{lo, &t}] = hi"), \
+        "vw_list must mark vw_ever under vw_mu as it lists the texture"
+    assert len(re.findall(r"\bvw\[", texture)) == 1, \
         "the GPU-written textures' list takes entries elsewhere: does it mark vw_ever?"
     assert re.findall(r"\bvw_ever\.\w+", texture) == ["vw_ever.mark", "vw_ever.any"], "vw_ever is marked or read elsewhere"
     inv = block(replay, "void invalidate(uint64_t gpu, uint64_t size) {")
@@ -82,8 +81,8 @@ def main():
     checks(memory, texture, replay, read("host/rx_backend.c"))
     wb = (memory[memory.index("std::mutex wb_pages_mu;"):memory.index("uint64_t memory_writeback_value(")] +
           block(memory, "uint64_t memory_writeback_value("))
-    vw = "\n".join([between(texture, "constexpr uint64_t kFlushMax", "bool flushable("), block(texture, "void vw_note("),
-                    block(texture, "void vw_forget(const Texture& t) {"), block(texture, "bool texture_gpu_written_in("),
+    vw = "\n".join([between(texture, "constexpr uint64_t kFlushMax", "bool flushable("), block(texture, "void vw_forget(const Texture& t) {"),
+                    block(texture, "void vw_list("), block(texture, "void vw_note("), block(texture, "bool texture_gpu_written_in("),
                     block(texture, "bool texture_gpu_written_ever(")])
     decide = (between(replay, "std::atomic<int64_t> inv_kept{0}", "void invalidate(uint64_t gpu, uint64_t size) {") +
               block(replay, "int invalidate_quick("))

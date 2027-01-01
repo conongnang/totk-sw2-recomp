@@ -55,6 +55,10 @@ tone map, MIT, `game/mods/hdr/LICENSE-renodx.md`). `ir_opt/curve_pass.h`, which 
 and emits a mod's curve there (the mods' CURVE program hooks), is Hookshot's: it was `scene_tonemap_pass.h`, the fit
 and the curve now the mod's. Its two other shapes (`kCurveShapeExponential`, `kCurveShapeLimit`) are this project's.
 
+`vk/unseen_acquire.h` (`69e6e5e7d`) and `vk/flush_left.h` (`8a543ac30`) are Longshot's (GPL-3.0-or-later), as are their
+checks' cases in `tests/test_unseen_acquire.py` and `tests/test_flush_parts.py`, and `tests/reshade_hdr_guards_test.cpp`
+(`43531dcfb`).
+
 `vk/ahead.h` and `vk/ahead_draw.h` (RX_VK_DRAW_AHEAD) are Longshot's at `d44ed8e69` (its #4220, 2026-12-26,
 GPL-3.0-or-later), with this fork's own draw inputs added, as are the helper thread in `vk/vk_replay.cpp`, the hooks in
 `vk/vk_draw.cpp`, `vk/vk_memory.cpp`, `vk/vk_texture.cpp` and `vk/tex_desc_memo.h`, and `tests/draw_ahead_test.cpp`.

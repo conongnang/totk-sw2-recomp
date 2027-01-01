@@ -9013,7 +9013,15 @@ thread_local bool g_self_read_pass = true, g_self_read_depth_first = true;
 void self_read_begin_recording() {
     static const int pass_env = env_on_or("RX_VK_SELF_READ_PASS", 1) ? 1 : 0;
     // (not where two programs' positions differ so much that EQUAL needs a margin, Intel's Windows driver: not tried there)
-    static const int first_env = env_on_or("RX_VK_SELF_READ_DEPTH_FIRST", dev.policy.equal_depth_bias > 0 ? 0 : 1) ? 1 : 0;
+    // (nor where the driver may drop the second of the two draws, Mesa's for Intel's integrated GPUs: self_read.h drops_draws)
+    static const int first_env = [] {
+        const bool drops = self_read::drops_draws(dev.driver_id, dev.props.deviceType, dev.props.driverVersion);
+        const bool on = env_on_or("RX_VK_SELF_READ_DEPTH_FIRST", dev.policy.equal_depth_bias > 0 || drops ? 0 : 1);
+        if (drops)
+            logf("vk: this Mesa driver drops whole draws on Intel's integrated GPUs (mended in 26.2.8 and 26.3.2): soft ground materials "
+                 "are drawn %s (RX_VK_SELF_READ_DEPTH_FIRST)", on ? "twice all the same, as asked" : "once, not their depth first");
+        return on ? 1 : 0;
+    }();
     const auto ab = [](const char* name, int env) { return (host && host->ab_value ? host->ab_value(name, env) : env) != 0; };
     g_self_read_pass = ab("RX_VK_SELF_READ_PASS", pass_env);
     g_self_read_depth_first = ab("RX_VK_SELF_READ_DEPTH_FIRST", first_env) && dev.eds3_blend;

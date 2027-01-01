@@ -315,6 +315,33 @@ static void save_wait(Ctx *c) {
     else copy_main(NULL);
 }
 
+/* (host/hos_close.c hos_close_finish) The game closes or restarts: a quick save being made is waited for, at most 3 s. Its copy
+   is a thread of its own, which the process's end would stop; the quick save before it is safe either way (copy_main). One
+   whose autosave is asked for and not written yet waits for the game's Commit for a second from the key at most (0.5 s seen on
+   Switch 1): it never comes when the game holds the save back or has stopped. Its copy begins with the next read of the pad,
+   or here, when the game reads the pad no more. The wait is TotK Recomp's (f5170edd, for its menu's restart) */
+void hos_totk_quicksave_finish(void) {
+    const int64_t t0 = hos_now_ns();
+    int state, waited = 0;
+    while ((state = __atomic_load_n(&saving, __ATOMIC_ACQUIRE)) != 0) {
+        const int64_t now = hos_now_ns();
+        if (now - t0 >= 3000000000LL) {
+            hos_log("stop: a quick save was still being copied after 3 s: not waited for, the quick save is the one before");
+            return;
+        }
+        if (state == 1) {
+            if (now - save_started >= 1000000000LL) return;   /* (not a quick save yet: save_wait withdraws it after 5 s) */
+            if (hos_fs_save_commits_now() != commits_before && TryAcquireSRWLockExclusive(&qs_lock)) {
+                save_wait(NULL);   /* (no guest call: that is only for a request 5 s old) */
+                ReleaseSRWLockExclusive(&qs_lock);
+            }
+        }
+        waited = 1;
+        hos_sleep_ns(10000000);
+    }
+    if (waited) hos_log("stop: a quick save was being made: waited %.0f ms for it", (double)(hos_now_ns() - t0) / 1e6);
+}
+
 /* ---- quick load: the pause menu's Load, pressed by the game's frames ---- */
 /* Each step: the button pressed (a HidNpadButton bit; -1 none), how many of the game's presents it is held, and how
    many it waits after its release. Counted in presents, not in wall time: the menus open and slide at the game's own

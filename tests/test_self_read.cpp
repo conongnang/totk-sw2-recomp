@@ -133,8 +133,24 @@ static void depth_first_draws() {
     CHECK(!memcmp(&gpu, &own, sizeof gpu));
 }
 
+// Mesa's driver for Intel's integrated GPUs drops whole draws before 26.2.8, and 26.3.0 and 26.3.1: a second draw dropped is a hole
+static void mesa_drops() {
+    using self_read::drops_draws;
+    constexpr VkDriverId anv = VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA;
+    constexpr VkPhysicalDeviceType igpu = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, card = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    const auto v = [](uint32_t major, uint32_t minor, uint32_t patch) { return VK_MAKE_API_VERSION(0, major, minor, patch); };
+    CHECK(drops_draws(anv, igpu, v(25, 3, 9)) && drops_draws(anv, igpu, v(26, 1, 99)) && drops_draws(anv, igpu, v(26, 2, 7)));
+    CHECK(!drops_draws(anv, igpu, v(26, 2, 8)) && !drops_draws(anv, igpu, v(26, 2, 20)));
+    CHECK(drops_draws(anv, igpu, v(26, 3, 0)) && drops_draws(anv, igpu, v(26, 3, 1)));
+    CHECK(!drops_draws(anv, igpu, v(26, 3, 2)) && !drops_draws(anv, igpu, v(26, 4, 0)) && !drops_draws(anv, igpu, v(27, 0, 0)));
+    // not: Arc cards, Intel's Windows driver (its version is counted another way), other GPUs' Mesa drivers
+    CHECK(!drops_draws(anv, card, v(26, 2, 7)));
+    CHECK(!drops_draws(VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS, igpu, 101u << 14 | 9175u) && !drops_draws(VK_DRIVER_ID_MESA_RADV, igpu, v(26, 2, 7)));
+}
+
 int main() {
     images();
+    mesa_drops();
     depth_first_draws();
     if (!failed) printf("self_read: ok\n");
     return failed != 0;

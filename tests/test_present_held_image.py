@@ -39,12 +39,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # (tests/srccut.py: python -I leaves this folder off the path)
 from srccut import between, block   # noqa: E402
-from test_present_image_free import platform_side   # noqa: E402
+from test_present_image_free import UNSEEN_ACQUIRE, platform_side   # noqa: E402
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}"]
 ROOT = Path(__file__).resolve().parents[1]
 
-FIXTURE_HEAD = r'''
+FIXTURE_HEAD = UNSEEN_ACQUIRE + r'''
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

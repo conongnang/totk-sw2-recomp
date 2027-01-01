@@ -13,7 +13,10 @@ and a clock and a present count the check moves. The quick save's folder is a re
 - a quick save's folder that another program has a file of open for a moment is replaced all the same;
 - while the autosave is awaited, a read of the pad never asks for the save's lock, which a Commit holds for its whole time;
 - an autosave the game held back for five seconds is withdrawn, and the game's own wait before its next autosave goes on;
-  but once the AutoSaveMgr that took the request is gone (a load, the title screen), its memory is left alone.
+  but once the AutoSaveMgr that took the request is gone (a load, the title screen), its memory is left alone;
+- the game's close (hos_totk_quicksave_finish, host/hos_close.c) waits for a quick save whose copy runs, and for one whose
+  autosave was asked for less than a second ago, whose copy it starts itself when the pad is read no more; for at most 3 s,
+  and not at all when nothing is being saved.
 
 python -I -B tests/test_totk_quicksave_overlap.py [--cc CC] [--source host/totk_quicksave.c]
 """
@@ -76,6 +79,13 @@ const LsSettings *game_settings(void) { return NULL; }
 const char *hos_saves_root(void) { return saves; }
 int hos_hid_key_down(int vk) { return vk == key; }
 int64_t hos_now_ns(void) { return now; }
+static int64_t commit_at;   /* (when the game's Commit ends, while the close waits; 0: none) */
+static int sleeps;
+void hos_sleep_ns(int64_t ns) {
+    sleeps++, now += ns;
+    if (commit_at && now >= commit_at) commit_at = 0, commits++;
+    Sleep(1);   /* (the copy's own thread) */
+}
 void hos_log(const char *fmt, ...) {
     const size_t at = strlen(logs);
     va_list ap;
@@ -225,7 +235,41 @@ int main(int argc, char **argv) {
     *flag = 0;
     press(VK_F6);
     CHECK(saved("fourth"));
-    printf("PASS: a quick save and a quick load do not overlap\n");
+
+    /* the game closes: nothing is being saved */
+    hos_totk_quicksave_finish();
+    CHECK(!sleeps);
+    /* while the copy runs, held up for 0.2 s by another program */
+    put(progress, "fifth");
+    other = CreateFileA(held, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(other != INVALID_HANDLE_VALUE);
+    *flag = 0;
+    press(VK_F6);
+    commits++, pad_read();
+    CHECK(saving == 2);
+    CloseHandle(CreateThread(NULL, 0, let_go, other, 0, NULL));
+    hos_totk_quicksave_finish();
+    CHECK(!saving && !strcmp(quick(), "fifth") && strstr(logs, "stop: a quick save was being made: waited"));
+    /* before the game's Commit, and the pad is read no more */
+    put(progress, "sixth");
+    *flag = 0;
+    press(VK_F6);
+    CHECK(saving == 1);
+    commit_at = now + 500000000LL;
+    hos_totk_quicksave_finish();
+    CHECK(!saving && !strcmp(quick(), "sixth"));
+    /* a Commit that never comes: a second from the key */
+    *flag = 0;
+    press(VK_F6);
+    int64_t t0 = now;
+    hos_totk_quicksave_finish();
+    CHECK(saving == 1 && now - t0 >= 990000000LL && now - t0 <= 1020000000LL);
+    /* a copy that does not end: 3 s */
+    saving = 2, t0 = now;
+    hos_totk_quicksave_finish();
+    CHECK(now - t0 >= 3000000000LL && now - t0 <= 3020000000LL);
+    CHECK(strstr(logs, "stop: a quick save was still being copied after 3 s"));
+    printf("PASS: a quick save and a quick load do not overlap, and the close waits for a quick save\n");
     return 0;
 }
 '''

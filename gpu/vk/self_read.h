@@ -92,4 +92,14 @@ constexpr bool depth_first(const Draw& d) {
            (d.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL || d.depth_op == VK_COMPARE_OP_GREATER_OR_EQUAL);
 }
 
+/// Whether the driver may drop the second of those two draws, which leaves a black hole in the floor: Mesa's driver for Intel's
+/// integrated GPUs before 26.2.8, and 26.3.0 and 26.3.1, drops whole draws when the GPU is preempted. There such a draw is recorded
+/// once by default. After TotK Recomp's baf831da (runtime/vk_caps.c anv_preempt_bug; the copyright line above). version:
+/// driverVersion, which Mesa gives as VK_MAKE_API_VERSION(0, major, minor, patch). Not run here: no such PC
+constexpr bool drops_draws(VkDriverId driver, VkPhysicalDeviceType type, uint32_t version) {
+    return driver == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA && type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU &&
+           (version < VK_MAKE_API_VERSION(0, 26, 2, 8) ||
+            (version >= VK_MAKE_API_VERSION(0, 26, 3, 0) && version < VK_MAKE_API_VERSION(0, 26, 3, 2)));
+}
+
 }   // namespace self_read

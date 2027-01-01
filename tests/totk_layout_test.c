@@ -68,6 +68,14 @@ static size_t archive(void) {
     return at;
 }
 
+/* An edit's value for a pane's field, the last one made for it, as apply leaves it */
+static double edit_of(const Edits *l, const char *layout, const char *pane, int f) {
+    double v = NAN;
+    for (int i = 0; i < l->n; i++)
+        if (!strcmp(l->e[i].layout, layout) && !strcmp(l->e[i].pane, pane) && l->e[i].field == f) v = l->e[i].value;
+    return v;
+}
+
 static float field(int layout, int pane, int f) { return rdf(buf + lay_lo[layout] + 0x14 + (size_t)pane * 84 + f); }
 
 int main(void) {
@@ -105,6 +113,29 @@ int main(void) {
     CHECK(fabs(field(0, 0, F_SY) - kt) < 1e-5 && field(0, 0, F_SX) == 1, "16:10: root scale y %g", field(0, 0, F_SY));
     CHECK(fabs(field(0, 0, F_Y) - 540 * (1 - kt)) < 1e-3, "16:10: the status at the top edge: y %g", field(0, 0, F_Y));
     free(a.m);
+
+    /* taller (16:10 and 4:3): a pane of a layout whose root is scaled by k and moved up to the top edge is at root y + k * its
+       own y on the screen. The shop's background is in the middle, and the button guides of the shop, the load list and the
+       options are as far from the bottom edge (-540) as on a 16:9 screen, scaled. After TotK Recomp's
+       tests/hud_layout_test.py (MIT, Copyright (c) 2026 Valiantsin Dzerakh) */
+    static const double tall_ratio[] = {2560.0 / 1600.0, 1600.0 / 1200.0};
+    static const struct { const char *layout, *pane; double y; } guide[] = {
+        {"ShopMenu_00", "A_AlignGuide_00", -477}, {"SystemLoadList_00", "Pa_Guide_00", -474}, {"SystemOption_00", "A_Guide_00", -474}};
+    for (int i = 0; i < 2; i++) {
+        const double kk = tall_ratio[i] / SIXTEEN_NINE;
+        Edits at = {0}, shipped = {0};
+        tall_edits(&at, kk), tall_edits(&shipped, 1);
+        const double bg = edit_of(&at, "ShopMenu_00", "RootPane", F_Y) + kk * edit_of(&at, "ShopMenu_00", "N_BG_00", F_Y);
+        CHECK(fabs(bg) < 1e-6, "%.3g: the shop's background is at y %g, not in the middle", tall_ratio[i], bg);
+        CHECK(edit_of(&shipped, "ShopMenu_00", "N_BG_00", F_Y) == 0, "the shop's background: the value the game ships");
+        for (int g = 0; g < 3; g++) {
+            const double y = edit_of(&at, guide[g].layout, "RootPane", F_Y) + kk * edit_of(&at, guide[g].layout, guide[g].pane, F_Y);
+            const double want = -540 + (540 + guide[g].y) * kk;
+            CHECK(fabs(y - want) < 1e-6, "%.3g: %s's button guide is at y %g, not %g", tall_ratio[i], guide[g].layout, y, want);
+            CHECK(edit_of(&shipped, guide[g].layout, guide[g].pane, F_Y) == guide[g].y, "%s's guide: the value the game ships", guide[g].layout);
+        }
+        free(at.e), free(shipped.e);
+    }
 
     /* a broken archive is refused */
     a = (Archive){buf, 16, NULL, 0};

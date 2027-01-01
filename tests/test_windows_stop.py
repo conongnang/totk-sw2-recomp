@@ -62,7 +62,9 @@ static void hos_log_flush(void) { assert(order == 2); order = 3; }
 void hos_crash_clean_end(void) { assert(order == 3); order = 4; clean_ends++; }
 static int writes_waited, saves_held;
 void hos_fs_wait_writes(void) { assert(order == 1); writes_waited++; }
-void hos_fs_hold_saves(void) { assert(order == 1 && writes_waited == saves_held + 1); saves_held++; }   /* (after it) */
+static int quick_saves_waited;   /* (host/totk_quicksave.c: after the game's files, and while its Commit may still begin) */
+void hos_totk_quicksave_finish(void) { assert(order == 1 && writes_waited == quick_saves_waited + 1); quick_saves_waited++; }
+void hos_fs_hold_saves(void) { assert(order == 1 && quick_saves_waited == saves_held + 1); saves_held++; }   /* (after both) */
 void hos_input_movie_close(void) { assert(order == 1); }   /* (an input recording's end, before the log's flush) */
 void game_shutdown(void) { assert(order == 1); }   /* (game/game.h: the mods' stores written, in the close work) */
 void hos_net_finish(void) { assert(order == 1); }   /* (host/net_link.c: the mods' network link closed, in the close work) */

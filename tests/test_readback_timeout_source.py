@@ -34,6 +34,7 @@ FIXTURE = r"""
 #include <set>
 #include <unordered_map>
 #include <vector>
+#include "flush_left.h"
 
 typedef int VkResult;
 enum { VK_SUCCESS = 0, VK_TIMEOUT = 2 };
@@ -203,7 +204,7 @@ def main():
         block(source, "void gone_note(uint32_t id) {")
     fixture = (FIXTURE.replace("/* GONE */", gone).replace("/* DEAD */", block(source, "struct Dead {") + ";")
                .replace("/* READBACK */", between(source, "// (a command buffer of its own for the read-backs", wait) + wait)
-               .replace("/* FLUSH */", block(source, "struct Flush {") + ";")
+               .replace("/* FLUSH */", "using mkwvk::FlushLeft;\n" + block(source, "struct Flush {") + ";")
                .replace("/* FLUSH_TEXTURES */", block(source, "void flush_textures(std::vector<Flush>& fs)"))
                .replace("/* DESTROY_LATER */", block(source, "void destroy_later(Texture& tex, uint64_t completed)"))
                .replace("/* DEAD_LOOP */", block(frame, "    for (auto it = dead.begin(); it != dead.end();)")))
@@ -211,7 +212,7 @@ def main():
         cpp, exe = Path(temp) / "fixture.cpp", Path(temp) / "fixture.exe"
         cpp.write_text(fixture, encoding="utf-8")
         subprocess.run([a.cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-missing-field-initializers",
-                        "-Wno-unused-function", "-Wno-unused-variable", str(cpp), "-o", str(exe)], check=True)
+                        "-Wno-unused-function", "-Wno-unused-variable", "-I", str(ROOT / "gpu/vk"), str(cpp), "-o", str(exe)], check=True)
         failed = [case for case in ("texture", "target") if subprocess.run([str(exe), case], timeout=30).returncode]
         if failed:
             raise SystemExit("timed-out read-back's source image: failed: " + ", ".join(failed))

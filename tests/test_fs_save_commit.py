@@ -191,6 +191,7 @@ void hos_ab_end(void) {}
 void game_close_log(void) {}
 void game_shutdown(void) {}
 void hos_net_finish(void) {}
+void hos_totk_quicksave_finish(void) {}
 void hos_crash_clean_end(void) {}
 /* HOS_CLOSE_FINISH */
 '''
