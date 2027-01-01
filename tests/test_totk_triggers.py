@@ -198,13 +198,12 @@ static int zone(int side, int z) {   /* 0 to 8: how hard this tenth of the pull 
     CHECK(e[0] == 0x21);
     return (e[1] | e[2] << 8) >> z & 1 ? (int)(v >> 3 * z & 7) + 1 : 0;
 }
-static int pushing(void) {   /* (the shield's, weaker below 100 % as the rest) */
-    const int hard = strength < 100 ? (3 * strength / 100 > 1 ? 3 * strength / 100 : 1) : 3;
-    return on_pad[0][0] == 0x21 && !zone(0, 0) && zone(0, 1) == hard && zone(0, 9) == hard;
+static int pushing(void) {   /* (the shield's: the lightest there is) */
+    return on_pad[0][0] == 0x21 && !zone(0, 0) && zone(0, 1) == 1 && zone(0, 9) == 1;
 }
 static void drawn(void) {   /* a bow at full draw */
     verbs(1, 59, 1, 1, 1), rt = 255, lt = 0, polls(300);
-    CHECK(!off(1) && zone(1, 9) > 0 && off(0));
+    CHECK(!off(1) && zone(1, 9) > 0 && pushing());
 }
 static void in_play(void) { verbs(1, 1, 1, 1, 1), screen = paused = stopped = lt = rt = 0, counts = row = 1, rumble(0), polls(600); CHECK(pushing() && off(1)); }
 static void stays_off(const char *what) {   /* held and shaken, both triggers stay let go */
@@ -282,7 +281,11 @@ int main(int argc, char **argv) {
         in_play(), drawn();
     }
     /* a blow while a menu is open is not given back when it closes; nor the ones before the row was turned on */
-    in_play(), screen = 1, polls(100), verbs(162, 1, 1, 1, 1), polls(100), screen = 0, polls(16), CHECK(pushing());
+    in_play(), screen = 1, polls(100), verbs(162, 1, 1, 1, 1), polls(100), screen = 0, polls(400), CHECK(off(0)), polls(200), CHECK(pushing());
+    /* menus that open and close quickly: L2's motor is not moved; Link standing still, no verb in any slot, is play */
+    in_play(), screen = 1, polls(16);
+    for (int i = 0; i < 12; i++) screen = i & 1, polls(300), CHECK(off(0) && off(1));
+    in_play(), verbs(0, 0, 0, -1, -1), polls(600), CHECK(pushing());
     in_play(), row = 0, polls(200), CHECK(off(0)), row = 1, polls(16), CHECK(pushing());
 
     /* a broken game: no Link */

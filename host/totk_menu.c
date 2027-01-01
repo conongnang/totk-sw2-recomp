@@ -369,7 +369,7 @@ static int play_screen(const char *name) {
 /* What the open screens say (the map, the strips and the dialogue box have no focus box). The map: the Purah Pad's frame
    with AppMap_00 and the menu's background; the scope opens the frame and the map without that background. The Pad's
    camera: the frame and its pointer without the map */
-typedef struct { int map, strip, camera, talk; uint64_t hash; char list[1024]; } Screens;
+typedef struct { int map, strip, camera, talk, title, load, hud; uint64_t hash; char list[1024]; } Screens;
 static void scan(Screens *s) {
     memset(s, 0, sizeof *s);
     const uint64_t sm = screen_mgr();
@@ -388,6 +388,8 @@ static void scan(Screens *s) {
         frame |= !strcmp(name, "AppMenuOverlay_00"), map |= !strcmp(name, "AppMap_00");
         back |= !strcmp(name, "AppMenuBG_00"), point |= !strcmp(name, "CameraPointer_00");
         s->strip |= !strcmp(name, "ShortCut_00"), s->talk |= !strcmp(name, "MessageDialog_00");
+        s->title |= !strcmp(name, "Title_00"), s->load |= !strcmp(name, "LoadingFade_00");
+        s->hud |= !strcmp(name, "EnemyInfo_00") || !strcmp(name, "PlayerStatus_00");
         for (const char *c = name; *c; c++) s->hash = (s->hash ^ (uint8_t)*c) * 1099511628211ull;
         if (len < sizeof s->list - sizeof name - 1)
             len += (size_t)snprintf(s->list + len, sizeof s->list - len, "%s%s", len ? " " : "", name);
@@ -729,7 +731,11 @@ int hos_totk_menu_open(void) {
     const int64_t now = hos_now_ns();
     if (!scanned || now - scanned >= SCAN_NS) {
         scanned = now, scan(&at);
-        open = at.map || at.strip || at.camera || at.talk || focus_now().screen;
+        /* (the title screen has a Link of its own: no play from there, or from the start, until play's own display is up) */
+        static int outside = 1;
+        if (at.title) outside = 1;
+        else if (at.hud) outside = 0;
+        open = outside || at.load || at.map || at.strip || at.camera || at.talk || focus_now().screen;
     }
     const int is = open;
     ReleaseSRWLockExclusive(&menu_lock);

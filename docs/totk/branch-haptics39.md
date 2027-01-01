@@ -11,7 +11,7 @@ by default, shown with HD Haptics on:
 | Moment | How it is known | Trigger |
 |---|---|---|
 | The bow is drawn | verb 58, 59 or 205 in any of Link's five action slots | R2 stiffens with the pull, let go on the shot or the release |
-| The shield is raised (2027-01-01) | in play with no bow, before the pull; then verb 57 in the second slot within 250 ms of it | L2 pushes back, 3 of 8 (5 was too heavy for the maintainer) |
+| The shield is raised (2027-01-01) | in play with no bow, before the pull; then verb 57 in the second slot within 250 ms of it | L2 pushes back, 1 of 8 (5 and 3 were too heavy for the maintainer); not at the title screen or in a load (`Title_00`, `LoadingFade_00`; standing still is all verbs 0 too), nor within 500 ms of a menu |
 | A blow on the shield | the first slot's verb becomes 160 (0.85, 0.6 before), 151 or 162 (1.0) | L2 one push of 50 ms, 7 or 8 of 8 |
 | A menu, the map, a strip, the camera, dialogue, the scope; no Link; the window behind; the Insert menu; Pause in background; the game not reading its pad for 500 ms | the open screens (`host/totk_menu.c`), verbs 52, 53, 88, 89, the pad's reads | both let go, the vibration's kicks too |
 

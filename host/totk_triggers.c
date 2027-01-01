@@ -49,6 +49,7 @@ enum { VERB_SCOPE = 52, VERB_PHOTO = 53, VERB_GUARD = 57, VERB_BOW_FULL = 58, VE
 #define BIT_ZL (1ull << 8)
 #define BIT_ZR (1ull << 9)
 #define STALE_NS 500000000LL    /* an answer this old: the game no longer reads the pad */
+#define SETTLED_NS 500000000LL  /* L2 is set for the shield this long after play goes on: its motor is heard as it moves */
 #define WANTED_NS 1000000000LL  /* the game is read this long after a DualSense last asked */
 
 /* ---- what a state is (no game in it: tests/test_totk_triggers.py) ---- */
@@ -110,7 +111,7 @@ static int link_verbs(int v[TOTK_VERBS]) {
 
 /* ---- from the game's thread to the pads' ---- */
 static SRWLOCK lock = SRWLOCK_INIT;
-static struct { int64_t at; int state, knocks, knock; uint64_t buttons; } said = {0, TOTK_TRIG_QUIET, 1, 0, 0};   /* (lock) */
+static struct { int64_t at, played; int state, knocks, knock; uint64_t buttons; } said = {0, 0, TOTK_TRIG_QUIET, 1, 0, 0};   /* (lock) */
 static volatile int64_t wanted;
 
 int hos_totk_trigger_log(void) {
@@ -135,6 +136,7 @@ void hos_totk_triggers_read(int counts, uint64_t buttons) {
     const int knock = state == TOTK_TRIG_QUIET ? 0 : totk_trigger_block(before, v[0]), was = said.state;
     before = v[0];
     if (knock) said.knocks++, said.knock = knock;
+    if (was == TOTK_TRIG_QUIET) said.played = now;   /* (since when Link is played) */
     said.at = now, said.state = state, said.buttons = buttons;
     ReleaseSRWLockExclusive(&lock);
     if (hos_totk_trigger_log() && (state != was || knock))
@@ -146,12 +148,12 @@ int hos_totk_triggers(int64_t now, int paused, int strength, RhGame *game) {
     if (!hos_game_is_totk()) return 0;
     __atomic_store_n(&wanted, now, __ATOMIC_RELAXED);
     AcquireSRWLockShared(&lock);
-    const int64_t at = said.at;
+    const int64_t at = said.at, played = said.played;
     const int state = said.state, knocks = said.knocks, knock = said.knock;
     ReleaseSRWLockShared(&lock);
     const int quiet = paused || !at || now - at > STALE_NS || state == TOTK_TRIG_QUIET;
     *game = (RhGame){.aware = 1, .quiet = quiet, .item = !quiet && state == TOTK_TRIG_BOW ? RENHDRUM_ITEM_BOW : RENHDRUM_ITEM_NONE,
                      .ammo = -1, .hits = game->hits, .mute = quiet, .knocks = knocks, .knock = knock, .strength = strength,
-                     .shield = quiet ? 0 : state == TOTK_TRIG_GUARD ? 2 : state == TOTK_TRIG_NONE ? 1 : 0};
+                     .shield = quiet ? 0 : state == TOTK_TRIG_GUARD ? 2 : now - played >= SETTLED_NS};   /* (the bow too: L2 stays set, or its motor runs each shot) */
     return 1;
 }
