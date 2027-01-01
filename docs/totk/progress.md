@@ -22,7 +22,8 @@ finding a later agent needs.
   back and forth against the camera without the render thread (30 to 48 times in 500 frames, none with it): Auto has it from 2 cores now. **Left**: the
   stamina wheel off for single slow frames; integrated GPUs without mirrors. The game's code is also built with TotK's own profile now, no longer Ocarina of Time's (about 12 %
   less CPU a frame on the game's threads). The renderer's profile is TotK's too, and Draw distance goes down to 70 and 50 %: on two
-  cores 98.9 -> 113.2 fps at Lookout Landing, 119.8 with the distances at half. **Next**: the reporter's log of a build with all of it.
+  cores 98.9 -> 113.2 fps at Lookout Landing, 119.8 with the distances at half. Then shorter spins on Linux and fewer stalls: about 7 % fewer cycles a frame, about
+  3 % more frames on two cores. **Next**: the decals' one-draw passes, for a weak GPU; the reporter's log of a build with all of it.
 - **The issues of 2026-12-30 and -31, one branch each, all merged on 2026-12-31** (not released, not pushed; the replies are drafts in `work\issues-1231\replies.md`):
   - **35, Hero's Path without its line: fixed and seen** ([branch-path35.md](branch-path35.md)). The path is an NVN quad strip, which had no topology and was left out on every card. It is a triangle strip now.
   - **37, the camera names nothing: fixed and seen** ([branch-photo37.md](branch-photo37.md)). The subject's box on the screen, read back from the GPU, was lost every second frame: its texture shares a

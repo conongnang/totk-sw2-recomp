@@ -75,6 +75,32 @@ another program running beside it does not disturb.
 - The render thread on two cores gives no frame rate (87.6 and 85.7 against 88.2 and 87.5 fps, with another game running): all the CPU is in use there.
   It is on all the same, for the picture (the next section).
 
+## Stalls and spins at Lookout Landing
+
+Sampled by cycles and not by instructions, which shows where the processor waits. 4 cores and 8 threads, held to 60 fps, 4,600 draws.
+
+- **The wait before a sleep**: on Linux the processors are not counted (`process_threads`), so every thread spun 20 us before it slept, 12 % of the game threads'
+  cycles. The threads off the frame's path now spin 5 us there, as on Windows with more than 6 processors (`short_spin_others`). No spin at all cost 1 to 2 % of the
+  frame rate on 4 cores.
+- **Small writes read straight back as wide ones**, which the processor waits for: the draw's dynamic state (now compared in place, copied only when it changed),
+  the vertex streams (only the ones that changed are looked at and bound), a descriptor's write, the buffer compare, and the one-channel voices of the audio mixer.
+- **A thread's priority** is read without the lock of the virtual cores.
+
+| Before (63e4802) and after, two runs each way round | Before | After |
+|---|---|---|
+| Million cycles a frame, the whole process | 160.1, 168.8 | 150.9, 156.2 |
+| The game's threads | 107.9, 116.0 | 99.8, 103.3 |
+| The renderer's | 52.2, 52.8 | 51.1, 52.9 |
+| The renderer's, million instructions | 65.4, 65.3 | 63.4, 63.7 |
+| Uncapped on 2 cores and 4 threads, frames a second | 98.0, 99.1 | 101.8, 101.2 |
+
+The renderer's own part is small: 1.4 and 3.7 % of its cycles with both sides built without a profile, about the noise with one.
+
+- **Left: the decals' passes.** About 250 of a frame's 380 passes are one draw each: a decal marks its pixels in the stencil, then another draw reads the depth and writes the
+  G-buffer that the next one reads. The pass must end in between as it is drawn now; the barriers alone are 0.7 of 9.5 ms at the card's lowest clock. A barrier inside the pass
+  (`VK_KHR_dynamic_rendering_local_read`) could save them on a weak GPU. Not tried: it is the ground of issue 21.
+- **Left**: half of the game threads' time is the game's own code, flat (the hottest function 3.8 %); the C library's locks are 4 % of the render thread.
+
 ## Link jumping back and forth on slow frames
 
 The user, playing a low-end PC made of this one: a bounce "like high ping", and Link gone for a frame in a fall. He is not gone: the user saw
