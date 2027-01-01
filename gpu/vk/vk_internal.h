@@ -875,16 +875,18 @@ inline int prof_pick(ProfThread& t) {   // (the weight: 8 one time in eight, els
     t.rng ^= t.rng << 13, t.rng ^= t.rng >> 17, t.rng ^= t.rng << 5;
     return t.rng >> 29 ? 0 : 8;   // (the top bits: xorshift's low ones are its weakest)
 }
+// The thread's state is looked up once a scope and kept: in the Linux library (loaded by dlopen, its thread-locals too many for
+// the static block) each lookup is a call into the dynamic linker, and the two a scope were 8 % of the render thread at
+// Lookout Landing, on the draws not timed too. Inlined, so a draw left untimed pays a few loads and no call of its own.
 struct ProfScopeHot {
     int phase, k;
+    ProfThread& t;
     int64_t t0, x0;
-    explicit ProfScopeHot(int p) : phase(p) {
-        ProfThread& t = prof_t;
+    [[gnu::always_inline]] explicit ProfScopeHot(int p) : phase(p), t(prof_t) {
         if (!t.open++) t.k = prof_pick(t);
         k = t.k, x0 = t.exact, t0 = k ? prof_now() : 0;
     }
-    ~ProfScopeHot() {
-        ProfThread& t = prof_t;
+    [[gnu::always_inline]] ~ProfScopeHot() {
         const int64_t x = t.exact - x0;   // (timed exactly inside: once, as it is)
         if (k) prof_ns[phase] += (prof_now() - t0 - x) * k + x;
         else if (x) prof_ns[phase] += x;
