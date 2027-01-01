@@ -817,6 +817,15 @@ static int process_threads(void) {
     return threads;
 }
 
+/* Whether the threads off the frame's path spin short (hos_spin_ns) */
+static int short_spin_others(int threads) {
+#if defined(_WIN32)
+    return threads > SHORT_SLEEP_TIMER_THREADS;
+#else
+    (void)threads;
+    return 1;
+#endif
+}
 /* How long a wait spins before it sleeps (nn_os_sync.c's events, queues and mutexes; hos_svc.c's mutexes), in ns, for the
    calling thread: HOS_SPIN_US (20 us) on the frame's serial threads, HOS_SPIN_OTHER_US (5 us, never more than HOS_SPIN_US)
    on the others, where there are more than SHORT_SLEEP_TIMER_THREADS processors. With 6 or fewer (or not known), every
@@ -825,13 +834,17 @@ static int process_threads(void) {
    mostly burns its thread's time: 90 % of the spin's 15 % of a core in Hyrule was on the job workers and the actor
    executors. 5 us for every thread cut the process's CPU a frame 3.3 % at the same fps (6 pairs, Hyrule, 16 threads); the
    serial threads keep 20 us, as their wait ends are on the frame's path. HOS_SPIN_OTHER_US=20: as before, one spin for all;
-   HOS_SPIN_US=0: no spin. */
+   HOS_SPIN_US=0: no spin.
+   Linux: 5 us on the others whatever the processors, which process_threads does not count there: with one spin for all, TotK's job
+   workers and actor executors spun 12 % of the game threads' cycles at Lookout Landing. On 4 cores and 8 threads the process takes
+   4-5 % less CPU at the same frame rate (146.5 and 145.3 against 147.6 and 145.6 fps), on 2 and 4 2 % less (103.3 against
+   102.5 fps); no spin on them, or on any thread, cost 1-2 % of the frame rate on 4 and 8. */
 int64_t hos_spin_ns(void) {
     static int64_t both = -1;   /* (the serial threads' ns << 32 | the others': one atomic word, chosen once) */
     int64_t b = __atomic_load_n(&both, __ATOMIC_RELAXED);
     if (b < 0) {
         const char *e = getenv("HOS_SPIN_US"), *o = getenv("HOS_SPIN_OTHER_US");
-        int64_t s = e ? atoll(e) : 20, other = o ? atoll(o) : process_threads() > SHORT_SLEEP_TIMER_THREADS ? 5 : s;   /* (us, clamped before they become ns) */
+        int64_t s = e ? atoll(e) : 20, other = o ? atoll(o) : short_spin_others(process_threads()) ? 5 : s;   /* (us, clamped before they become ns) */
         s = (s < 0 ? 0 : s > 1000000 ? 1000000 : s) * 1000;
         other = (other < 0 ? 0 : other > 1000000 ? 1000000 : other) * 1000;
         other = other > s ? s : other;
@@ -2169,10 +2182,13 @@ static struct { int64_t takes, waits, wait_ns, max_ns, escapes, kicks, yields, b
 
 /* Priority changes can affect every waiter's choice of holder and the order of grants. */
 static int vc_thread_priority(HosThread *t, int set, int value) {
+    /* (a read, or a set to what it is: no lock. The game asks a thread's priority some thousand times a frame, and the lock, which
+       every wait takes too, was 0.7 % of the game threads' cycles at Lookout Landing for it) */
+    if (!set || __atomic_load_n(&t->priority, __ATOMIC_RELAXED) == value) return __atomic_load_n(&t->priority, __ATOMIC_RELAXED);
     AcquireSRWLockExclusive(&vc_lock);
     const int old = t->priority;
-    if (set && old != value) {
-        t->priority = value;
+    if (old != value) {
+        __atomic_store_n(&t->priority, value, __ATOMIC_RELAXED);
         for (int i = 0; i < vc_nq; i++) WakeConditionVariable(&vc_queue[i]->vc_cv);
     }
     ReleaseSRWLockExclusive(&vc_lock);

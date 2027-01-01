@@ -238,7 +238,9 @@ static void adpcm_seek(Voice *v, const WB *w) {
     }
 }
 static void source_frame(Voice *v, const WB *w, int64_t s, float *out) {
-    for (int ch = 0; ch < v->channels; ch++) out[ch] = 0;
+    /* (one channel, as nearly every voice of the game's: no loop, which the compiler makes a memset call for every sample) */
+    if (v->channels == 1) out[0] = 0;
+    else for (int ch = 0; ch < v->channels; ch++) out[ch] = 0;
     switch (v->format) {
     case FMT_PCM16: {
         const uint64_t off = (uint64_t)s * v->channels * 2;
@@ -282,27 +284,25 @@ static void release_wb(Voice *v, uint64_t wb) {
 static int next_source_frame(Voice *v) {
     for (int guard = 0; guard < MAX_WB + 1; guard++) {
         if (!v->nwb) return 0;
-        const WB w = v->wbc[0];
+        const WB *const w = &v->wbc[0];   /* (read in place: a copy of it, and of all the channels there can be, was made for every sample) */
         if (!v->started_wb) {
-            v->pos = w.start;
-            if (w.source >= 0) v->source = w.source;
+            v->pos = w->start;
+            if (w->source >= 0) v->source = w->source;
             v->started_wb = 1;
             if (v->format == FMT_ADPCM) {
-                adpcm_seek(v, &w);
-                for (int64_t s = (w.start / 14) * 14; s < w.start; s++) adpcm_sample(v, &w, s);   /* (mid-frame start) */
+                adpcm_seek(v, w);
+                for (int64_t s = (w->start / 14) * 14; s < w->start; s++) adpcm_sample(v, w, s);   /* (mid-frame start) */
             }
         }
-        if (v->pos < w.end) {
-            float f[MAX_CH];
-            source_frame(v, &w, v->pos, f);
-            memcpy(v->cur, f, sizeof f);
+        if (v->pos < w->end) {
+            source_frame(v, w, v->pos, v->cur);
             v->pos++;
             v->played++;
             return 1;
         }
-        if (w.loop) {   /* (looping: back to the start, the same buffer stays) */
+        if (w->loop) {   /* (looping: back to the start, the same buffer stays) */
             v->started_wb = 0;
-            if (w.end <= w.start) return 0;
+            if (w->end <= w->start) return 0;
             continue;
         }
         /* this buffer is done: released for the game */
@@ -809,7 +809,9 @@ static void render_voice(Voice *v) {
         v->frac += step;
         while (v->frac >= 1.0) {
             v->frac -= 1.0;
-            memcpy(v->prev, v->cur, sizeof v->prev);
+            /* (one channel: its float alone. All eight at once read back the one just written, which the processor waits for) */
+            if (v->channels == 1) v->prev[0] = v->cur[0];
+            else memcpy(v->prev, v->cur, sizeof v->prev);
             if (!next_source_frame(v)) memset(v->cur, 0, sizeof v->cur);
             else any = 1;
         }

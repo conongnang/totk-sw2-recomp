@@ -3,8 +3,8 @@
 host/hos_thread.c's hos_spin_ns gives the calling thread's spin (nn_os_sync.c's events, queues and mutexes, hos_svc.c's
 mutexes spin that long before they sleep): HOS_SPIN_US (20 us) on the frame's serial threads (the game thread, the
 Presentation Thread: hos_thread_serial, from the name the game gives them), HOS_SPIN_OTHER_US (5 us, never more than
-HOS_SPIN_US) on the others where the process has more than 6 processors. With 6 or fewer, or not known, every thread
-keeps HOS_SPIN_US unless HOS_SPIN_OTHER_US is set. HOS_SPIN_US=0: no spin; HOS_SPIN_OTHER_US=20: one spin for all, as
+HOS_SPIN_US) on the others: on Windows where the process has more than 6 processors (with 6 or fewer, or not known, every thread
+keeps HOS_SPIN_US unless HOS_SPIN_OTHER_US is set), elsewhere whatever the processors, which are not counted there. HOS_SPIN_US=0: no spin; HOS_SPIN_OTHER_US=20: one spin for all, as
 before.
 
 The fixture runs the real code cut from the source (the serial names, hos_spin_ns) over a stub thread and a stub
@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = "static int serial_name(const char *name) {"
 SERIAL = "int hos_thread_serial(const HosThread *t) {"
 SPIN = "int64_t hos_spin_ns(void) {"
+SHORT = "static int short_spin_others(int threads) {"
 LIMIT = "enum { SHORT_SLEEP_TIMER_THREADS = 6 };"
 
 
@@ -57,6 +58,7 @@ static int process_threads(void) { return threads; }
 
 @NAMES@
 @SERIAL@
+@SHORT@
 @SPIN@
 
 int main(int argc, char **argv) {
@@ -94,7 +96,8 @@ def main():
 
     src = (ROOT / "host" / "hos_thread.c").read_text(encoding="utf-8")
     check(LIMIT in src, "host/hos_thread.c no longer has '%s'" % LIMIT)
-    parts = {"@NAMES@": block(src, NAMES), "@SERIAL@": block(src, SERIAL), "@SPIN@": block(src, SPIN), "@LIMIT@": LIMIT}
+    parts = {"@NAMES@": block(src, NAMES), "@SERIAL@": block(src, SERIAL), "@SHORT@": block(src, SHORT).replace("#if defined(_WIN32)", "#if WINDOWS"),
+             "@SPIN@": block(src, SPIN), "@LIMIT@": LIMIT}
     check("const int threads = process_threads();" in src, "sleep_ns no longer counts the processors with process_threads")
     # (wired: a thread's flag follows its name, and every spin asks hos_spin_ns)
     set_name = block(src, "void hos_thread_set_name(HosThread *t, const char *name) {")
@@ -112,8 +115,10 @@ def main():
     check("HOS_SPIN_US" not in sync and "HOS_SPIN_US" not in svc, "a spin reads HOS_SPIN_US by itself again")
     env = {k: v for k, v in os.environ.items() if not k.startswith("HOS_")}
 
-    def build(tmp, name, **changed):
-        text = FIXTURE
+    check("#if WINDOWS" in parts["@SHORT@"], "short_spin_others no longer tells Windows from the rest")
+
+    def build(tmp, name, windows=1, **changed):
+        text = "#define WINDOWS %d\n" % windows + FIXTURE
         for key, part in parts.items():
             text = text.replace(key, changed.get(key.strip("@").lower(), part))
         c, exe = Path(tmp) / (name + ".c"), Path(tmp) / (name + ".exe")
@@ -140,6 +145,12 @@ def main():
             r = run(exe, spin, other, serial_ns, other_ns, threads)
             check(r.returncode == 0, "%d processors, HOS_SPIN_US %r, HOS_SPIN_OTHER_US %r: not %d / %d ns\n%s"
                   % (threads, spin, other, serial_ns, other_ns, r.stderr))
+        other_os = build(tmp, "elsewhere", windows=0)
+        for threads in (0, 2, 4, 6, 7, 16):
+            r = run(other_os, None, None, 20000, 5000, threads)
+            check(r.returncode == 0, "not Windows, %d processors: not 20 / 5 us\n%s" % (threads, r.stderr))
+        r = run(other_os, None, "20", 20000, 20000, 0)
+        check(r.returncode == 0, "not Windows: HOS_SPIN_OTHER_US=20 is not taken\n" + r.stderr)
         r = run(exe, None, None, 20000, 20000)   # (the fixture tells the roles apart)
         check(r.returncode != 0 and "FAIL:" in r.stderr, "one spin for all passes as the default: the checks prove nothing")
 
@@ -155,10 +166,10 @@ def main():
         broken("no-off", "@SPIN@", "other < 0 ? 0 : ", "", (None, "-5", 20000, 0), "a negative spin passes")
         broken("presentation", "@NAMES@", '!strcmp(name, "Presentation Thread")', "0", (None, None, 20000, 5000),
                "the Presentation Thread not counted as a serial thread passes")
-        gate = "process_threads() > SHORT_SLEEP_TIMER_THREADS ? 5 : s"
-        broken("no-gate", "@SPIN@", gate, "5", (None, None, 20000, 20000, 6),
+        gate = "threads > SHORT_SLEEP_TIMER_THREADS"
+        broken("no-gate", "@SHORT@", gate, "threads >= 0", (None, None, 20000, 20000, 6),
                "the short spin on 6 processors passes")
-        broken("gate-at-6", "@SPIN@", gate, gate.replace(" > ", " >= "), (None, None, 20000, 20000, 6),
+        broken("gate-at-6", "@SHORT@", gate, gate.replace(" > ", " >= "), (None, None, 20000, 20000, 6),
                "the short spin from 6 processors on passes")
 
 
