@@ -3122,11 +3122,14 @@ void maybe_split(VkCommandBuffer& cmd) {
         if (!part_adaptive_fast::verify_part_thresholds(rec_parts, kPartFirst, kPartMin, kPartMax))
             part_adaptive_check.mismatches.fetch_add(1, std::memory_order_relaxed);
     }
-    if (++part_work < need || !rec_cur || rec_parts + 1 >= kMaxParts || dump_on()) return;
-    // (the later parts are worth a cut from kPartMax draws only, so they look for the pass's end from there on: their ceiling is
-    // twice that. With both at kPartMax each ended where it was, 11 of a frame's 15 inside a pass at Lookout Landing)
+    // (the later parts are as long as kPartMax: they look for a pass's end from five eighths of it on and are cut wherever they are at
+    // five quarters. With both at kPartMax each ended where it was, 11 of a frame's 15 inside a pass at Lookout Landing. Looking from
+    // kPartMax to twice that, the GPU got its work so late that the game's main thread waited for it 1.1 ms more a frame for seconds on
+    // end: 4 cores, 7.5 ms a frame in place of 6.4, in 2 to 55 % of a run)
     static const bool late_wait = env_on_or("RX_VK_PART_LATE_PASS_END", 1);
-    const int64_t last = late_wait && need >= kPartMax ? 2 * kPartMax : kPartMax;
+    const bool late = late_wait && need >= kPartMax;
+    const int64_t from = late ? std::max<int64_t>(kPartMin, kPartMax * 5 / 8) : need, last = late ? kPartMax * 5 / 4 : kPartMax;
+    if (++part_work < from || !rec_cur || rec_parts + 1 >= kMaxParts || dump_on()) return;
     const bool ceiling = part_work >= last;
     if (!ceiling && draw_pass_open()) return;   // (the next place the game ends its pass)
     (ceiling ? part_st.ceiling : part_st.at_pass_end)++;

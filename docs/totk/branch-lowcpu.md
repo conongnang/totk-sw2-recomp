@@ -25,7 +25,7 @@ slow, or took as much processor time, as any of main's:
 
 | Commit's subject | What it does | Measured alone |
 |---|---|---|
-| A submission's later parts end at a pass's end | 11 of a frame's 15 command buffers were cut at 512 draws inside a render pass: its targets written out and read in again, two barriers and a submit more. Now 11 a frame, cut where the game ends its pass, at 1,024 draws at the latest. `RX_VK_PART_LATE_PASS_END` | 2 cores: 27.7, 27.3 ms; off: 28.5, 28.4 |
+| A submission's later parts end at a pass's end | 11 of a frame's 15 command buffers were cut at 512 draws inside a render pass: its targets written out and read in again, two barriers and a submit more. Now 11 a frame, cut where the game ends its pass, at 1,024 draws at the latest (**changed since, see below**). `RX_VK_PART_LATE_PASS_END` | 2 cores: 27.7, 27.3 ms; off: 28.5, 28.4 |
 | A big recording becomes its handle in place (Longshot 14fe34c59) | 2.5 MB a frame are no longer copied. `HOS_NVN_REC_HANDOVER` | 2 cores: 27.7, 27.3 ms; off: 28.2 and about 28.2 |
 | No copy helpers on 8 processors or fewer | The count went by the PC's processors, not by those the game may use. `RX_VK_CAPTURE_THREADS` | Better than two helpers in each of 3 rounds at 2 cores and at 4, but the ranges overlap: 144, 154, 152 against 140, 142, 151 fps at 4 cores |
 | No spin off the frame's path on 4 processors or fewer (Windows) | `HOS_SPIN_OTHER_US` | 2 cores: 28.0, 28.1, 28.3 ms; before: 28.4, 28.7, 30.0. The frame rate is the same |
@@ -33,6 +33,20 @@ slow, or took as much processor time, as any of main's:
 | The closed menu's rows looked through four times a second | 1.4 % of the game's main thread, on the frame's path | By the sampler alone |
 | No scan for mesh draws, a texture's hot fields together, one copy of the targets less | About 3 % of the replay thread | By the sampler alone |
 | `malloc_trim` only when memory is needed (Linux, f25553b0d) | Waits for a loading screen unless a reserve is near or the process grew by 512 MB. `RX_VK_TRIM_PRESSURE_ONLY` | **Not run on Linux.** Its rule has a game-free test; its code was cut out and run here against stand-ins for glibc's calls |
+
+**The parts were too long, found with everything merged (2027-01-02).** On 4 cores the game fell for half a second to eleven seconds at a time into 7.5 ms a frame in place of 6.4:
+nothing took longer, its main thread waited 1.1 ms more for the GPU, which got its work later. The later parts now look for the pass's end from 320 draws on and are cut at 640 at the latest.
+One run each of 60 s, the same build:
+
+| 4 cores | Frames a second | 1 % low | 99th percentile | Of the time in the slow rhythm |
+|---|---|---|---|---|
+| From 512, at 1,024 at the latest | 146.5 | 107 | 8.63 ms | 33 % (2 to 55 % in six runs of 20 s) |
+| **From 320, at 640 at the latest**, two runs | 156.1, 156.4 | 118, 120 | 7.42, 7.45 ms | 2, 2 % |
+| From 384, at 512 at the latest | 152.9 | 117 | 7.54 ms | 1 % |
+| The old way, at 512 wherever it is | 152.2 | 118 | 7.69 ms | 1 % |
+
+On 2 cores the three are alike (121.4, 123.6 and 122.3 frames a second for the new, the one before and the old way, 1 % low 94, 94 and 93). To see such a rhythm: `frames.csv` in quarters of a second; the mean
+of 20 s hides it.
 
 And two with nothing to show but in the samples, both after 9bdc5260f:
 

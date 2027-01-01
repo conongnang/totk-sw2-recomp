@@ -176,12 +176,12 @@ int main(int argc, char** argv) {
         replay_stream(std::string(2 * kEvery + 10, 'd'));
         check(parts.size() == 3 && parts[0].size() == kEvery && parts[1].size() == kEvery, "maybe_split's ends, every 512 draws with a pass open");
         if (part_adaptive_mode() == 1) {   // (the later parts are longer with RX_VK_PART_ADAPTIVE alone)
-        replay_stream(std::string(5 * kEvery + 10, 'd'));   // (the later parts look for a pass's end from 512 draws on)
-        check(parts.size() == 5 && parts[2].size() == kEvery && parts[3].size() == 2 * kEvery, "a later part waits for a pass's end, to 1024 draws at most");
+        replay_stream(std::string(5 * kEvery + 10, 'd'));   // (the later parts look for a pass's end from 320 draws on)
+        check(parts.size() == 5 && parts[2].size() == kEvery && parts[3].size() == kEvery * 5 / 4, "a later part waits for a pass's end, to 640 draws at most");
         pass_open = false;
         replay_stream(std::string(32 + 120 + 240 + 2 * kEvery + 10, 'd'));
-        check(parts.size() == 6 && parts[0].size() == 32 && parts[1].size() == 120 && parts[2].size() == 240 && parts[3].size() == kEvery &&
-              parts[4].size() == kEvery, "with no pass open each part ends as soon as it is long enough");
+        check(parts.size() == 7 && parts[0].size() == 32 && parts[1].size() == 120 && parts[2].size() == 240 && parts[3].size() == kEvery * 5 / 8 &&
+              parts[4].size() == kEvery * 5 / 8, "with no pass open each part ends as soon as it is long enough");
         pass_open = true;
         }
     } else {
