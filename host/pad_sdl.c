@@ -279,6 +279,11 @@ static int rumble_spaced(unsigned vendor, uint16_t m[2], uint16_t top[2], long l
     return 1;
 }
 
+/* The touchpad as Map and Pause: what a click that begins now holds while it lasts, by the finger across the pad (0 to 1000,
+   -1 none read): 1 Minus (Map), 2 Plus (Pause). With no finger it is Map: a bridge that shows another controller as a
+   DualSense clicks the touchpad for its View button and says no finger, and neither half opened there (issue 40). */
+static int touch_press_of(int finger) { return finger < 500 ? 1 : 2; }
+
 /* The Insert menu's Rumble strength (percent; 0 Off) on the motors' 0..65535, heavy and light together: up to 100 each
    motor is scaled on its own (100 sends them as they are); above, when the stronger would pass the motor's top, both
    are scaled by the same factor so that it just reaches it, keeping the balance between the motors that the frequency
@@ -1144,12 +1149,11 @@ static void pads_poll(void) {
                 if (!zones || !click) {
                     pads[i].touch_press = 0;
                 } else if (!pads[i].touch_was) {
-                    const int x = hos_sdl_pad_touch(gc);
-                    pads[i].touch_press = x < 0 ? 0 : x < 500 ? 1 : 2;
+                    pads[i].touch_press = (uint8_t)touch_press_of(hos_sdl_pad_touch(gc));
                 }
                 pads[i].touch_was = (uint8_t)click;
                 presses |= pads[i].touch_press;
-                if (pads[i].touch_press) b &= ~(1ULL << HOS_PAD_TOUCHPAD);   /* (no finger read: the menu's, as before) */
+                if (pads[i].touch_press) b &= ~(1ULL << HOS_PAD_TOUCHPAD);
             }
             vib_choose(i, mode, now);
             if (pads[i].used_ns >= status_used) status_used = pads[i].used_ns, status_pad = i;

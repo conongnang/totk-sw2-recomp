@@ -41,11 +41,16 @@ def main():
     start = pad.index("            uint64_t sig = 0;\n            for (int k = BTN_A; k <= BTN_RIGHT; k++)")
     end = pad.index("            /* (longshot) A trigger presses once it has", start)
     block = pad[start:end]
+    # (issue 40: the touchpad as Map and Pause, with a finger on either half and with none read)
+    zone = re.search(r"^static int touch_press_of\(int finger\) \{.*\}$", pad, re.M)
+    if not zone:
+        raise SystemExit("FAIL: host/pad_sdl.c: no touch_press_of: a touchpad click with no finger opens neither Map nor Pause")
     fixture = r'''#include "gpu/vk/vk_api.h"
 #include <stdint.h>
 #include <stdio.h>
 ''' + buttons + r'''
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); return 1; } } while (0)
+''' + zone.group(0) + r'''
 static int pressed;
 static int hos_sdl_pad_button(void *gc, int button) { (void)gc; return button == pressed; }
 static uint64_t poll_button(int button) {
@@ -67,6 +72,9 @@ int main(void) {
     CHECK(poll_button(17) == 1ULL << HOS_PAD_LPADDLE1);
     CHECK(poll_button(18) == 1ULL << HOS_PAD_RPADDLE2);
     CHECK(poll_button(19) == 1ULL << HOS_PAD_LPADDLE2);
+    CHECK(touch_press_of(0) == 1 && touch_press_of(499) == 1);      /* (the left half: Minus, the map) */
+    CHECK(touch_press_of(500) == 2 && touch_press_of(1000) == 2);   /* (the right: Plus) */
+    CHECK(touch_press_of(-1) == 1);                                 /* (no finger read: the map) */
     printf("PASS: SDL's touchpad click sets its own bit, past the bindable inputs\n");
     return 0;
 }
