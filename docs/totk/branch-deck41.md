@@ -52,7 +52,27 @@ The resolution fix alone reached 60 fps and kept the judder, so both are needed.
 | Uncapped, three runs each, the profile and the timers (both with the two fixes above) | 148.4 fps, game threads 2.87 cores | 154.2 fps, 2.59 cores |
 | Slow GPU, V-Sync 60 Hz, turning the camera, one run each: v0.8.0 against everything | 51.7 fps, 99th percentile 37.9 ms, worst 87 | 59.9 fps, 20.3 ms, worst 28 |
 
-**Next for the CPU**: the renderer's play profile (`longshot_vk.profdata.xz`) is Ocarina of Time's too. Recording it on TotK needs an `llvm-profdata` of LLVM 23.
+The renderer's play profile was Ocarina of Time's too. TotK's own takes its threads from 70.0 to 65.4 million instructions a frame.
+
+## Below the Steam Deck
+
+Two cores and four threads of the same processor, and instructions a frame of the game's own process (perf events, held to 60 fps), which
+another program running beside it does not disturb.
+
+| Lookout Landing, uncapped, 2 cores and 4 threads, two runs each in the order 1 2 3 3 2 1 | Frames a second | Replay, ms a frame |
+|---|---|---|
+| 1. v0.8.0 | 99.2, 98.6 | 6.1 |
+| 2. This branch (without the render thread: two cores) | 112.4, 114.0 | 5.4 |
+| 3. And Draw distance and Shadow distance at 50 % | 119.8, 119.8 | 4.9 |
+
+- **Draw distance 70 % and 50 %** are new choices (`host/totk_distance.c`): the drawn radius alone is made shorter, so the actors and their collision
+  stay. With Shadow distance at 50 % as well: Lookout Landing 128.4 -> 120.9 million instructions a frame and 4,632 -> 4,059 draws, Kakariko
+  91.3 -> 86.6 and 2,055 -> 1,763. Nothing was seen missing in pictures of the two places, standing. Off by default. Not looked at: an open view, in motion.
+- **What the game's threads wait for**: 94 million cycles for 63 million instructions. The instruction cache misses 1.6 million times a frame: a flat
+  profile over much code. Page walks for code are 24,000 a frame, under 1 % of the time, so huge pages for the code were not built.
+- **Ruled out**: `-mtls-dialect=gnu2` for the renderer's 1,379 `__tls_get_addr` calls (2.6 % of the render thread). glibc's lazy path for it did not save the
+  vector registers (bug 31372, fixed in 2.40), and players have older ones.
+- The render thread on two cores, forced on: no gain (87.6 and 85.7 against 88.2 and 87.5 fps, with another game running). All the CPU is in use there.
 
 ## Not known
 

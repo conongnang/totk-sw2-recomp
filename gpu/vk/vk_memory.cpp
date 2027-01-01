@@ -6529,7 +6529,7 @@ BufferRef gpu_buffer_bind(uint64_t gpu, uint64_t size, bool written) {
         Pool* p = tl.p;
         const uint64_t off = guest - p->lo;
         if (p->last_value < mem_rec_value) p->last_value = mem_rec_value;
-        __atomic_fetch_add(&p->heat, Pool::heat_of(size), __ATOMIC_RELAXED);   // (longshot: mirrors_by_heat)
+        add_read_span_heat(&p->heat, Pool::heat_of(size), true);   // (longshot: mirrors_by_heat; no locked add: an estimate)
         if (!mirror_on() || !mirror_upload || p->mstate == Pool::MIRROR_REFUSED || p->mstate == Pool::MIRROR_WANTED) {
             maybe_populate_read_span(*p, gpu, off, size, p->buffer, false);
             note_in_place_read(!mirror_upload);

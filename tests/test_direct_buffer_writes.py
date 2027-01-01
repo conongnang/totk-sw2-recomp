@@ -51,7 +51,7 @@ def main():
         assert value, "Missing production page-table dimension: " + name
         dimensions.append("constexpr uint64_t %s = %s;" % (name, value[1]))
     heat_helpers = [block(fast_src, "inline uint64_t read_span_heat_cap("),
-                    block(fast_src, "inline uint64_t read_span_heat_of(")] if "read_span_heat_of(" in block(source, "struct Pool {", True) else []
+                    block(fast_src, "inline uint64_t read_span_heat_of("), block(fast_src, "inline void add_read_span_heat(")] if "read_span_heat_of(" in block(source, "struct Pool {", True) else []
     types = "\n".join(dimensions) + "\n\n" + "\n\n".join([*heat_helpers, block(header, "struct BufferRef {", True), block(source, "struct Pool {", True),
                              block(source, "struct TlPool {", True), block(source, "struct WriteBack {", True)])
     pages = source[source.index("std::mutex wb_pages_mu;"):source.index("void wb_pages_note(")]

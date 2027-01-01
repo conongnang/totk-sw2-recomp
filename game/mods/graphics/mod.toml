@@ -1490,9 +1490,9 @@ place = { tab = "graphics", section = "detail", after = "totk_shadow_range", ord
 [[settings]]
 id = "totk_draw_distance"
 switch = "HOS_TOTK_DRAW_DISTANCE"
-switchValues = ["0", "120", "135", "150"]
+switchValues = ["0", "120", "135", "150", "70", "50"]
 type = "choice"
-options = ["Game's", "120%", "135%", "150%"]
+options = ["Game's", "120%", "135%", "150%", "70%", "50%"]
 default = 0
 label = "Draw distance"
 help = "How far rocks, trees, ruins and other scenery are drawn, in percent of the game's, up to 1000 m: more to see in the distance, for more memory, processor and GPU time. Creatures, people and items keep the game's distance. Applies after a restart."
@@ -1501,6 +1501,8 @@ hints = [
   "Up to a fifth further.",
   "Up to a third further.",
   "Up to half as far again: the most work for the PC.",
+  "About a third nearer: for a slower PC.",
+  "Half as far: the least work, and scenery is seen to appear.",
 ]
 store = "options"
 restart = true

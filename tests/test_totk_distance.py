@@ -136,12 +136,22 @@ int main(int argc, char **argv) {
             if (hos_totk_distance_apply(cut, k, 150) < 0) assert(!memcmp(cut, was, k));
             free(cut);
         }
+        /* nearer: the drawn radius alone, the loaded one and every other byte the game's; a radius past the limit stays */
+        memcpy(d, was, n);
+        assert(hos_totk_distance_apply(d, n, 50) == 3);
+        for (int r = 0; r < 3; r++) assert(at(d, rec[r]) == at(was, rec[r]) * 0.5f && at(d, rec[r] + 8) == at(was, rec[r] + 8));
+        for (int r = 0; r < 3; r++) memcpy(d + rec[r], was + rec[r], 4);
+        assert(!memcmp(d, was, n));
+        memcpy(d, was, n);
+        assert(hos_totk_distance_apply(d, n, 100) == 0 && !memcmp(d, was, n));
         memcpy(d, was, n), d[2] = 6;
         assert(hos_totk_distance_apply(d, n, 150) == -1);
         /* the choices: another number is the game's; the more the radii grow, the more memory */
         assert(hos_totk_distance_pct(0) == 100 && hos_totk_distance_heap_kib(0) == 0);
         assert(hos_totk_distance_pct(9) == 100 && hos_totk_distance_pct(-1) == 100 && hos_totk_distance_heap_kib(9) == 0);
         assert(hos_totk_distance_pct(1) == 120 && hos_totk_distance_pct(2) == 135 && hos_totk_distance_pct(3) == 150);
+        assert(hos_totk_distance_pct(4) == 70 && hos_totk_distance_pct(5) == 50);
+        assert(hos_totk_distance_heap_kib(4) == 0 && hos_totk_distance_heap_kib(5) == 0);
         assert(hos_totk_distance_heap_kib(1) > 14 * 1024 && hos_totk_distance_heap_kib(2) > 35 * 1024 && hos_totk_distance_heap_kib(3) > 44 * 1024);
         /* the heaps: both or neither */
         int32_t a = 0, b = 0;
@@ -155,16 +165,17 @@ int main(int argc, char **argv) {
         assert(hos_totk_heapdef_grow_actors(d, n, 32768, &a, &b) == 0 && !memcmp(d, was, n));
         return 0;
     }
-    setting_totk_draw_distance = strcmp(mode, "default") ? 2 : 0;
-    if (!strcmp(mode, "nogrow")) grown = 0;
+    const int nearer = !strcmp(mode, "nearer");   /* (needs no heap: made with the heaps not grown too) */
+    setting_totk_draw_distance = nearer ? 5 : strcmp(mode, "default") ? 2 : 0;
+    if (!strcmp(mode, "nogrow") || nearer) grown = 0;
     if (!strcmp(mode, "oot")) totk = 0;
     mod_has = !strcmp(mode, "mod");
-    const int on = !strcmp(mode, "set") || mod_has;
+    const int on = !strcmp(mode, "set") || mod_has || nearer;
     assert(hos_totk_distance_redirect("RSDB/GameActorInfo.Product.143.rstbl.byml.zs", out, sizeof out) == 0);
     assert(hos_totk_distance_redirect("RSDB/ActorInfo.Product.", out, sizeof out) == 0);
     assert(hos_totk_distance_redirect(rel, out, sizeof out) == on && written == on);
     assert(hos_totk_distance_redirect(rel, out, sizeof out) == on && written == on);   /* (made once) */
-    if (on) assert(strstr(out, "cache/totk-distance/ActorInfo.Product.143.rstbl.byml.zs") && at(served, rec[0]) == 135.0f && served_n > 0);
+    if (on) assert(strstr(out, "cache/totk-distance/ActorInfo.Product.143.rstbl.byml.zs") && at(served, rec[0]) == (nearer ? 50.0f : 135.0f) && served_n > 0);
     size_t own, theirs;
     if (mod_has) assert(load(strcat(strcpy(p, table_path), "/mod.byml"), &theirs) &&
                         load(strcat(strcpy(p, table_path), "/actors.byml"), &own) && theirs > own && served_n == theirs);
@@ -201,7 +212,7 @@ def main():
         subprocess.run([args.cc, "-x", "c", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                         "-Wno-unknown-warning-option", "-Wno-format-truncation",
                         str(t / "fixture.c"), "-o", str(exe), *POSIX], check=True)
-        for mode in ("pure", "default", "set", "mod", "nogrow", "oot"):
+        for mode in ("pure", "default", "set", "nearer", "mod", "nogrow", "oot"):
             r = subprocess.run([str(exe), mode, str(t)], capture_output=True, text=True)
             if r.returncode:
                 sys.exit(f"FAIL: {mode}: {r.stdout}{r.stderr}")

@@ -17,8 +17,13 @@
    at 150 % in the median (docs/totk/branch-view.md). host/totk_heap.c grows both heaps by more than that when it
    rewrites the HeapDef, which the game reads first; with the heaps not grown the radii stay the game's.
 
+   **Nearer** (70 and 50 %, fix/deck41): for a PC whose processor is the limit. The DisplayRadius alone is made shorter: the
+   LoadRadius stays, so the same actors exist, with their collision, and the heaps need nothing. A radius of 1000 m and more
+   (the landmarks) stays. Standing at Lookout Landing 50 % is 5 % less work a frame for the processor, with Shadow distance at
+   50 % too 6 % and 12 % fewer draws (docs/totk/branch-deck41.md).
+
    Setting (Graphics > Detail, TotK only, read at the start): Draw distance (HOS_TOTK_DRAW_DISTANCE: 0 the game's, or 120,
-   135, 150). */
+   135, 150, 70, 50). */
 #include "hos.h"
 #include "hos_paths.h"
 #include "game_settings.h"
@@ -38,8 +43,9 @@ int hos_zs_write(const char *path, const uint8_t *data, size_t n);
 #define LOAD_MOST 1050.0f
 #define LOAD_PAST 20.0f
 
-/* The row's choices: percent of the game's radii (100 the game's), and MiB more for the actor heaps */
-static const struct { int pct, mib; } choices[] = {{100, 0}, {120, 32}, {135, 64}, {150, 64}};
+/* The row's choices: percent of the game's radii (100 the game's), and MiB more for the actor heaps. The nearer ones are
+   after the further ones: a settings file holds the choice's number */
+static const struct { int pct, mib; } choices[] = {{100, 0}, {120, 32}, {135, 64}, {150, 64}, {70, 0}, {50, 0}};
 
 /* A choice made valid: another number is the game's */
 static int valid(int choice) { return choice > 0 && choice < (int)(sizeof choices / sizeof choices[0]) ? choice : 0; }
@@ -109,8 +115,8 @@ int hos_totk_distance_apply(uint8_t *p, size_t n, int pct) {
             memcpy(&load, p + load_at, 4);
             if (!(display > 0.0f && display < DISPLAY_MOST && load > 0.0f && isfinite(load))) continue;
             const float further = fminf(display * (float)pct / 100.0f, DISPLAY_MOST);
-            if (further <= display) continue;
-            const float loaded = fmaxf(load, fminf(further + LOAD_PAST, LOAD_MOST));
+            if (pct >= 100 ? further <= display : further >= display) continue;
+            const float loaded = pct > 100 ? fmaxf(load, fminf(further + LOAD_PAST, LOAD_MOST)) : load;
             memcpy(p + display_at, &further, 4);
             memcpy(p + load_at, &loaded, 4);
             changed++;
@@ -152,7 +158,7 @@ int hos_totk_distance_redirect(const char *rel, char *out, size_t cap) {
         int mod = 0;   /* (issue 22: a mod's actor table keeps the actors it adds; the game's own took its place here) */
         const int pct = hos_totk_distance_pct(choice);
         snprintf(of, sizeof of, "%s", rel);
-        if (!hos_totk_heap_actors_grown()) {
+        if (pct > 100 && !hos_totk_heap_actors_grown()) {
             hos_log("totk: draw distance: the actor heap was not grown (host/totk_heap.c): the game's own distances");
         } else if (!(d = hos_totk_read_served(rel, &n, 64u << 20, &mod))) {
             hos_log("totk: draw distance: %s could not be read: the game's own distances", rel);

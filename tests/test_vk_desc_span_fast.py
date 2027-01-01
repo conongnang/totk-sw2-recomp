@@ -943,6 +943,7 @@ def build_and_run(cxx, tmp):
     mem_types = "\n".join([
         block(fast_src, "inline uint64_t read_span_heat_cap("),
         block(fast_src, "inline uint64_t read_span_heat_of("),
+        block(fast_src, "inline void add_read_span_heat("),
         block(mem_src, "struct Pool {") + ";",
         block(mem_src, "struct TlPool {") + ";",
         block(mem_src, "struct WriteBack {") + ";",
