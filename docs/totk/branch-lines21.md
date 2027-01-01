@@ -82,7 +82,22 @@ RX 9070 XT, 26.11.2, 2560x1440, windowed, other games beside them, so the times 
 
 Repeated passes folded into one line, and "not sent yet", came after l2-lost: only the test has run them.
 
+## 2027-01-01: the v0.8.0 log, and anisotropic filtering moves up
+
+- **The `RX_VK_NOOPT=1` run was not made**: the v0.8.0 log lists no such switch. The fault is there in daylight too: desert sand and snow.
+- **The open-air ground does sample what it writes** (desert: `17c559c67b5ed7ad`, `0465d927bf9e4f18`, mask 0x8a: colour, normals, linear depth;
+  `f604a63756ff5d67`, mask 0x80). What is said above of the terrain holds for the cave's program alone, so cause 2 is not ruled out by it.
+- **Anisotropic filtering, not looked at before.** The row is 16x by default, the game asks for 1x or 2x, and the reporter's log has 16x. Longshot's
+  pull request 910: dashed bright lines along edges on an RX 7900 XTX at 16x, none at Game's. That fix (images of one level) is here. TotK
+  Recomp leaves the game's level by default (2652bbc55) and raises only samplers that repeat on U and V (5dcac1998). The second is taken over now.
+  The ground tiles, so its own textures still get 16x: **the rule alone is not expected to mend issue 21.** For: lines along triangle edges, the same card,
+  flat colours. Against: a wrong gradient spoils 2x2 blocks, and the pieces are one triangle in an 8x8 tile.
+- Not shown here: the desert is clean on the RX 9070 XT (RADV) at 16x and at Game's, and with `RX_VK_SELF_READ_TARGETS=0`.
+
 ## What is left
 
-- The reporter's run 1, then 2, then 3.
+- First, as it needs no file: the reporter sets **Anisotropic filtering** to **Game's** in the Insert menu, at the same place. Gone: that is the cause, and the
+  default or the ground's samplers change.
+- Then the reporter's run 1, then 2, then 3.
+- If all leave the lines: a switch that has such draws sample a copy of the target.
 - Issue 33: the log of a loss.

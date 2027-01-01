@@ -82,6 +82,9 @@ bool sampler_of(int id, nvn_samp_par* p) {
     if (policy == "linear" || policy == "anisotropy-no-mips") p->minf = NVN_MIN_FILTER_LINEAR;
     // (linear, mips nearest between levels: a value none of the names the code uses has, as NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST)
     if (policy == "anisotropy-nearest-mip") p->minf = 0x7E;
+    // (the row's anisotropy is for textures that tile; one that is clamped on either axis keeps the game's)
+    if (policy.find("anisotropy") == 0) p->ws = NVN_WRAP_MODE_REPEAT, p->wt = NVN_WRAP_MODE_MIRRORED_REPEAT;
+    if (policy == "anisotropy-clamped") p->wt = NVN_WRAP_MODE_CLAMP_TO_BORDER;
     if (policy == "compare-explicit") p->cmp_mode = 1, p->cmp_func = 1;
     if (policy == "custom-border" || policy == "custom-reduction") { p->border[0] = 0.25f; p->border[1] = 0.5f; p->border[2] = 0.75f; p->border[3] = 1; }
     if (policy == "standard-border") std::fill(std::begin(p->border), std::end(p->border), 1.0f);
@@ -402,6 +405,7 @@ void run(const std::string& test) {
         assert(!get(1)); frame_no++; valid(get(1)); assert(get() == first && destroyed == 0); return;
     }
     if (test == "anisotropy-change") {   // (the row moved: samplers_changed moves the generation; the next is made anew)
+        policy = test;
         auto first = get(); valid(first); assert(!live.at(first).ci.anisotropyEnable);
         row_times = 4; generation++;
         auto second = get(); valid(second);
@@ -410,6 +414,7 @@ void run(const std::string& test) {
         row_times = 0; generation++; assert(get() == first && creates == 2); return;   // (the first kept: its key again)
     }
     if (test == "anisotropy-one-level") {   // (an image of one level: the game's own anisotropy, not the row's 16x)
+        policy = test;
         row_times = 16;
         auto one = get(0, false, true); valid(one);
         assert(!live.at(one).ci.anisotropyEnable && live.at(one).ci.maxAnisotropy == 1);
@@ -435,7 +440,7 @@ void run(const std::string& test) {
     }
     policy = test;
     if (test == "upscale-bias" || test == "upscale-bias-plain") up_bias = -0.25f;
-    if (test == "anisotropy-row" || test == "anisotropy-no-mips" || test == "anisotropy-nearest-mip") row_times = 16;
+    if (test == "anisotropy-row" || test == "anisotropy-no-mips" || test == "anisotropy-nearest-mip" || test == "anisotropy-clamped") row_times = 16;
     const bool compare = test.find("compare") == 0;
     const int id = test == "unknown-id" ? -1 : 0;
     auto sampler = get(id, compare); valid(sampler);
@@ -457,7 +462,7 @@ void run(const std::string& test) {
     if (test == "reduction" || test == "custom-reduction") assert(saved.reduced && saved.reduction == VK_SAMPLER_REDUCTION_MODE_MIN);
     if (test == "compare-reduction") assert(!saved.reduced);
     if (test == "anisotropy-row" || test == "anisotropy-nearest-mip") assert(ci.anisotropyEnable && ci.maxAnisotropy == 8);   // (the device's limit)
-    if (test == "anisotropy-game" || test == "anisotropy-no-mips" || test == "healthy") assert(!ci.anisotropyEnable && ci.maxAnisotropy == 1);
+    if (test == "anisotropy-game" || test == "anisotropy-no-mips" || test == "anisotropy-clamped" || test == "healthy") assert(!ci.anisotropyEnable && ci.maxAnisotropy == 1);
 }
 } // namespace fixture
 int main(int argc, char** argv) {

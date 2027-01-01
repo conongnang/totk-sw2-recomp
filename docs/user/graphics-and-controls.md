@@ -288,7 +288,7 @@ pages of the Mods tab.
 - **CRT filter** adds scanlines and a phosphor mask to the finished SDR picture, HUD included; **CRT lines** is its
   virtual line count. Native HDR leaves it out.
 - **Anisotropic filtering** keeps the ground sharp at a slant; 16x costs little on most cards, and Game's is the
-  console's own.
+  console's own. If dotted or coloured lines show on the ground, try Game's.
 - **Shadow resolution** holds the sun's shadow map at one size. The game's own way (**Game's**) changes the size with the
   view, from 512 to 2048, and leaf and fence shadows then crawl. **Shadow distance** moves the steps where shadows turn
   softer further away, which spreads the same map over more ground: raise the resolution with it.

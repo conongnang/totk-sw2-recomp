@@ -4842,8 +4842,13 @@ VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data) {
     const float up_bias = p.lod_bias < 0.0f ? upscale_lod_bias() : 0.0f;   // (the game's upscaled materials only)
     uint32_t up_bits;
     std::memcpy(&up_bits, &up_bias, sizeof up_bits);
-    // (one_level: the row's anisotropy is not added, so it is not part of the key either)
-    const uint32_t row_aniso = one_level ? 0u : aniso_override();
+    // (one_level, and a sampler that does not tile or compares depth: the row's anisotropy is not added, so it is not part of the
+    // key either. TotK NS2E, after TotK Recomp's 5dcac1998: surface textures repeat on U and V; a clamped sampler reads a
+    // picture, whose coordinates stretch steeply at an object's edge, and there the widened filter reaches across the edge: a
+    // speckled fringe round the inventory's character. Copyright (c) 2026 Valiantsin Dzerakh, MIT, LICENSE-MIT)
+    const auto repeats = [](auto w) { return w == NVN_WRAP_MODE_REPEAT || w == NVN_WRAP_MODE_MIRRORED_REPEAT; };
+    const bool tiles = repeats(p.ws) && repeats(p.wt);
+    const uint32_t row_aniso = one_level || compare || !tiles ? 0u : aniso_override();
     uint64_t key = mix(mix(compare ? 0xC0 : point ? 0xD7 : 0xAB, row_aniso), up_bits);
     const uint8_t* b = reinterpret_cast<const uint8_t*>(&p);
     for (size_t i = 0; i < sizeof p; i += 8) {
@@ -4914,10 +4919,10 @@ VkSampler sampler_make(int id, bool compare, bool one_level, bool depth_data) {
         std::memcpy(&bits, &p.aniso, sizeof bits);
         std::memcpy(&bias, &p.lod_bias, sizeof bias);
         std::lock_guard ag(am);
-        if (asked.size() < 16 && asked.insert((uint64_t)bits << 32 ^ (uint64_t)bias << 3 ^ p.minf ^ (uint64_t)one_level << 63).second)
+        if (asked.size() < 16 && asked.insert((uint64_t)bits << 32 ^ (uint64_t)bias << 3 ^ p.minf ^ (uint64_t)one_level << 63 ^ (uint64_t)tiles << 62).second)
             logf("vk: sampler anisotropy: the game asks for %g (min filter %u, mip filter %s, LOD bias %g; made with %u%s)", (double)p.aniso,
                  (unsigned)p.minf, ci.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR ? "linear" : "nearest", (double)p.lod_bias, row_aniso,
-                 one_level ? ", an image of one level: not the row's" : "");
+                 one_level ? ", an image of one level: not the row's" : !tiles ? ", it does not tile: not the row's" : "");
     }
     // (a linear filter with mip levels, linear or nearest between them: the game asks for both, 2x with linear levels and 1x with
     // nearest ones, its world's materials with a LOD bias of -0.5 either way. Not for an image of one level: the game's own

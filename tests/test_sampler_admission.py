@@ -81,7 +81,7 @@ def main():
              "registration", "shared-thread", "concurrent", "nearest", "linear", "compare", "compare-explicit",
              "custom-border", "standard-border", "reduction", "compare-reduction",
              "anisotropy-row", "anisotropy-game", "anisotropy-change",
-             "anisotropy-no-mips", "anisotropy-nearest-mip", "anisotropy-one-level",
+             "anisotropy-no-mips", "anisotropy-nearest-mip", "anisotropy-one-level", "anisotropy-clamped",
              "upscale-bias", "upscale-bias-plain", "upscale-bias-change",
              "unknown-id", "force-linear", "wrap", "lod-clamp", "custom-reduction",
              "descriptor-push", "descriptor-pool", "descriptor-compute", "descriptor-whole",

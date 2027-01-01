@@ -67,6 +67,7 @@ the details and what changed.
 | `host/hos_zstd.c` (TotK's whole-buffer decode: the callers left to the game's decoder, `HOS_ZSTD_CHECK`) | `runtime/ov_zstd.c`, patch set `zstd` (`recomp/patches-v143.txt`) | the Switch 1 findings found again in the Switch 2 build, written anew |
 | `builder/crates/game-files/src/patches.rs` | `tools/exefs_patches.py` | the ExeFS patches' parse |
 | `game/sites/sites.toml` (the `totk.*` rules' comments name the sets: `realtime`, `bounce`, `climb`, `shutter`, `fade`, `aspect`, `fov`, `mapview`, `shadow`, `cascade`, `grass`, `lightning`) | the patch sets of the same names | the Switch 1 findings, found again in the Switch 2 build |
+| `gpu/vk/vk_draw.cpp` (`sampler_make`) | `runtime/vk_texture.c` `make_sampler` (`5dcac1998`) | the Anisotropic filtering row raises only samplers that repeat on U and V |
 
 The Cheats tab (`game/crates/cheat-code/src/builtin.rs`): what each cheat changes in the game was found by the makers of the
 1.4.3 cheats collected by Skyla Kikari in [MyNXCheats](https://github.com/Arch9SK7/MyNXCheats); no cheat file is in this
