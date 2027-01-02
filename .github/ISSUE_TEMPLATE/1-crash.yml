@@ -52,7 +52,7 @@ body:
     attributes:
       label: TotK NS2E version
       description: The Insert menu's top right, or the setup file's name.
-      placeholder: v0.8.0
+      placeholder: v0.8.1
     validations:
       required: true
   - type: input

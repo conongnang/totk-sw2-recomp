@@ -17,10 +17,13 @@ finding a later agent needs.
 
 ## Now
 
+- **v0.8.1, and main checked on Linux** (2027-01-02): everything since v0.8.0, with issues 40, 41 and 42. On the Linux PC (RX 9070 XT) at `06ede90`: `tests/run_all.py` 1058 passed, 21 skipped; Lookout
+  Landing with and without buffer mirrors at 60 fps, 0 skipped draws, the picture right. Uncapped against `fa416ab`, two runs each in turn: 175 -> 185 frames a second on 4 cores, 133 -> 139
+  on 2. `malloc_trim`'s new rule ran there once, 27 ms. **Not seen**: a session of 20 minutes, and a window Wayland gives no image back for (minimized in a virtual KWin, the images kept coming).
 - **Main has GitHub's 22 commits of 2027-01-01** (issues 40 and 41, the DualSense, Linux; written on the Linux PC), and builds and runs on Windows with them: run
   `resync-0101`, Lookout Landing, 60 fps, 0 skipped draws, the picture right. Not checked here: what those commits changed for a DualSense.
 - **Very weak PCs: faster with the same picture** (2027-01-01 and -02, the maintainer's direction: bug fixes and speed for them first, and no graphics lowered by
-  Auto or a preset). Five branches, all merged, none of it in a release yet and none of it run on a real weak PC:
+  Auto or a preset). Five branches, all merged, released in v0.8.1, none of it run on a real weak PC:
   - **Less processor time a frame** ([branch-lowcpu.md](branch-lowcpu.md)): big command recordings handed over in place, a submission cut where the game ends a pass, no needless spins and helper
     threads on few cores.
   - **Slower the longer it is played (issue 42): found and fixed** ([branch-slow42.md](branch-slow42.md)). Every tenth frame put all textures since the start in order, 32 ms on the reporter's
